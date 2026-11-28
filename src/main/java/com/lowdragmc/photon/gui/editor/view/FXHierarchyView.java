@@ -168,9 +168,7 @@ public class FXHierarchyView extends View {
                             } else if (fxEditor.inspectorView.inspector.getInspectedConfigurable() != fxObject) {
                                 var group = fxEditor.inspectorView.inspect(fxObject, null, this::onNodeInspectorClosed);
                                 FXInstanceInspector.decorate(fxEditor, group, fxObject);
-                                fxEditor.sceneView.sceneEditor.setTransformGizmoTarget(fxObject.transform(), () ->
-                                        fxEditor.historyView.recordSerializableObject(
-                                                Component.translatable("photon.transform"), fxObject.transform(), fxObject));
+                                fxEditor.sceneView.sceneEditor.setTransformGizmoTarget(fxObject.transform());
                             }
                         } finally {
                             updatingInspector = false;

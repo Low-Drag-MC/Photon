@@ -1,8 +1,10 @@
 package com.lowdragmc.photon.gui.editor.view.scene;
 
 import com.lowdragmc.lowdraglib2.client.utils.RenderBufferUtils;
+import com.lowdragmc.lowdraglib2.configurator.EditAction;
 import com.lowdragmc.lowdraglib2.editor.ui.View;
 import com.lowdragmc.lowdraglib2.editor.ui.sceneeditor.SceneEditor;
+import com.lowdragmc.lowdraglib2.editor.ui.sceneeditor.sceneobject.utils.TransformGizmo;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.texture.TextTexture;
@@ -12,6 +14,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.data.Vertical;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.*;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
+import com.lowdragmc.lowdraglib2.math.ITransform;
 import com.lowdragmc.lowdraglib2.utils.virtuallevel.TrackedDummyWorld;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.FXSceneOptions;
@@ -34,10 +37,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 
 import java.util.List;
@@ -94,6 +101,14 @@ public class SceneView extends View implements FXSceneOptions {
     private boolean isSceneLoaded = false;
     /** Coalesced seek target (-1 = none): scrub/edit streams request here, flushed once per frame. */
     private long pendingSimulateTarget = -1;
+    /** Snapshot captured when a transform gizmo drag starts, turned into one undo step on release. */
+    @Nullable
+    private ITransform gizmoDragTarget;
+    @Nullable
+    private TransformGizmo.Mode gizmoDragMode;
+    private final Vector3f gizmoBeforePos = new Vector3f();
+    private final Quaternionf gizmoBeforeRot = new Quaternionf();
+    private final Vector3f gizmoBeforeScale = new Vector3f(1, 1, 1);
 
     public SceneView(FXEditor fxEditor) {
         super("editor.scene", Icons.CAMERA);
@@ -112,9 +127,66 @@ public class SceneView extends View implements FXSceneOptions {
                 .createScene(level)
                 .setTickWorld(true)
                 .useCacheBuffer();
+        var gizmo = sceneEditor.getTransformGizmo();
+        gizmo.setOnDragStart(this::onGizmoDragStart);
+        gizmo.setOnDragEnd(this::onGizmoDragEnd);
         this.addChild(sceneEditor);
         this.addChild(fxObjectInfoView);
         this.addChild(fxObjectAnimationView);
+    }
+
+    private void onGizmoDragStart() {
+        var gizmo = sceneEditor.getTransformGizmo();
+        var target = gizmo.getTargetTransform();
+        if (target == null) {
+            gizmoDragTarget = null;
+            gizmoDragMode = null;
+            return;
+        }
+        gizmoDragTarget = target;
+        gizmoDragMode = gizmo.getMode();
+        gizmoBeforePos.set(target.localPosition());
+        gizmoBeforeRot.set(target.localRotation());
+        gizmoBeforeScale.set(target.localScale());
+    }
+
+    private void onGizmoDragEnd(boolean cancelled) {
+        var target = gizmoDragTarget;
+        var mode = gizmoDragMode;
+        gizmoDragTarget = null;
+        gizmoDragMode = null;
+        if (cancelled || target == null) {
+            return;
+        }
+        var beforePos = new Vector3f(gizmoBeforePos);
+        var beforeRot = new Quaternionf(gizmoBeforeRot);
+        var beforeScale = new Vector3f(gizmoBeforeScale);
+        var afterPos = new Vector3f(target.localPosition());
+        var afterRot = new Quaternionf(target.localRotation());
+        var afterScale = new Vector3f(target.localScale());
+        if (beforePos.equals(afterPos) && beforeRot.equals(afterRot) && beforeScale.equals(afterScale)) {
+            return;
+        }
+        var nameKey = switch (mode == null ? TransformGizmo.Mode.TRANSLATE : mode) {
+            case ROTATE -> "transform.rotation";
+            case SCALE -> "transform.scale";
+            case TRANSLATE, NONE -> "transform.position";
+        };
+        Runnable applyAfter = () -> {
+            target.localPosition(afterPos);
+            target.localRotation(afterRot);
+            target.localScale(afterScale);
+            fxEditor.instances.changed();
+        };
+        Runnable applyBefore = () -> {
+            target.localPosition(beforePos);
+            target.localRotation(beforeRot);
+            target.localScale(beforeScale);
+            fxEditor.instances.changed();
+        };
+        fxEditor.historyView.pushHistory(
+                Component.translatable(nameKey), EditAction.of(applyAfter, applyBefore), null, false);
+        fxEditor.instances.changed();
     }
 
     public void clearScene() {
