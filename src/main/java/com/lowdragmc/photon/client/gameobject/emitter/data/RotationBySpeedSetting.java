@@ -29,6 +29,15 @@ import net.minecraft.util.Mth;
 @Getter
 public class RotationBySpeedSetting extends ToggleGroup {
 
+    /** AngularVelocity integrates deg/s each step (Unity); AbsoluteAngle sets angle offset directly (legacy V1–V6). */
+    public enum Mode {
+        AngularVelocity,
+        AbsoluteAngle
+    }
+
+    @Configurable(name = "RotationBySpeedSetting.mode", tips = "photon.emitter.config.rotationBySpeed.mode")
+    protected Mode mode = Mode.AngularVelocity;
+
     @Configurable(name = "RotationBySpeedSetting.roll", tips = "photon.emitter.config.rotation.roll")
     @NumberFunctionConfig(types = {Constant.class, RandomConstant.class, Curve.class, RandomCurve.class}, wheelDur = 10, curveConfig = @CurveConfig(bound = {0, 360}, xAxis = "speed", yAxis = "roll"))
     protected NumberFunction roll = NumberFunction.constant(0);
@@ -52,6 +61,7 @@ public class RotationBySpeedSetting extends ToggleGroup {
     public static class Runtime {
         private final RotationBySpeedSetting config;
         public final RuntimeValue<Boolean> enable;
+        public final RuntimeValue<Mode> mode;
         public final RuntimeValue<NumberFunction> roll;
         public final RuntimeValue<NumberFunction> pitch;
         public final RuntimeValue<NumberFunction> yaw;
@@ -60,6 +70,7 @@ public class RotationBySpeedSetting extends ToggleGroup {
         public Runtime(RotationBySpeedSetting config) {
             this.config = config;
             this.enable = new RuntimeValue<>(config::isEnable);
+            this.mode = new RuntimeValue<>(config::getMode);
             this.roll = new RuntimeValue<>(config::getRoll);
             this.pitch = new RuntimeValue<>(config::getPitch);
             this.yaw = new RuntimeValue<>(config::getYaw);
@@ -68,6 +79,11 @@ public class RotationBySpeedSetting extends ToggleGroup {
 
         public boolean isEnable() {
             return enable.get();
+        }
+
+        public Mode getMode() {
+            var m = mode.get();
+            return m == null ? Mode.AngularVelocity : m;
         }
 
         public Vector3f getRotation(TileParticle particle) {
@@ -87,6 +103,7 @@ public class RotationBySpeedSetting extends ToggleGroup {
 
         public void clear() {
             enable.clear();
+            mode.clear();
             roll.clear();
             pitch.clear();
             yaw.clear();

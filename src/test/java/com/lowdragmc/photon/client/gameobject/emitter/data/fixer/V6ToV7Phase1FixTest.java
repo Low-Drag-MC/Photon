@@ -1,0 +1,569 @@
+package com.lowdragmc.photon.client.gameobject.emitter.data.fixer;
+
+import com.mojang.datafixers.DataFixer;
+import com.mojang.datafixers.DataFixerBuilder;
+import com.mojang.datafixers.schemas.Schema;
+import com.mojang.serialization.Dynamic;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.FloatTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
+import org.junit.jupiter.api.Test;
+
+import java.util.UUID;
+import java.util.function.BiFunction;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * V6 → V7 Phase 1 compatibility migrations in {@link V6ToV7Phase1Fix}, exercised through a
+ * standalone DFU fixer without loading client-only Minecraft classes.
+ */
+class V6ToV7Phase1FixTest {
+    private static final BiFunction<Integer, Schema, Schema> SAME = Schema::new;
+
+    private static DataFixer fixer() {
+        var builder = new DataFixerBuilder(7);
+        builder.addSchema(1, PhotonSchemas.V1::new);
+        builder.addSchema(2, SAME);
+        builder.addSchema(3, SAME);
+        builder.addSchema(4, SAME);
+        builder.addSchema(5, SAME);
+        var schema6 = builder.addSchema(6, SAME);
+        var schema7 = builder.addSchema(7, SAME);
+        builder.addFixer(new V5ToV6BehaviorFix(schema6));
+        builder.addFixer(new V6ToV7Phase1Fix(schema7));
+        return builder.build().fixer();
+    }
+
+    private static CompoundTag apply(CompoundTag data, int fromVersion) {
+        var fixed = fixer().update(PhotonReferences.FX_PROJECT, new Dynamic<>(NbtOps.INSTANCE, data), fromVersion, 7);
+        return (CompoundTag) fixed.getValue();
+    }
+
+    private static CompoundTag projectWithConfig(CompoundTag config, UUID id) {
+        var transform = new CompoundTag();
+        transform.putUUID("id", id);
+        var objData = new CompoundTag();
+        objData.put("transform", transform);
+        objData.put("config", config);
+        var fxObject = new CompoundTag();
+        fxObject.put("data", objData);
+        var fxObjects = new ListTag();
+        fxObjects.add(fxObject);
+        var fxData = new CompoundTag();
+        fxData.put("fxObjects", fxObjects);
+        var fx = new CompoundTag();
+        fx.put("fxData", fxData);
+        var data = new CompoundTag();
+        data.put("fx", fx);
+        return data;
+    }
+
+    private static CompoundTag configOf(CompoundTag fixedProject) {
+        return fixedProject.getCompound("fx").getCompound("fxData")
+                .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").getCompound("config");
+    }
+
+    private static CompoundTag constantFn(float value) {
+        var data = new CompoundTag();
+        data.putFloat("number", value);
+        var tag = new CompoundTag();
+        tag.putString("type", "constant");
+        tag.put("data", data);
+        return tag;
+    }
+
+    private static CompoundTag randomConstantFn(float a, float b) {
+        var data = new CompoundTag();
+        data.putFloat("a", a);
+        data.putFloat("b", b);
+        var tag = new CompoundTag();
+        tag.putString("type", "random_constant");
+        tag.put("data", data);
+        return tag;
+    }
+
+    private static CompoundTag curveFn(float lower, float upper) {
+        var data = new CompoundTag();
+        data.putFloat("lower", lower);
+        data.putFloat("upper", upper);
+        data.put("curves", new ListTag());
+        var tag = new CompoundTag();
+        tag.putString("type", "curve");
+        tag.put("data", data);
+        return tag;
+    }
+
+    private static CompoundTag timelineAnimating(UUID targetId, String configPath) {
+        var prop = new CompoundTag();
+        prop.putString("type", "config");
+        prop.putString("path", configPath);
+        var props = new ListTag();
+        props.add(prop);
+
+        var trackData = new CompoundTag();
+        trackData.putUUID("target", targetId);
+        trackData.put("properties", props);
+        var track = new CompoundTag();
+        track.putString("type", "animation");
+        track.put("data", trackData);
+
+        var tracks = new ListTag();
+        tracks.add(track);
+        var timeline = new CompoundTag();
+        timeline.put("tracks", tracks);
+        return timeline;
+    }
+
+    private static ListTag pathTag(String... segments) {
+        var list = new ListTag();
+        for (var s : segments) list.add(StringTag.valueOf(s));
+        return list;
+    }
+
+    // ---- 1A-5: EmissionSetting.distanceMode ----
+
+    @Test
+    void nonZeroDistanceRateMigratesToLegacySpacingMode() {
+        var id = UUID.randomUUID();
+        // Constant > 0
+        var emission = new CompoundTag();
+        emission.put("distanceRate", constantFn(0.5f));
+        var config = new CompoundTag();
+        config.put("emission", emission);
+        var fixed = apply(projectWithConfig(config, id), 6);
+        assertEquals("Spacing", configOf(fixed).getCompound("emission").getString("distanceMode"));
+
+        // RandomConstant(0, 2)
+        var em2 = new CompoundTag();
+        em2.put("distanceRate", randomConstantFn(0f, 2f));
+        var cfg2 = new CompoundTag();
+        cfg2.put("emission", em2);
+        assertEquals("Spacing", configOf(apply(projectWithConfig(cfg2, id), 6))
+                .getCompound("emission").getString("distanceMode"));
+
+        // Curve(0, 3)
+        var em3 = new CompoundTag();
+        em3.put("distanceRate", curveFn(0f, 3f));
+        var cfg3 = new CompoundTag();
+        cfg3.put("emission", em3);
+        assertEquals("Spacing", configOf(apply(projectWithConfig(cfg3, id), 6))
+                .getCompound("emission").getString("distanceMode"));
+    }
+
+    @Test
+    void zeroDistanceRateStaysDefaultDensityModeAndExplicitModeIsPreserved() {
+        var id = UUID.randomUUID();
+        var emission = new CompoundTag();
+        emission.put("distanceRate", constantFn(0f));
+        var config = new CompoundTag();
+        config.put("emission", emission);
+        var fixed = apply(projectWithConfig(config, id), 6);
+        assertFalse(configOf(fixed).getCompound("emission").contains("distanceMode"));
+
+        // Explicit Density preserved even with non-zero distanceRate
+        var em2 = new CompoundTag();
+        em2.put("distanceRate", constantFn(2f));
+        em2.putString("distanceMode", "Density");
+        var cfg2 = new CompoundTag();
+        cfg2.put("emission", em2);
+        assertEquals("Density", configOf(apply(projectWithConfig(cfg2, id), 6))
+                .getCompound("emission").getString("distanceMode"));
+    }
+
+    @Test
+    void timelineAnimatedDistanceRateMigratesTargetToSpacingMode() {
+        var id = UUID.randomUUID();
+        var emission = new CompoundTag();
+        emission.put("distanceRate", constantFn(0f));
+        var config = new CompoundTag();
+        config.put("emission", emission);
+        var project = projectWithConfig(config, id);
+        project.getCompound("fx").getCompound("fxData").put("timeline", timelineAnimating(id, "emission.distanceRate"));
+
+        var fixed = apply(project, 6);
+        assertEquals("Spacing", configOf(fixed).getCompound("emission").getString("distanceMode"));
+    }
+
+    // ---- 1A-7: ParticleConfig.delayMode ----
+
+    @Test
+    void nonZeroStartDelayMigratesToLegacyParticleDelayMode() {
+        var id = UUID.randomUUID();
+        var config = new CompoundTag();
+        config.put("startDelay", constantFn(10f));
+        var fixed = apply(projectWithConfig(config, id), 6);
+        assertEquals("Particle", configOf(fixed).getString("delayMode"));
+
+        // Zero startDelay stays unset (defaults to Emitter)
+        var zeroCfg = new CompoundTag();
+        zeroCfg.put("startDelay", constantFn(0f));
+        assertFalse(configOf(apply(projectWithConfig(zeroCfg, id), 6)).contains("delayMode"));
+
+        // Explicit Emitter preserved
+        var explicitCfg = new CompoundTag();
+        explicitCfg.put("startDelay", constantFn(10f));
+        explicitCfg.putString("delayMode", "Emitter");
+        assertEquals("Emitter", configOf(apply(projectWithConfig(explicitCfg, id), 6)).getString("delayMode"));
+    }
+
+    @Test
+    void timelineAnimatedStartDelayMigratesTargetToParticleDelayMode() {
+        var id = UUID.randomUUID();
+        var config = new CompoundTag();
+        config.put("startDelay", constantFn(0f));
+        var project = projectWithConfig(config, id);
+        project.getCompound("fx").getCompound("fxData").put("timeline", timelineAnimating(id, "startDelay"));
+
+        var fixed = apply(project, 6);
+        assertEquals("Particle", configOf(fixed).getString("delayMode"));
+    }
+
+    // ---- FXInstanceObject overrides & V5 -> V7 chain ----
+
+    @Test
+    void migratesFXInstanceOverridesForDistanceRateAndStartDelay() {
+        var id = UUID.randomUUID();
+        var modified = new ListTag();
+
+        var distOverride = new CompoundTag();
+        distOverride.putString("target", id.toString());
+        distOverride.put("path", pathTag("config", "emission", "distanceRate", "data", "number"));
+        distOverride.putFloat("value", 0.5f);
+        modified.add(distOverride);
+
+        var delayOverride = new CompoundTag();
+        delayOverride.putString("target", id.toString());
+        delayOverride.put("path", pathTag("config", "startDelay"));
+        delayOverride.put("value", constantFn(5f));
+        modified.add(delayOverride);
+
+        var overrides = new CompoundTag();
+        overrides.put("modified", modified);
+        var project = projectWithConfig(new CompoundTag(), id);
+        project.getCompound("fx").getCompound("fxData")
+                .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").put("overrides", overrides);
+
+        var fixed = apply(project, 6);
+        var fixedMod = fixed.getCompound("fx").getCompound("fxData")
+                .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").getCompound("overrides").getList("modified", Tag.TAG_COMPOUND);
+
+        assertEquals(4, fixedMod.size());
+        assertEquals("Spacing", fixedMod.getCompound(2).getString("value"));
+        assertEquals("distanceMode", fixedMod.getCompound(2).getList("path", Tag.TAG_STRING).getString(2));
+        assertEquals("Particle", fixedMod.getCompound(3).getString("value"));
+        assertEquals("delayMode", fixedMod.getCompound(3).getList("path", Tag.TAG_STRING).getString(1));
+    }
+
+    @Test
+    void chainsV5ThroughV7Cleanly() {
+        var id = UUID.randomUUID();
+        var fol = new CompoundTag();
+        fol.putBoolean("_enable", true);
+        var emission = new CompoundTag();
+        emission.put("distanceRate", constantFn(1.5f));
+        var config = new CompoundTag();
+        config.put("forceOverLifetime", fol);
+        config.put("emission", emission);
+        config.put("startDelay", constantFn(4f));
+
+        var fixed = apply(projectWithConfig(config, id), 5);
+        var fixedConfig = configOf(fixed);
+        assertEquals("Velocity", fixedConfig.getCompound("forceOverLifetime").getString("mode"));
+        assertEquals("Spacing", fixedConfig.getCompound("emission").getString("distanceMode"));
+        assertEquals("Particle", fixedConfig.getString("delayMode"));
+    }
+
+    // ---- 1B-3: RotationOverLifetime & RotationBySpeed mode ----
+
+    @Test
+    void enabledRotationModulesMigrateToAbsoluteAngleWhileDisabledStayDefault() {
+        var id = UUID.randomUUID();
+        var rol = new CompoundTag();
+        rol.putBoolean("_enable", true);
+        var rbs = new CompoundTag();
+        rbs.putBoolean("_enable", true);
+        var config = new CompoundTag();
+        config.put("rotationOverLifetime", rol);
+        config.put("rotationBySpeed", rbs);
+
+        var fixed = configOf(apply(projectWithConfig(config, id), 6));
+        assertEquals("AbsoluteAngle", fixed.getCompound("rotationOverLifetime").getString("mode"));
+        assertEquals("AbsoluteAngle", fixed.getCompound("rotationBySpeed").getString("mode"));
+
+        // Disabled rotation modules stay unset (default AngularVelocity)
+        var disabledRol = new CompoundTag();
+        disabledRol.putBoolean("_enable", false);
+        var disabledRbs = new CompoundTag();
+        disabledRbs.putBoolean("_enable", false);
+        var cfg2 = new CompoundTag();
+        cfg2.put("rotationOverLifetime", disabledRol);
+        cfg2.put("rotationBySpeed", disabledRbs);
+        var fixed2 = configOf(apply(projectWithConfig(cfg2, id), 6));
+        assertFalse(fixed2.getCompound("rotationOverLifetime").contains("mode"));
+        assertFalse(fixed2.getCompound("rotationBySpeed").contains("mode"));
+
+        // Explicit AngularVelocity preserved
+        var explicitRol = new CompoundTag();
+        explicitRol.putBoolean("_enable", true);
+        explicitRol.putString("mode", "AngularVelocity");
+        var cfg3 = new CompoundTag();
+        cfg3.put("rotationOverLifetime", explicitRol);
+        assertEquals("AngularVelocity", configOf(apply(projectWithConfig(cfg3, id), 6))
+                .getCompound("rotationOverLifetime").getString("mode"));
+    }
+
+    @Test
+    void timelineAnimatedRotationMigratesToAbsoluteAngle() {
+        var id = UUID.randomUUID();
+        var rol = new CompoundTag();
+        rol.putBoolean("_enable", false);
+        var config = new CompoundTag();
+        config.put("rotationOverLifetime", rol);
+        var project = projectWithConfig(config, id);
+        project.getCompound("fx").getCompound("fxData").put("timeline", timelineAnimating(id, "rotationOverLifetime.roll"));
+
+        var fixed = configOf(apply(project, 6));
+        assertEquals("AbsoluteAngle", fixed.getCompound("rotationOverLifetime").getString("mode"));
+    }
+
+    // ---- 1B-4: PhysicsSetting.gravity -> ParticleConfig.gravityModifier ----
+
+    @Test
+    void enabledPhysicsGravityMovesToGravityModifierScaledToUnityUnits() {
+        var id = UUID.randomUUID();
+        float factor = V6ToV7Phase1Fix.LEGACY_GRAVITY_TO_UNITY;
+
+        // Constant
+        var phys = new CompoundTag();
+        phys.putBoolean("_enable", true);
+        phys.put("gravity", constantFn(1.0f));
+        var config = new CompoundTag();
+        config.put("physics", phys);
+        var fixed = configOf(apply(projectWithConfig(config, id), 6));
+        assertFalse(fixed.getCompound("physics").contains("gravity"), "physics.gravity must be removed");
+        assertTrue(fixed.contains("gravityModifier"), "gravityModifier must be created when physics enabled");
+        assertEquals(factor, fixed.getCompound("gravityModifier").getCompound("data").getFloat("number"), 1e-5f);
+
+        // RandomConstant
+        var phys2 = new CompoundTag();
+        phys2.putBoolean("_enable", true);
+        phys2.put("gravity", randomConstantFn(0.5f, 2.0f));
+        var cfg2 = new CompoundTag();
+        cfg2.put("physics", phys2);
+        var gm2 = configOf(apply(projectWithConfig(cfg2, id), 6)).getCompound("gravityModifier").getCompound("data");
+        assertEquals(0.5f * factor, gm2.getFloat("a"), 1e-5f);
+        assertEquals(2.0f * factor, gm2.getFloat("b"), 1e-5f);
+
+        // Curve
+        var phys3 = new CompoundTag();
+        phys3.putBoolean("_enable", true);
+        phys3.put("gravity", curveFn(-1.0f, 3.0f));
+        var cfg3 = new CompoundTag();
+        cfg3.put("physics", phys3);
+        var gm3 = configOf(apply(projectWithConfig(cfg3, id), 6)).getCompound("gravityModifier").getCompound("data");
+        assertEquals(-1.0f * factor, gm3.getFloat("lower"), 1e-5f);
+        assertEquals(3.0f * factor, gm3.getFloat("upper"), 1e-5f);
+    }
+
+    @Test
+    void disabledPhysicsDropsGravityWithoutMovingToGravityModifier() {
+        var id = UUID.randomUUID();
+        var phys = new CompoundTag();
+        phys.putBoolean("_enable", false);
+        phys.put("gravity", constantFn(2.5f));
+        var config = new CompoundTag();
+        config.put("physics", phys);
+
+        var fixed = configOf(apply(projectWithConfig(config, id), 6));
+        assertFalse(fixed.getCompound("physics").contains("gravity"), "stale physics.gravity removed");
+        assertFalse(fixed.contains("gravityModifier"), "disabled physics must NOT activate gravityModifier");
+    }
+
+    @Test
+    void timelinePhysicsGravityRenamesAndScalesWhenPhysicsActiveAndDropsWhenDisabled() {
+        var id = UUID.randomUUID();
+        float factor = V6ToV7Phase1Fix.LEGACY_GRAVITY_TO_UNITY;
+
+        // Active physics + timeline property with base, range, bezier channel, curveClip, and exprClip
+        var prop = new CompoundTag();
+        prop.putString("type", "config");
+        prop.putString("path", "physics.gravity");
+        prop.putString("label", "PhysicsSetting.gravity");
+        var base = new ListTag();
+        base.add(FloatTag.valueOf(1.0f));
+        prop.put("base", base);
+        prop.putFloat("rangeMin", -2.0f);
+        prop.putFloat("rangeMax", 4.0f);
+        var seg = new ListTag();
+        for (float f : new float[]{0f, 1.0f, 10f, 1.5f, 20f, 2.0f, 30f, 3.0f}) seg.add(FloatTag.valueOf(f));
+        var ch0 = new ListTag();
+        ch0.add(seg);
+        var channels = new ListTag();
+        channels.add(ch0);
+        prop.put("channels", channels);
+
+        var clip = new CompoundTag();
+        clip.putDouble("start", 0);
+        clip.putDouble("duration", 20);
+        clip.put("curve", constantFn(2.0f));
+        var clips0 = new ListTag();
+        clips0.add(clip);
+        var curveClips = new ListTag();
+        curveClips.add(clips0);
+        prop.put("curveClips", curveClips);
+
+        var exprClip = new CompoundTag();
+        exprClip.putDouble("start", 0);
+        exprClip.putDouble("duration", 10);
+        exprClip.putString("expr", "sin(t)");
+        var expr0 = new ListTag();
+        expr0.add(exprClip);
+        var exprClips = new ListTag();
+        exprClips.add(expr0);
+        prop.put("exprClips", exprClips);
+
+        var props = new ListTag();
+        props.add(prop);
+        var trackData = new CompoundTag();
+        trackData.putUUID("target", id);
+        trackData.put("properties", props);
+        var track = new CompoundTag();
+        track.putString("type", "animation");
+        track.put("data", trackData);
+        var tracks = new ListTag();
+        tracks.add(track);
+        var timeline = new CompoundTag();
+        timeline.put("tracks", tracks);
+
+        // Case 1: physics._enable == true -> migrated and scaled
+        var physOn = new CompoundTag();
+        physOn.putBoolean("_enable", true);
+        var cfgOn = new CompoundTag();
+        cfgOn.put("physics", physOn);
+        var projOn = projectWithConfig(cfgOn, id);
+        projOn.getCompound("fx").getCompound("fxData").put("timeline", timeline.copy());
+        var fixedOn = apply(projOn, 6);
+        var fixedProp = fixedOn.getCompound("fx").getCompound("fxData").getCompound("timeline")
+                .getList("tracks", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").getList("properties", Tag.TAG_COMPOUND).getCompound(0);
+        assertEquals("gravityModifier", fixedProp.getString("path"));
+        assertEquals("ParticleConfig.gravityModifier", fixedProp.getString("label"));
+        assertEquals(1.0f * factor, fixedProp.getList("base", Tag.TAG_FLOAT).getFloat(0), 1e-5f);
+        assertEquals(-2.0f * factor, fixedProp.getFloat("rangeMin"), 1e-5f);
+        assertEquals(4.0f * factor, fixedProp.getFloat("rangeMax"), 1e-5f);
+        var fixedSeg = fixedProp.getList("channels", Tag.TAG_LIST).getList(0).getList(0);
+        assertEquals(0f, fixedSeg.getFloat(0), 1e-5f);          // X untouched
+        assertEquals(1.0f * factor, fixedSeg.getFloat(1), 1e-5f); // Y scaled
+        assertEquals(30f, fixedSeg.getFloat(6), 1e-5f);         // X untouched
+        assertEquals(3.0f * factor, fixedSeg.getFloat(7), 1e-5f); // Y scaled
+        var fixedCurveClip = fixedProp.getList("curveClips", Tag.TAG_LIST).getList(0).getCompound(0);
+        assertEquals(2.0f * factor, fixedCurveClip.getCompound("curve").getCompound("data").getFloat("number"), 1e-5f);
+        var fixedExpr = fixedProp.getList("exprClips", Tag.TAG_LIST).getList(0).getCompound(0).getString("expr");
+        assertTrue(fixedExpr.startsWith("(sin(t)) * "), fixedExpr);
+
+        // Case 2: physics._enable == false -> dead physics.gravity track dropped
+        var physOff = new CompoundTag();
+        physOff.putBoolean("_enable", false);
+        var cfgOff = new CompoundTag();
+        cfgOff.put("physics", physOff);
+        var projOff = projectWithConfig(cfgOff, id);
+        projOff.getCompound("fx").getCompound("fxData").put("timeline", timeline.copy());
+        var fixedOff = apply(projOff, 6);
+        var fixedOffProps = fixedOff.getCompound("fx").getCompound("fxData").getCompound("timeline")
+                .getList("tracks", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").getList("properties", Tag.TAG_COMPOUND);
+        assertEquals(0, fixedOffProps.size());
+    }
+
+    @Test
+    void migratesFXInstanceOverridesForRotationModeAndGravityModifier() {
+        var id = UUID.randomUUID();
+        float factor = V6ToV7Phase1Fix.LEGACY_GRAVITY_TO_UNITY;
+        var modified = new ListTag();
+
+        var rolEnable = new CompoundTag();
+        rolEnable.putString("target", id.toString());
+        rolEnable.put("path", pathTag("config", "rotationOverLifetime", "_enable"));
+        rolEnable.putBoolean("value", true);
+        modified.add(rolEnable);
+
+        var gravOverride = new CompoundTag();
+        gravOverride.putString("target", id.toString());
+        gravOverride.put("path", pathTag("config", "physics", "gravity"));
+        gravOverride.put("value", constantFn(2.0f));
+        modified.add(gravOverride);
+
+        var overrides = new CompoundTag();
+        overrides.put("modified", modified);
+        var project = projectWithConfig(new CompoundTag(), id);
+        project.getCompound("fx").getCompound("fxData")
+                .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").put("overrides", overrides);
+
+        var fixed = apply(project, 6);
+        var fixedMod = fixed.getCompound("fx").getCompound("fxData")
+                .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").getCompound("overrides").getList("modified", Tag.TAG_COMPOUND);
+
+        assertEquals(3, fixedMod.size());
+        // Entry 1 rewritten from config/physics/gravity -> config/gravityModifier scaled by factor
+        var migratedGrav = fixedMod.getCompound(1);
+        assertEquals("gravityModifier", migratedGrav.getList("path", Tag.TAG_STRING).getString(1));
+        assertEquals(2.0f * factor, migratedGrav.getCompound("value").getCompound("data").getFloat("number"), 1e-5f);
+        // Entry 2 appended rotationOverLifetime/mode = AbsoluteAngle
+        var appendedRolMode = fixedMod.getCompound(2);
+        assertEquals("mode", appendedRolMode.getList("path", Tag.TAG_STRING).getString(2));
+        assertEquals("AbsoluteAngle", appendedRolMode.getString("value"));
+    }
+
+    @Test
+    void migratesLeafLevelRotationInstanceOverridesAndSkipsZeroGravityMigration() {
+        var id = UUID.randomUUID();
+        var phys = new CompoundTag();
+        phys.putBoolean("_enable", true);
+        phys.put("gravity", constantFn(0f));
+        var config = new CompoundTag();
+        config.put("physics", phys);
+        var project = projectWithConfig(config, id);
+
+        var modified = new ListTag();
+        var rolLeaf = new CompoundTag();
+        rolLeaf.putString("target", id.toString());
+        rolLeaf.put("path", pathTag("config", "rotationOverLifetime", "roll", "data", "number"));
+        rolLeaf.putFloat("value", 45f);
+        modified.add(rolLeaf);
+
+        var rbsLeaf = new CompoundTag();
+        rbsLeaf.putString("target", id.toString());
+        rbsLeaf.put("path", pathTag("config", "rotationBySpeed", "pitch", "data", "number"));
+        rbsLeaf.putFloat("value", 90f);
+        modified.add(rbsLeaf);
+
+        var overrides = new CompoundTag();
+        overrides.put("modified", modified);
+        project.getCompound("fx").getCompound("fxData")
+                .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").put("overrides", overrides);
+
+        var fixed = apply(project, 6);
+        var fixedConfig = configOf(fixed);
+        assertFalse(fixedConfig.getCompound("physics").contains("gravity"), "zero physics.gravity still removed");
+        assertFalse(fixedConfig.contains("gravityModifier"), "zero gravity skips redundant gravityModifier");
+
+        var fixedMod = fixed.getCompound("fx").getCompound("fxData")
+                .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").getCompound("overrides").getList("modified", Tag.TAG_COMPOUND);
+        assertEquals(4, fixedMod.size());
+        assertEquals("rotationOverLifetime", fixedMod.getCompound(2).getList("path", Tag.TAG_STRING).getString(1));
+        assertEquals("AbsoluteAngle", fixedMod.getCompound(2).getString("value"));
+        assertEquals("rotationBySpeed", fixedMod.getCompound(3).getList("path", Tag.TAG_STRING).getString(1));
+        assertEquals("AbsoluteAngle", fixedMod.getCompound(3).getString("value"));
+    }
+}

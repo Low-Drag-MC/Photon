@@ -25,11 +25,13 @@ public final class PhotonFXProjectDataFixer {
         var schema4 = builder.addSchema(4, SAME);
         var schema5 = builder.addSchema(5, SAME);
         var schema6 = builder.addSchema(6, SAME);
+        var schema7 = builder.addSchema(7, SAME);
 
         builder.addFixer(new MaterialToRendererMaterialsFix(schema2));
         builder.addFixer(new UVAnimationTilesFix(schema3));
         builder.addFixer(new ModelLocationToModelSourceFix(schema5));
         builder.addFixer(new V5ToV6BehaviorFix(schema6));
+        builder.addFixer(new V6ToV7Phase1Fix(schema7));
         this.dataFixer = builder.build().fixer();
     }
     

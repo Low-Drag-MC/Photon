@@ -54,6 +54,8 @@ public class ColliderObject extends FXObject {
     public static final List<RuntimeBinding> RUNTIME_BINDINGS = List.of(
             new RuntimeBinding("radius", "ColliderConfig.radius", ConfigValueType.FLOAT,
                     o -> ((ColliderObject) o).runtime().radius),
+            new RuntimeBinding("height", "ColliderConfig.height", ConfigValueType.FLOAT,
+                    o -> ((ColliderObject) o).runtime().height),
             new RuntimeBinding("trigger", "ColliderConfig.trigger", ConfigValueType.BOOL,
                     o -> ((ColliderObject) o).runtime().trigger));
 
@@ -147,6 +149,25 @@ public class ColliderObject extends FXObject {
                 if (!(radius > 0)) return null;
                 target = ColliderTarget.sphere(index, this, trigger, center.x, center.y, center.z, radius);
             }
+            case Capsule -> {
+                var dir = config.getDirection();
+                var axisVec = switch (dir) {
+                    case X -> x;
+                    case Y -> y;
+                    case Z -> z;
+                };
+                double perpScale = switch (dir) {
+                    case X -> Math.max(y.length(), z.length());
+                    case Y -> Math.max(x.length(), z.length());
+                    case Z -> Math.max(x.length(), y.length());
+                };
+                double axisScale = axisVec.length();
+                double worldRadius = runtime().radius.get() * perpScale;
+                if (!(worldRadius > 0) || !Double.isFinite(worldRadius)) return null;
+                double halfLength = Math.max(0.0, runtime().height.get() * 0.5 * axisScale - worldRadius);
+                target = ColliderTarget.capsule(index, this, trigger, center.x, center.y, center.z,
+                        axisVec.x, axisVec.y, axisVec.z, halfLength, worldRadius);
+            }
             default -> {
                 var size = config.size;
                 target = ColliderTarget.box(index, this, trigger, center.x, center.y, center.z,
@@ -185,6 +206,32 @@ public class ColliderObject extends FXObject {
             poseStack.translate(center.x, center.y, center.z);
             CollisionGizmos.draw(poseStack, CollisionGizmos.colliderLines(shape, config.size,
                     runtime().radius.get() * scale), color, 4);
+            return;
+        }
+        if (shape == ColliderConfig.Shape.Capsule) {
+            // capsules stay round around their axis under non-uniform scale, matching collision math
+            var matrix = transform().localToWorldMatrix();
+            var center = matrix.transformPosition(new Vector3f());
+            var x = matrix.transformDirection(new Vector3f(1, 0, 0));
+            var y = matrix.transformDirection(new Vector3f(0, 1, 0));
+            var z = matrix.transformDirection(new Vector3f(0, 0, 1));
+            var dir = config.getDirection();
+            var axisVec = switch (dir) {
+                case X -> x;
+                case Y -> y;
+                case Z -> z;
+            };
+            float perpScale = switch (dir) {
+                case X -> Math.max(y.length(), z.length());
+                case Y -> Math.max(x.length(), z.length());
+                case Z -> Math.max(x.length(), y.length());
+            };
+            float axisScale = axisVec.length();
+            float worldRadius = runtime().radius.get() * perpScale;
+            float halfLength = Math.max(0f, runtime().height.get() * 0.5f * axisScale - worldRadius);
+            var unitAxis = axisScale > 1e-6f ? new Vector3f(axisVec).div(axisScale) : new Vector3f(0, 1, 0);
+            poseStack.translate(center.x, center.y, center.z);
+            CollisionGizmos.draw(poseStack, CollisionGizmos.capsuleLines(unitAxis, halfLength, worldRadius), color, 4);
             return;
         }
         poseStack.mulPose(transform().localToWorldMatrix());

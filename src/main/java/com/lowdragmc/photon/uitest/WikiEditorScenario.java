@@ -407,7 +407,7 @@ public class WikiEditorScenario implements UIScenario {
         var physics = config.physics;
         physics.setEnable(true);
         physics.setHasCollision(true);
-        physics.setGravity(NumberFunction.constant(0.6f));
+        config.setGravityModifier(NumberFunction.constant(1.0f));
         physics.setBounceChance(NumberFunction.constant(1));
         physics.setBounceRate(NumberFunction.constant(0.5f));
         physics.collision.setKillOnTriggerEnter(true);

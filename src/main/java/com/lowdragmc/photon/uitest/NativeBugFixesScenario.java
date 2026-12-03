@@ -328,9 +328,10 @@ public class NativeBugFixesScenario implements UIScenario {
             // No phantom update(1f) during setup()
             var delayEmitter = baseEmitter();
             delayEmitter.config.setStartSpeed(NumberFunction.constant(2f));
+            delayEmitter.config.setDelayMode(ParticleConfig.DelayMode.Particle);
             delayEmitter.config.setStartDelay(NumberFunction.constant(5));
             delayEmitter.config.physics.setEnable(true);
-            delayEmitter.config.physics.setGravity(NumberFunction.constant(2f));
+            delayEmitter.config.setGravityModifier(NumberFunction.constant(2f));
             var delayParticle = new TileParticle(delayEmitter, delayEmitter.config);
             ctx.check("particle spawns at exact origin without phantom tick displacement",
                     delayParticle.getSimPosWithoutNoise(1).length() < 1e-6f, "(0,0,0)", delayParticle.getSimPosWithoutNoise(1));
@@ -342,6 +343,8 @@ public class NativeBugFixesScenario implements UIScenario {
             var movingEmitter = baseEmitter();
             movingEmitter.config.setSimulationSpace(ParticleConfig.Space.World);
             movingEmitter.config.setStartSpeed(NumberFunction.constant(0f));
+            movingEmitter.config.emission.setDistanceMode(EmissionSetting.DistanceMode.Spacing);
+            movingEmitter.config.emission.setDistanceRate(NumberFunction.constant(10f));
             movingEmitter.config.inheritVelocity.setEnable(true);
             movingEmitter.config.inheritVelocity.setMode(InheritVelocitySetting.Mode.INITIAL);
             movingEmitter.config.inheritVelocity.setMultiply(NumberFunction.constant(1f));

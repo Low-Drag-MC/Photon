@@ -31,6 +31,7 @@ public final class CustomSpace {
         if (transform != null) {
             transform.localToWorldMatrix();
             transform.worldToLocalMatrix();
+            transform.rotation();
         }
     }
 

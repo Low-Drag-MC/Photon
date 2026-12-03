@@ -38,9 +38,6 @@ public class PhysicsSetting extends ToggleGroup {
     @Configurable(name = "PhysicsSetting.collidedFriction", tips = "photon.emitter.config.physics.collidedFriction")
     @NumberFunctionConfig(types = {Constant.class, RandomConstant.class, Curve.class, RandomCurve.class}, min = 0, max = 1, defaultValue = 1, curveConfig = @CurveConfig(xAxis = "lifetime", yAxis = "friction"))
     protected NumberFunction collidedFriction = NumberFunction.constant(0.7f);
-    @Configurable(name = "PhysicsSetting.gravity", tips = "photon.emitter.config.physics.gravity")
-    @NumberFunctionConfig(types = {Constant.class, RandomConstant.class, Curve.class, RandomCurve.class}, curveConfig = @CurveConfig(bound = {0, 1}, xAxis = "lifetime", yAxis = "gravity"))
-    protected NumberFunction gravity = NumberFunction.constant(0);
     @Configurable(name = "PhysicsSetting.bounceChance", tips = "photon.emitter.config.physics.bounceChance")
     @NumberFunctionConfig(types = {Constant.class, RandomConstant.class, Curve.class, RandomCurve.class}, min = 0, max = 1, defaultValue = 1, curveConfig = @CurveConfig(xAxis = "lifetime", yAxis = "bounce chance"))
     protected NumberFunction bounceChance = NumberFunction.constant(1);
@@ -71,7 +68,6 @@ public class PhysicsSetting extends ToggleGroup {
         public final RuntimeValue<Boolean> removedWhenCollided;
         public final RuntimeValue<NumberFunction> friction;
         public final RuntimeValue<NumberFunction> collidedFriction;
-        public final RuntimeValue<NumberFunction> gravity;
         public final RuntimeValue<NumberFunction> bounceChance;
         public final RuntimeValue<NumberFunction> bounceRate;
         public final RuntimeValue<NumberFunction> bounceSpreadRate;
@@ -84,7 +80,6 @@ public class PhysicsSetting extends ToggleGroup {
             this.removedWhenCollided = new RuntimeValue<>(() -> config.removedWhenCollided);
             this.friction = new RuntimeValue<>(() -> config.friction);
             this.collidedFriction = new RuntimeValue<>(() -> config.collidedFriction);
-            this.gravity = new RuntimeValue<>(() -> config.gravity);
             this.bounceChance = new RuntimeValue<>(() -> config.bounceChance);
             this.bounceRate = new RuntimeValue<>(() -> config.bounceRate);
             this.bounceSpreadRate = new RuntimeValue<>(() -> config.bounceSpreadRate);
@@ -111,10 +106,6 @@ public class PhysicsSetting extends ToggleGroup {
             return collidedFriction.get().get(particle.getT(), () -> particle.getMemRandom("collidedFriction")).floatValue();
         }
 
-        public float getGravity(IParticle particle) {
-            return gravity.get().get(particle.getT(), () -> particle.getMemRandom("gravity")).floatValue();
-        }
-
         public float getBounceChance(IParticle particle) {
             return bounceChance.get().get(particle.getT(), () -> particle.getMemRandom("bounceChance")).floatValue();
         }
@@ -133,7 +124,6 @@ public class PhysicsSetting extends ToggleGroup {
             removedWhenCollided.clear();
             friction.clear();
             collidedFriction.clear();
-            gravity.clear();
             bounceChance.clear();
             bounceRate.clear();
             bounceSpreadRate.clear();

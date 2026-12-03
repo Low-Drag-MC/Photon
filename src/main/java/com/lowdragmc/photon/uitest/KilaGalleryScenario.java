@@ -195,7 +195,7 @@ public class KilaGalleryScenario implements UIScenario {
             stream(emitter, 30, 0.2f, 5, 0.3f);
             config.physics.setEnable(true);
             config.physics.setHasCollision(false);
-            config.physics.setGravity(NumberFunction.constant(0.6f));
+            config.setGravityModifier(NumberFunction.constant(1.0f));
             config.renderer.setRenderMode(ParticleRendererSetting.Mode.None);
             config.renderer.getMaterials().clear();
             var trails = config.trails;

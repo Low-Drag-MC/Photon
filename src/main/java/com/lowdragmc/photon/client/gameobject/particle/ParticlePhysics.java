@@ -9,6 +9,7 @@ import com.lowdragmc.photon.client.collision.Contact;
 import com.lowdragmc.photon.client.collision.ContactSolver;
 import com.lowdragmc.photon.client.gameobject.emitter.data.CollisionSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmittersSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
@@ -79,7 +80,7 @@ final class ParticlePhysics {
         params.minKillSpeed = setting.response.getMinKillSpeed();
         params.maxKillSpeed = setting.response.getMaxKillSpeed();
         params.minImpactSpeed = setting.events.getMinImpactSpeed();
-        params.gravityStep = 0.04 * physics.getGravity(particle) * dt;
+        params.gravityStep = ParticleConfig.GRAVITY_PER_TICK_SQ * particle.runtime.getGravityModifier(particle) * dt;
         params.maxContacts = Math.max(1, setting.advanced.getMaxContacts());
         params.maxBounces = setting.response.getMaxBounces();
         params.killAfterImpacts = setting.response.getKillAfterImpacts();

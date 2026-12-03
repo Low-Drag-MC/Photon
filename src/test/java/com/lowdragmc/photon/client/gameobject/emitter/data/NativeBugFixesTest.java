@@ -11,6 +11,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.RandomConstant
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.ECBCurves;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
+import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import net.minecraft.resources.ResourceLocation;
@@ -108,20 +109,24 @@ class NativeBugFixesTest {
 
         var emitter = stubEmitter(new Vector3f(0.5f, 0, 0), 0f);
         var particle = new StubParticle(0f, 1L);
-        // 1.8f * 2.0f = 3.6f -> rounds to 4 (old int truncation gave (int)(1.8)*2 = 2)
-        assertEquals(4, runtime.getLifetime(particle, emitter, 1.8f));
+        // 1.8f * 2.0f = 3.6f preserved exactly as float (no int truncation)
+        assertEquals(3.6f, runtime.getLifetime(particle, emitter, 1.8f), 1e-5f);
         // Infinite (<= 0) stays infinite
-        assertEquals(0, runtime.getLifetime(particle, emitter, 0f));
+        assertEquals(0f, runtime.getLifetime(particle, emitter, 0f), 1e-5f);
     }
 
     @Test
     void physicsSettingCurvesUseLifetimeXAxis() throws Exception {
-        for (var fieldName : new String[]{"friction", "collidedFriction", "gravity", "bounceChance", "bounceRate", "bounceSpreadRate"}) {
+        for (var fieldName : new String[]{"friction", "collidedFriction", "bounceChance", "bounceRate", "bounceSpreadRate"}) {
             var field = PhysicsSetting.class.getDeclaredField(fieldName);
             var cfg = field.getAnnotation(NumberFunctionConfig.class);
             assertNotNull(cfg, "missing @NumberFunctionConfig on " + fieldName);
             assertEquals("lifetime", cfg.curveConfig().xAxis(), fieldName + " xAxis should match particle.getT()");
         }
+        var gravityField = ParticleConfig.class.getDeclaredField("gravityModifier");
+        var gravityCfg = gravityField.getAnnotation(NumberFunctionConfig.class);
+        assertNotNull(gravityCfg, "missing @NumberFunctionConfig on ParticleConfig.gravityModifier");
+        assertEquals("duration", gravityCfg.curveConfig().xAxis());
         assertTrue(new PhysicsSetting().skipDisableSerialize());
     }
 

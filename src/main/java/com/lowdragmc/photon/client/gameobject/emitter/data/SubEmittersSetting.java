@@ -303,7 +303,8 @@ public class SubEmittersSetting extends ToggleGroup {
                         particleEmitter.setAge((int) father.getAge());
                     }
                     if (inheritDuration) {
-                        particleEmitter.self().setLifetime(father.getLifetime());
+                        float fatherLife = father.getLifetime();
+                        particleEmitter.self().setLifetime(fatherLife > 0f ? Math.max(1, Math.round(fatherLife)) : 0);
                     }
                     if (inheritColor) {
                         particleEmitter.setRGBAColor(father.getRealColor(0));

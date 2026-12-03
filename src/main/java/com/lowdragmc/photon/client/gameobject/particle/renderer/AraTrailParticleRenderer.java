@@ -152,7 +152,7 @@ public class AraTrailParticleRenderer {
         // sub-points via its life-cull, and segment-over-time tapers advance smoothly), and (2) for the
         // flat smoothness<=1 path, geometrically retract the oldest point toward the next as it dies so its
         // last segment shrinks to zero instead of vanishing. All reverted after the mesh build.
-        float elapsedTicks = partialTicks * particle.emitter.timeScale();
+        float elapsedTicks = partialTicks * particle.emitter.simulationTimeScale();
         float ageAmt = elapsedTicks / 20f;   // life (seconds) elapsed since last tick
         if (savedLivesPool.length < points.size()) {
             savedLivesPool = new float[Math.max(points.size(), savedLivesPool.length * 2)];

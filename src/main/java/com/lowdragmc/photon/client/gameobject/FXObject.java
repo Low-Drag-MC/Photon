@@ -326,9 +326,9 @@ public abstract class FXObject extends Particle implements IFXObject {
         // snapshot the render origin (xo=x) ONCE per tick, before sub-stepping, so a frozen object holds
         // still (no xo!=x jitter) and a sped-up one interpolates the whole tick (not just the last step).
         onTickBegin();
-        // advance the simulation by this tick's scaled dt (speed track). dt is sampled from the master
-        // clock so it stays reproducible under simulateTo; default timeScale()==1 => one updateTick(1f).
-        float owed = timeScale();
+        // advance the simulation by this tick's scaled dt (speed track + per-emitter simulationSpeed).
+        // dt is sampled from the master clock so it stays reproducible under simulateTo; default 1 => one updateTick(1f).
+        float owed = simulationTimeScale();
         int guard = 0;
         while (owed > 1e-6f && guard++ < MAX_SUBSTEPS) {
             float step = Math.min(owed, 1f); // <=1 keeps integration/collision stable at high speed

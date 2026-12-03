@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
 import com.lowdragmc.lowdraglib2.utils.Vector3fHelper;
+import com.lowdragmc.photon.client.gameobject.emitter.data.RotationOverLifetimeSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMesh;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.VertexAnimation;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.skin.VertexAnimationBake;
@@ -555,10 +556,22 @@ public class TileParticleRenderer {
     /** World / Custom rotation over lifetime: {@code F * euler * F⁻¹ * orientation}; Local is already in the particle's euler. */
     private static Quaternionf applyOuterRotation(TileParticle particle, float partialTicks, Quaternionf orientation) {
         var rotationOverLifetime = particle.getRuntime().rotationOverLifetime;
-        if (!rotationOverLifetime.isEnable() || rotationOverLifetime.isLocal()) {
+        if (rotationOverLifetime.isLocal()) {
             return orientation;
         }
-        var spin = eulerRotation(rotationOverLifetime.getRotation(particle, partialTicks));
+        Vector3f spinEuler;
+        if (rotationOverLifetime.getMode() == RotationOverLifetimeSetting.Mode.AngularVelocity) {
+            spinEuler = particle.getOuterRotation(partialTicks);
+            if (spinEuler.x == 0f && spinEuler.y == 0f && spinEuler.z == 0f) {
+                return orientation;
+            }
+        } else {
+            if (!rotationOverLifetime.isEnable()) {
+                return orientation;
+            }
+            spinEuler = rotationOverLifetime.getRotation(particle, partialTicks);
+        }
+        var spin = eulerRotation(spinEuler);
         var frame = rotationOverLifetime.getFrameRotation(particle.getEmitter().getScene());
         if (frame != null) {
             spin = new Quaternionf(frame).mul(spin).mul(frame.conjugate());

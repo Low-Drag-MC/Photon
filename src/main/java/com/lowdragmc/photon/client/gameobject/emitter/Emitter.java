@@ -31,6 +31,10 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
     // runtime
     @Nullable
     protected Vector3f previousPosition;
+    protected final Vector3f tickStartPosition = new Vector3f();
+    protected final Vector3f tickEndPosition = new Vector3f();
+    protected float tickTotalDt = 1f;
+    protected float tickSubstepElapsed = 0f;
     protected Vector3f velocity = new Vector3f();
     @Getter
     protected float t;
@@ -62,15 +66,23 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
         if (!isAlive()) {
             return;
         }
+        var currentPos = transform.position();
         if (previousPosition != null) {
-            float ts = timeScale();
+            tickStartPosition.set(previousPosition);
+            tickEndPosition.set(currentPos);
+            float ts = simulationTimeScale();
             if (ts > 1e-6f) {
-                velocity = transform.position().sub(previousPosition, new Vector3f()).div(ts);
+                velocity = currentPos.sub(previousPosition, new Vector3f()).div(ts);
             } else {
                 velocity = new Vector3f();
             }
+        } else {
+            tickStartPosition.set(currentPos);
+            tickEndPosition.set(currentPos);
         }
-        previousPosition = new Vector3f(transform.position());
+        tickTotalDt = simulationTimeScale();
+        tickSubstepElapsed = 0f;
+        previousPosition = new Vector3f(currentPos);
 
         if (clearsLightCacheOnTickBegin()) {
             lightCache.clear();
@@ -167,6 +179,10 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
         super.reset();
         this.memRandom.clear();
         this.previousPosition = null;
+        this.tickStartPosition.zero();
+        this.tickEndPosition.zero();
+        this.tickTotalDt = 1f;
+        this.tickSubstepElapsed = 0f;
         this.velocity.zero();
         this.t = 0;
         this.ageF = 0;
@@ -182,8 +198,16 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
     }
 
     /** This emitter's own contribution: active AND (still emitting or still showing particles). */
-    private boolean isEmitting() {
+    protected boolean isEmitting() {
         return isActive() && (!removed || getParticleAmount() != 0);
+    }
+
+    /**
+     * Whether the particle engine must retain this emitter on its own (may exceed {@link #isEmitting()}
+     * for dormant {@code playOnAwake = false} or manually stopped emitters awaiting script replay).
+     */
+    protected boolean isRetained() {
+        return isEmitting();
     }
 
     /**
@@ -193,7 +217,7 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
      */
     @Override
     public boolean isAlive() {
-        return isEmitting() || super.isAlive(); // super = runtime keep-alive || live children
+        return isRetained() || super.isAlive(); // super = runtime keep-alive || live children
     }
 
     @Override

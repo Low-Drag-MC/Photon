@@ -24,7 +24,9 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.CustomDataBindings;
 import com.lowdragmc.photon.client.gameobject.emitter.data.CollisionSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.CustomSpace;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmittersSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.TrailsSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.TriggersSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.ValueSpace;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
@@ -65,9 +67,16 @@ import oshi.util.tuples.Pair;
 import javax.annotation.Nullable;
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.util.*;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.Constant;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.RandomConstant;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
+import it.unimi.dsi.fastutil.floats.FloatArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /**
  * @author KilaBash
@@ -130,16 +139,24 @@ public class ParticleEmitter extends Emitter {
                     o -> ((ParticleEmitter) o).runtime().startSize),
             new RuntimeBinding("startRotation", "ParticleConfig.startRotation", ConfigValueType.NUMBER_FUNCTION3,
                     o -> ((ParticleEmitter) o).runtime().startRotation),
+            new RuntimeBinding("gravityModifier", "ParticleConfig.gravityModifier", ConfigValueType.NUMBER_FUNCTION,
+                    o -> ((ParticleEmitter) o).runtime().gravityModifier),
             new RuntimeBinding("duration", "ParticleConfig.duration", ConfigValueType.INT,
                     o -> ((ParticleEmitter) o).runtime().duration),
+            new RuntimeBinding("autoPrewarm", "ParticleConfig.autoPrewarm", ConfigValueType.BOOL,
+                    o -> ((ParticleEmitter) o).runtime().autoPrewarm),
             new RuntimeBinding("prewarm", "ParticleConfig.prewarm", ConfigValueType.INT,
                     o -> ((ParticleEmitter) o).runtime().prewarm),
+            new RuntimeBinding("simulationSpeed", "ParticleConfig.simulationSpeed", ConfigValueType.FLOAT,
+                    o -> ((ParticleEmitter) o).runtime().simulationSpeed),
             new RuntimeBinding("maxParticles", "ParticleConfig.maxParticles", ConfigValueType.INT,
                     o -> ((ParticleEmitter) o).runtime().maxParticles),
             new RuntimeBinding("looping", "ParticleConfig.looping", ConfigValueType.BOOL,
                     o -> ((ParticleEmitter) o).runtime().looping),
             new RuntimeBinding("parallelUpdate", "ParticleConfig.parallelUpdate", ConfigValueType.BOOL,
                     o -> ((ParticleEmitter) o).runtime().parallelUpdate),
+            new RuntimeBinding("emission.enable", "enable", ConfigValueType.BOOL,
+                    o -> ((ParticleEmitter) o).runtime().emission.enable),
             new RuntimeBinding("emission.emissionRate", "EmissionSetting.emissionRate", ConfigValueType.NUMBER_FUNCTION,
                     o -> ((ParticleEmitter) o).runtime().emission.emissionRate),
             new RuntimeBinding("emission.distanceRate", "EmissionSetting.distanceRate", ConfigValueType.NUMBER_FUNCTION,
@@ -152,6 +169,10 @@ public class ParticleEmitter extends Emitter {
                     o -> ((ParticleEmitter) o).runtime().shape.scale),
             new RuntimeBinding("physics.enable", "PhysicsSetting.enable", ConfigValueType.BOOL,
                     o -> ((ParticleEmitter) o).runtime().physics.enable),
+            new RuntimeBinding("triggers.enable", "enable", ConfigValueType.BOOL,
+                    o -> ((ParticleEmitter) o).runtime().triggers.enable),
+            new RuntimeBinding("triggers.radiusScale", "TriggersSetting.radiusScale", ConfigValueType.FLOAT,
+                    o -> ((ParticleEmitter) o).runtime().triggers.radiusScale),
             new RuntimeBinding("physics.hasCollision", "PhysicsSetting.hasCollision", ConfigValueType.BOOL,
                     o -> ((ParticleEmitter) o).runtime().physics.hasCollision),
             new RuntimeBinding("physics.removedWhenCollided", "PhysicsSetting.removedWhenCollided", ConfigValueType.BOOL,
@@ -160,8 +181,6 @@ public class ParticleEmitter extends Emitter {
                     o -> ((ParticleEmitter) o).runtime().physics.friction),
             new RuntimeBinding("physics.collidedFriction", "PhysicsSetting.collidedFriction", ConfigValueType.NUMBER_FUNCTION,
                     o -> ((ParticleEmitter) o).runtime().physics.collidedFriction),
-            new RuntimeBinding("physics.gravity", "PhysicsSetting.gravity", ConfigValueType.NUMBER_FUNCTION,
-                    o -> ((ParticleEmitter) o).runtime().physics.gravity),
             new RuntimeBinding("physics.bounceChance", "PhysicsSetting.bounceChance", ConfigValueType.NUMBER_FUNCTION,
                     o -> ((ParticleEmitter) o).runtime().physics.bounceChance),
             new RuntimeBinding("physics.bounceRate", "PhysicsSetting.bounceRate", ConfigValueType.NUMBER_FUNCTION,
@@ -190,6 +209,8 @@ public class ParticleEmitter extends Emitter {
                     o -> ((ParticleEmitter) o).runtime().rotationOverLifetime.yaw),
             new RuntimeBinding("forceOverLifetime.force", "ForceOverLifetimeSetting.force", ConfigValueType.NUMBER_FUNCTION3,
                     o -> ((ParticleEmitter) o).runtime().forceOverLifetime.force),
+            new RuntimeBinding("forceOverLifetime.randomized", "ForceOverLifetimeSetting.randomized", ConfigValueType.BOOL,
+                    o -> ((ParticleEmitter) o).runtime().forceOverLifetime.randomized),
             new RuntimeBinding("lights.skyLight", "LightOverLifetimeSetting.skyLight", ConfigValueType.NUMBER_FUNCTION,
                     o -> ((ParticleEmitter) o).runtime().lights.skyLight),
             new RuntimeBinding("lights.blockLight", "LightOverLifetimeSetting.blockLight", ConfigValueType.NUMBER_FUNCTION,
@@ -215,6 +236,22 @@ public class ParticleEmitter extends Emitter {
                     o -> ((ParticleEmitter) o).runtime().lights.enable),
             new RuntimeBinding("velocityOverLifetime.enable", "enable", ConfigValueType.BOOL,
                     o -> ((ParticleEmitter) o).runtime().velocityOverLifetime.enable),
+            new RuntimeBinding("limitVelocity.enable", "enable", ConfigValueType.BOOL,
+                    o -> ((ParticleEmitter) o).runtime().limitVelocity.enable),
+            new RuntimeBinding("limitVelocity.separateAxes", "LimitVelocitySetting.separateAxes", ConfigValueType.BOOL,
+                    o -> ((ParticleEmitter) o).runtime().limitVelocity.separateAxes),
+            new RuntimeBinding("limitVelocity.limit", "LimitVelocitySetting.limit", ConfigValueType.NUMBER_FUNCTION,
+                    o -> ((ParticleEmitter) o).runtime().limitVelocity.limit),
+            new RuntimeBinding("limitVelocity.limitAxes", "LimitVelocitySetting.limitAxes", ConfigValueType.NUMBER_FUNCTION3,
+                    o -> ((ParticleEmitter) o).runtime().limitVelocity.limitAxes),
+            new RuntimeBinding("limitVelocity.dampen", "LimitVelocitySetting.dampen", ConfigValueType.FLOAT,
+                    o -> ((ParticleEmitter) o).runtime().limitVelocity.dampen),
+            new RuntimeBinding("limitVelocity.drag", "LimitVelocitySetting.drag", ConfigValueType.NUMBER_FUNCTION,
+                    o -> ((ParticleEmitter) o).runtime().limitVelocity.drag),
+            new RuntimeBinding("limitVelocity.multiplyDragBySize", "LimitVelocitySetting.multiplyDragBySize", ConfigValueType.BOOL,
+                    o -> ((ParticleEmitter) o).runtime().limitVelocity.multiplyDragBySize),
+            new RuntimeBinding("limitVelocity.multiplyDragByVelocity", "LimitVelocitySetting.multiplyDragByVelocity", ConfigValueType.BOOL,
+                    o -> ((ParticleEmitter) o).runtime().limitVelocity.multiplyDragByVelocity),
             new RuntimeBinding("inheritVelocity.enable", "enable", ConfigValueType.BOOL,
                     o -> ((ParticleEmitter) o).runtime().inheritVelocity.enable),
             new RuntimeBinding("lifetimeByEmitterSpeed.enable", "enable", ConfigValueType.BOOL,
@@ -268,6 +305,16 @@ public class ParticleEmitter extends Emitter {
                     o -> ((ParticleEmitter) o).runtime().rotationBySpeed.yaw),
             new RuntimeBinding("noise.frequency", "NoiseSetting.frequency", ConfigValueType.FLOAT,
                     o -> ((ParticleEmitter) o).runtime().noise.frequency),
+            new RuntimeBinding("noise.scrollSpeed", "NoiseSetting.scrollSpeed", ConfigValueType.NUMBER_FUNCTION,
+                    o -> ((ParticleEmitter) o).runtime().noise.scrollSpeed),
+            new RuntimeBinding("noise.damping", "NoiseSetting.damping", ConfigValueType.BOOL,
+                    o -> ((ParticleEmitter) o).runtime().noise.damping),
+            new RuntimeBinding("noise.octaves", "NoiseSetting.octaves", ConfigValueType.INT,
+                    o -> ((ParticleEmitter) o).runtime().noise.octaves),
+            new RuntimeBinding("noise.octaveMultiplier", "NoiseSetting.octaveMultiplier", ConfigValueType.FLOAT,
+                    o -> ((ParticleEmitter) o).runtime().noise.octaveMultiplier),
+            new RuntimeBinding("noise.octaveScale", "NoiseSetting.octaveScale", ConfigValueType.FLOAT,
+                    o -> ((ParticleEmitter) o).runtime().noise.octaveScale),
             new RuntimeBinding("noise.position", "NoiseSetting.position", ConfigValueType.NUMBER_FUNCTION3,
                     o -> ((ParticleEmitter) o).runtime().noise.position),
             new RuntimeBinding("noise.rotation", "NoiseSetting.rotation", ConfigValueType.NUMBER_FUNCTION,
@@ -317,19 +364,42 @@ public class ParticleEmitter extends Emitter {
 
     /** Below this queue size, parallelStream scheduling overhead outweighs the win — stay serial. */
     private static final int PARALLEL_UPDATE_MIN_PARTICLES = 128;
+    /** Safety upper bound on ticks simulated by {@code autoPrewarm} (60s at 20 TPS). */
+    private static final int MAX_AUTO_PREWARM_TICKS = 1200;
+
+    public enum PlaybackState {
+        Playing,
+        Paused,
+        Stopped
+    }
 
     // runtime
     protected boolean hasFirstUpdate = false;
+    protected boolean playbackInitialized = false;
+    protected PlaybackState playbackState = PlaybackState.Playing;
+    protected boolean authoredEmissionActive = true;
+    protected boolean stopPending = false;
+    protected boolean stopActionFired = false;
+    protected float emitterDelayRemaining = 0f;
+    protected boolean emitterDelayInitialized = false;
     @Getter @Setter
     protected float accumulatedDistance = 0;
+    /** Fractional credit carry for {@code EmissionSetting.DistanceMode.Density}. */
+    @Getter @Setter
+    protected float distanceEmissionRemainder = 0;
     /** Fractional carry of the time-based emission rate, so a scaled {@code dt} emits whole particles. */
     @Getter @Setter
     protected float emissionRateAccum = 0;
+    // Identity-keyed: PhotonFXRenderPass.hashCode reflects mutable RendererSetting fields (e.g. customMask).
     @Getter
-    protected final Map<PhotonFXRenderPass, Queue<IParticle>> particles = new LinkedHashMap<>();
+    protected final Map<PhotonFXRenderPass, Queue<IParticle>> particles = new IdentityHashMap<>();
     public final Queue<IParticle> waitToAdded = Queues.newArrayDeque();
     protected int particleBatchCount = 1;
     protected int particleBatchCursor = 0;
+    private final FloatArrayList birthFractionScratch = new FloatArrayList();
+    @Nullable
+    private Runnable onStopped;
+    private final List<Consumer<ParticleEmitter>> stopListeners = new CopyOnWriteArrayList<>();
 
     public ParticleEmitter() {
         this(new ParticleConfig());
@@ -393,8 +463,103 @@ public class ParticleEmitter extends Emitter {
         return new TileParticle(this, config);
     }
 
+    protected TileParticle createNewParticle(@Nullable EmitParams params) {
+        return new TileParticle(this, config, params);
+    }
+
+    @Override
+    public float simulationTimeScale() {
+        if (playbackState == PlaybackState.Paused) {
+            return 0f;
+        }
+        return timeScale() * Math.max(0f, runtime().simulationSpeed.get());
+    }
+
+    @Override
+    public int getStartDelay() {
+        if (runtime().getDelayMode() != ParticleConfig.DelayMode.Emitter) {
+            return 0;
+        }
+        return Math.max(0, Math.round(runtime().startDelay.get().get(0f, () -> 0f).floatValue()));
+    }
+
+    @Override
+    protected boolean isEmitting() {
+        if (!isActive()) {
+            return false;
+        }
+        if (playbackState == PlaybackState.Stopped) {
+            return getParticleAmount() != 0;
+        }
+        return !removed || getParticleAmount() != 0;
+    }
+
+    @Override
+    protected boolean isRetained() {
+        if (!isActive()) {
+            return false;
+        }
+        return !removed || getParticleAmount() != 0;
+    }
+
     /** Read-only identity fallbacks for world simulation space (never mutated by callers). */
     private static final Matrix4f IDENTITY = new Matrix4f();
+
+    /** Cached scaling-mode matrices for this emitter, keyed on the transform matrix instance + mode. */
+    private record ScalingFrame(Matrix4f source, ParticleConfig.ScalingMode mode,
+                                Matrix4f toWorld, Matrix4f toLocal, Vector3f scale) {
+    }
+
+    @Nullable
+    private volatile ScalingFrame cachedScalingFrame;
+
+    private static float safeReciprocal(float v) {
+        if (Math.abs(v) < 1e-6f || !Float.isFinite(v)) return 0f;
+        float r = 1f / v;
+        return Float.isFinite(r) ? r : 0f;
+    }
+
+    private ScalingFrame scalingFrame() {
+        var source = transform().localToWorldMatrix();
+        var mode = runtime().getScalingMode();
+        var cached = cachedScalingFrame;
+        if (cached != null && cached.source == source && cached.mode == mode) {
+            return cached;
+        }
+        ScalingFrame built;
+        if (mode == ParticleConfig.ScalingMode.Hierarchy) {
+            built = new ScalingFrame(source, mode, source, transform().worldToLocalMatrix(), transform().scale());
+        } else {
+            var pos = source.getTranslation(new Vector3f());
+            var rot = transform().rotation();
+            var scale = mode == ParticleConfig.ScalingMode.Local
+                    ? new Vector3f(transform().localScale())
+                    : new Vector3f(1f, 1f, 1f);
+            var toWorld = new Matrix4f().translationRotateScale(pos, rot, scale);
+            var toLocal = new Matrix4f()
+                    .scaling(safeReciprocal(scale.x), safeReciprocal(scale.y), safeReciprocal(scale.z))
+                    .rotate(new Quaternionf(rot).conjugate())
+                    .translate(-pos.x, -pos.y, -pos.z);
+            built = new ScalingFrame(source, mode, toWorld, toLocal, scale);
+        }
+        cachedScalingFrame = built;
+        return built;
+    }
+
+    /** Emitter-to-world matrix respecting {@link ParticleConfig.ScalingMode} (Hierarchy, Local, or Shape unit-scale). */
+    public Matrix4f getEffectiveEmitterToWorld() {
+        return scalingFrame().toWorld;
+    }
+
+    /** World-to-emitter matrix respecting {@link ParticleConfig.ScalingMode}. */
+    public Matrix4f getEffectiveEmitterWorldToLocal() {
+        return scalingFrame().toLocal;
+    }
+
+    /** Effective emitter scale applied to particle sizes under {@link ParticleConfig.ScalingMode}. */
+    public Vector3f getEffectiveEmitterScale() {
+        return new Vector3f(scalingFrame().scale);
+    }
 
     /**
      * Resolve the transform defining this emitter's simulation space, or null for world space (identity).
@@ -435,7 +600,8 @@ public class ParticleEmitter extends Emitter {
         if (config.getSimulationSpace() == ParticleConfig.Space.Local) {
             return null;
         }
-        var emitterToWorld = transform().localToWorldMatrix();
+        var frame = scalingFrame();
+        var emitterToWorld = frame.toWorld;
         var simToWorld = getSimToWorld();
         if (cachedSpawnFrame != null
                 && cachedFrameEmitterToWorld == emitterToWorld
@@ -444,25 +610,34 @@ public class ParticleEmitter extends Emitter {
         }
         cachedFrameEmitterToWorld = emitterToWorld;
         cachedFrameSimToWorld = simToWorld;
-        cachedSpawnFrame = new SpawnFrame(emitterToWorld, transform().worldToLocalMatrix(),
+        cachedSpawnFrame = new SpawnFrame(emitterToWorld, frame.toLocal,
                 getWorldToSim(), simToWorld);
         return cachedSpawnFrame;
     }
 
     @Override
     public Matrix4f getSimToWorld() {
+        if (config.getSimulationSpace() == ParticleConfig.Space.Local) {
+            return scalingFrame().toWorld;
+        }
         var simSpace = resolveSimSpaceTransform();
         return simSpace == null ? IDENTITY : simSpace.localToWorldMatrix();
     }
 
     @Override
     public Matrix4f getWorldToSim() {
+        if (config.getSimulationSpace() == ParticleConfig.Space.Local) {
+            return scalingFrame().toLocal;
+        }
         var simSpace = resolveSimSpaceTransform();
         return simSpace == null ? IDENTITY : simSpace.worldToLocalMatrix();
     }
 
     @Override
     public Vector3f getSimSpaceScale() {
+        if (config.getSimulationSpace() == ParticleConfig.Space.Local) {
+            return new Vector3f(scalingFrame().scale);
+        }
         var simSpace = resolveSimSpaceTransform();
         return simSpace == null ? new Vector3f(1) : simSpace.scale();
     }
@@ -473,13 +648,51 @@ public class ParticleEmitter extends Emitter {
         return simSpace == null ? new Quaternionf() : simSpace.rotation();
     }
 
+    /** Programmatically override the emitter velocity used when {@code emitterVelocityMode == Custom} (blocks/second). */
+    public void setCustomEmitterVelocity(Vector3f blocksPerSecond) {
+        runtime().customEmitterVelocity.set(new Vector3f(blocksPerSecond));
+    }
+
+    /** Programmatically override the emitter velocity used when {@code emitterVelocityMode == Custom} (blocks/second). */
+    public void setCustomEmitterVelocity(float vx, float vy, float vz) {
+        runtime().customEmitterVelocity.set(new Vector3f(vx, vy, vz));
+    }
+
     @Override
     protected void onTickBegin() {
         super.onTickBegin();
+        var velMode = runtime().getEmitterVelocityMode();
+        if (velMode == ParticleConfig.EmitterVelocityMode.Custom) {
+            var custom = runtime().customEmitterVelocity.get();
+            if (custom != null) {
+                velocity.set(custom).mul(0.05f);
+            } else {
+                velocity.zero();
+            }
+        } else if (velMode == ParticleConfig.EmitterVelocityMode.Entity) {
+            var executor = getEffectExecutor();
+            var owner = executor == null ? null : executor.owner();
+            if (owner != null) {
+                var dm = owner.getDeltaMovement();
+                float vx = (float) dm.x, vy = (float) dm.y, vz = (float) dm.z;
+                if (vx == 0f && vy == 0f && vz == 0f) {
+                    vx = (float) (owner.getX() - owner.xo);
+                    vy = (float) (owner.getY() - owner.yo);
+                    vz = (float) (owner.getZ() - owner.zo);
+                }
+                float ts = simulationTimeScale();
+                if (ts > 1e-6f) {
+                    velocity.set(vx / ts, vy / ts, vz / ts);
+                } else {
+                    velocity.zero();
+                }
+            }
+        }
         // Transform's lazy matrix caches are not synchronized; warm them on the game thread
         // before particles may update via parallelStream.
         transform().localToWorldMatrix();
         transform().worldToLocalMatrix();
+        scalingFrame();
         var simSpace = resolveSimSpaceTransform();
         if (simSpace != null) {
             simSpace.localToWorldMatrix();
@@ -493,6 +706,9 @@ public class ParticleEmitter extends Emitter {
         if (runtime().velocityOverLifetime.space.get() == ValueSpace.Custom) {
             CustomSpace.warm(config.velocityOverLifetime.customSpace, getScene());
         }
+        if (runtime().limitVelocity.getSpace() == ValueSpace.Custom) {
+            CustomSpace.warm(config.limitVelocity.customSpace, getScene());
+        }
         var araConfig = config.trails.araConfig;
         if (araConfig.physicsSetting.gravitySpace == ValueSpace.Custom) {
             CustomSpace.warm(araConfig.physicsSetting.gravityCustomSpace, getScene());
@@ -502,6 +718,8 @@ public class ParticleEmitter extends Emitter {
         }
         activeForceFields = gatherForceFields();
         collisionScene = buildCollisionScene();
+        activeTriggerColliders = gatherTriggerColliders();
+        runtime().noise.syncScrollOrigin();
         for (var queue : particles.values()) {
             for (var particle : queue) {
                 particle.syncOrigin();
@@ -584,6 +802,10 @@ public class ParticleEmitter extends Emitter {
     private CollisionWorld collisionWorld;
     private final CollisionScene.Stats collisionStats = new CollisionScene.Stats();
     private final List<CollisionListener> collisionListeners = new CopyOnWriteArrayList<>();
+    private final List<TriggersSetting.TriggerListener> triggerListeners = new CopyOnWriteArrayList<>();
+    private ColliderTarget[] activeTriggerColliders = CollisionScene.NO_COLLIDERS;
+    private long[] triggerMatchScratch = new long[8];
+    private int[] triggerIndexScratch = new int[8];
     private final ContactMemory reportedTargets = new ContactMemory();
     /** This tick's de-duplication verdicts, so every consumer of one event (sub-emitters, listeners) agrees. */
     private final Map<CollisionEvent, Boolean> dedupeVerdicts = new IdentityHashMap<>();
@@ -625,6 +847,294 @@ public class ParticleEmitter extends Emitter {
 
     public void removeCollisionListener(CollisionListener listener) {
         collisionListeners.remove(listener);
+    }
+
+    /** Registers a game-thread listener for standalone {@link TriggersSetting} module events. */
+    public void addTriggerListener(TriggersSetting.TriggerListener listener) {
+        triggerListeners.add(listener);
+    }
+
+    public void removeTriggerListener(TriggersSetting.TriggerListener listener) {
+        triggerListeners.remove(listener);
+    }
+
+    private ColliderTarget[] gatherTriggerColliders() {
+        var triggers = runtime().triggers;
+        if (!triggers.isEnable() || !triggers.hasActiveActions()) {
+            return CollisionScene.NO_COLLIDERS;
+        }
+        var scene = getScene();
+        if (scene == null) return CollisionScene.NO_COLLIDERS;
+        var refs = triggers.getColliders();
+        if (refs.isEmpty()) return CollisionScene.NO_COLLIDERS;
+        List<ColliderTarget> targets = null;
+        for (var ref : refs) {
+            var id = ref.getTransformId();
+            if (id == null) continue;
+            var obj = scene.getSceneObject(id);
+            if (!(obj instanceof ColliderObject collider) || !collider.isActive() || collider.isRemoved()) continue;
+            var target = collider.target();
+            if (target == null) continue;
+            if (targets == null) {
+                targets = new ArrayList<>(refs.size());
+                targets.add(target);
+            } else if (!containsColliderIndex(targets, target.index)) {
+                targets.add(target);
+            }
+        }
+        return targets == null ? CollisionScene.NO_COLLIDERS : targets.toArray(new ColliderTarget[0]);
+    }
+
+    private static boolean containsColliderIndex(List<ColliderTarget> targets, long index) {
+        for (var t : targets) {
+            if (t.index == index) return true;
+        }
+        return false;
+    }
+
+    private void evaluateTriggers() {
+        var triggers = runtime().triggers;
+        if (!triggers.isEnable() || !triggers.hasActiveActions()) {
+            return;
+        }
+        var primaryQueue = particles.get(config.particleRenderType);
+        if (primaryQueue == null || primaryQueue.isEmpty()) return;
+
+        var targets = activeTriggerColliders;
+        var exitAct = triggers.getExit();
+        var queryMode = triggers.getColliderQuery();
+        boolean hasListeners = !triggerListeners.isEmpty();
+
+        if (targets.length == 0) {
+            List<TileParticle> exitParticles = null;
+            List<List<ColliderObject>> exitCols = null;
+            for (var p : primaryQueue) {
+                if (!(p instanceof TileParticle tile) || !tile.isAlive() || tile.getDelay() > 0f) continue;
+                var currWorld = tile.getWorldPos(1f);
+                tile.setTriggerPrevWorld(currWorld.x, currWorld.y, currWorld.z);
+                if (tile.getModuleTriggerCount() == 0) continue;
+                tile.setModuleTriggers(triggerMatchScratch, 0);
+                if (exitAct == TriggersSetting.Action.Kill) {
+                    tile.setRemoved(true);
+                    if (runtime().subEmitters.isEnable()) {
+                        runtime().subEmitters.triggerEvent(tile, SubEmittersSetting.Event.Death);
+                    }
+                } else if (exitAct == TriggersSetting.Action.Callback && hasListeners) {
+                    if (exitParticles == null) {
+                        exitParticles = new ArrayList<>();
+                        exitCols = queryMode == TriggersSetting.ColliderQuery.Disabled ? List.of() : new ArrayList<>();
+                    }
+                    exitParticles.add(tile);
+                    if (queryMode != TriggersSetting.ColliderQuery.Disabled) {
+                        exitCols.add(List.of());
+                    }
+                }
+            }
+            if (hasListeners) {
+                dispatchTriggerEvent(TriggersSetting.EventType.Exit, exitParticles, exitCols);
+            }
+            return;
+        }
+
+        var insideAct = triggers.getInside();
+        var outsideAct = triggers.getOutside();
+        var enterAct = triggers.getEnter();
+        float radiusScale = triggers.getRadiusScale();
+
+        List<TileParticle> insideParticles = null, outsideParticles = null, enterParticles = null, exitParticles = null;
+        List<List<ColliderObject>> insideCols = null, outsideCols = null, enterCols = null, exitCols = null;
+
+        if (triggerMatchScratch.length < targets.length) {
+            triggerMatchScratch = new long[targets.length];
+            triggerIndexScratch = new int[targets.length];
+        }
+
+        for (var p : primaryQueue) {
+            if (!(p instanceof TileParticle tile) || !tile.isAlive() || tile.getDelay() > 0f) continue;
+
+            var currWorld = tile.getWorldPos(1f);
+            float fromX, fromY, fromZ;
+            if (tile.hasTriggerPrevWorld()) {
+                fromX = tile.getTriggerPrevWorldX();
+                fromY = tile.getTriggerPrevWorldY();
+                fromZ = tile.getTriggerPrevWorldZ();
+            } else {
+                fromX = currWorld.x;
+                fromY = currWorld.y;
+                fromZ = currWorld.z;
+            }
+            var size = tile.getRealSize(1f);
+            var scale = tile.getSpaceScale();
+            double particleRadius = Math.max(Math.abs(size.x * scale.x),
+                    Math.max(Math.abs(size.y * scale.y), Math.abs(size.z * scale.z))) * 0.5 * radiusScale;
+
+            int matchCount = 0;
+            for (int c = 0; c < targets.length; c++) {
+                var target = targets[c];
+                if (target.intersectsSweep(fromX, fromY, fromZ, currWorld.x, currWorld.y, currWorld.z, particleRadius)) {
+                    triggerMatchScratch[matchCount] = target.index;
+                    triggerIndexScratch[matchCount] = c;
+                    matchCount++;
+                }
+            }
+
+            boolean isInside = matchCount > 0;
+            boolean entered = false;
+            for (int m = 0; m < matchCount; m++) {
+                if (!tile.wasInsideModuleTrigger(triggerMatchScratch[m])) {
+                    entered = true;
+                    break;
+                }
+            }
+            boolean exited = false;
+            int prevCount = tile.getModuleTriggerCount();
+            for (int pr = 0; pr < prevCount; pr++) {
+                long prevId = tile.getModuleTrigger(pr);
+                boolean stillInside = false;
+                for (int m = 0; m < matchCount; m++) {
+                    if (triggerMatchScratch[m] == prevId) {
+                        stillInside = true;
+                        break;
+                    }
+                }
+                if (!stillInside) {
+                    exited = true;
+                    break;
+                }
+            }
+
+            boolean kill = (isInside && insideAct == TriggersSetting.Action.Kill)
+                    || (!isInside && outsideAct == TriggersSetting.Action.Kill)
+                    || (entered && enterAct == TriggersSetting.Action.Kill)
+                    || (exited && exitAct == TriggersSetting.Action.Kill);
+
+            if (hasListeners) {
+                if (isInside && insideAct == TriggersSetting.Action.Callback) {
+                    if (insideParticles == null) {
+                        insideParticles = new ArrayList<>();
+                        insideCols = queryMode == TriggersSetting.ColliderQuery.Disabled ? List.of() : new ArrayList<>();
+                    }
+                    insideParticles.add(tile);
+                    if (queryMode != TriggersSetting.ColliderQuery.Disabled) {
+                        insideCols.add(collectMatchedColliders(targets, triggerIndexScratch, matchCount, queryMode, null, false));
+                    }
+                }
+                if (!isInside && outsideAct == TriggersSetting.Action.Callback) {
+                    if (outsideParticles == null) {
+                        outsideParticles = new ArrayList<>();
+                        outsideCols = queryMode == TriggersSetting.ColliderQuery.Disabled ? List.of() : new ArrayList<>();
+                    }
+                    outsideParticles.add(tile);
+                    if (queryMode != TriggersSetting.ColliderQuery.Disabled) {
+                        outsideCols.add(List.of());
+                    }
+                }
+                if (entered && enterAct == TriggersSetting.Action.Callback) {
+                    if (enterParticles == null) {
+                        enterParticles = new ArrayList<>();
+                        enterCols = queryMode == TriggersSetting.ColliderQuery.Disabled ? List.of() : new ArrayList<>();
+                    }
+                    enterParticles.add(tile);
+                    if (queryMode != TriggersSetting.ColliderQuery.Disabled) {
+                        enterCols.add(collectMatchedColliders(targets, triggerIndexScratch, matchCount, queryMode, tile, true));
+                    }
+                }
+                if (exited && exitAct == TriggersSetting.Action.Callback) {
+                    if (exitParticles == null) {
+                        exitParticles = new ArrayList<>();
+                        exitCols = queryMode == TriggersSetting.ColliderQuery.Disabled ? List.of() : new ArrayList<>();
+                    }
+                    exitParticles.add(tile);
+                    if (queryMode != TriggersSetting.ColliderQuery.Disabled) {
+                        exitCols.add(collectExitedColliders(targets, tile, triggerMatchScratch, matchCount, queryMode));
+                    }
+                }
+            }
+
+            tile.setModuleTriggers(triggerMatchScratch, matchCount);
+            tile.setTriggerPrevWorld(currWorld.x, currWorld.y, currWorld.z);
+
+            if (kill) {
+                tile.setRemoved(true);
+                if (runtime().subEmitters.isEnable()) {
+                    runtime().subEmitters.triggerEvent(tile, SubEmittersSetting.Event.Death);
+                }
+            }
+        }
+
+        if (hasListeners) {
+            dispatchTriggerEvent(TriggersSetting.EventType.Enter, enterParticles, enterCols);
+            dispatchTriggerEvent(TriggersSetting.EventType.Inside, insideParticles, insideCols);
+            dispatchTriggerEvent(TriggersSetting.EventType.Outside, outsideParticles, outsideCols);
+            dispatchTriggerEvent(TriggersSetting.EventType.Exit, exitParticles, exitCols);
+        }
+    }
+
+    private static List<ColliderObject> collectMatchedColliders(ColliderTarget[] targets, int[] matchedIndices, int count,
+                                                                TriggersSetting.ColliderQuery mode,
+                                                                @Nullable TileParticle onlyNewlyEntered, boolean filterNew) {
+        List<ColliderObject> list = null;
+        for (int i = 0; i < count; i++) {
+            var target = targets[matchedIndices[i]];
+            if (filterNew && onlyNewlyEntered != null && onlyNewlyEntered.wasInsideModuleTrigger(target.index)) {
+                continue;
+            }
+            if (target.source instanceof ColliderObject col) {
+                if (mode == TriggersSetting.ColliderQuery.One) {
+                    return List.of(col);
+                }
+                if (list == null) list = new ArrayList<>();
+                list.add(col);
+            }
+        }
+        return list == null ? List.of() : list;
+    }
+
+    private static List<ColliderObject> collectExitedColliders(ColliderTarget[] targets, TileParticle tile,
+                                                               long[] currMatchedIds, int currCount,
+                                                               TriggersSetting.ColliderQuery mode) {
+        List<ColliderObject> list = null;
+        int prevCount = tile.getModuleTriggerCount();
+        for (int pr = 0; pr < prevCount; pr++) {
+            long prevId = tile.getModuleTrigger(pr);
+            boolean stillInside = false;
+            for (int m = 0; m < currCount; m++) {
+                if (currMatchedIds[m] == prevId) {
+                    stillInside = true;
+                    break;
+                }
+            }
+            if (stillInside) continue;
+            for (var target : targets) {
+                if (target.index == prevId && target.source instanceof ColliderObject col) {
+                    if (mode == TriggersSetting.ColliderQuery.One) {
+                        return List.of(col);
+                    }
+                    if (list == null) list = new ArrayList<>();
+                    list.add(col);
+                    break;
+                }
+            }
+        }
+        return list == null ? List.of() : list;
+    }
+
+    private void dispatchTriggerEvent(TriggersSetting.EventType type,
+                                      @Nullable List<TileParticle> eventParticles,
+                                      @Nullable List<List<ColliderObject>> eventColliders) {
+        if (eventParticles == null || eventParticles.isEmpty() || forceRemoved) return;
+        var event = new TriggersSetting.TriggerEvent(type, eventParticles, eventColliders == null ? List.of() : eventColliders);
+        for (var listener : triggerListeners) {
+            if (forceRemoved) return;
+            try {
+                listener.onTrigger(this, event);
+            } catch (RuntimeException e) {
+                if (!deferredFailed) {
+                    deferredFailed = true;
+                    Photon.LOGGER.error("A trigger listener of {} failed; later failures are not logged", getName(), e);
+                }
+            }
+        }
     }
 
     @Nullable
@@ -736,8 +1246,8 @@ public class ParticleEmitter extends Emitter {
         }
         simOrigin.set(origin);
         simOriginValid = true;
-        // motions are measured per game tick, and a tick's sub-steps simulate timeScale ticks
-        float timeScale = timeScale();
+        // motions are measured per game tick, and a tick's sub-steps simulate simulationTimeScale ticks
+        float timeScale = simulationTimeScale();
         targetMotionScale = timeScale > 1e-6f ? 1 / timeScale : 0;
         var collision = physics.collision;
         collisionWorld = CollisionWorld.of(level);
@@ -798,7 +1308,7 @@ public class ParticleEmitter extends Emitter {
         var origin = transform().position();
         double minX = origin.x - NEW_PARTICLE_REACH, minY = origin.y - NEW_PARTICLE_REACH, minZ = origin.z - NEW_PARTICLE_REACH;
         double maxX = origin.x + NEW_PARTICLE_REACH, maxY = origin.y + NEW_PARTICLE_REACH, maxZ = origin.z + NEW_PARTICLE_REACH;
-        float steps = Math.max(1, timeScale());
+        float steps = Math.max(1, simulationTimeScale());
         double reach = 1;
         for (var queue : particles.values()) {
             for (var particle : queue) {
@@ -867,84 +1377,509 @@ public class ParticleEmitter extends Emitter {
                                 lastCollisionStats[3], lastCollisionStats[4]))));
     }
 
+    private void ensurePlaybackInitialized() {
+        if (playbackInitialized) return;
+        playbackInitialized = true;
+        if (!config.isAutoRandomSeed()) {
+            random.setSeed(config.getRandomSeed());
+        }
+        if (runtime().playOnAwake.get()) {
+            playbackState = PlaybackState.Playing;
+            authoredEmissionActive = true;
+        } else {
+            playbackState = PlaybackState.Stopped;
+            authoredEmissionActive = false;
+        }
+    }
+
     @Override
     public void update(float dt) {
+        ensurePlaybackInitialized();
+        if (playbackState == PlaybackState.Paused) {
+            return;
+        }
+        if (playbackState == PlaybackState.Stopped) {
+            stepParticles(dt, false);
+            tickSubstepElapsed += dt;
+            checkStopAction();
+            return;
+        }
+
+        if (!emitterDelayInitialized) {
+            emitterDelayInitialized = true;
+            if (runtime().getDelayMode() == ParticleConfig.DelayMode.Emitter) {
+                emitterDelayRemaining = Math.max(0f, runtime().startDelay.get().get(getRandomSource(), 0f).floatValue());
+            } else {
+                emitterDelayRemaining = 0f;
+            }
+        }
+        if (emitterDelayRemaining > 0f) {
+            if (dt <= emitterDelayRemaining) {
+                emitterDelayRemaining -= dt;
+                stepParticles(dt, false);
+                tickSubstepElapsed += dt;
+                return;
+            }
+            float delaySlice = emitterDelayRemaining;
+            emitterDelayRemaining = 0f;
+            if (delaySlice > 1e-6f) {
+                stepParticles(delaySlice, false);
+                tickSubstepElapsed += delaySlice;
+            }
+            dt -= delaySlice;
+        }
+
         if (!hasFirstUpdate) {
             hasFirstUpdate = true;
-            int prewarm = runtime().prewarm.get();
-            if (!isLooping()) {
-                // prewarm >= duration would age a non-looping emitter to death before its first visible frame
-                prewarm = Math.clamp(getLifetime() - 1, 0, prewarm);
+            int prewarmTicks;
+            if (isLooping() && runtime().autoPrewarm.get()) {
+                prewarmTicks = computeAutoPrewarmTicks();
+            } else {
+                prewarmTicks = runtime().prewarm.get();
+                if (!isLooping()) {
+                    // prewarm >= duration would age a non-looping emitter to death before its first visible frame
+                    prewarmTicks = Math.clamp(getLifetime() - 1, 0, prewarmTicks);
+                }
             }
-            if (prewarm > 0) {
-                for (int i = 0; i < prewarm; i++) {
-                    emitParticle(1f); // prewarm always simulates whole ticks
-                    super.update(1f);
-                    if (removed) {
-                        return;
-                    }
+            if (prewarmTicks > 0) {
+                runPrewarm(prewarmTicks);
+                if (removed) {
+                    checkStopAction();
+                    return;
                 }
             }
         }
         emitParticle(dt);
         super.update(dt);
+        tickSubstepElapsed += dt;
+        checkStopAction();
+    }
+
+    private int computeAutoPrewarmTicks() {
+        int dur = Math.max(1, getLifetime());
+        var mode = config.getLifetimeMode();
+        if (mode != null && mode.cyclic()) {
+            return Math.min(dur, MAX_AUTO_PREWARM_TICKS);
+        }
+        float maxLife = estimateMaxNumberFunction(runtime().startLifetime.get());
+        if (maxLife <= 0f) {
+            return Math.min(dur, MAX_AUTO_PREWARM_TICKS);
+        }
+        int cycles = maxLife > dur ? (int) Math.ceil(maxLife / dur) : 1;
+        long total = (long) dur * cycles;
+        return (int) Math.min(total, MAX_AUTO_PREWARM_TICKS);
+    }
+
+    private static float estimateMaxNumberFunction(NumberFunction fn) {
+        if (fn instanceof Constant c) {
+            return Math.max(0f, c.getNumber().floatValue());
+        }
+        if (fn instanceof RandomConstant rc) {
+            return Math.max(0f, Math.max(rc.getA().floatValue(), rc.getB().floatValue()));
+        }
+        if (fn instanceof Curve curve) {
+            return Math.max(0f, Math.max(curve.getLower(), curve.getUpper()));
+        }
+        if (fn instanceof RandomCurve rc) {
+            return Math.max(0f, Math.max(rc.getLower(), rc.getUpper()));
+        }
+        return Math.max(0f, fn.get(0f, () -> 1f).floatValue());
+    }
+
+    private void runPrewarm(int ticks) {
+        for (int i = 0; i < ticks; i++) {
+            for (var queue : particles.values()) {
+                for (var particle : queue) {
+                    particle.syncOrigin();
+                }
+            }
+            emitParticle(1f); // prewarm always simulates whole ticks
+            super.update(1f);
+            if (removed) {
+                return;
+            }
+        }
+        for (var queue : particles.values()) {
+            for (var particle : queue) {
+                particle.syncOrigin();
+            }
+        }
+        runtime().noise.syncScrollOrigin();
     }
 
     public void emitParticle(float dt) {
-        updateLightRegistration();
-        // calculate distance (scaled by this step's dt)
-        accumulatedDistance += getVelocity().length() * dt;
-        // emit new particle (maxParticles may be timeline-overridden; authored value is the fallback)
-        var maxParticles = runtime().maxParticles.get();
-        var particleAmount = getParticleAmount(); // streams all queues — compute once per call
-        if (!removed && particleAmount < maxParticles) {
-            var emissionCount = runtime().emission.getEmissionCount(this, getRandomSource(), dt);
-            var available = Math.min(emissionCount, maxParticles - particleAmount);
-            particleBatchCount = Math.max(1, available);
-            particleBatchCursor = 0;
-            for (int i = 0; i < available; i++) {
-                emitParticle(createNewParticle());
-            }
-        }
+        stepParticles(dt, authoredEmissionActive && !removed);
+    }
 
-        // particles life cycle
-        if (!waitToAdded.isEmpty()) {
-            for (var p : waitToAdded) {
-                // modest initial capacity: maxParticles is timeline-drivable and may be huge
-                particles.computeIfAbsent(p.getRenderType(), type -> new ArrayDeque<>(Math.min(maxParticles, 256))).add(p);
-            }
-            waitToAdded.clear();
-        }
+    private void stepParticles(float dt, boolean allowAuthoredEmission) {
+        updateLightRegistration();
+        runtime().noise.advanceScroll(t, dt, () -> getMemRandom("noise-scroll"));
+        var maxParticles = runtime().maxParticles.get();
+
+        drainWaitToAdded(maxParticles);
 
         var parallelAllowed = useParallelUpdate();
         var trailScene = blockScene();
         var world = collisionScene != null ? collisionWorld : trailScene != null ? (CollisionWorld) trailScene.blocks : null;
         long updateStart = System.nanoTime();
-        // Update the emitter's own primary particle queue before secondary queues (such as trails)
-        // so trails always sample the owner particle's resolved position for this tick.
+
         var primaryQueue = particles.get(config.particleRenderType);
         if (primaryQueue != null) {
             updateParticleQueue(primaryQueue, dt, parallelAllowed, world);
         }
+
+        if (allowAuthoredEmission && runtime().emission.isEnable()) {
+            float stepDistance = tickTotalDt > 1e-6f
+                    ? tickStartPosition.distance(tickEndPosition) * (dt / tickTotalDt)
+                    : 0f;
+            accumulatedDistance += stepDistance;
+            birthFractionScratch.clear();
+            var ringMode = runtime().getRingBufferMode();
+            boolean ringEnabled = ringMode != ParticleConfig.RingBufferMode.Disabled;
+            int emissionCount = runtime().emission.collectBirthFractions(
+                    this, getRandomSource(), dt, stepDistance, birthFractionScratch);
+            int available;
+            if (maxParticles <= 0) {
+                available = 0;
+            } else if (ringEnabled) {
+                available = emissionCount;
+            } else {
+                available = Math.min(emissionCount, Math.max(0, maxParticles - getParticleAmount()));
+            }
+            if (available > 0) {
+                if (primaryQueue == null) {
+                    primaryQueue = particles.computeIfAbsent(config.particleRenderType,
+                            type -> new ArrayDeque<>(Math.min(maxParticles, 256)));
+                }
+                particleBatchCount = Math.max(1, available);
+                particleBatchCursor = 0;
+                boolean interpolatePath = config.getSimulationSpace() != ParticleConfig.Space.Local
+                        && tickStartPosition.distanceSquared(tickEndPosition) > 1e-10f;
+                Vector3f deltaWorld = interpolatePath ? new Vector3f() : null;
+                Vector3f deltaSim = interpolatePath ? new Vector3f() : null;
+                Matrix4f worldToSim = interpolatePath ? getWorldToSim() : null;
+
+                for (int i = 0; i < available; i++) {
+                    float birthFrac = i < birthFractionScratch.size() ? birthFractionScratch.getFloat(i) : 1f;
+                    var particle = createNewParticle();
+                    if (particle.isRemoved()) continue;
+                    if (interpolatePath) {
+                        float tickFrac = tickTotalDt > 1e-6f
+                                ? Math.clamp((tickSubstepElapsed + birthFrac * dt) / tickTotalDt, 0f, 1f)
+                                : 1f;
+                        // current emitter transform sits at tickEndPosition; shift back to lerp(start, end, tickFrac)
+                        float back = 1f - tickFrac;
+                        if (back > 1e-6f) {
+                            deltaWorld.set(
+                                    (tickStartPosition.x - tickEndPosition.x) * back,
+                                    (tickStartPosition.y - tickEndPosition.y) * back,
+                                    (tickStartPosition.z - tickEndPosition.z) * back);
+                            worldToSim.transformDirection(deltaWorld, deltaSim);
+                            particle.applySubTickSpawnOffset(deltaSim.x, deltaSim.y, deltaSim.z);
+                        }
+                    }
+                    admitPrimaryParticle(particle, maxParticles, primaryQueue);
+                    float remainingDt = (1f - birthFrac) * dt;
+                    if (remainingDt > 1e-6f) {
+                        particle.updateTick(remainingDt);
+                    } else {
+                        particle.triggerBirthIfReady();
+                    }
+                }
+                drainWaitToAdded(maxParticles);
+            }
+        } else {
+            drainWaitToAdded(maxParticles);
+        }
+
         for (var entry : particles.entrySet()) {
             if (entry.getKey() != config.particleRenderType) {
                 updateParticleQueue(entry.getValue(), dt, parallelAllowed, world);
             }
         }
         if (parallelAllowed) {
-            // refresh every light position requested this tick on the game thread
-            // (parallel reads only consult the cache; misses used the last value)
             rebuildLightCache();
         }
 
         if (collisionScene != null) collisionNanos += System.nanoTime() - updateStart;
 
-        // side effects of the (possibly parallel) particle updates, in particle order
+        evaluateTriggers();
+
         drainInOrder(pendingSubEmitterSpawns);
         drainCollisionReports();
         dedupeVerdicts.clear();
-        // a finished emitter must not keep the entities (and their level) of its last tick
-        if (collisionScene != null && particles.values().stream().allMatch(Collection::isEmpty)) collisionScene = null;
+        // a finished emitter must not keep the entities/colliders (and their level) of its last tick
+        if (particles.values().stream().allMatch(Collection::isEmpty)) {
+            collisionScene = null;
+            activeTriggerColliders = CollisionScene.NO_COLLIDERS;
+        }
+    }
+
+    private void drainWaitToAdded(int maxParticles) {
+        if (waitToAdded.isEmpty()) return;
+        int cap = Math.max(16, Math.min(maxParticles, 256));
+        for (var p : waitToAdded) {
+            var queue = particles.computeIfAbsent(p.getRenderType(), type -> new ArrayDeque<>(cap));
+            if (p instanceof TileParticle tile && p.getRenderType() == config.particleRenderType
+                    && runtime().getRingBufferMode() != ParticleConfig.RingBufferMode.Disabled) {
+                admitPrimaryParticle(tile, maxParticles, queue);
+            } else {
+                queue.add(p);
+            }
+        }
+        waitToAdded.clear();
+    }
+
+    private void admitPrimaryParticle(TileParticle particle, int maxParticles, Queue<IParticle> primaryQueue) {
+        var ringMode = runtime().getRingBufferMode();
+        if (ringMode == ParticleConfig.RingBufferMode.PauseUntilReplaced && maxParticles > 0) {
+            int alive = 0;
+            for (var p : primaryQueue) {
+                if (p.isAlive()) alive++;
+            }
+            if (alive >= maxParticles) {
+                var iter = primaryQueue.iterator();
+                while (iter.hasNext() && alive >= maxParticles) {
+                    var existing = iter.next();
+                    if (!existing.isAlive()) {
+                        iter.remove();
+                        continue;
+                    }
+                    if (existing instanceof TileParticle tile) {
+                        tile.markRingDisplaced(true);
+                        iter.remove();
+                        alive--;
+                    }
+                }
+            }
+        } else if (ringMode == ParticleConfig.RingBufferMode.LoopUntilReplaced && maxParticles > 0) {
+            int activeRing = 0;
+            int totalAlive = 0;
+            for (var p : primaryQueue) {
+                if (!p.isAlive()) continue;
+                totalAlive++;
+                if (p instanceof TileParticle tile && !tile.isRingDisplaced()) {
+                    activeRing++;
+                }
+            }
+            if (activeRing >= maxParticles) {
+                for (var p : primaryQueue) {
+                    if (activeRing < maxParticles) break;
+                    if (p instanceof TileParticle tile && tile.isAlive() && !tile.isRingDisplaced()) {
+                        tile.markRingDisplaced(false);
+                        activeRing--;
+                    }
+                }
+            }
+            int hardCap = maxParticles > Integer.MAX_VALUE / 2 ? Integer.MAX_VALUE : maxParticles * 2;
+            if (totalAlive >= hardCap) {
+                var iter = primaryQueue.iterator();
+                while (iter.hasNext() && totalAlive >= hardCap) {
+                    var existing = iter.next();
+                    if (!existing.isAlive()) {
+                        iter.remove();
+                        continue;
+                    }
+                    if (existing instanceof TileParticle tile && tile.isRingDisplaced()) {
+                        tile.markRingDisplaced(true);
+                        iter.remove();
+                        totalAlive--;
+                    }
+                }
+            }
+        }
+        primaryQueue.add(particle);
+    }
+
+    public void play() {
+        playbackInitialized = true;
+        if (playbackState == PlaybackState.Paused) {
+            playbackState = PlaybackState.Playing;
+            return;
+        }
+        if (playbackState == PlaybackState.Playing && !removed && authoredEmissionActive) {
+            return;
+        }
+        this.removed = false;
+        this.windingDown = false;
+        this.ageF = 0f;
+        this.age = 0;
+        this.t = 0f;
+        this.hasFirstUpdate = false;
+        this.emitterDelayInitialized = false;
+        this.emitterDelayRemaining = 0f;
+        this.accumulatedDistance = 0f;
+        this.distanceEmissionRemainder = 0f;
+        this.emissionRateAccum = 0f;
+        this.stopPending = false;
+        this.stopActionFired = false;
+        this.authoredEmissionActive = true;
+        this.playbackState = PlaybackState.Playing;
+        if (!config.isAutoRandomSeed()) {
+            random.setSeed(config.getRandomSeed());
+        } else if (effectExecutor != null) {
+            random.setSeed(effectExecutor.getRandomSource().nextLong());
+        }
+    }
+
+    public void pause() {
+        ensurePlaybackInitialized();
+        if (playbackState == PlaybackState.Playing) {
+            playbackState = PlaybackState.Paused;
+        }
+    }
+
+    public void stop() {
+        stop(false);
+    }
+
+    public void stop(boolean clear) {
+        playbackInitialized = true;
+        playbackState = PlaybackState.Stopped;
+        authoredEmissionActive = false;
+        stopPending = true;
+        if (clear) {
+            particles.clear();
+            waitToAdded.clear();
+            pendingSubEmitterSpawns.clear();
+            pendingCollisionReports.clear();
+            activeTriggerColliders = CollisionScene.NO_COLLIDERS;
+        } else {
+            // Let ring-buffered, cyclic, and infinite particles finish and drain naturally.
+            this.windingDown = true;
+        }
+        checkStopAction();
+    }
+
+    public boolean isPlaybackPlaying() {
+        ensurePlaybackInitialized();
+        return playbackState == PlaybackState.Playing && !removed;
+    }
+
+    public boolean isPlaybackPaused() {
+        ensurePlaybackInitialized();
+        return playbackState == PlaybackState.Paused;
+    }
+
+    public boolean isPlaybackStopped() {
+        ensurePlaybackInitialized();
+        return playbackState == PlaybackState.Stopped || removed;
+    }
+
+    public void simulate(float ticks) {
+        simulate(ticks, false);
+    }
+
+    public void simulate(float ticks, boolean restart) {
+        if (!Float.isFinite(ticks) || ticks < 0f) {
+            throw new IllegalArgumentException("simulate ticks must be finite and >= 0: " + ticks);
+        }
+        if (restart) {
+            reset();
+            playbackState = PlaybackState.Playing;
+            authoredEmissionActive = true;
+        } else {
+            ensurePlaybackInitialized();
+            if (playbackState == PlaybackState.Paused) {
+                playbackState = PlaybackState.Playing;
+            }
+        }
+        if (ticks == 0f) {
+            playbackState = PlaybackState.Paused;
+            return;
+        }
+        float remaining = ticks;
+        while (remaining > 1e-6f) {
+            onTickBegin();
+            float step = Math.min(remaining, 1f);
+            updateTick(step);
+            remaining -= step;
+        }
+        if (playbackState == PlaybackState.Playing) {
+            playbackState = PlaybackState.Paused;
+        }
+    }
+
+    public void emit(int count) {
+        emit(null, count);
+    }
+
+    public void emit(@Nullable EmitParams params) {
+        emit(params, 1);
+    }
+
+    public void emit(@Nullable EmitParams params, int count) {
+        if (count <= 0) return;
+        ensurePlaybackInitialized();
+        int maxParticles = runtime().maxParticles.get();
+        if (maxParticles <= 0) return;
+        var ringMode = runtime().getRingBufferMode();
+        boolean ringEnabled = ringMode != ParticleConfig.RingBufferMode.Disabled;
+        int toEmit = ringEnabled ? count : Math.min(count, Math.max(0, maxParticles - getParticleAmount()));
+        if (toEmit <= 0) return;
+        particleBatchCount = Math.max(1, toEmit);
+        particleBatchCursor = 0;
+        for (int i = 0; i < toEmit; i++) {
+            var particle = createNewParticle(params);
+            if (!particle.isRemoved()) {
+                particle.triggerBirthIfReady();
+                waitToAdded.add(particle);
+            }
+        }
+    }
+
+    public void setOnStopped(@Nullable Runnable onStopped) {
+        this.onStopped = onStopped;
+    }
+
+    public void addStopListener(Consumer<ParticleEmitter> listener) {
+        stopListeners.add(listener);
+    }
+
+    public void removeStopListener(Consumer<ParticleEmitter> listener) {
+        stopListeners.remove(listener);
+    }
+
+    private void checkStopAction() {
+        if (stopActionFired) return;
+        boolean finishedNaturally = removed && getParticleAmount() == 0;
+        boolean finishedStopped = stopPending && getParticleAmount() == 0;
+        if (!finishedNaturally && !finishedStopped) {
+            return;
+        }
+        stopActionFired = true;
+        stopPending = false;
+        switch (runtime().getStopAction()) {
+            case None -> {}
+            case Disable -> setSelfActive(false);
+            case Destroy -> destroySubtree(transform);
+            case Callback -> {
+                try {
+                    if (onStopped != null) {
+                        onStopped.run();
+                    }
+                    for (var listener : stopListeners) {
+                        listener.accept(this);
+                    }
+                } catch (RuntimeException e) {
+                    if (!deferredFailed) {
+                        deferredFailed = true;
+                        Photon.LOGGER.error("A stop listener of {} failed; later failures are not logged", getName(), e);
+                    }
+                }
+            }
+        }
+    }
+
+    private void destroySubtree(Transform root) {
+        for (var child : root.children()) {
+            destroySubtree(child);
+        }
+        if (root == this.transform) {
+            remove(true);
+        } else if (root.sceneObject() instanceof FXObject fxChild) {
+            fxChild.remove(true);
+        }
     }
 
     private void updateParticleQueue(Queue<IParticle> queue, float dt, boolean parallelAllowed, @Nullable CollisionWorld world) {
@@ -1029,9 +1964,15 @@ public class ParticleEmitter extends Emitter {
             runtime.clear(); // drop timeline overrides; fall back to authored config
         }
         this.particles.clear();
+        this.waitToAdded.clear();
         this.pendingSubEmitterSpawns.clear();
         this.pendingCollisionReports.clear();
         this.collisionScene = null;
+        this.activeTriggerColliders = CollisionScene.NO_COLLIDERS;
+        this.cachedScalingFrame = null;
+        this.cachedSpawnFrame = null;
+        this.cachedFrameEmitterToWorld = null;
+        this.cachedFrameSimToWorld = null;
         this.simOriginValid = false;
         this.reportedTargets.clear();
         this.dedupeVerdicts.clear();
@@ -1044,10 +1985,28 @@ public class ParticleEmitter extends Emitter {
         this.forceRemoved = false;
         this.particleSerial = 0;
         this.hasFirstUpdate = false;
+        this.playbackInitialized = true;
+        this.emitterDelayInitialized = false;
+        this.emitterDelayRemaining = 0f;
+        this.stopPending = false;
+        this.stopActionFired = false;
         this.particleBatchCount = 1;
         this.particleBatchCursor = 0;
         this.accumulatedDistance = 0;
+        this.distanceEmissionRemainder = 0;
         this.emissionRateAccum = 0;
+        if (!config.isAutoRandomSeed()) {
+            random.setSeed(config.getRandomSeed());
+        } else if (effectExecutor != null) {
+            random.setSeed(effectExecutor.getRandomSource().nextLong());
+        }
+        if (runtime().playOnAwake.get()) {
+            this.playbackState = PlaybackState.Playing;
+            this.authoredEmissionActive = true;
+        } else {
+            this.playbackState = PlaybackState.Stopped;
+            this.authoredEmissionActive = false;
+        }
     }
 
     @Override
@@ -1123,6 +2082,14 @@ public class ParticleEmitter extends Emitter {
         registerLights(null);
         collisionScene = null;
         collisionWorld = null;
+        activeTriggerColliders = CollisionScene.NO_COLLIDERS;
+        cachedScalingFrame = null;
+        cachedSpawnFrame = null;
+        cachedFrameEmitterToWorld = null;
+        cachedFrameSimToWorld = null;
+        if (runtime != null) {
+            runtime.clearRenderOverride();
+        }
     }
 
     @Override
@@ -1132,10 +2099,16 @@ public class ParticleEmitter extends Emitter {
             forceRemoved = true;
             registerLights(null);
             particles.clear();
+            waitToAdded.clear();
             pendingSubEmitterSpawns.clear();
             pendingCollisionReports.clear();
             collisionScene = null;
             collisionWorld = null;
+            activeTriggerColliders = CollisionScene.NO_COLLIDERS;
+            cachedScalingFrame = null;
+            cachedSpawnFrame = null;
+            cachedFrameEmitterToWorld = null;
+            cachedFrameSimToWorld = null;
             if (runtime != null) {
                 runtime.clearRenderOverride(); // free the per-instance override pass's GL on force removal
             }

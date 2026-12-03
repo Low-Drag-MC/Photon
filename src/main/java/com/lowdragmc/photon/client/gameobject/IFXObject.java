@@ -162,6 +162,15 @@ public interface IFXObject extends ISceneObject, IPersistedSerializable, IConfig
         return self;
     }
 
+    /**
+     * Effective per-tick simulation speed for THIS object alone (defaults to {@link #timeScale()}).
+     * Non-hierarchical per-emitter modifiers (such as {@code ParticleConfig.simulationSpeed} and
+     * imperative pause) override this so child FX objects do not inherit them twice.
+     */
+    default float simulationTimeScale() {
+        return timeScale();
+    }
+
     /** set/get this node's own timeline-visibility flag (timeline-driven, not persisted). */
     void setSelfTimelineVisible(boolean visible);
 

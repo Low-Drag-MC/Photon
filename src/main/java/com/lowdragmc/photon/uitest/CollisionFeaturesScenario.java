@@ -686,7 +686,7 @@ public class CollisionFeaturesScenario implements UIScenario {
         var config = emitter.config;
         config.setSimulationSpace(ParticleConfig.Space.Local);
         config.setStartSpeed(NumberFunction.constant(0));
-        config.physics.setGravity(NumberFunction.constant(0));
+        config.setGravityModifier(NumberFunction.constant(0));
         var rig = new Rig(level, at(14, 3, 6), emitter);
         // the emitter sinks a tenth of a block a tick, to well below the ground's top
         for (int i = 0; i <= 30; i++) {
@@ -1390,7 +1390,7 @@ public class CollisionFeaturesScenario implements UIScenario {
         config.shape.setScale(new NumberFunction3(width, 0, width));
         var physics = config.physics;
         physics.setEnable(true);
-        physics.setGravity(NumberFunction.constant(1));
+        config.setGravityModifier(NumberFunction.constant(ParticleConfig.LEGACY_GRAVITY_TO_UNITY));
         physics.setBounceChance(NumberFunction.constant(0));
         return emitter;
     }
@@ -1400,6 +1400,7 @@ public class CollisionFeaturesScenario implements UIScenario {
         var emitter = column(count, 1);
         emitter.config.shape.setScale(new NumberFunction3(x, 0, z));
         emitter.config.setStartSpeed(NumberFunction.constant(0));
+        emitter.config.setGravityModifier(NumberFunction.constant(0));
         emitter.config.physics.setEnable(false);
         return emitter;
     }

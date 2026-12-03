@@ -11,6 +11,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
+import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
 import org.joml.Vector3f;
 import lombok.Getter;
 import lombok.Setter;
@@ -28,15 +29,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 @Getter
 public class ForceOverLifetimeSetting extends ToggleGroup {
 
-    /**
-     * How {@link #force} affects particles:
-     * <ul>
-     *   <li>{@link #Acceleration}: physics/Unity semantics — integrates into particle velocity per step
-     *       ({@code dv = force * dt_sec}, i.e., units/s²).</li>
-     *   <li>{@link #Velocity}: legacy Photon V1–V5 semantics — adds directly to world velocity each tick
-     *       without accumulating.</li>
-     * </ul>
-     */
+    /** Acceleration integrates into velocity per step (units/s²); Velocity adds directly per tick (legacy V1–V5). */
     public enum Mode {
         Acceleration,
         Velocity
@@ -58,6 +51,9 @@ public class ForceOverLifetimeSetting extends ToggleGroup {
     @Persisted
     public final TransformRef customSpace = new TransformRef();
 
+    @Configurable(name = "ForceOverLifetimeSetting.randomized", tips = "photon.emitter.config.forceOverLifetime.randomized")
+    protected boolean randomized = false;
+
     public Runtime createRuntime() {
         return new Runtime(this);
     }
@@ -70,16 +66,22 @@ public class ForceOverLifetimeSetting extends ToggleGroup {
     }
 
     public static class Runtime {
+        private static final long X_SALT = 0x243f6a8885a308d3L;
+        private static final long Y_SALT = 0x13198a2e03707344L;
+        private static final long Z_SALT = 0xa4093822299f31d0L;
+
         private final ForceOverLifetimeSetting config;
         public final RuntimeValue<Boolean> enable;
         public final RuntimeValue<Mode> mode;
         public final RuntimeValue<NumberFunction3> force;
+        public final RuntimeValue<Boolean> randomized;
 
         public Runtime(ForceOverLifetimeSetting config) {
             this.config = config;
             this.enable = new RuntimeValue<>(config::isEnable);
             this.mode = new RuntimeValue<>(config::getMode);
             this.force = new RuntimeValue<>(() -> config.force);
+            this.randomized = new RuntimeValue<>(config::isRandomized);
         }
 
         public boolean isEnable() {
@@ -91,6 +93,10 @@ public class ForceOverLifetimeSetting extends ToggleGroup {
             return m == null ? Mode.Acceleration : m;
         }
 
+        public boolean isRandomized() {
+            return randomized.get();
+        }
+
         public ValueSpace getSimulationSpace() {
             return config.simulationSpace;
         }
@@ -100,13 +106,35 @@ public class ForceOverLifetimeSetting extends ToggleGroup {
         }
 
         public Vector3f getForce(IParticle particle) {
-            return force.get().get(particle.getT(), () -> particle.getMemRandom(this)).mul(0.05f);
+            var fn = force.get();
+            var t = particle.getT();
+            if (!isRandomized()) {
+                return fn.get(t, () -> particle.getMemRandom(this)).mul(0.05f);
+            }
+            long seed = Integer.toUnsignedLong(Float.floatToRawIntBits(particle.getMemRandom(this)));
+            long step = particle instanceof TileParticle tile
+                    ? tile.getSimStepCount()
+                    : Integer.toUnsignedLong(Float.floatToRawIntBits(t));
+            long epoch = seed ^ (step * 0x9e3779b97f4a7c15L);
+            return new Vector3f(
+                    fn.x.get(t, () -> hashUnit(epoch, X_SALT)).floatValue(),
+                    fn.y.get(t, () -> hashUnit(epoch, Y_SALT)).floatValue(),
+                    fn.z.get(t, () -> hashUnit(epoch, Z_SALT)).floatValue()
+            ).mul(0.05f);
+        }
+
+        private static float hashUnit(long epoch, long salt) {
+            long z = epoch ^ salt;
+            z = (z ^ (z >>> 30)) * 0xbf58476d1ce4e5b9L;
+            z = (z ^ (z >>> 27)) * 0x94d049bb133111ebL;
+            return ((z ^ (z >>> 31)) >>> 40) * 0x1.0p-24f;
         }
 
         public void clear() {
             enable.clear();
             mode.clear();
             force.clear();
+            randomized.clear();
         }
     }
 }
