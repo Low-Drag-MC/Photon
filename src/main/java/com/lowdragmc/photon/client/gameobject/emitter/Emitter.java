@@ -63,9 +63,14 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
             return;
         }
         if (previousPosition != null) {
-            velocity = transform.position().sub(previousPosition, new Vector3f());
+            float ts = timeScale();
+            if (ts > 1e-6f) {
+                velocity = transform.position().sub(previousPosition, new Vector3f()).div(ts);
+            } else {
+                velocity = new Vector3f();
+            }
         }
-        previousPosition = transform.position();
+        previousPosition = new Vector3f(transform.position());
 
         if (clearsLightCacheOnTickBegin()) {
             lightCache.clear();

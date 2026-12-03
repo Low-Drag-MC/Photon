@@ -7,6 +7,7 @@ import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.emitter.data.CustomSpace;
+import com.lowdragmc.photon.client.gameobject.emitter.data.ForceOverLifetimeSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.ValueSpace;
 import com.lowdragmc.photon.client.gameobject.emitter.data.InheritVelocitySetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmittersSetting;
@@ -139,11 +140,11 @@ public class TileParticle implements IParticle {
         var emitterT = emitter.getT();
         // start values come from the runtime layer (timeline override if set, else authored config)
         setDelay(runtime.startDelay.get().get(randomSource, emitterT).intValue());
+        var baseLifetime = runtime.startLifetime.get().get(randomSource, emitterT).floatValue();
         if (runtime.lifetimeByEmitterSpeed.isEnable()) {
-            setLifetime(runtime.lifetimeByEmitterSpeed.getLifetime(this, emitter,
-                    runtime.startLifetime.get().get(randomSource, emitterT).intValue()));
+            setLifetime(runtime.lifetimeByEmitterSpeed.getLifetime(this, emitter, baseLifetime));
         } else {
-            setLifetime(runtime.startLifetime.get().get(randomSource, emitterT).intValue());
+            setLifetime(Math.round(baseLifetime));
         }
 
         runtime.shape.setupParticle(this, emitter);
@@ -165,10 +166,12 @@ public class TileParticle implements IParticle {
         runtime.shape.snapToGround(this, emitter);
         // no ground to stand on, and it should not live without: the emitter drops it
         if (isRemoved) return;
-        if (runtime.inheritVelocity.isEnable() && runtime.inheritVelocity.getMode() == InheritVelocitySetting.Mode.INITIAL) {
-            addInternalVelocity(getSpaceTransformInverse().transformDirection(runtime.inheritVelocity.getVelocity(emitter)));
-        }
         mulInternalVelocity(runtime.startSpeed.get().get(randomSource, emitterT).floatValue());
+        if (config.getSimulationSpace() != ParticleConfig.Space.Local
+                && runtime.inheritVelocity.isEnable()
+                && runtime.inheritVelocity.getMode() == InheritVelocitySetting.Mode.INITIAL) {
+            addInternalVelocity(worldDirToSim(runtime.inheritVelocity.getVelocity(this, emitter)));
+        }
         this.initialSize = runtime.startSize.get().get(randomSource, emitterT);
         // non-Local particles are not rendered through the emitter matrix, so bake the emitter's
         // spawn-time scale (relative to the simulation space) into the size instead
@@ -181,18 +184,15 @@ public class TileParticle implements IParticle {
         setSize(initialSize);
         setRotation(initialRotation);
         setColor(initialColor);
-        update(1f);
-        // update() skips the pure visual recomputes during a timeline seek, on the promise that the
-        // seek's last two full ticks redo them. A particle with a START DELAY never reaches them:
-        // updateTick returns early for the whole delay, so the frame it first becomes visible on --
-        // the one right after the delay hits 0 -- still carries the raw birth values, with every
-        // over-lifetime curve unapplied. Redo them here, where it is correct for every path.
-        if (PhotonParticleManager.isFastSimulation()) {
-            updateColor();
-            updateSize();
-            updateRotation();
-            updateLight();
-        }
+        // Sync spawn position origin before evaluating birth visuals/light, without advancing
+        // position, velocity, forces, or collision by a phantom tick before the first real updateTick.
+        this.localXo = this.localX;
+        this.localYo = this.localY;
+        this.localZo = this.localZ;
+        updateColor();
+        updateSize();
+        updateRotation();
+        updateLight();
         updateOrigin();
 
         if (runtime.trails.isEnable() && emitter instanceof ParticleEmitter particleEmitter) {
@@ -335,6 +335,18 @@ public class TileParticle implements IParticle {
         var pos = getSimPos(partialTicks);
         return spawnFrame == null ? pos
                 : pos.sub(spawnFrame.originX(), spawnFrame.originY(), spawnFrame.originZ());
+    }
+
+    /** Current simulation-space position (without visual noise) relative to the emitter's spawn origin. */
+    public Vector3f getCurrentEmitterRelativePosWithoutNoise() {
+        var pos = getSimPosWithoutNoise(1);
+        return spawnFrame == null ? pos
+                : pos.sub(spawnFrame.originX(), spawnFrame.originY(), spawnFrame.originZ());
+    }
+
+    /** Current world-space position (without visual noise). */
+    public Vector3f getCurrentWorldPosWithoutNoise() {
+        return getSimPosWithoutNoise(1).mulPosition(getSpaceTransform());
     }
 
     /** Rotate a direction from the spawn frame's axes into simulation space (in place). */
@@ -570,7 +582,7 @@ public class TileParticle implements IParticle {
                 return;
             }
         }
-        var velocity = getRealVelocity();           // per-tick velocity (rate)
+        var velocity = getRealVelocity(dt);         // per-tick velocity (rate)
         var moveX = velocity.x * dt;                // displacement this step
         var moveY = velocity.y * dt;
         var moveZ = velocity.z * dt;
@@ -603,6 +615,22 @@ public class TileParticle implements IParticle {
                     setInternalVelocity(getSpaceTransformInverse().transformDirection(worldVelocity));
                 }
             }
+        }
+
+        if (runtime.forceOverLifetime.isEnable()
+                && runtime.forceOverLifetime.getMode() == ForceOverLifetimeSetting.Mode.Acceleration) {
+            var force = runtime.forceOverLifetime.getForce(this);
+            var forceSpace = runtime.forceOverLifetime.getSimulationSpace();
+            if (forceSpace == null || forceSpace == ValueSpace.Local) {
+                emitterDirToSim(force);
+            } else if (forceSpace == ValueSpace.World) {
+                worldDirToSim(force);
+            } else if (forceSpace == ValueSpace.Custom) {
+                worldDirToSim(CustomSpace.dirToWorld(runtime.forceOverLifetime.getCustomSpace(), emitter.getScene(), force));
+            }
+            // getForce() returns authored units/s^2 scaled by 0.05 (1/20); multiplying by 0.05 * dt
+            // integrates dv = a * dt_sec into simulation-space blocks/tick.
+            this.addInternalVelocity(force.mul(0.05f * dt));
         }
 
         if (!runtime.physics.isEnable()) return;
@@ -661,9 +689,13 @@ public class TileParticle implements IParticle {
      * per call) velocity-over-lifetime addition.
      */
     public Vector3f getInternalVelocity() {
+        return getInternalVelocity(1f);
+    }
+
+    public Vector3f getInternalVelocity(float dt) {
         var velocity = new Vector3f(velocityX, velocityY, velocityZ);
         if (runtime.velocityOverLifetime.isEnable()) {
-            var velocityAddition = runtime.velocityOverLifetime.getVelocityAddition(this);
+            var velocityAddition = runtime.velocityOverLifetime.getVelocityAddition(this, dt);
             velocity.add(velocityAddition);
         }
         return velocity;
@@ -673,18 +705,24 @@ public class TileParticle implements IParticle {
      * The total world-space velocity. Composition order:
      * <ol>
      *     <li>{@code simToWorld * (stored velocity + velocityOverLifetime addition)}</li>
-     *     <li>{@code + forceOverLifetime} (Local: the spawn frame's axes, World: as-is, Custom: the picked transform's axes)</li>
-     *     <li>{@code + inheritVelocity} (CURRENT mode)</li>
+     *     <li>{@code + forceOverLifetime} when in legacy {@link ForceOverLifetimeSetting.Mode#Velocity} mode
+     *         (Acceleration mode integrates in {@link #applyForces} instead)</li>
+     *     <li>{@code + inheritVelocity} (CURRENT mode, non-Local simulation spaces)</li>
      *     <li>{@code * velocityOverLifetime speed modifier}</li>
      * </ol>
      * Must stay side-effect-free and cheap; it is called several times per tick/frame.
      */
     public Vector3f getRealVelocity() {
-        var velocity = getSpaceTransform().transformDirection(getInternalVelocity());
-        if (runtime.forceOverLifetime.isEnable()) {
+        return getRealVelocity(1f);
+    }
+
+    public Vector3f getRealVelocity(float dt) {
+        var velocity = getSpaceTransform().transformDirection(getInternalVelocity(dt));
+        if (runtime.forceOverLifetime.isEnable()
+                && runtime.forceOverLifetime.getMode() == ForceOverLifetimeSetting.Mode.Velocity) {
             var force = runtime.forceOverLifetime.getForce(this);
             var forceSpace = runtime.forceOverLifetime.getSimulationSpace();
-            if (forceSpace == ValueSpace.Local) {
+            if (forceSpace == null || forceSpace == ValueSpace.Local) {
                 // the SPAWN frame's axes, not the emitter's live matrix — same rule as
                 // velocityOverLifetime, so the two "Local" dropdowns cannot mean different things.
                 // Reading it live would swing the force on particles the emitter already left behind.
@@ -694,8 +732,10 @@ public class TileParticle implements IParticle {
             }
             velocity.add(force);
         }
-        if (runtime.inheritVelocity.isEnable() && runtime.inheritVelocity.getMode() == InheritVelocitySetting.Mode.CURRENT) {
-            velocity.add(runtime.inheritVelocity.getVelocity(emitter));
+        if (config.getSimulationSpace() != ParticleConfig.Space.Local
+                && runtime.inheritVelocity.isEnable()
+                && runtime.inheritVelocity.getMode() == InheritVelocitySetting.Mode.CURRENT) {
+            velocity.add(runtime.inheritVelocity.getVelocity(this, emitter));
         }
         if (runtime.velocityOverLifetime.isEnable()) {
             var velocityMultiplier = runtime.velocityOverLifetime.getVelocityMultiplier(this);
@@ -710,7 +750,8 @@ public class TileParticle implements IParticle {
             var mul = new Vector3f(1, 1, 1);
 
             if (runtime.noise.isEnable()) {
-                size.add(runtime.noise.getSize(this, 0));
+                var noiseSize = runtime.noise.getSize(this, 0);
+                mul.mul(Math.max(0f, 1f + noiseSize.x), Math.max(0f, 1f + noiseSize.y), Math.max(0f, 1f + noiseSize.z));
             }
 
             if (runtime.sizeBySpeed.isEnable()) {

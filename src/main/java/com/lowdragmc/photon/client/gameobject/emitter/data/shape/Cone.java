@@ -49,7 +49,7 @@ public class Cone implements IShape {
         var bound = outer * outer;
         var r = outer == inner ? outer : Math.sqrt(origin + random.nextDouble() * (bound - origin));
 
-        var theta = arc * Mth.TWO_PI * shapeArc.sampleArcFraction(particle, emitter, random) / 360;
+        var theta = arc * Mth.TWO_PI * shapeArc.sampleArcFraction(particle, emitter, random, arc) / 360;
 
         var pos = new Vector3f((float) (r * Math.cos(theta)),
                 0f,

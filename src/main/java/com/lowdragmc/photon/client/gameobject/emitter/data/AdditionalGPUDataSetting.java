@@ -243,6 +243,15 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
         }
     }
 
+    /**
+     * The setting owning {@code particle}'s custom-data streams. When emitters with different
+     * custom-data configs merge into one render pass, each particle still samples its own streams
+     * rather than the batch owner's.
+     */
+    protected AdditionalGPUDataSetting customDataOwner(IParticle particle) {
+        return this;
+    }
+
     /** Appends one instance's attribute tail (enabled channels in registry order, then custom vec4s). */
     public void uploadAttribs(IParticle particle, FloatBuffer buffer, float partialTicks) {
         for (var channel : attribPlan) {
@@ -250,12 +259,18 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
         }
         int count = lastCustomDataCount;
         if (count > 0) {
-            var list = customDataList();
-            for (int i = 0; i < count && i < list.size(); i++) {
-                var stream = list.get(i);
-                float t = customSampleT(particle, stream.getTSource(), partialTicks);
-                stream.sampleInto(customScratch, t, randomFor(particle, i), customResolver(particle, i));
-                buffer.put(customScratch[0]).put(customScratch[1]).put(customScratch[2]).put(customScratch[3]);
+            var owner = customDataOwner(particle);
+            var list = owner.customDataList();
+            int ownerCount = owner.customDataCount();
+            for (int i = 0; i < count; i++) {
+                if (i < ownerCount && i < list.size()) {
+                    var stream = list.get(i);
+                    float t = customSampleT(particle, stream.getTSource(), partialTicks);
+                    stream.sampleInto(customScratch, t, randomFor(particle, i), owner.customResolver(particle, i));
+                    buffer.put(customScratch[0]).put(customScratch[1]).put(customScratch[2]).put(customScratch[3]);
+                } else {
+                    buffer.put(0f).put(0f).put(0f).put(0f);
+                }
             }
         }
     }
@@ -338,13 +353,14 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
      * buffer: each defined stream sampled at its slot, remaining slots zero.
      */
     public void uploadCustomRecord(IParticle particle, FloatBuffer buffer, float partialTicks) {
-        var list = customDataList();
-        int count = customDataCount();
+        var owner = customDataOwner(particle);
+        var list = owner.customDataList();
+        int count = owner.customDataCount();
         for (int i = 0; i < MAX_CUSTOM_DATA; i++) {
             if (i < count && i < list.size()) {
                 var stream = list.get(i);
                 float t = customSampleT(particle, stream.getTSource(), partialTicks);
-                stream.sampleInto(customScratch, t, randomFor(particle, i), customResolver(particle, i));
+                stream.sampleInto(customScratch, t, randomFor(particle, i), owner.customResolver(particle, i));
                 buffer.put(customScratch[0]).put(customScratch[1]).put(customScratch[2]).put(customScratch[3]);
             } else {
                 buffer.put(0f).put(0f).put(0f).put(0f);

@@ -105,9 +105,10 @@ public final class VertexAnimation {
             }
 
             resource.texture = glGenTextures();
+            int prevTexture = glGetInteger(GL_TEXTURE_BINDING_BUFFER);
             glBindTexture(GL_TEXTURE_BUFFER, resource.texture);
             glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, resource.buffer);
-            glBindTexture(GL_TEXTURE_BUFFER, 0);
+            glBindTexture(GL_TEXTURE_BUFFER, prevTexture);
         }
         return resource.texture;
     }

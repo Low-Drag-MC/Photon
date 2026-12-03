@@ -289,7 +289,7 @@ public class SubEmittersSetting extends ToggleGroup {
             var fx = FXHelper.getFX(fxLocation);
             if (fx == null) return;
             var runtime = fx.createRuntime();
-            runtime.root.updatePos(contact != null && spawnAtContact ? contact.position() : father.getWorldPos());
+            runtime.root.updatePos(contact != null && spawnAtContact ? contact.position() : father.getWorldPos(1));
             if (contact != null && alignToNormal) {
                 var normal = contact.normal();
                 // trigger exits have no surface, so no normal

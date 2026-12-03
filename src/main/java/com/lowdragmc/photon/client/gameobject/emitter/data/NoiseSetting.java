@@ -96,12 +96,14 @@ public class NoiseSetting extends ToggleGroup {
 
         public float getNoise(float t) {
             var input = t * frequency.get();
-            float value = (float) switch (quality.get()) {
+            var q = quality.get();
+            if (q == null) q = Quality.Noise2D;
+            float value = (float) switch (q) {
                 case Noise1D -> config.noise.get().noise(input);
                 case Noise2D -> config.noise.get().noise(input, input);
                 case Noise3D -> config.noise.get().noise(input, input, input);
             };
-            if (config.remap.isEnable()) {
+            if (config.remap.isEnable() && config.remap.remapCurve != null) {
                 value = config.remap.remapCurve.get((value + 1) / 2, () -> 0f).floatValue();
             }
             return value;
@@ -120,7 +122,8 @@ public class NoiseSetting extends ToggleGroup {
             var t = particle.getT(partialTicks);
             var degree = rotation.get().get(t, () -> particle.getMemRandom("noise-rotation")).floatValue();
             if (degree != 0) {
-                return new Vector3f(degree, 0, 0).mul(getNoise((t + 10 * particle.getMemRandom("noise-rotation-degree")) * 100) * Mth.TWO_PI / 360);
+                // Z is the roll axis (matching RotationOverLifetime/RotationBySpeed), so billboards spin properly
+                return new Vector3f(0, 0, degree).mul(getNoise((t + 10 * particle.getMemRandom("noise-rotation-degree")) * 100) * Mth.TWO_PI / 360);
             }
             return new Vector3f(0, 0, 0);
         }
@@ -175,55 +178,107 @@ public class NoiseSetting extends ToggleGroup {
     }
 
     private class NoisePreview implements IGuiTexture {
+        private static final int MAX_PREVIEW_EDGE = 64;
 
         private final double seed;
+        private int cachedCols = -1;
+        private int cachedRows = -1;
+        private Quality cachedQuality;
+        private float cachedFrequency = Float.NaN;
+        private boolean cachedRemapEnable;
+        private NumberFunction cachedRemapCurve;
+        private float[] cachedValues = new float[0];
 
         public NoisePreview(double seed) {
             this.seed = seed;
         }
 
+        private void ensureCache(int cols, int rows, Quality effectiveQuality) {
+            boolean remapOn = remap.isEnable() && remap.remapCurve != null;
+            var currentRemap = remapOn ? remap.remapCurve : null;
+            if (cols == cachedCols && rows == cachedRows
+                    && effectiveQuality == cachedQuality
+                    && Float.compare(frequency, cachedFrequency) == 0
+                    && remapOn == cachedRemapEnable
+                    && java.util.Objects.equals(currentRemap, cachedRemapCurve)) {
+                return;
+            }
+            cachedCols = cols;
+            cachedRows = rows;
+            cachedQuality = effectiveQuality;
+            cachedFrequency = frequency;
+            cachedRemapEnable = remapOn;
+            cachedRemapCurve = currentRemap == null ? null : currentRemap.copy();
+
+            int total = effectiveQuality == Quality.Noise1D ? cols : cols * rows;
+            if (cachedValues.length < total) {
+                cachedValues = new float[total];
+            }
+            var gen = noise.get();
+            gen.setSeed(seed);
+            if (effectiveQuality == Quality.Noise1D) {
+                for (int i = 0; i < cols; i++) {
+                    float value = ((float) gen.noise(i * frequency) + 1f) / 2f;
+                    if (remapOn) {
+                        value = (remap.remapCurve.get(value, () -> 0f).floatValue() + 1f) / 2f;
+                    }
+                    cachedValues[i] = Float.isFinite(value) ? Mth.clamp(value, 0f, 1f) : 0f;
+                }
+            } else {
+                for (int i = 0; i < cols; i++) {
+                    for (int j = 0; j < rows; j++) {
+                        float value = effectiveQuality == Quality.Noise2D
+                                ? ((float) gen.noise(i * frequency, j * frequency) + 1f) / 2f
+                                : ((float) gen.noise(i * frequency, j * frequency, 1) + 1f) / 2f;
+                        if (remapOn) {
+                            value = (remap.remapCurve.get(value, () -> 0f).floatValue() + 1f) / 2f;
+                        }
+                        cachedValues[i * rows + j] = Float.isFinite(value) ? Mth.clamp(value, 0f, 1f) : 0f;
+                    }
+                }
+            }
+        }
+
         @Override
         @OnlyIn(Dist.CLIENT)
         public void draw(GuiGraphics graphics, float mouseX, float mouseY, float x, float y, float width, float height, float partialTicks) {
-            noise.get().setSeed(seed);
+            if (width <= 0 || height <= 0) return;
+            var effectiveQuality = quality == null ? Quality.Noise2D : quality;
+            int cols = Math.clamp((int) Math.ceil(width), 1, MAX_PREVIEW_EDGE);
+            int rows = effectiveQuality == Quality.Noise1D ? 1 : Math.clamp((int) Math.ceil(height), 1, MAX_PREVIEW_EDGE);
+            ensureCache(cols, rows, effectiveQuality);
 
-            // render color bar
             Matrix4f mat = graphics.pose().last().pose();
-
             var buffer = graphics.bufferSource().getBuffer(LDLibRenderTypes.guiOverlay());
             RenderSystem.disableDepthTest();
 
-            for (int i = 0; i < width; i++) {
-                if (quality == Quality.Noise1D) {
-                    var value = ((float) noise.get().noise(i * frequency) + 1) / 2;
-                    if (remap.isEnable()) {
-                        value = (remap.remapCurve.get(value, () -> 0f).floatValue() + 1) / 2;
-                    }
-                    buffer.addVertex(mat,x + i + 1, y, 0).setColor(value, value, value, 1);
-                    buffer.addVertex(mat, x + i, y, 0).setColor(value, value, value, 1);
-                    buffer.addVertex(mat, x + i, y + height, 0).setColor(value, value, value, 1);
-                    buffer.addVertex(mat, x + i + 1, y + height, 0).setColor(value, value, value, 1);
-                } else {
-                    for (int j = 0; j < height; j++) {
-                        float value;
-                        if (quality == Quality.Noise2D) {
-                            value = ((float) noise.get().noise(i * frequency, j * frequency) + 1) / 2;
-                        } else {
-                            value = ((float) noise.get().noise(i * frequency, j * frequency, 1) + 1) / 2;
-                        }
-
-                        if (remap.isEnable()) {
-                            value = (remap.remapCurve.get(value, () -> 0f).floatValue() + 1) / 2;
-                        }
-
-                        buffer.addVertex(mat,x + i + 1, y + j, 0).setColor(value, value, value, 1);
-                        buffer.addVertex(mat, x + i, y + j, 0).setColor(value, value, value, 1);
-                        buffer.addVertex(mat, x + i, y + j + 1, 0).setColor(value, value, value, 1);
-                        buffer.addVertex(mat, x + i + 1, y + j + 1, 0).setColor(value, value, value, 1);
-
+            float cellW = width / cols;
+            if (effectiveQuality == Quality.Noise1D) {
+                for (int i = 0; i < cols; i++) {
+                    float value = cachedValues[i];
+                    float x0 = x + i * cellW;
+                    float x1 = x + (i + 1) * cellW;
+                    buffer.addVertex(mat, x1, y, 0).setColor(value, value, value, 1);
+                    buffer.addVertex(mat, x0, y, 0).setColor(value, value, value, 1);
+                    buffer.addVertex(mat, x0, y + height, 0).setColor(value, value, value, 1);
+                    buffer.addVertex(mat, x1, y + height, 0).setColor(value, value, value, 1);
+                }
+            } else {
+                float cellH = height / rows;
+                for (int i = 0; i < cols; i++) {
+                    float x0 = x + i * cellW;
+                    float x1 = x + (i + 1) * cellW;
+                    int base = i * rows;
+                    for (int j = 0; j < rows; j++) {
+                        float value = cachedValues[base + j];
+                        float y0 = y + j * cellH;
+                        float y1 = y + (j + 1) * cellH;
+                        buffer.addVertex(mat, x1, y0, 0).setColor(value, value, value, 1);
+                        buffer.addVertex(mat, x0, y0, 0).setColor(value, value, value, 1);
+                        buffer.addVertex(mat, x0, y1, 0).setColor(value, value, value, 1);
+                        buffer.addVertex(mat, x1, y1, 0).setColor(value, value, value, 1);
                     }
                 }
-
             }
         }
     }

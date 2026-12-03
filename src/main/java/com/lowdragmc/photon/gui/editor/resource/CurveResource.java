@@ -30,16 +30,16 @@ public class CurveResource extends Resource<CurveResource.Curves> {
     @Override
     public void buildBuiltin(BuiltinResourceProvider<CurveResource.Curves> provider) {
         provider.addResource("middle", new Curves(new ECBCurves()));
-        provider.addResource("linear up", new Curves(new ECBCurves(0, 0, 0.1f, 0.3f, 0.9f, 0.7f, 1, 1)));
-        provider.addResource("linear down", new Curves(new ECBCurves(0, 1, 0.1f, 0.7f, 0.9f, 0.3f, 1, 0)));
-        provider.addResource("smooth up", new Curves(new ECBCurves(0, 0, 0.1f, 0, 0.9f, 1f, 1, 1)));
-        provider.addResource("smooth down", new Curves(new ECBCurves(0, 1, 0.1f, 1, 0.9f, 0f, 1, 0)));
-        provider.addResource("concave", new Curves(new ECBCurves(0, 1, 0.1f, 1, 0.4f, 0f, 0.5F, 0, 0.5F, 0, 0.6f, 0, 0.9f, 1f, 1, 1)));
-        provider.addResource("convex", new Curves(new ECBCurves(0, 0, 0.1f, 0, 0.4f, 1, 0.5F, 1, 0.5F, 1, 0.6f, 1, 0.9f, 0, 1, 0)));
+        provider.addResource("linear up", new Curves(new ECBCurves(0, 0, 1f / 3f, 1f / 3f, 2f / 3f, 2f / 3f, 1, 1)));
+        provider.addResource("linear down", new Curves(new ECBCurves(0, 1, 1f / 3f, 2f / 3f, 2f / 3f, 1f / 3f, 1, 0)));
+        provider.addResource("smooth up", new Curves(new ECBCurves(0, 0, 1f / 3f, 0, 2f / 3f, 1f, 1, 1)));
+        provider.addResource("smooth down", new Curves(new ECBCurves(0, 1, 1f / 3f, 1, 2f / 3f, 0f, 1, 0)));
+        provider.addResource("concave", new Curves(new ECBCurves(0, 1, 1f / 6f, 1, 1f / 3f, 0f, 0.5F, 0, 0.5F, 0, 2f / 3f, 0, 5f / 6f, 1f, 1, 1)));
+        provider.addResource("convex", new Curves(new ECBCurves(0, 0, 1f / 6f, 0, 1f / 3f, 1, 0.5F, 1, 0.5F, 1, 2f / 3f, 1, 5f / 6f, 0, 1, 0)));
 
-        provider.addResource("random full", new Curves(new ECBCurves(0, 1, 0.1f, 1, 0.9f, 1, 1, 1), new ECBCurves(0, 0, 0.1f, 0, 0.9f, 0, 1, 0)));
-        provider.addResource("random up", new Curves(new ECBCurves(0, 1, 0.1f, 1, 0.9f, 1, 1, 1), new ECBCurves(0, 0, 0.1f, 0, 0.9f, 1f, 1, 1)));
-        provider.addResource("random down", new Curves(new ECBCurves(0, 1, 0.1f, 1, 0.9f, 1, 1, 1), new ECBCurves(0, 1, 0.1f, 1, 0.9f, 0f, 1, 0)));
+        provider.addResource("random full", new Curves(new ECBCurves(0, 1, 1f / 3f, 1, 2f / 3f, 1, 1, 1), new ECBCurves(0, 0, 1f / 3f, 0, 2f / 3f, 0, 1, 0)));
+        provider.addResource("random up", new Curves(new ECBCurves(0, 1, 1f / 3f, 1, 2f / 3f, 1, 1, 1), new ECBCurves(0, 0, 1f / 3f, 0, 2f / 3f, 1f, 1, 1)));
+        provider.addResource("random down", new Curves(new ECBCurves(0, 1, 1f / 3f, 1, 2f / 3f, 1, 1, 1), new ECBCurves(0, 1, 1f / 3f, 1, 2f / 3f, 0f, 1, 0)));
     }
 
     @Override
@@ -133,7 +133,7 @@ public class CurveResource extends Resource<CurveResource.Curves> {
                     c.addNewResource(new Curves());
                 });
                 menu.leaf("random curve", () -> {
-                    c.addNewResource(new Curves(new ECBCurves(), new ECBCurves(0, 0.2f, 0.1f, 0.2f, 0.9f, 0.2f, 1, 0.2f)));
+                    c.addNewResource(new Curves(new ECBCurves(), new ECBCurves(0, 0.2f, 1f / 3f, 0.2f, 2f / 3f, 0.2f, 1, 0.2f)));
                 });
             }));
         }

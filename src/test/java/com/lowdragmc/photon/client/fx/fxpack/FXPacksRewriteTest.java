@@ -43,6 +43,32 @@ class FXPacksRewriteTest {
     }
 
     @Test
+    void keepsMcmetaSidecarForReferencedPngAndSweepsOrphanMcmeta() throws IOException {
+        var pack = dir.resolve("anim.fxpack").toFile();
+        var fxTag = new CompoundTag();
+        fxTag.putString("tex", "anim:textures/spark.png");
+        var out = new ByteArrayOutputStream();
+        NbtIo.writeCompressed(fxTag, out);
+        var fxBytes = out.toByteArray();
+
+        FXPacks.rewrite(pack, zip -> {
+            write(zip.getPath("pack.mcmeta"), "{}".getBytes());
+            write(zip.getPath("assets/anim/fx/a.fx"), fxBytes);
+            write(zip.getPath("assets/anim/textures/spark.png"), new byte[]{1});
+            write(zip.getPath("assets/anim/textures/spark.png.mcmeta"), "{\"animation\":{}}".getBytes());
+            write(zip.getPath("assets/anim/textures/orphan.png.mcmeta"), "{\"animation\":{}}".getBytes());
+        }, () -> {});
+
+        assertEquals(List.of(
+                "assets/anim/fx/a.fx",
+                "assets/anim/textures/spark.png",
+                "assets/anim/textures/spark.png.mcmeta",
+                "pack.mcmeta"
+        ), entries(pack));
+        assertNoLeftovers();
+    }
+
+    @Test
     void replacesAHeldPackOnceReleased() throws IOException {
         var pack = createPack("held.fxpack", "assets/held/fx/a.fx");
         var held = new ZipFile(pack);

@@ -24,7 +24,7 @@ public class ECBCurves implements INBTSerializable<ListTag> {
     private final List<ExplicitCubicBezierCurve2> segments = new ArrayList<>();
 
     public ECBCurves() {
-        segments.add(new ExplicitCubicBezierCurve2(new Vector2f(0, 0.5f), new Vector2f(0.1f, 0.5f), new Vector2f(0.9f, 0.5f), new Vector2f(1, 0.5f)));
+        segments.add(new ExplicitCubicBezierCurve2(new Vector2f(0, 0.5f), new Vector2f(1f / 3f, 0.5f), new Vector2f(2f / 3f, 0.5f), new Vector2f(1, 0.5f)));
     }
 
     public ECBCurves(float... data) {

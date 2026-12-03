@@ -920,28 +920,15 @@ public class ParticleEmitter extends Emitter {
         var trailScene = blockScene();
         var world = collisionScene != null ? collisionWorld : trailScene != null ? (CollisionWorld) trailScene.blocks : null;
         long updateStart = System.nanoTime();
-        for (var queue : particles.values()) {
-            if (parallelAllowed && queue.size() >= PARALLEL_UPDATE_MIN_PARTICLES) { // parallel stream for particles tick.
-                queue.removeIf(p -> !p.isAlive());
-                setParallelLightPhase(true);
-                if (world != null) world.beginParallel();
-                collisionParallel = true;
-                try {
-                    queue.parallelStream().forEach(p -> p.updateTick(dt));
-                } finally {
-                    if (world != null) world.endParallel();
-                    setParallelLightPhase(false);
-                }
-            } else {
-                var iter = queue.iterator();
-                while (iter.hasNext()) {
-                    var particle = iter.next();
-                    if (!particle.isAlive()) {
-                        iter.remove();
-                    } else {
-                        particle.updateTick(dt);
-                    }
-                }
+        // Update the emitter's own primary particle queue before secondary queues (such as trails)
+        // so trails always sample the owner particle's resolved position for this tick.
+        var primaryQueue = particles.get(config.particleRenderType);
+        if (primaryQueue != null) {
+            updateParticleQueue(primaryQueue, dt, parallelAllowed, world);
+        }
+        for (var entry : particles.entrySet()) {
+            if (entry.getKey() != config.particleRenderType) {
+                updateParticleQueue(entry.getValue(), dt, parallelAllowed, world);
             }
         }
         if (parallelAllowed) {
@@ -958,6 +945,31 @@ public class ParticleEmitter extends Emitter {
         dedupeVerdicts.clear();
         // a finished emitter must not keep the entities (and their level) of its last tick
         if (collisionScene != null && particles.values().stream().allMatch(Collection::isEmpty)) collisionScene = null;
+    }
+
+    private void updateParticleQueue(Queue<IParticle> queue, float dt, boolean parallelAllowed, @Nullable CollisionWorld world) {
+        if (parallelAllowed && queue.size() >= PARALLEL_UPDATE_MIN_PARTICLES) { // parallel stream for particles tick.
+            queue.removeIf(p -> !p.isAlive());
+            setParallelLightPhase(true);
+            if (world != null) world.beginParallel();
+            collisionParallel = true;
+            try {
+                queue.parallelStream().forEach(p -> p.updateTick(dt));
+            } finally {
+                if (world != null) world.endParallel();
+                setParallelLightPhase(false);
+            }
+        } else {
+            var iter = queue.iterator();
+            while (iter.hasNext()) {
+                var particle = iter.next();
+                if (!particle.isAlive()) {
+                    iter.remove();
+                } else {
+                    particle.updateTick(dt);
+                }
+            }
+        }
     }
 
     @Override

@@ -524,7 +524,11 @@ public final class FXPacks {
         if (isPackableAsset(value)) {
             var location = ResourceLocation.tryParse(value);
             if (location != null) {
-                referenced.add(entryKey(location));
+                var key = entryKey(location);
+                referenced.add(key);
+                if (value.endsWith(".png")) {
+                    referenced.add(key + ".mcmeta");
+                }
             }
         } else if (value.startsWith("file(assets/") && value.endsWith(")")) {
             // a rewritten library reference — mark the file and recurse into it (graphs reference

@@ -57,14 +57,19 @@ public class LifetimeByEmitterSpeedSetting extends ToggleGroup {
             return enable.get();
         }
 
-        public int getLifetime(IParticle particle, IParticleEmitter emitter, int initialLifetime) {
+        public int getLifetime(IParticle particle, IParticleEmitter emitter, float initialLifetime) {
             var value = emitter.getVelocity().length() * 20;
             var range = speedRange.get();
             var min = range.getMin().floatValue();
             var max = range.getMax().floatValue();
             // zero-width range would divide by zero; clamp so curves sample inside [0, 1]
             var t = max > min ? Math.clamp((value - min) / (max - min), 0f, 1f) : (value >= min ? 1f : 0f);
-            return (int) (multiplier.get().get(t, () -> particle.getMemRandom(this)).floatValue() * initialLifetime);
+            float scaled = multiplier.get().get(t, () -> particle.getMemRandom(this)).floatValue() * initialLifetime;
+            return initialLifetime > 0 ? Math.max(0, Math.round(scaled)) : (int) initialLifetime;
+        }
+
+        public int getLifetime(IParticle particle, IParticleEmitter emitter, int initialLifetime) {
+            return getLifetime(particle, emitter, (float) initialLifetime);
         }
 
         public void clear() {

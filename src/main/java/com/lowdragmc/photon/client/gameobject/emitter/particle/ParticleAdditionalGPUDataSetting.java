@@ -98,6 +98,11 @@ public class ParticleAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
         }
     }
 
+    @Override
+    protected AdditionalGPUDataSetting customDataOwner(IParticle particle) {
+        return particle instanceof TileParticle tile ? tile.getConfig().additionalGPUDataSetting : this;
+    }
+
     @Nullable
     @Override
     protected CustomData.ChannelResolver customResolver(IParticle particle, int streamIndex) {

@@ -281,8 +281,14 @@ public interface IFXObject extends ISceneObject, IPersistedSerializable, IConfig
     }
 
     default void copyTransformFrom(IFXObject fxObject) {
-        transform().copyTransformFrom(fxObject.transform(), true, true);
-        transform()._setInternalID(fxObject.transform().id());
+        var src = fxObject.transform();
+        var dst = transform();
+        dst.localPosition(new Vector3f(src.localPosition()));
+        dst.localRotation(new Quaternionf(src.localRotation()));
+        dst.localScale(new Vector3f(src.localScale()));
+        dst._setInternalID(src.id());
+        dst._setInternalParentID(src._getInternalParentID());
+        dst._setInternalChildID(src._getInternalChildID());
     }
 
     // information inspection

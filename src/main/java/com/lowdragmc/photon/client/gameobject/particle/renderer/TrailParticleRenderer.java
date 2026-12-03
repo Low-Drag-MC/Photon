@@ -80,7 +80,9 @@ public class TrailParticleRenderer {
         }
 
         if (pushHead) {
-            var headTail = new TrailParticle.Tail(headPos, 100, tails.getColor(0), tails.getWidth(0));
+            var headColor = tailSize > 0 ? tails.getColor(tailSize - 1) : new Vector4f(1, 1, 1, 1);
+            var headWidth = tailSize > 0 ? tails.getWidth(tailSize - 1) : 0f;
+            var headTail = new TrailParticle.Tail(headPos, 100, headColor, headWidth);
             tails.add(headTail);
         }
 
@@ -353,16 +355,16 @@ public class TrailParticleRenderer {
             py[idx] = pos.y - cameraPos.y;
             pz[idx] = pos.z - cameraPos.z;
 
-            // the pushed head reuses the OLDEST tail's color/width (CPU quirk — keep it)
+            // the pushed head continues the newest tail end's color/width (matching the CPU path)
             float tcr, tcg, tcb, tca, tw;
             if (isPushedHead) {
                 if (tailSize > 0) {
-                    var headColor = tails.getColor(0);
+                    var headColor = tails.getColor(tailSize - 1);
                     tcr = headColor.x();
                     tcg = headColor.y();
                     tcb = headColor.z();
                     tca = headColor.w();
-                    tw = tails.getWidth(0);
+                    tw = tails.getWidth(tailSize - 1);
                 } else {
                     tcr = tcg = tcb = tca = 1;
                     tw = 0;

@@ -53,7 +53,7 @@ public class Curve implements NumberFunction {
         this.xAxis = xAxis;
         this.yAxis = yAxis;
         var y = (upper == lower) ? 0.5f : (defaultValue - lower) / (upper - lower);
-        this.curves = new ECBCurves(0, y, 0.1f, y, 0.9f, y, 1, y);
+        this.curves = new ECBCurves(0, y, 1f / 3f, y, 2f / 3f, y, 1, y);
     }
 
     public Curve(float min, float max, float lower, float upper, String xAxis, String yAxis, ECBCurves curves) {
@@ -75,7 +75,7 @@ public class Curve implements NumberFunction {
         this.yAxis = config.curveConfig().yAxis();
         var y = (upper == lower) ? 0.5f : ((float)config.defaultValue() - lower) / (upper - lower);
         this.curves.getSegments().clear();
-        this.curves.getSegments().addAll(new ECBCurves(0, y, 0.1f, y, 0.9f, y, 1, y).getSegments());
+        this.curves.getSegments().addAll(new ECBCurves(0, y, 1f / 3f, y, 2f / 3f, y, 1, y).getSegments());
     }
 
     @Override
@@ -90,7 +90,9 @@ public class Curve implements NumberFunction {
 
     @Override
     public Curve copy() {
-        return new Curve(min, max, lower, upper, xAxis, yAxis, curves.copy());
+        var copy = new Curve(min, max, lower, upper, xAxis, yAxis, curves.copy());
+        copy.lockControlPoint = this.lockControlPoint;
+        return copy;
     }
 
     @Override

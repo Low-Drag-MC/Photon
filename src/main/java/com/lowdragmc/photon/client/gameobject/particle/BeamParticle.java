@@ -48,6 +48,7 @@ public class BeamParticle implements IParticle {
     @Setter @Getter
     protected boolean isRemoved;
 
+    @Getter
     protected BeamConfig config;
     /** The owning emitter's per-instance runtime layer (timeline overrides + moved value behaviour). */
     @Getter

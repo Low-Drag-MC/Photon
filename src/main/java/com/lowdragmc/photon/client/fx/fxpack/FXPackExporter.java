@@ -395,6 +395,21 @@ public final class FXPackExporter {
         if (bytes != null) {
             files.put(location, bytes);
         }
+        if (location.getPath().endsWith(".png")) {
+            packOptionalAsset(location.withSuffix(".mcmeta"));
+        }
+    }
+
+    /** Pack an optional sidecar (e.g. {@code .png.mcmeta}) when present and author-supplied; silent when absent. */
+    private void packOptionalAsset(ResourceLocation location) {
+        if (!handledAssets.add(location)) return;
+        var resource = Minecraft.getInstance().getResourceManager().getResource(location).orElse(null);
+        if (resource == null || shipsWithTheGame(resource)) return;
+        try (var in = resource.open()) {
+            files.put(location, in.readAllBytes());
+        } catch (IOException e) {
+            warnings.add("failed to read asset %s (%s)".formatted(location, e.getMessage()));
+        }
     }
 
     /** Pack a custom core shader: the json plus the vsh/fsh files it names, each under its location. */

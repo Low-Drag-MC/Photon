@@ -52,8 +52,8 @@ public class RandomCurve implements NumberFunction {
         this.xAxis = xAxis;
         this.yAxis = yAxis;
         var y = (upper == lower) ? 0.5f : (defaultValue - lower) / (upper - lower);
-        this.curves0 = new ECBCurves(0, y, 0.1f, y, 0.9f, y, 1, y);
-        this.curves1 = new ECBCurves(0, y, 0.1f, y, 0.9f, y, 1, y);
+        this.curves0 = new ECBCurves(0, y, 1f / 3f, y, 2f / 3f, y, 1, y);
+        this.curves1 = new ECBCurves(0, y, 1f / 3f, y, 2f / 3f, y, 1, y);
     }
 
     public RandomCurve(float min, float max, float lower, float upper, String xAxis, String yAxis, ECBCurves curves0, ECBCurves curves1) {
@@ -76,9 +76,9 @@ public class RandomCurve implements NumberFunction {
         this.yAxis = config.curveConfig().yAxis();
         var y = (upper == lower) ? 0.5f : ((float)config.defaultValue() - lower) / (upper - lower);
         this.curves0.getSegments().clear();
-        this.curves0.getSegments().addAll(new ECBCurves(0, y, 0.1f, y, 0.9f, y, 1, y).getSegments());
+        this.curves0.getSegments().addAll(new ECBCurves(0, y, 1f / 3f, y, 2f / 3f, y, 1, y).getSegments());
         this.curves1.getSegments().clear();
-        this.curves1.getSegments().addAll(new ECBCurves(0, y, 0.1f, y, 0.9f, y, 1, y).getSegments());
+        this.curves1.getSegments().addAll(new ECBCurves(0, y, 1f / 3f, y, 2f / 3f, y, 1, y).getSegments());
     }
 
     @Override
@@ -91,7 +91,9 @@ public class RandomCurve implements NumberFunction {
 
     @Override
     public NumberFunction copy() {
-        return new RandomCurve(min, max, lower, upper, xAxis, yAxis, curves0.copy(), curves1.copy());
+        var copy = new RandomCurve(min, max, lower, upper, xAxis, yAxis, curves0.copy(), curves1.copy());
+        copy.lockControlPoint = this.lockControlPoint;
+        return copy;
     }
 
     @Override

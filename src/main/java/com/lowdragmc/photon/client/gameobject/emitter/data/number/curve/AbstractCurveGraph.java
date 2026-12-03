@@ -667,27 +667,32 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
         if (index == 0) {
             var right = segments.getFirst().p0;
             var rightCP = segments.getFirst().c0;
+            float span = right.x - x;
             segments.addFirst(new ExplicitCubicBezierCurve2(
                     new Vector2f(x, y),
-                    new Vector2f(x + 0.1f, y),
-                    new Vector2f(right.x + (right.x - rightCP.x), right.y + (right.y - rightCP.y)),
+                    new Vector2f(x + span / 3f, y),
+                    new Vector2f(Mth.clamp(right.x + (right.x - rightCP.x), x, right.x), right.y + (right.y - rightCP.y)),
                     right));
         } else if (index > segments.size()) {
             var left = segments.getLast().p1;
             var leftCP = segments.getLast().c1;
+            float span = x - left.x;
             segments.add(new ExplicitCubicBezierCurve2(
                     left,
-                    new Vector2f(left.x + (left.x - leftCP.x), left.y + (left.y - leftCP.y)),
-                    new Vector2f(x - 0.1f, y),
+                    new Vector2f(Mth.clamp(left.x + (left.x - leftCP.x), left.x, x), left.y + (left.y - leftCP.y)),
+                    new Vector2f(x - span / 3f, y),
                     new Vector2f(x, y)));
         } else {
             var curve = segments.get(index - 1);
+            float leftSpan = x - curve.p0.x;
+            float rightSpan = curve.p1.x - x;
             segments.add(index, new ExplicitCubicBezierCurve2(
                     new Vector2f(x, y),
-                    new Vector2f(x + 0.1f, y),
-                    new Vector2f(curve.c1),
+                    new Vector2f(x + rightSpan / 3f, y),
+                    new Vector2f(Mth.clamp(curve.c1.x, x, curve.p1.x), curve.c1.y),
                     new Vector2f(curve.p1)));
-            curve.c1.set(x - 0.1f, y);
+            curve.c0.x = Mth.clamp(curve.c0.x, curve.p0.x, x);
+            curve.c1.set(x - leftSpan / 3f, y);
             curve.p1.set(x, y);
         }
         return index;

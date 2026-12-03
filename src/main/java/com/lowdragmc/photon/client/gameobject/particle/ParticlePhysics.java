@@ -53,7 +53,7 @@ final class ParticlePhysics {
         body.hx = Math.abs(particle.sizeX * scale.x) * extent;
         body.hy = Math.abs(particle.sizeY * scale.y) * extent;
         body.hz = Math.abs(particle.sizeZ * scale.z) * extent;
-        var velocity = particle.getRealVelocity();
+        var velocity = particle.getRealVelocity(dt);
         body.vx = velocity.x;
         body.vy = velocity.y;
         body.vz = velocity.z;

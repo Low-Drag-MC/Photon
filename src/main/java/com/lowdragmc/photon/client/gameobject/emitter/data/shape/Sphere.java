@@ -43,7 +43,7 @@ public class Sphere implements IShape {
         var r = outer == inner ? outer : Math.cbrt(origin + random.nextDouble() * (bound - origin));
 
         var theta = Math.acos(2 * random.nextDouble() - 1);
-        var phi = arc * Mth.TWO_PI * shapeArc.sampleArcFraction(particle, emitter, random) / 360;
+        var phi = arc * Mth.TWO_PI * shapeArc.sampleArcFraction(particle, emitter, random, arc) / 360;
 
         var pos = new Vector3f(
                 (float) (r * Math.sin(theta) * Math.cos(phi)), // X = r * sin(θ) * cos(φ)

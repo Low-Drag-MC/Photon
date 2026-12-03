@@ -28,6 +28,23 @@ import net.neoforged.api.distmarker.OnlyIn;
 @Getter
 public class ForceOverLifetimeSetting extends ToggleGroup {
 
+    /**
+     * How {@link #force} affects particles:
+     * <ul>
+     *   <li>{@link #Acceleration}: physics/Unity semantics — integrates into particle velocity per step
+     *       ({@code dv = force * dt_sec}, i.e., units/s²).</li>
+     *   <li>{@link #Velocity}: legacy Photon V1–V5 semantics — adds directly to world velocity each tick
+     *       without accumulating.</li>
+     * </ul>
+     */
+    public enum Mode {
+        Acceleration,
+        Velocity
+    }
+
+    @Configurable(name = "ForceOverLifetimeSetting.mode", tips = "photon.emitter.config.forceOverLifetime.mode")
+    protected Mode mode = Mode.Acceleration;
+
     @Configurable(name = "ForceOverLifetimeSetting.force", tips = "photon.emitter.config.forceOverLifetime.force")
     @NumberFunction3Config(common = @NumberFunctionConfig(types = {Constant.class, RandomConstant.class, Curve.class, RandomCurve.class}, curveConfig = @CurveConfig(bound = {-1, 1}, xAxis = "lifetime", yAxis = "force")))
     protected NumberFunction3 force = new NumberFunction3(0, 0, 0);
@@ -55,16 +72,23 @@ public class ForceOverLifetimeSetting extends ToggleGroup {
     public static class Runtime {
         private final ForceOverLifetimeSetting config;
         public final RuntimeValue<Boolean> enable;
+        public final RuntimeValue<Mode> mode;
         public final RuntimeValue<NumberFunction3> force;
 
         public Runtime(ForceOverLifetimeSetting config) {
             this.config = config;
             this.enable = new RuntimeValue<>(config::isEnable);
+            this.mode = new RuntimeValue<>(config::getMode);
             this.force = new RuntimeValue<>(() -> config.force);
         }
 
         public boolean isEnable() {
             return enable.get();
+        }
+
+        public Mode getMode() {
+            var m = mode.get();
+            return m == null ? Mode.Acceleration : m;
         }
 
         public ValueSpace getSimulationSpace() {
@@ -81,6 +105,7 @@ public class ForceOverLifetimeSetting extends ToggleGroup {
 
         public void clear() {
             enable.clear();
+            mode.clear();
             force.clear();
         }
     }

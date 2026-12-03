@@ -66,16 +66,24 @@ public class ShapeArcSetting implements IConfigurable, IPersistedSerializable {
     }
 
     public double sampleArcFraction(TileParticle particle, IParticleEmitter emitter, RandomSource randomSource) {
+        return sampleArcFraction(particle, emitter, randomSource, 360.0f);
+    }
+
+    public double sampleArcFraction(TileParticle particle, IParticleEmitter emitter, RandomSource randomSource, float arcDegrees) {
         var speed = arcMode.usesArcSpeed()
                 ? arcSpeed.get(randomSource, emitter.getT()).floatValue()
                 : 1.0f;
+        float emitterAge = emitter instanceof com.lowdragmc.photon.client.gameobject.emitter.Emitter e
+                ? e.getAgeF()
+                : emitter.getAge();
         return arcMode.sample(
                 arcSpread,
                 speed,
-                emitter.getAge(),
+                emitterAge,
                 particle.getParticleBatchIndex(),
                 particle.getParticleBatchCount(),
-                randomSource.nextDouble()
+                randomSource.nextDouble(),
+                arcDegrees >= 360.0f
         );
     }
 

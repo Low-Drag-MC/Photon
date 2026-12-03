@@ -3,7 +3,7 @@ package com.lowdragmc.photon.client.fx.compat;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.photon.Photon;
-import com.lowdragmc.photon.gui.editor.FXProject;
+import com.lowdragmc.photon.client.fx.FXHelper;
 import net.minecraft.nbt.*;
 
 import java.io.IOException;
@@ -32,8 +32,9 @@ public class FXCompat {
                 try {
                     CompoundTag photon1FX = NbtIo.readCompressed(path, NbtAccounter.unlimitedHeap());
                     CompoundTag photon2FX = mapEffect(photon1FX);
-                    // the mappers emit the current format; stamp it so the datafixer stays a no-op
-                    photon2FX.putInt("version", FXProject.VERSION);
+                    // mapEffect emits V5-era behavior (legacy ForceOverLifetime, pre-V6 curves); migrate V5->current
+                    photon2FX.putInt("version", 5);
+                    photon2FX = FXHelper.applyVersionFixes(photon2FX);
                     NbtIo.writeCompressed(photon2FX, Path.of(LDLib2.getAssetsDir() + "/photon/fx/" + path.getFileName()));
                     count.getAndIncrement();
                 }

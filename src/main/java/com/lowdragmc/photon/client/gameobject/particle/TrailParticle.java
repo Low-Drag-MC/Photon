@@ -71,6 +71,7 @@ public class TrailParticle implements IParticle {
     protected TailArray rawTails = new TailArray();
     @Getter
     protected TailArray tails = new TailArray();
+    @Getter
     protected TrailConfig config;
     /** The owning emitter's per-instance runtime layer (timeline overrides + moved value behaviour). */
     @Getter

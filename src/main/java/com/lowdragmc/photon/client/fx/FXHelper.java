@@ -216,16 +216,17 @@ public class FXHelper {
     }
 
     /**
-     * Run the project datafixer on a versioned {@code .fx} root tag. Files without a {@code version}
-     * (everything exported before versioning) pass through untouched: they span all historical
-     * versions and the deserializers' inline legacy fallbacks already handle them — running the
-     * V1→current fixers on data of unknown true version would risk double-migration.
+     * Run the project datafixer on a {@code .fx} root tag.
+     * <ul>
+     *   <li>Versioned files run {@code version -> FXProject.VERSION}.</li>
+     *   <li>Unversioned files (exported before versioning, V1–V5) skip V1→V5 structural fixers — their
+     *       deserializers already carry inline legacy fallbacks and running V1→V5 on unknown historical
+     *       versions would risk double-migration — and run {@code 5 -> FXProject.VERSION} so V6+
+     *       behavioral compatibility migrations still apply cleanly once.</li>
+     * </ul>
      */
     public static CompoundTag applyVersionFixes(CompoundTag tag) {
-        if (!tag.contains("version", Tag.TAG_INT)) {
-            return tag;
-        }
-        int version = tag.getInt("version");
+        int version = tag.contains("version", Tag.TAG_INT) ? tag.getInt("version") : 5;
         if (version >= FXProject.VERSION) {
             return tag;
         }
@@ -233,6 +234,9 @@ public class FXHelper {
         var wrapped = new CompoundTag();
         wrapped.put("fx", tag);
         var fixed = PhotonFXProjectDataFixer.INSTANCE.applyFixes(version, FXProject.VERSION, wrapped).getCompound("fx");
+        if (fixed == tag) {
+            fixed = tag.copy();
+        }
         fixed.putInt("version", FXProject.VERSION);
         return fixed;
     }

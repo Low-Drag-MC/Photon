@@ -1191,7 +1191,13 @@ void main() {
     // src * tint + dst, with the bent scene standing in for both (negative brightens)
     float stackSrc = preset <= 1 ? c.a : 1.0;
     float stackDst = preset == 1 ? 1.0 : preset == 0 || preset == 2 ? 1.0 - c.a : 0.0;
-    fragColor = vec4(stackPush * stackCoverage, 1.0 - stackSrc * kila_luma(max(c.rgb, 0.0)) - stackDst, -kilaViewPos.z);
+    vec2 outPush = stackPush * stackCoverage;
+    float outTint = 1.0 - stackSrc * kila_luma(max(c.rgb, 0.0)) - stackDst;
+    // avoid polluting offsets.a (GL_MIN foreground-protection depth) on zero-effect fragments
+    if (dot(outPush, outPush) <= 1e-10 && abs(outTint) <= 1e-5) {
+        discard;
+    }
+    fragColor = vec4(outPush, outTint, -kilaViewPos.z);
 #else
     fragColor = c;
 #endif
