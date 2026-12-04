@@ -255,7 +255,7 @@ public class TrailEmitter extends Emitter {
         trailParticle.setRemoved(true);
         super.remove(force);
         if (force) {
-            trailParticle.getTails().clear();
+            trailParticle.clearHistory();
             if (runtime != null) {
                 runtime.clearRenderOverride(); // free the per-instance override pass's GL on force removal
             }

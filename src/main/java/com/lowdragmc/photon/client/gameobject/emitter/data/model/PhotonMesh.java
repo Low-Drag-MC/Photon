@@ -42,9 +42,13 @@ public final class PhotonMesh {
     public static final int FLOATS_PER_TANGENT = MeshTangents.FLOATS_PER_TANGENT;
     /** Floats per vertex in {@link #spriteBounds()}: u0, v0, u1, v1. */
     public static final int FLOATS_PER_SPRITE = 4;
+    /** Floats per vertex in {@link #vertexColors()}: r, g, b, a. */
+    public static final int FLOATS_PER_COLOR = 4;
+    /** Extra UV sets beyond UV0 ({@code TEXCOORD_1..3}), 2 floats per vertex each. */
+    public static final int MAX_EXTRA_UV_CHANNELS = 3;
 
     public static final PhotonMesh EMPTY = new PhotonMesh(new float[0], new float[0], new float[0],
-            new int[0], new boolean[0], new float[0]);
+            new int[0], new boolean[0], new float[0], null, null, null);
 
     /** vertexCount * {@link #FLOATS_PER_GEOMETRY}. */
     private final float[] geometry;
@@ -63,13 +67,24 @@ public final class PhotonMesh {
      *  fallback is a weld-map rebuild over the whole mesh, which is not a per-frame price. */
     @Nullable
     private final Supplier<float[]> deformedTangents;
+    /** Optional per-vertex RGBA colors ({@code vertexCount * 4}), null when the source supplied none. */
+    @Nullable
+    private final float[] vertexColors;
+    /** Optional extra UV sets ({@code TEXCOORD_1..3}), each {@code vertexCount * 2} or null. */
+    @Nullable
+    private final float[][] extraUvs;
+    /** Cumulative end offsets in {@link #indices()} per submesh/primitive, or null when single-submesh. */
+    @Nullable
+    private final int[] submeshIndexEnds;
     /** {@code this} for a built mesh, the original for a {@link #withGeometry} derivative. */
     private final PhotonMesh topology;
     /** Which revision of that topology's geometry this instance holds; see {@link #withGeometry}. */
     private final long geometryRevision;
 
     private PhotonMesh(float[] geometry, float[] attributes, float[] spriteBounds, int[] indices,
-                       boolean[] quadPaired, @Nullable float[] suppliedTangents) {
+                       boolean[] quadPaired, @Nullable float[] suppliedTangents,
+                       @Nullable float[] vertexColors, @Nullable float[][] extraUvs,
+                       @Nullable int[] submeshIndexEnds) {
         this.geometry = geometry;
         this.attributes = attributes;
         this.spriteBounds = spriteBounds;
@@ -77,6 +92,9 @@ public final class PhotonMesh {
         this.quadPaired = quadPaired;
         this.tangents = suppliedTangents;
         this.deformedTangents = null;
+        this.vertexColors = vertexColors;
+        this.extraUvs = extraUvs;
+        this.submeshIndexEnds = submeshIndexEnds;
         this.topology = this;
         this.geometryRevision = 0L;
     }
@@ -90,6 +108,9 @@ public final class PhotonMesh {
         this.indices = topology.indices;
         this.quadPaired = topology.quadPaired;
         this.deformedTangents = tangents;
+        this.vertexColors = topology.vertexColors;
+        this.extraUvs = topology.extraUvs;
+        this.submeshIndexEnds = topology.submeshIndexEnds;
         this.topology = topology.topology;
         this.geometryRevision = revision;
     }
@@ -151,6 +172,34 @@ public final class PhotonMesh {
 
     public int[] indices() {
         return indices;
+    }
+
+    @Nullable
+    public float[] vertexColors() {
+        return vertexColors;
+    }
+
+    /** Extra UV channel (1..3 -> {@code TEXCOORD_1..3}), or null if absent. Channel 0 lives in {@link #attributes()}. */
+    @Nullable
+    public float[] extraUv(int channel) {
+        if (extraUvs == null || channel < 1 || channel > MAX_EXTRA_UV_CHANNELS) return null;
+        return extraUvs[channel - 1];
+    }
+
+    public int submeshCount() {
+        if (isEmpty()) return 0;
+        return submeshIndexEnds == null ? 1 : submeshIndexEnds.length;
+    }
+
+    public int submeshIndexStart(int submesh) {
+        if (submeshIndexEnds == null || submesh <= 0) return 0;
+        return submeshIndexEnds[Math.min(submesh - 1, submeshIndexEnds.length - 1)];
+    }
+
+    public int submeshIndexEnd(int submesh) {
+        if (submeshIndexEnds == null) return indices.length;
+        int clamped = Math.clamp(submesh, 0, submeshIndexEnds.length - 1);
+        return submeshIndexEnds[clamped];
     }
 
     /** Whether this triangle and the next are one authored quad; read only by the CPU draw path. */
@@ -251,6 +300,12 @@ public final class PhotonMesh {
         private boolean anySprite;
         /** How many vertices got an author-supplied tangent — all or nothing, see {@link #build()}. */
         private int taggedTangents;
+        @Nullable
+        private FloatArrayList vertexColors;
+        @Nullable
+        private FloatArrayList[] extraUvs;
+        @Nullable
+        private IntArrayList submeshIndexEnds;
 
         /** Adds one vertex and returns its index. */
         public int vertex(float x, float y, float z, float u, float v,
@@ -271,6 +326,20 @@ public final class PhotonMesh {
             spriteBounds.add(1f);
             for (int i = 0; i < FLOATS_PER_TANGENT; i++) {
                 tangents.add(0f);
+            }
+            if (vertexColors != null) {
+                vertexColors.add(1f);
+                vertexColors.add(1f);
+                vertexColors.add(1f);
+                vertexColors.add(1f);
+            }
+            if (extraUvs != null) {
+                for (var uvList : extraUvs) {
+                    if (uvList != null) {
+                        uvList.add(0f);
+                        uvList.add(0f);
+                    }
+                }
             }
             return index;
         }
@@ -361,6 +430,48 @@ public final class PhotonMesh {
             return this;
         }
 
+        public Builder color(int vertex, float r, float g, float b, float a) {
+            int vertexCount = attributes.size() / FLOATS_PER_ATTRIBUTE;
+            if (vertex < 0 || vertex >= vertexCount) return this;
+            if (vertexColors == null) {
+                vertexColors = new FloatArrayList(vertexCount * FLOATS_PER_COLOR);
+                for (int i = 0; i < vertexCount * FLOATS_PER_COLOR; i++) vertexColors.add(1f);
+            }
+            int off = vertex * FLOATS_PER_COLOR;
+            vertexColors.set(off, r);
+            vertexColors.set(off + 1, g);
+            vertexColors.set(off + 2, b);
+            vertexColors.set(off + 3, a);
+            return this;
+        }
+
+        public Builder extraUv(int channel, int vertex, float u, float v) {
+            if (channel < 1 || channel > MAX_EXTRA_UV_CHANNELS) return this;
+            int vertexCount = attributes.size() / FLOATS_PER_ATTRIBUTE;
+            if (vertex < 0 || vertex >= vertexCount) return this;
+            if (extraUvs == null) extraUvs = new FloatArrayList[MAX_EXTRA_UV_CHANNELS];
+            var list = extraUvs[channel - 1];
+            if (list == null) {
+                list = new FloatArrayList(vertexCount * 2);
+                for (int i = 0; i < vertexCount * 2; i++) list.add(0f);
+                extraUvs[channel - 1] = list;
+            }
+            int off = vertex * 2;
+            list.set(off, u);
+            list.set(off + 1, v);
+            return this;
+        }
+
+        public Builder endSubmesh() {
+            int end = indices.size();
+            if (submeshIndexEnds == null) submeshIndexEnds = new IntArrayList();
+            int prev = submeshIndexEnds.isEmpty() ? 0 : submeshIndexEnds.getInt(submeshIndexEnds.size() - 1);
+            if (end > prev) {
+                submeshIndexEnds.add(end);
+            }
+            return this;
+        }
+
         private int addCorner(float[] corner, float shade) {
             return vertex(corner[0], corner[1], corner[2], corner[3], corner[4],
                     corner[5], corner[6], corner[7], shade);
@@ -371,23 +482,36 @@ public final class PhotonMesh {
                 return EMPTY;
             }
             int vertexCount = attributes.size() / FLOATS_PER_ATTRIBUTE;
-            dropUnreferenceableFaces(vertexCount);
+            boolean dropped = dropUnreferenceableFaces(vertexCount);
             if (quadPaired.isEmpty()) {
                 return EMPTY;
             }
             var supplied = taggedTangents == vertexCount ? tangents.toFloatArray() : null;
+            float[] colorsArr = vertexColors == null ? null : vertexColors.toFloatArray();
+            float[][] extraUvArr = null;
+            if (extraUvs != null) {
+                extraUvArr = new float[MAX_EXTRA_UV_CHANNELS][];
+                for (int i = 0; i < MAX_EXTRA_UV_CHANNELS; i++) {
+                    if (extraUvs[i] != null) extraUvArr[i] = extraUvs[i].toFloatArray();
+                }
+            }
+            int[] submeshes = null;
+            if (!dropped && submeshIndexEnds != null && !submeshIndexEnds.isEmpty()) {
+                int last = submeshIndexEnds.getInt(submeshIndexEnds.size() - 1);
+                if (last < indices.size()) {
+                    submeshIndexEnds.add(indices.size());
+                }
+                if (submeshIndexEnds.size() > 1) {
+                    submeshes = submeshIndexEnds.toIntArray();
+                }
+            }
             return new PhotonMesh(geometry.toFloatArray(), attributes.toFloatArray(),
                     anySprite ? spriteBounds.toFloatArray() : new float[0],
-                    indices.toIntArray(), quadPaired.toBooleanArray(), supplied);
+                    indices.toIntArray(), quadPaired.toBooleanArray(), supplied,
+                    colorsArr, extraUvArr, submeshes);
         }
 
-        /**
-         * Drop any face naming a vertex the mesh does not have. A file can say so, and these indices go
-         * straight into a GL element buffer — where out of range is an out-of-bounds read on the GPU
-         * rather than an exception. Paired halves of a quad go together, or the pair flag would mark the
-         * wrong face.
-         */
-        private void dropUnreferenceableFaces(int vertexCount) {
+        private boolean dropUnreferenceableFaces(int vertexCount) {
             boolean clean = true;
             for (int i = 0; i < indices.size(); i++) {
                 int index = indices.getInt(i);
@@ -397,7 +521,7 @@ public final class PhotonMesh {
                 }
             }
             if (clean) {
-                return;
+                return false;
             }
 
             var keptIndices = new IntArrayList(indices.size());
@@ -429,6 +553,7 @@ public final class PhotonMesh {
             indices.addAll(keptIndices);
             quadPaired.clear();
             quadPaired.addAll(keptPaired);
+            return true;
         }
     }
 }

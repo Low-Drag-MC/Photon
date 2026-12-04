@@ -5,6 +5,7 @@ import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.utils.Vector3fHelper;
 import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 import lombok.Getter;
 import lombok.Setter;
@@ -26,6 +27,12 @@ public class Box implements IShape {
 
     @Override
     public void nextPosVel(TileParticle particle, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale) {
+        sample(particle, emitter, position, rotation, scale, null);
+    }
+
+    @Override
+    public void sample(TileParticle particle, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale,
+                       @Nullable ShapeSampleContext context) {
         var random = particle.getRandomSource();
         scale = new Vector3f(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z)).mul(0.5f);
         Vector3f pos = new Vector3f(random.nextFloat() * 2 * scale.x - scale.x,
@@ -55,6 +62,12 @@ public class Box implements IShape {
                 pos.x = random.nextFloat() > 0.5 ? scale.x : -scale.x;
                 pos.y = random.nextFloat() > 0.5 ? scale.y : -scale.y;
             }
+        }
+        if (context != null) {
+            float u = scale.x > 1e-6f ? 0.5f + pos.x / (2f * scale.x) : 0.5f;
+            float v = scale.z > 1e-6f ? 0.5f + pos.z / (2f * scale.z)
+                    : (scale.y > 1e-6f ? 0.5f + pos.y / (2f * scale.y) : 0.5f);
+            context.setUv(u, v, false);
         }
         particle.setSimPos(Vector3fHelper.rotateYXY(new Vector3f(pos), rotation).add(position).add(particle.getSimPosWithoutNoise()), true);
         particle.setInternalVelocity(Vector3fHelper.rotateYXY(new Vector3f(0, 0.05f, 0), rotation));

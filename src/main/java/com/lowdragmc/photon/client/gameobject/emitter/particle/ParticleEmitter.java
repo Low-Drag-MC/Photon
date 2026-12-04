@@ -24,6 +24,10 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.CustomDataBindings;
 import com.lowdragmc.photon.client.gameobject.emitter.data.CollisionSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.CustomSpace;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.RibbonTrailManager;
+import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmitterCapacityPool;
+import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmitterInheritance;
+import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmitterSnapshot;
 import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmittersSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.TrailsSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.TriggersSetting;
@@ -161,12 +165,20 @@ public class ParticleEmitter extends Emitter {
                     o -> ((ParticleEmitter) o).runtime().emission.emissionRate),
             new RuntimeBinding("emission.distanceRate", "EmissionSetting.distanceRate", ConfigValueType.NUMBER_FUNCTION,
                     o -> ((ParticleEmitter) o).runtime().emission.distanceRate),
+            new RuntimeBinding("shape.enable", "enable", ConfigValueType.BOOL,
+                    o -> ((ParticleEmitter) o).runtime().shape.enable),
             new RuntimeBinding("shape.position", "NoiseSetting.position", ConfigValueType.NUMBER_FUNCTION3,
                     o -> ((ParticleEmitter) o).runtime().shape.position),
             new RuntimeBinding("shape.rotation", "NoiseSetting.rotation", ConfigValueType.NUMBER_FUNCTION3,
                     o -> ((ParticleEmitter) o).runtime().shape.rotation),
             new RuntimeBinding("shape.scale", "ShapeSetting.scale", ConfigValueType.NUMBER_FUNCTION3,
                     o -> ((ParticleEmitter) o).runtime().shape.scale),
+            new RuntimeBinding("shape.randomDirectionAmount", "ShapeSetting.randomDirectionAmount", ConfigValueType.FLOAT,
+                    o -> ((ParticleEmitter) o).runtime().shape.randomDirectionAmount),
+            new RuntimeBinding("shape.sphericalDirectionAmount", "ShapeSetting.sphericalDirectionAmount", ConfigValueType.FLOAT,
+                    o -> ((ParticleEmitter) o).runtime().shape.sphericalDirectionAmount),
+            new RuntimeBinding("shape.randomPositionAmount", "ShapeSetting.randomPositionAmount", ConfigValueType.FLOAT,
+                    o -> ((ParticleEmitter) o).runtime().shape.randomPositionAmount),
             new RuntimeBinding("physics.enable", "PhysicsSetting.enable", ConfigValueType.BOOL,
                     o -> ((ParticleEmitter) o).runtime().physics.enable),
             new RuntimeBinding("triggers.enable", "enable", ConfigValueType.BOOL,
@@ -331,6 +343,12 @@ public class ParticleEmitter extends Emitter {
                     o -> ((ParticleEmitter) o).runtime().trails.ratio),
             new RuntimeBinding("trails.lifetime", "TrailsSetting.lifetime", ConfigValueType.NUMBER_FUNCTION,
                     o -> ((ParticleEmitter) o).runtime().trails.lifetime),
+            new RuntimeBinding("trails.ribbonCount", "TrailsSetting.ribbonCount", ConfigValueType.INT,
+                    o -> ((ParticleEmitter) o).runtime().trails.ribbonCount),
+            new RuntimeBinding("trails.attachRibbonsToTransform", "TrailsSetting.attachRibbonsToTransform", ConfigValueType.BOOL,
+                    o -> ((ParticleEmitter) o).runtime().trails.attachRibbonsToTransform),
+            new RuntimeBinding("trails.worldSpace", "TrailsSetting.worldSpace", ConfigValueType.BOOL,
+                    o -> ((ParticleEmitter) o).runtime().trails.worldSpace),
             new RuntimeBinding("trails.dieWithParticles", "TrailsSetting.dieWithParticles", ConfigValueType.BOOL,
                     o -> ((ParticleEmitter) o).runtime().trails.dieWithParticles),
             new RuntimeBinding("trails.sizeAffectsWidth", "TrailsSetting.sizeAffectsWidth", ConfigValueType.BOOL,
@@ -400,6 +418,38 @@ public class ParticleEmitter extends Emitter {
     @Nullable
     private Runnable onStopped;
     private final List<Consumer<ParticleEmitter>> stopListeners = new CopyOnWriteArrayList<>();
+    @Nullable
+    private ParticleEmitter subEmitterTemplate;
+    @Getter @Setter
+    private int subEmitterSpawnDepth = 0;
+    @Getter @Setter
+    @Nullable
+    private SubEmitterInheritance subEmitterInheritance;
+    @Nullable
+    private RibbonTrailManager ribbonTrailManager;
+
+    public RibbonTrailManager ribbonTrails() {
+        if (ribbonTrailManager == null) {
+            ribbonTrailManager = new RibbonTrailManager();
+        }
+        return ribbonTrailManager;
+    }
+
+    public void setSubEmitterTemplate(@Nullable ParticleEmitter template) {
+        if (this.subEmitterTemplate == template) return;
+        if (this.subEmitterTemplate != null) {
+            SubEmitterCapacityPool.unregister(this.subEmitterTemplate, this);
+        }
+        this.subEmitterTemplate = template;
+        if (template != null) {
+            SubEmitterCapacityPool.register(template, this);
+        }
+    }
+
+    private int effectiveMaxParticles(int rawMax) {
+        if (rawMax <= 0 || subEmitterTemplate == null) return rawMax;
+        return Math.max(0, rawMax - SubEmitterCapacityPool.occupiedByOthers(subEmitterTemplate, this));
+    }
 
     public ParticleEmitter() {
         this(new ParticleConfig());
@@ -444,7 +494,8 @@ public class ParticleEmitter extends Emitter {
         }
         if (config.subEmitters.isEnable() || context.isAnimated(this, "subEmitters.enable")) {
             for (var subEmitter : config.subEmitters.getEmitters()) {
-                if (subEmitter.getFxLocation() != null) {
+                if (subEmitter.getTargetType() == SubEmittersSetting.TargetType.Resource
+                        && subEmitter.getFxLocation() != null) {
                     context.fx(subEmitter.getFxLocation());
                 }
             }
@@ -914,6 +965,9 @@ public class ParticleEmitter extends Emitter {
                 tile.setTriggerPrevWorld(currWorld.x, currWorld.y, currWorld.z);
                 if (tile.getModuleTriggerCount() == 0) continue;
                 tile.setModuleTriggers(triggerMatchScratch, 0);
+                if (runtime().subEmitters.isEnable()) {
+                    runtime().subEmitters.triggerEvent(tile, SubEmittersSetting.Event.TriggerExit);
+                }
                 if (exitAct == TriggersSetting.Action.Kill) {
                     tile.setRemoved(true);
                     if (runtime().subEmitters.isEnable()) {
@@ -1053,6 +1107,15 @@ public class ParticleEmitter extends Emitter {
 
             tile.setModuleTriggers(triggerMatchScratch, matchCount);
             tile.setTriggerPrevWorld(currWorld.x, currWorld.y, currWorld.z);
+
+            if (runtime().subEmitters.isEnable()) {
+                if (entered) {
+                    runtime().subEmitters.triggerEvent(tile, SubEmittersSetting.Event.TriggerEnter);
+                }
+                if (exited) {
+                    runtime().subEmitters.triggerEvent(tile, SubEmittersSetting.Event.TriggerExit);
+                }
+            }
 
             if (kill) {
                 tile.setRemoved(true);
@@ -1514,7 +1577,7 @@ public class ParticleEmitter extends Emitter {
     private void stepParticles(float dt, boolean allowAuthoredEmission) {
         updateLightRegistration();
         runtime().noise.advanceScroll(t, dt, () -> getMemRandom("noise-scroll"));
-        var maxParticles = runtime().maxParticles.get();
+        var maxParticles = effectiveMaxParticles(runtime().maxParticles.get());
 
         drainWaitToAdded(maxParticles);
 
@@ -1744,6 +1807,7 @@ public class ParticleEmitter extends Emitter {
             pendingSubEmitterSpawns.clear();
             pendingCollisionReports.clear();
             activeTriggerColliders = CollisionScene.NO_COLLIDERS;
+            if (ribbonTrailManager != null) ribbonTrailManager.clear();
         } else {
             // Let ring-buffered, cyclic, and infinite particles finish and drain naturally.
             this.windingDown = true;
@@ -1811,7 +1875,7 @@ public class ParticleEmitter extends Emitter {
     public void emit(@Nullable EmitParams params, int count) {
         if (count <= 0) return;
         ensurePlaybackInitialized();
-        int maxParticles = runtime().maxParticles.get();
+        int maxParticles = effectiveMaxParticles(runtime().maxParticles.get());
         if (maxParticles <= 0) return;
         var ringMode = runtime().getRingBufferMode();
         boolean ringEnabled = ringMode != ParticleConfig.RingBufferMode.Disabled;
@@ -1826,6 +1890,30 @@ public class ParticleEmitter extends Emitter {
                 waitToAdded.add(particle);
             }
         }
+    }
+
+    public void triggerSubEmitter(int index) {
+        if (!runtime().subEmitters.isEnable()) return;
+        var primaryQueue = particles.get(config.particleRenderType);
+        if (primaryQueue != null && !primaryQueue.isEmpty()) {
+            for (var p : primaryQueue) {
+                if (p instanceof TileParticle tile && tile.isAlive()) {
+                    runtime().subEmitters.triggerManual(this, index, tile, null);
+                }
+            }
+        } else {
+            runtime().subEmitters.triggerManual(this, index, null, SubEmitterSnapshot.at(transform().position()));
+        }
+    }
+
+    public void triggerSubEmitter(int index, TileParticle particle) {
+        if (particle == null || !runtime().subEmitters.isEnable()) return;
+        runtime().subEmitters.triggerManual(this, index, particle, null);
+    }
+
+    public void triggerSubEmitter(int index, SubEmitterSnapshot snapshot) {
+        if (snapshot == null || !runtime().subEmitters.isEnable()) return;
+        runtime().subEmitters.triggerManual(this, index, null, snapshot);
     }
 
     public void setOnStopped(@Nullable Runnable onStopped) {
@@ -1965,6 +2053,7 @@ public class ParticleEmitter extends Emitter {
         }
         this.particles.clear();
         this.waitToAdded.clear();
+        if (ribbonTrailManager != null) ribbonTrailManager.clear();
         this.pendingSubEmitterSpawns.clear();
         this.pendingCollisionReports.clear();
         this.collisionScene = null;
@@ -2034,6 +2123,13 @@ public class ParticleEmitter extends Emitter {
                 var pass = entry.getKey() == config.particleRenderType ? effectivePass : entry.getKey();
                 buffer.pipeQueue(pass, queue);
             }
+            var trails = runtime().trails;
+            if (trails.isEnable() && trails.trailType.get() == TrailsSetting.TrailType.TRAIL
+                    && trails.getMode() == TrailsSetting.Mode.Ribbon) {
+                ribbonTrails().pipe(this, buffer, trails.getRibbonCount(), trails.isAttachRibbonsToTransform());
+            } else if (ribbonTrailManager != null) {
+                ribbonTrailManager.clear();
+            }
         }
     }
 
@@ -2087,6 +2183,15 @@ public class ParticleEmitter extends Emitter {
         cachedSpawnFrame = null;
         cachedFrameEmitterToWorld = null;
         cachedFrameSimToWorld = null;
+        if (subEmitterTemplate != null) {
+            SubEmitterCapacityPool.unregister(subEmitterTemplate, this);
+            subEmitterTemplate = null;
+        }
+        subEmitterInheritance = null;
+        if (ribbonTrailManager != null) {
+            ribbonTrailManager.clear();
+            ribbonTrailManager = null;
+        }
         if (runtime != null) {
             runtime.clearRenderOverride();
         }
@@ -2098,6 +2203,15 @@ public class ParticleEmitter extends Emitter {
         if (force) {
             forceRemoved = true;
             registerLights(null);
+            if (subEmitterTemplate != null) {
+                SubEmitterCapacityPool.unregister(subEmitterTemplate, this);
+                subEmitterTemplate = null;
+            }
+            subEmitterInheritance = null;
+            if (ribbonTrailManager != null) {
+                ribbonTrailManager.clear();
+                ribbonTrailManager = null;
+            }
             particles.clear();
             waitToAdded.clear();
             pendingSubEmitterSpawns.clear();

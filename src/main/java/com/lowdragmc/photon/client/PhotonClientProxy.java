@@ -6,6 +6,7 @@ import com.lowdragmc.photon.client.fx.FXHelper;
 import com.lowdragmc.photon.client.fx.FXPreloader;
 import com.lowdragmc.photon.client.fx.fxpack.FXPacks;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMeshCache;
+import com.lowdragmc.photon.client.gameobject.emitter.data.shape.ShapeTextureCache;
 import com.lowdragmc.photon.gui.editor.resource.MeshResource;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.model.ModelResourceLocation;
@@ -51,6 +52,7 @@ public class PhotonClientProxy extends PhotonCommonProxy {
         event.registerReloadListener((ResourceManagerReloadListener) manager -> {
             FXHelper.clearCache();
             FXPreloader.onResourcesReloaded();
+            ShapeTextureCache.clear();
         });
     }
 

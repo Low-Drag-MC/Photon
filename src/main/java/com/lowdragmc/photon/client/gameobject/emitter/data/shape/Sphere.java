@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.utils.Vector3fHelper;
 import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 import lombok.Getter;
 import lombok.Setter;
@@ -35,6 +36,12 @@ public class Sphere implements IShape {
 
     @Override
     public void nextPosVel(TileParticle particle, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale) {
+        sample(particle, emitter, position, rotation, scale, null);
+    }
+
+    @Override
+    public void sample(TileParticle particle, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale,
+                       @Nullable ShapeSampleContext context) {
         var random = particle.getRandomSource();
         var outer = radius;
         var inner = (1 - radiusThickness) * radius;
@@ -42,15 +49,20 @@ public class Sphere implements IShape {
         var bound = outer * outer * outer;
         var r = outer == inner ? outer : Math.cbrt(origin + random.nextDouble() * (bound - origin));
 
-        var theta = Math.acos(2 * random.nextDouble() - 1);
+        var cosTheta = 2 * random.nextDouble() - 1;
+        var theta = Math.acos(cosTheta);
         var phi = arc * Mth.TWO_PI * shapeArc.sampleArcFraction(particle, emitter, random, arc) / 360;
+        if (context != null) {
+            float u = (float) (phi / Mth.TWO_PI);
+            float v = (float) (0.5 - 0.5 * cosTheta);
+            context.setUv(u, v, false);
+        }
 
         var pos = new Vector3f(
-                (float) (r * Math.sin(theta) * Math.cos(phi)), // X = r * sin(θ) * cos(φ)
-                (float) (r * Math.cos(theta)),                  // Y = r * cos(θ) （北极到南极）
-                (float) (r * Math.sin(theta) * Math.sin(phi))   // Z = r * sin(θ) * sin(φ)
+                (float) (r * Math.sin(theta) * Math.cos(phi)),
+                (float) (r * cosTheta),
+                (float) (r * Math.sin(theta) * Math.sin(phi))
         ).mul(scale);
-
 
         particle.setSimPos(Vector3fHelper.rotateYXY(new Vector3f(pos), rotation).add(position).add(particle.getSimPosWithoutNoise()), true);
         // radius 0 spawns at the center — normalize would be NaN, use zero velocity instead

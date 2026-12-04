@@ -15,6 +15,8 @@ import net.neoforged.api.distmarker.OnlyIn;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
@@ -62,15 +64,27 @@ public class TrailParticle implements IParticle {
     protected Supplier<Float> lifetimeSupplier;
     @Getter
     @Setter
+    @Nullable
+    protected Supplier<Float> maxRetentionSupplier;
+    @Getter
+    @Setter
     protected Supplier<Float> widthMultiplier;
     @Getter
     @Setter
     protected Float2ObjectFunction<Vector4f> colorMultiplier;
     //runtime
-    @Getter
+    protected final TrailHistoryWindow history = new TrailHistoryWindow();
     protected TailArray rawTails = new TailArray();
-    @Getter
     protected TailArray tails = new TailArray();
+    private boolean localSpace;
+    @Nullable
+    private Float2ObjectFunction<Vector3f> simPositionSupplier;
+    @Nullable
+    private Supplier<Matrix4f> spaceTransformSupplier;
+    @Nullable
+    private WorldTailView worldTailsView;
+    @Nullable
+    private WorldTailView worldRawTailsView;
     @Getter
     protected TrailConfig config;
     /** The owning emitter's per-instance runtime layer (timeline overrides + moved value behaviour). */
@@ -95,10 +109,49 @@ public class TrailParticle implements IParticle {
     public void setup() {
         this.setDelay(runtime.startDelay.get());
         this.lifetimeSupplier = () -> (float) runtime.time.get();
+        this.maxRetentionSupplier = this.lifetimeSupplier;
         update(1f);
         updateOrigin();
+        clearHistory();
+    }
+
+    public void clearHistory() {
+        history.clear();
         tails.clear();
         rawTails.clear();
+        if (worldTailsView != null) worldTailsView.clear();
+        if (worldRawTailsView != null) worldRawTailsView.clear();
+    }
+
+    public void setLocalSpace(boolean localSpace,
+                              @Nullable Float2ObjectFunction<Vector3f> simPositionSupplier,
+                              @Nullable Supplier<Matrix4f> spaceTransformSupplier) {
+        this.localSpace = localSpace;
+        this.simPositionSupplier = simPositionSupplier;
+        this.spaceTransformSupplier = spaceTransformSupplier;
+        if (localSpace && spaceTransformSupplier != null) {
+            if (worldTailsView == null) worldTailsView = new WorldTailView(false);
+            if (worldRawTailsView == null) worldRawTailsView = new WorldTailView(true);
+        }
+    }
+
+    public boolean isLocalSpace() {
+        return localSpace && spaceTransformSupplier != null;
+    }
+
+    public TrailHistoryWindow getHistory() {
+        return history;
+    }
+
+    public TailArray getRawTails() {
+        return isLocalSpace() && worldRawTailsView != null ? worldRawTailsView : rawTails;
+    }
+
+    public TailArray getTails() {
+        return isLocalSpace() && worldTailsView != null ? worldTailsView : tails;
+    }
+
+    public void prepareForRender(float partialTicks) {
     }
 
     @Override
@@ -218,39 +271,21 @@ public class TrailParticle implements IParticle {
     }
 
     protected void updateTails(float dt) {
-
-        for (int i = 0; i < rawTails.size(); i++) {
-            rawTails.lifeTime[i] -= dt;
-        }
-
-        TailArray newRawTails = new TailArray();
-        for (int i = 0; i < rawTails.size(); i++) {
-            if (rawTails.lifeTime[i] >= 0) {
-                rawTails.copyTailTo(newRawTails, i);
-            }
-        }
-        rawTails = newRawTails;
+        history.advance(dt);
+        float rawWindow = lifetimeSupplier.get();
+        float currentWindow = Float.isFinite(rawWindow) && rawWindow > 0f ? rawWindow : 0f;
 
         if (!isRemoved()) {
-            var headPos = getHeadPosition();
-            var shouldAdd = true;
-            if (!rawTails.isEmpty()) {
-                Vector3f last = rawTails.getPosition(rawTails.size() - 1);
-                var minVertexDistance = runtime.minVertexDistance.get();
-                if (headPos.distanceSquared(last) < minVertexDistance * minVertexDistance) {
-                    shouldAdd = false;
-                }
-            }
-            if (shouldAdd) {
-                Tail newTail = new Tail(headPos, lifetimeSupplier.get(), new Vector4f(1, 1, 1, 1), 0.2f);
-                rawTails.add(newTail);
-            } else if (rawTails.size() == 1) {
-                rawTails.posX[0] = headPos.x;
-                rawTails.posY[0] = headPos.y;
-                rawTails.posZ[0] = headPos.z;
-                rawTails.lifeTime[0] = lifetimeSupplier.get();
-            }
+            var samplePos = (localSpace && simPositionSupplier != null)
+                    ? simPositionSupplier.get(0f)
+                    : getHeadPosition();
+            history.record(samplePos, runtime.minVertexDistance.get(), currentWindow);
         }
+
+        float rawRetention = maxRetentionSupplier != null ? maxRetentionSupplier.get() : currentWindow;
+        float maxRetention = Float.isFinite(rawRetention) && rawRetention > currentWindow ? rawRetention : currentWindow;
+        history.evictOlderThan(maxRetention);
+        history.projectWindow(currentWindow, rawTails);
     }
 
     public TailArray generateSmoothPath(TailArray vertices, TailArray lastSmooth, float distance) {
@@ -265,8 +300,12 @@ public class TrailParticle implements IParticle {
         for (int i = 0; i < vertices.size() - 1; i++) {
             var curr = vertices.getPosition(i);
             var next = vertices.getPosition(i + 1);
-            var dir = new Vector3f(next).sub(curr).normalize();
+            var dir = new Vector3f(next).sub(curr);
             smoothPath.add(vertices.copyAsTail(i));
+            if (dir.lengthSquared() <= 1e-12f || !dir.isFinite()) {
+                continue;
+            }
+            dir.normalize();
 
             if (prevDir != null && dir.dot(prevDir) > 0.99f) {
                 // skip interpolation if angle is small
@@ -379,7 +418,7 @@ public class TrailParticle implements IParticle {
         return new Vector4f(u0, v0, u1, v1);
     }
 
-    public class TailArray {
+    public static class TailArray {
         private int size = 0;
         private int capacity = 16;
 
@@ -485,6 +524,72 @@ public class TrailParticle implements IParticle {
             return new Tail(pos, lifeTime[index], getColor(index), getWidth(index));
         }
 
+    }
+
+    private final class WorldTailView extends TailArray {
+        private final boolean raw;
+        @Nullable
+        private Tail renderHead;
+
+        private WorldTailView(boolean raw) {
+            this.raw = raw;
+        }
+
+        private TailArray backing() {
+            return raw ? rawTails : tails;
+        }
+
+        private boolean isRenderHead(int index) {
+            return renderHead != null && index == backing().size();
+        }
+
+        @Override
+        public int size() {
+            return backing().size() + (renderHead == null ? 0 : 1);
+        }
+
+        @Override
+        public boolean isEmpty() {
+            return size() == 0;
+        }
+
+        @Override
+        public Vector3f getPosition(int index) {
+            if (isRenderHead(index)) return new Vector3f(renderHead.position);
+            Vector3f pos = backing().getPosition(index);
+            var mat = spaceTransformSupplier == null ? null : spaceTransformSupplier.get();
+            return mat != null ? pos.mulPosition(mat) : pos;
+        }
+
+        @Override
+        public Vector4f getColor(int index) {
+            return isRenderHead(index) ? new Vector4f(renderHead.color) : backing().getColor(index);
+        }
+
+        @Override
+        public float getWidth(int index) {
+            return isRenderHead(index) ? renderHead.width : backing().getWidth(index);
+        }
+
+        @Override
+        public float getLifeTime(int index) {
+            return isRenderHead(index) ? renderHead.lifeTime : backing().getLifeTime(index);
+        }
+
+        @Override
+        public void add(Tail tail) {
+            renderHead = tail;
+        }
+
+        @Override
+        public void clear() {
+            renderHead = null;
+        }
+
+        @Override
+        public void removeLast() {
+            renderHead = null;
+        }
     }
 
     public static class Tail {

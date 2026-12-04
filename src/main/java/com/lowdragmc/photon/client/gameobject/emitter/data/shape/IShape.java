@@ -18,6 +18,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.util.Mth;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 import net.minecraft.nbt.CompoundTag;
 import org.lwjgl.opengl.GL11;
@@ -45,6 +46,11 @@ public interface IShape extends IConfigurable, IPersistedSerializable, ILDLRegis
     }
 
     void nextPosVel(TileParticle particle, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale);
+
+    default void sample(TileParticle particle, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale,
+                        @Nullable ShapeSampleContext context) {
+        nextPosVel(particle, emitter, position, rotation, scale);
+    }
 
     default void drawGuideLines(PoseStack poseStack, MultiBufferSource bufferSource, float partialTicks, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale) {
         var edges = getGuideLines(emitter, position, rotation, scale);

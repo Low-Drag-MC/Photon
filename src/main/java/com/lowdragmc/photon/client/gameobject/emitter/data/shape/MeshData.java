@@ -53,6 +53,8 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
     private final List<Vector3f> vertices = new ArrayList<>();
     private final List<Edge> edges = new ArrayList<>();
     private final List<Triangle> triangles = new ArrayList<>();
+    @Nullable
+    private SubmeshDomain[] submeshDomains;
     @Getter
     private double edgeSumLength;
     @Getter
@@ -83,6 +85,7 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
         vertices.clear();
         edges.clear();
         triangles.clear();
+        submeshDomains = null;
         edgeSumLength = 0;
         triangleSumArea = 0;
     }
@@ -113,6 +116,7 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
                 vertices.clear();
                 edges.clear();
                 triangles.clear();
+                submeshDomains = null;
                 rebuildFrom(mesh);
             }
             derivedFrom = mesh;
@@ -151,7 +155,7 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
             sumLength += addEdgeOnce(seen, points, a, b);
             sumLength += addEdgeOnce(seen, points, b, c);
             sumLength += addEdgeOnce(seen, points, c, a);
-            sumArea += addTriangle(points[a], points[b], points[c]);
+            sumArea += addTriangle(points, a, b, c);
         }
         this.edgeSumLength = sumLength;
         this.triangleSumArea = sumArea;
@@ -163,7 +167,214 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
         if (!seen.add(key)) {
             return 0;
         }
-        return addEdge(points[a], points[b]);
+        return addEdge(points, a, b);
+    }
+
+    @Nullable
+    public PhotonMesh currentMesh() {
+        ensureLoaded();
+        return derivedFrom;
+    }
+
+    public int getSubmeshCount() {
+        var mesh = currentMesh();
+        return mesh == null ? 0 : mesh.submeshCount();
+    }
+
+    @Nullable
+    public SubmeshDomain getSubmeshDomain(int materialIndex) {
+        ensureLoaded();
+        var mesh = derivedFrom;
+        if (mesh == null || mesh.submeshCount() <= 1) return null;
+        int clamped = Math.clamp(materialIndex, 0, mesh.submeshCount() - 1);
+        synchronized (this) {
+            if (submeshDomains == null || submeshDomains.length != mesh.submeshCount()) {
+                submeshDomains = new SubmeshDomain[mesh.submeshCount()];
+            }
+            var cached = submeshDomains[clamped];
+            if (cached != null) return cached;
+            cached = buildSubmeshDomain(mesh, clamped);
+            submeshDomains[clamped] = cached;
+            return cached;
+        }
+    }
+
+    private SubmeshDomain buildSubmeshDomain(PhotonMesh mesh, int submeshIndex) {
+        int start = mesh.submeshIndexStart(submeshIndex);
+        int end = mesh.submeshIndexEnd(submeshIndex);
+        var indices = mesh.indices();
+        var vSeen = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+        var eSeen = new LongOpenHashSet();
+        var vList = new it.unimi.dsi.fastutil.ints.IntArrayList();
+        var eList = new ArrayList<Edge>();
+        var tList = new ArrayList<Triangle>();
+        double sumLen = 0;
+        double sumArea = 0;
+        for (int i = start; i + 2 < end; i += 3) {
+            int a = indices[i], b = indices[i + 1], c = indices[i + 2];
+            if (a >= vertices.size() || b >= vertices.size() || c >= vertices.size()) continue;
+            if (vSeen.add(a)) vList.add(a);
+            if (vSeen.add(b)) vList.add(b);
+            if (vSeen.add(c)) vList.add(c);
+            sumLen += addSubEdgeOnce(eSeen, eList, a, b);
+            sumLen += addSubEdgeOnce(eSeen, eList, b, c);
+            sumLen += addSubEdgeOnce(eSeen, eList, c, a);
+            var tri = new Triangle(vertices.get(a), vertices.get(b), vertices.get(c), a, b, c);
+            if (tri.area > 0) {
+                tList.add(tri);
+                sumArea += tri.area;
+            }
+        }
+        return new SubmeshDomain(vList.toIntArray(), eList, tList, sumLen, sumArea);
+    }
+
+    private double addSubEdgeOnce(LongOpenHashSet seen, List<Edge> dest, int a, int b) {
+        long key = a < b ? ((long) a << 32) | b : ((long) b << 32) | a;
+        if (!seen.add(key)) return 0;
+        var edge = new Edge(vertices.get(a), vertices.get(b), a, b);
+        if (edge.length > 0) dest.add(edge);
+        return edge.length;
+    }
+
+    public Vector3f sampleNormal(int ia, int ib, int ic, float wa, float wb, float wc, Vector3f out) {
+        var mesh = derivedFrom;
+        if (mesh == null) return out.set(0f, 1f, 0f);
+        var geom = mesh.geometry();
+        int count = mesh.vertexCount();
+        float nx = 0f, ny = 0f, nz = 0f;
+        if (wa != 0f && ia >= 0 && ia < count) {
+            int off = PhotonMesh.geometryOffset(ia) + 3;
+            nx += geom[off] * wa;
+            ny += geom[off + 1] * wa;
+            nz += geom[off + 2] * wa;
+        }
+        if (wb != 0f && ib >= 0 && ib < count) {
+            int off = PhotonMesh.geometryOffset(ib) + 3;
+            nx += geom[off] * wb;
+            ny += geom[off + 1] * wb;
+            nz += geom[off + 2] * wb;
+        }
+        if (wc != 0f && ic >= 0 && ic < count) {
+            int off = PhotonMesh.geometryOffset(ic) + 3;
+            nx += geom[off] * wc;
+            ny += geom[off + 1] * wc;
+            nz += geom[off + 2] * wc;
+        }
+        out.set(nx, ny, nz);
+        if (out.lengthSquared() > 1e-12f && out.isFinite()) {
+            return out.normalize();
+        }
+        return out.set(0f, 1f, 0f);
+    }
+
+    public void sampleColor(int ia, int ib, int ic, float wa, float wb, float wc, ShapeSampleContext ctx) {
+        var mesh = derivedFrom;
+        if (mesh == null) return;
+        var colors = mesh.vertexColors();
+        if (colors == null) return;
+        int count = mesh.vertexCount();
+        float r = 0f, g = 0f, b = 0f, a = 0f;
+        float wSum = 0f;
+        if (wa > 0f && ia >= 0 && ia < count) {
+            int off = ia * PhotonMesh.FLOATS_PER_COLOR;
+            r += colors[off] * wa;
+            g += colors[off + 1] * wa;
+            b += colors[off + 2] * wa;
+            a += colors[off + 3] * wa;
+            wSum += wa;
+        }
+        if (wb > 0f && ib >= 0 && ib < count) {
+            int off = ib * PhotonMesh.FLOATS_PER_COLOR;
+            r += colors[off] * wb;
+            g += colors[off + 1] * wb;
+            b += colors[off + 2] * wb;
+            a += colors[off + 3] * wb;
+            wSum += wb;
+        }
+        if (wc > 0f && ic >= 0 && ic < count) {
+            int off = ic * PhotonMesh.FLOATS_PER_COLOR;
+            r += colors[off] * wc;
+            g += colors[off + 1] * wc;
+            b += colors[off + 2] * wc;
+            a += colors[off + 3] * wc;
+            wSum += wc;
+        }
+        if (wSum > 0f) {
+            float cr = r / wSum, cg = g / wSum, cb = b / wSum, ca = a / wSum;
+            ctx.setVertexColor(
+                    Float.isFinite(cr) ? Math.clamp(cr, 0f, 1f) : 1f,
+                    Float.isFinite(cg) ? Math.clamp(cg, 0f, 1f) : 1f,
+                    Float.isFinite(cb) ? Math.clamp(cb, 0f, 1f) : 1f,
+                    Float.isFinite(ca) ? Math.clamp(ca, 0f, 1f) : 1f);
+        }
+    }
+
+    public void sampleUv(int ia, int ib, int ic, float wa, float wb, float wc, int channel, ShapeSampleContext ctx) {
+        var mesh = derivedFrom;
+        if (mesh == null) return;
+        int count = mesh.vertexCount();
+        float u = 0f, v = 0f;
+        if (channel <= 0) {
+            var attrs = mesh.attributes();
+            var sprites = mesh.spriteBounds();
+            boolean remap = sprites.length > 0;
+            if (wa != 0f && ia >= 0 && ia < count) {
+                int off = PhotonMesh.attributeOffset(ia);
+                float cu = attrs[off], cv = attrs[off + 1];
+                if (remap) {
+                    int s = PhotonMesh.spriteOffset(ia);
+                    float du = sprites[s + 2] - sprites[s], dv = sprites[s + 3] - sprites[s + 1];
+                    cu = Math.abs(du) > 1e-6f ? (cu - sprites[s]) / du : 0.5f;
+                    cv = Math.abs(dv) > 1e-6f ? (cv - sprites[s + 1]) / dv : 0.5f;
+                }
+                u += cu * wa;
+                v += cv * wa;
+            }
+            if (wb != 0f && ib >= 0 && ib < count) {
+                int off = PhotonMesh.attributeOffset(ib);
+                float cu = attrs[off], cv = attrs[off + 1];
+                if (remap) {
+                    int s = PhotonMesh.spriteOffset(ib);
+                    float du = sprites[s + 2] - sprites[s], dv = sprites[s + 3] - sprites[s + 1];
+                    cu = Math.abs(du) > 1e-6f ? (cu - sprites[s]) / du : 0.5f;
+                    cv = Math.abs(dv) > 1e-6f ? (cv - sprites[s + 1]) / dv : 0.5f;
+                }
+                u += cu * wb;
+                v += cv * wb;
+            }
+            if (wc != 0f && ic >= 0 && ic < count) {
+                int off = PhotonMesh.attributeOffset(ic);
+                float cu = attrs[off], cv = attrs[off + 1];
+                if (remap) {
+                    int s = PhotonMesh.spriteOffset(ic);
+                    float du = sprites[s + 2] - sprites[s], dv = sprites[s + 3] - sprites[s + 1];
+                    cu = Math.abs(du) > 1e-6f ? (cu - sprites[s]) / du : 0.5f;
+                    cv = Math.abs(dv) > 1e-6f ? (cv - sprites[s + 1]) / dv : 0.5f;
+                }
+                u += cu * wc;
+                v += cv * wc;
+            }
+            ctx.setUv(u, v, true);
+        } else {
+            var extra = mesh.extraUv(channel);
+            if (extra == null) {
+                ctx.setUv(0f, 0f, true);
+                return;
+            }
+            if (wa != 0f && ia >= 0 && ia < count) {
+                u += extra[ia * 2] * wa;
+                v += extra[ia * 2 + 1] * wa;
+            }
+            if (wb != 0f && ib >= 0 && ib < count) {
+                u += extra[ib * 2] * wb;
+                v += extra[ib * 2 + 1] * wb;
+            }
+            if (wc != 0f && ic >= 0 && ic < count) {
+                u += extra[ic * 2] * wc;
+                v += extra[ic * 2 + 1] * wc;
+            }
+            ctx.setUv(u, v, true);
+        }
     }
 
     public List<Vector3f> getVertices() {
@@ -218,16 +429,16 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
         return triangles.getLast();
     }
 
-    private double addEdge(Vector3f a, Vector3f b) {
-        var ab = new Edge(a, b);
+    private double addEdge(Vector3f[] points, int ia, int ib) {
+        var ab = new Edge(points[ia], points[ib], ia, ib);
         if (ab.length > 0) {
             edges.add(ab);
         }
         return ab.length;
     }
 
-    private double addTriangle(Vector3f a, Vector3f b, Vector3f c) {
-        var abc = new Triangle(a, b, c);
+    private double addTriangle(Vector3f[] points, int ia, int ib, int ic) {
+        var abc = new Triangle(points[ia], points[ib], points[ic], ia, ib, ic);
         if (abc.area > 0) {
             triangles.add(abc);
         }
@@ -329,15 +540,48 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
                 (name, group) -> source.buildConfigurator(group)));
     }
 
+    public record SubmeshDomain(int[] vertexIndices, List<Edge> edges, List<Triangle> triangles,
+                                double edgeSumLength, double triangleSumArea) {
+        @Nullable
+        public Edge getEdgeAt(float t) {
+            if (edges.isEmpty()) return null;
+            double l = t * edgeSumLength;
+            double cl = 0;
+            for (var edge : edges) {
+                if (l <= edge.length + cl) return edge;
+                cl += edge.length;
+            }
+            return edges.getLast();
+        }
+
+        @Nullable
+        public Triangle getTriangleAt(float t) {
+            if (triangles.isEmpty()) return null;
+            double a = t * triangleSumArea;
+            double ca = 0;
+            for (var tri : triangles) {
+                if (a <= tri.area + ca) return tri;
+                ca += tri.area;
+            }
+            return triangles.getLast();
+        }
+    }
+
     public static class Edge {
 
         public final Vector3f a, b;
-
+        public final int ia, ib;
         public final double length;
 
         public Edge(Vector3f a, Vector3f b) {
+            this(a, b, -1, -1);
+        }
+
+        public Edge(Vector3f a, Vector3f b, int ia, int ib) {
             this.a = a;
             this.b = b;
+            this.ia = ia;
+            this.ib = ib;
             length = new Vector3f(a).sub(b).length();
         }
     }
@@ -345,13 +589,20 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
     public static class Triangle {
 
         public final Vector3f a, b, c;
-
+        public final int ia, ib, ic;
         public final double area;
 
         public Triangle(Vector3f a, Vector3f b, Vector3f c) {
+            this(a, b, c, -1, -1, -1);
+        }
+
+        public Triangle(Vector3f a, Vector3f b, Vector3f c, int ia, int ib, int ic) {
             this.a = a;
             this.b = b;
             this.c = c;
+            this.ia = ia;
+            this.ib = ib;
+            this.ic = ic;
             var nx = (b.y - a.y) * (c.z - a.z) - (b.z - a.z) * (c.y - a.y);
             var ny = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z);
             var nz = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);

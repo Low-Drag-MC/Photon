@@ -54,6 +54,7 @@ public class TrailParticleRenderer {
     public void renderQueue(VertexConsumer buffer, Collection<IParticle> particles, Camera camera, float partialTicks) {
         for (var particle : particles) {
             if (particle instanceof TrailParticle trailParticle && trailParticle.getDelay() <= 0) {
+                trailParticle.prepareForRender(partialTicks);
                 renderTrail(buffer, trailParticle, camera.getPosition().toVector3f(), partialTicks);
             }
         }
@@ -86,11 +87,14 @@ public class TrailParticleRenderer {
             tails.add(headTail);
         }
 
+        try {
         var lerpDur = 0f;
         var t = 0f;
         if (rawTails.size() > 1) {
             lerpDur = rawTails.getLifeTime(1) - rawTails.getLifeTime(0);
-            t = 1 - (rawTails.getLifeTime(0) + 1 - partialTicks) / lerpDur;
+            if (lerpDur > 1e-6f) {
+                t = 1 - (rawTails.getLifeTime(0) + 1 - partialTicks) / lerpDur;
+            }
         }
         int size = tails.size();
         for (int i = 0; i < size - 1; i++) {
@@ -98,16 +102,20 @@ public class TrailParticleRenderer {
             if ((tails.getLifeTime(i) - partialTicks < 0f && tails.getLifeTime(i + 1) - partialTicks < 0)) {
                 continue;
             }
-            var currT = tails.getLifeTime(i) / lerpDur;
-            var nextT = tails.getLifeTime(i + 1) / lerpDur;
-            if (nextT < t) continue;
+            var currT = 0f;
+            var nextT = 0f;
+            if (lerpDur > 1e-6f) {
+                currT = tails.getLifeTime(i) / lerpDur;
+                nextT = tails.getLifeTime(i + 1) / lerpDur;
+                if (nextT < t) continue;
+            }
 
             // basic
             Vector3f tailPos = tails.getPosition(i);
             Vector3f next = tails.getPosition(i + 1);
             // apply interpolation for tail
-            if (lerpDur > 0) {
-                if (currT <= t && t <= nextT) {
+            if (lerpDur > 1e-6f) {
+                if (currT <= t && t <= nextT && nextT - currT > 1e-6f) {
                     tailPos = tailPos.lerp(next, (t - currT) / (nextT - currT));
                 }
             }
@@ -181,8 +189,10 @@ public class TrailParticleRenderer {
             pushVertex(buffer, light, lastUp, lastFaceNormal, 0, 0, 0, 0, 0, 0); // 重复点2
         }
 
-        if (pushHead) {
-            tails.removeLast();
+        } finally {
+            if (pushHead) {
+                tails.removeLast();
+            }
         }
     }
 
@@ -207,6 +217,7 @@ public class TrailParticleRenderer {
         var pointCapacity = 0;
         for (var p : particles) {
             if (p instanceof TrailParticle trail && trail.getDelay() <= 0) {
+                trail.prepareForRender(partialTicks);
                 instanceCapacity += trail.getTails().size();
                 pointCapacity += trail.getTails().size() + 3;
             }
@@ -314,7 +325,9 @@ public class TrailParticleRenderer {
         var t = 0f;
         if (rawTails.size() > 1) {
             lerpDur = rawTails.getLifeTime(1) - rawTails.getLifeTime(0);
-            t = 1 - (rawTails.getLifeTime(0) + 1 - partialTicks) / lerpDur;
+            if (lerpDur > 1e-6f) {
+                t = 1 - (rawTails.getLifeTime(0) + 1 - partialTicks) / lerpDur;
+            }
         }
 
         // first rendered segment k — the skipped segments form a prefix (lifetimes grow with index)
@@ -325,13 +338,17 @@ public class TrailParticleRenderer {
             float lifeI = (pushHead && i == n - 1) ? 100 : tails.getLifeTime(i);
             float lifeI1 = (pushHead && i + 1 == n - 1) ? 100 : tails.getLifeTime(i + 1);
             if (lifeI - partialTicks < 0f && lifeI1 - partialTicks < 0) continue;
-            var currT = lifeI / lerpDur;
-            var nextT = lifeI1 / lerpDur;
-            if (nextT < t) continue;
-            k = i;
-            if (lerpDur > 0 && currT <= t && t <= nextT) {
-                lerpFirst = true;
-                lerpFactor = (t - currT) / (nextT - currT);
+            if (lerpDur > 1e-6f) {
+                var currT = lifeI / lerpDur;
+                var nextT = lifeI1 / lerpDur;
+                if (nextT < t) continue;
+                k = i;
+                if (currT <= t && t <= nextT && nextT - currT > 1e-6f) {
+                    lerpFirst = true;
+                    lerpFactor = (t - currT) / (nextT - currT);
+                }
+            } else {
+                k = i;
             }
             break;
         }

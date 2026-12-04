@@ -10,10 +10,13 @@ import com.lowdragmc.photon.client.gameobject.EmptyFXObject;
 import com.lowdragmc.photon.client.gameobject.FXInstanceObject;
 import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
+import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmittersSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import lombok.AccessLevel;
 import lombok.Getter;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.ref.WeakReference;
 import java.util.*;
 
 /**
@@ -47,6 +50,13 @@ public class FXRuntime implements IScene {
     /** Playback rate for this whole runtime; see {@link #setRate}. */
     private float rate = 1f;
     private boolean releasing;
+    @Getter(AccessLevel.NONE)
+    private Set<UUID> subEmitterTemplateRoots = Set.of();
+    @Getter(AccessLevel.NONE)
+    private Set<UUID> subEmitterTemplates = Set.of();
+    @Getter(AccessLevel.NONE)
+    @Nullable
+    private WeakReference<FXRuntime> templateHostRuntime;
 
     public FXRuntime(FXData fxData) {
         this.fxData = fxData;
@@ -208,12 +218,143 @@ public class FXRuntime implements IScene {
             fxRoot.setTickHost(host);
             fxRoot.setLastHostTick(host.tickCount());
         }
+        collectSubEmitterTemplates();
         for (var fxObject : objects.values()) {
+            if (subEmitterTemplates.contains(fxObject.id())) {
+                fxObject.remove(true);
+                if (fxObject instanceof FXObject obj) {
+                    obj.setSelfActive(false);
+                }
+                continue;
+            }
             fxObject.emit(effect);
             // set after emit: emit() resets the object, which zeroes its delay
             fxObject.setDelay(delay);
         }
         timelinePlayer.begin(effect, startSection);
+    }
+
+    public boolean isSubEmitterTemplate(UUID id) {
+        return subEmitterTemplates.contains(id);
+    }
+
+    private void collectSubEmitterTemplates() {
+        Set<UUID> roots = null;
+        Set<UUID> templates = null;
+        for (var obj : objects.values()) {
+            if (!(obj instanceof ParticleEmitter emitter)) continue;
+            if (!emitter.config.subEmitters.isEnable() && !animatesSubEmittersEnable(emitter.id())) continue;
+            for (var entry : emitter.config.subEmitters.getEmitters()) {
+                if (entry.getTargetType() != SubEmittersSetting.TargetType.Hierarchy) continue;
+                var targetId = entry.getHierarchyTarget().getTransformId();
+                if (targetId == null || ROOT_UUID.equals(targetId)) continue;
+                var target = objects.get(targetId);
+                if (target == null || isSelfOrAncestor(target, emitter)) continue;
+                if (roots == null) {
+                    roots = new HashSet<>();
+                    templates = new HashSet<>();
+                }
+                roots.add(target.id());
+                markSubtree(target, templates);
+            }
+        }
+        this.subEmitterTemplateRoots = roots == null ? Set.of() : roots;
+        this.subEmitterTemplates = templates == null ? Set.of() : templates;
+    }
+
+    private boolean animatesSubEmittersEnable(UUID emitterId) {
+        for (var track : fxData.timeline().leafTracks(false)) {
+            if (track instanceof com.lowdragmc.photon.client.fx.timeline.AnimationTrack anim
+                    && emitterId.equals(anim.targetId())) {
+                for (var prop : anim.properties()) {
+                    if ("subEmitters.enable".equals(prop.type().key())) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isSelfOrAncestor(IFXObject candidate, IFXObject node) {
+        for (var t = node.transform(); t != null; t = t.parent()) {
+            if (t == candidate.transform()) return true;
+        }
+        return false;
+    }
+
+    private static void markSubtree(IFXObject rootObj, Set<UUID> out) {
+        if (!out.add(rootObj.id())) return;
+        for (var child : rootObj.transform().children()) {
+            if (child.sceneObject() instanceof IFXObject fxChild) {
+                markSubtree(fxChild, out);
+            }
+        }
+    }
+
+    @Nullable
+    public FXRuntime instantiateSubtree(UUID templateRootId, boolean shareMaxParticles) {
+        var templateRoot = objects.get(templateRootId);
+        if (templateRoot == null) {
+            var host = templateHostRuntime == null ? null : templateHostRuntime.get();
+            return host == null || host == this ? null : host.instantiateSubtree(templateRootId, shareMaxParticles);
+        }
+
+        var sources = new ArrayList<IFXObject>();
+        var seen = new HashSet<UUID>();
+        collectSubtree(templateRoot, sources, seen, true);
+
+        var idMap = new HashMap<UUID, UUID>(sources.size());
+        var copies = new ArrayList<IFXObject>(sources.size());
+        for (var src : sources) {
+            var copy = src.copy(false);
+            var freshId = UUID.randomUUID();
+            copy.transform()._setInternalID(freshId);
+            idMap.put(src.id(), freshId);
+            if (copy instanceof ParticleEmitter copyEmitter && src instanceof ParticleEmitter srcEmitter) {
+                if (shareMaxParticles) {
+                    copyEmitter.setSubEmitterTemplate(srcEmitter);
+                }
+            }
+            copies.add(copy);
+        }
+
+        for (int i = 0; i < sources.size(); i++) {
+            var src = sources.get(i);
+            var copy = copies.get(i);
+            if (i == 0) {
+                copy.transform().parent(null, false);
+                copy.transform().localPosition(new org.joml.Vector3f());
+            } else {
+                var srcParent = src.transform().parent();
+                var mappedParentId = srcParent == null ? null : idMap.get(srcParent.id());
+                if (mappedParentId != null) {
+                    for (int j = 0; j < copies.size(); j++) {
+                        if (mappedParentId.equals(copies.get(j).id())) {
+                            copy.transform().parent(copies.get(j).transform(), false);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        var subData = new FXData(copies);
+        var subRuntime = new FXRuntime(subData);
+        var host = templateHostRuntime == null ? null : templateHostRuntime.get();
+        subRuntime.templateHostRuntime = new WeakReference<>(host != null ? host : this);
+        return subRuntime;
+    }
+
+    private void collectSubtree(IFXObject node, List<IFXObject> out, Set<UUID> seen, boolean isRoot) {
+        // Nested hierarchy sub-emitter templates live under this subtree in the scene graph
+        // but must only spawn when explicitly triggered, not auto-play with their parent.
+        if (!isRoot && subEmitterTemplateRoots.contains(node.id())) return;
+        if (!seen.add(node.id())) return;
+        out.add(node);
+        for (var child : node.transform().children()) {
+            if (child.sceneObject() instanceof IFXObject fxChild) {
+                collectSubtree(fxChild, out, seen, false);
+            }
+        }
     }
 
     public SectionControl sections() {

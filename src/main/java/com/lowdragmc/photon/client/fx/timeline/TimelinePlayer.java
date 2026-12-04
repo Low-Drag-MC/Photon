@@ -292,6 +292,9 @@ public class TimelinePlayer {
         lastControlled.addAll(controlled);
 
         for (var id : controlled) {
+            if (runtime.isSubEmitterTemplate(id)) {
+                continue;
+            }
             if (!(runtime.objects.get(id) instanceof FXObject object)) {
                 continue;
             }
@@ -543,6 +546,9 @@ public class TimelinePlayer {
     }
 
     protected void resetSubtree(FXObject object, long seed) {
+        if (runtime.isSubEmitterTemplate(object.id())) {
+            return;
+        }
         object.reset();
         if (effect != null) {
             object.setRandomSeed(seed);

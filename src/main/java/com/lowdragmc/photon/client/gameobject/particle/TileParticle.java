@@ -91,6 +91,8 @@ public class TileParticle implements IParticle {
     protected Vector3f initialSize;
     protected Vector3f initialRotation;
     protected Vector4f initialColor;
+    @Nullable
+    protected Vector4f shapeColorTint;
     protected boolean isFirstCollision;
     /** Contact state carried between collision steps. */
     protected int contactAxes;
@@ -119,6 +121,7 @@ public class TileParticle implements IParticle {
     @Nullable
     private ContactMemory reportedTargets;
     /** Emission order within the emitter; orders deferred spawns deterministically. */
+    @Getter
     protected int serial;
     private int spawnSequence;
     @Getter
@@ -166,6 +169,7 @@ public class TileParticle implements IParticle {
             particleBatchCount = 1;
         }
         var emitterT = emitter.getT();
+        var subInherit = emitter instanceof ParticleEmitter pe ? pe.getSubEmitterInheritance() : null;
         // start values come from the runtime layer (timeline override if set, else authored config)
         if (emitParams == null && runtime.getDelayMode() == ParticleConfig.DelayMode.Particle) {
             setDelay(Math.max(0f, runtime.startDelay.get().get(randomSource, emitterT).floatValue()));
@@ -177,16 +181,22 @@ public class TileParticle implements IParticle {
         } else {
             var baseLifetime = runtime.startLifetime.get().get(randomSource, emitterT).floatValue();
             if (runtime.lifetimeByEmitterSpeed.isEnable()) {
-                setLifetime(runtime.lifetimeByEmitterSpeed.getLifetime(this, emitter, baseLifetime));
+                baseLifetime = runtime.lifetimeByEmitterSpeed.getLifetime(this, emitter, baseLifetime);
             } else {
-                setLifetime(Math.max(0f, baseLifetime));
+                baseLifetime = Math.max(0f, baseLifetime);
             }
+            if (subInherit != null && subInherit.lifetimeSecondsFactor() >= 0f && baseLifetime > 0f) {
+                baseLifetime = Math.max(1e-4f, baseLifetime * subInherit.lifetimeSecondsFactor());
+            }
+            setLifetime(baseLifetime);
         }
 
+        this.shapeColorTint = null;
         boolean bypassShape = emitParams != null && emitParams.position != null
                 && !emitParams.applyShapeToPosition && emitParams.velocity != null;
         if (!bypassShape) {
             runtime.shape.setupParticle(this, emitter);
+            if (isRemoved) return;
         }
         // the shape wrote emitter-local position/velocity; apply ScalingMode and re-express in simulation space
         var scalingMode = runtime.getScalingMode();
@@ -226,10 +236,21 @@ public class TileParticle implements IParticle {
             // no ground to stand on, and it should not live without: the emitter drops it
             if (isRemoved) return;
         }
+        Vector3f alignDir = null;
+        if (!bypassShape && runtime.shape.isAlignToDirection()) {
+            var dir = new Vector3f(velocityX, velocityY, velocityZ);
+            if (dir.lengthSquared() > 1e-12f && dir.isFinite()) {
+                alignDir = dir.normalize();
+            }
+        }
         if (emitParams != null && emitParams.velocity != null) {
             setInternalVelocity(new Vector3f(emitParams.velocity));
         } else {
-            mulInternalVelocity(runtime.startSpeed.get().get(randomSource, emitterT).floatValue());
+            float spd = runtime.startSpeed.get().get(randomSource, emitterT).floatValue();
+            if (alignDir != null && spd < 0f) {
+                alignDir.negate();
+            }
+            mulInternalVelocity(spd);
             if (config.getSimulationSpace() != ParticleConfig.Space.Local
                     && runtime.inheritVelocity.isEnable()
                     && runtime.inheritVelocity.getMode() == InheritVelocitySetting.Mode.INITIAL) {
@@ -258,10 +279,29 @@ public class TileParticle implements IParticle {
         } else {
             this.initialRotation = runtime.startRotation.get().get(randomSource, emitterT).mul(Mth.TWO_PI / 360);
         }
+        if (alignDir != null) {
+            float alignPitch = (float) -Math.atan2(alignDir.y, Math.hypot(alignDir.x, alignDir.z));
+            float alignYaw = (float) Math.atan2(alignDir.x, alignDir.z);
+            this.initialRotation.add(alignPitch, alignYaw, 0f);
+        }
         var color = emitParams != null && emitParams.startColor != null
                 ? emitParams.startColor
                 : runtime.startColor.get().get(randomSource, emitterT).intValue();
         this.initialColor = new Vector4f(ColorUtils.red(color), ColorUtils.green(color), ColorUtils.blue(color), ColorUtils.alpha(color));
+        if (this.shapeColorTint != null) {
+            this.initialColor.mul(this.shapeColorTint);
+        }
+        if (subInherit != null) {
+            if (subInherit.color() != null) {
+                this.initialColor.mul(subInherit.color());
+            }
+            if (subInherit.size() != null) {
+                this.initialSize.mul(subInherit.size());
+            }
+            if (subInherit.rotation() != null) {
+                this.initialRotation.add(subInherit.rotation());
+            }
+        }
         setSize(initialSize);
         setRotation(initialRotation);
         setColor(initialColor);
@@ -278,6 +318,14 @@ public class TileParticle implements IParticle {
 
         if (runtime.trails.isEnable() && emitter instanceof ParticleEmitter particleEmitter) {
             runtime.trails.setup(particleEmitter, this);
+        }
+    }
+
+    public void mulShapeColorTint(float r, float g, float b, float a) {
+        if (this.shapeColorTint == null) {
+            this.shapeColorTint = new Vector4f(r, g, b, a);
+        } else {
+            this.shapeColorTint.mul(r, g, b, a);
         }
     }
 
