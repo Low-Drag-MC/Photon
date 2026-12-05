@@ -16,6 +16,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRConst
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRGradient;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRRandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRRandomGradient;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRGradientRandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
@@ -59,7 +60,7 @@ public class FogVolumeConfig implements IConfigurable, IPersistedSerializable {
     protected float edgeFalloff = 0.3f;
 
     @Configurable(name = "FogVolumeConfig.color", tips = "photon.fog_volume.color")
-    @NumberFunctionConfig(types = {HDRConstantColor.class, HDRRandomColor.class, HDRGradient.class, HDRRandomGradient.class}, defaultValue = -1)
+    @NumberFunctionConfig(types = {HDRConstantColor.class, HDRRandomColor.class, HDRGradient.class, HDRRandomGradient.class, HDRGradientRandomColor.class}, defaultValue = -1)
     protected NumberFunction color = new HDRConstantColor();
 
     @Configurable(name = "FogVolumeConfig.absorption", tips = "photon.fog_volume.absorption")
@@ -67,7 +68,7 @@ public class FogVolumeConfig implements IConfigurable, IPersistedSerializable {
     protected float absorption = 0.5f;
 
     @Configurable(name = "FogVolumeConfig.emission", tips = "photon.fog_volume.emission")
-    @NumberFunctionConfig(types = {HDRConstantColor.class, HDRRandomColor.class, HDRGradient.class, HDRRandomGradient.class}, defaultValue = 0xFF000000)
+    @NumberFunctionConfig(types = {HDRConstantColor.class, HDRRandomColor.class, HDRGradient.class, HDRRandomGradient.class, HDRGradientRandomColor.class}, defaultValue = 0xFF000000)
     protected NumberFunction emission = new HDRConstantColor(new HDRColor(0f, 0f, 0f, 1f, 1f));
 
     @Configurable(name = "FogVolumeConfig.noise", subConfigurable = true, tips = "photon.fog_volume.noise")

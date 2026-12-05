@@ -8,6 +8,13 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunctionConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.Gradient;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.RandomGradient;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientRandomColor;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRColorFunction;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRConstantColor;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRRandomColor;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRGradient;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRRandomGradient;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRGradientRandomColor;
 
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
 import lombok.Getter;
@@ -27,7 +34,8 @@ import org.joml.Vector4f;
 public class ColorBySpeedSetting extends ToggleGroup {
 
     @Configurable(name = "color", tips = "photon.emitter.config.colorBySpeed.color")
-    @NumberFunctionConfig(types = {Gradient.class, RandomGradient.class}, defaultValue = -1)
+    @NumberFunctionConfig(types = {Gradient.class, RandomGradient.class, GradientRandomColor.class,
+            HDRConstantColor.class, HDRRandomColor.class, HDRGradient.class, HDRRandomGradient.class, HDRGradientRandomColor.class}, defaultValue = -1)
     protected NumberFunction color = new Gradient();
 
     @Configurable(name = "ColorBySpeedSetting.speedRange", tips = "photon.emitter.config.colorBySpeed.speedRange")
@@ -62,8 +70,9 @@ public class ColorBySpeedSetting extends ToggleGroup {
             var b = range.getB().floatValue();
             // zero-width range would divide by zero; clamp so curves/gradients sample inside [0, 1]
             var t = b > a ? Math.clamp((value - a) / (b - a), 0f, 1f) : (value >= a ? 1f : 0f);
-            var c = color.get().get(t, () -> particle.getMemRandom("colorBySpeed")).intValue();
-            return new Vector4f((c >> 16 & 0xff) / 255f, (c >> 8 & 0xff) / 255f, (c & 0xff) / 255f, (c >> 24 & 0xff) / 255f);
+            var out = new Vector4f();
+            HDRColorFunction.sample(color.get(), t, () -> particle.getMemRandom("colorBySpeed"), out);
+            return out;
         }
 
         public void clear() {

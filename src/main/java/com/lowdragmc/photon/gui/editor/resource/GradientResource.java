@@ -14,6 +14,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientColorSelector;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientColorTexture;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.RandomGradientColorTexture;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -53,7 +54,9 @@ public class GradientResource extends Resource<GradientResource.Gradients> {
 
     @Override
     public GradientResource.Gradients deserializeResource(Tag nbt, HolderLookup.Provider provider) {
-        var gradients = new GradientResource.Gradients();
+        // a random gradient needs its second gradient before deserializeNBT, which only fills existing ones
+        var random = nbt instanceof CompoundTag tag && tag.get("b") instanceof CompoundTag;
+        var gradients = random ? new GradientResource.Gradients(new GradientColor(), new GradientColor()) : new GradientResource.Gradients();
         if (nbt instanceof CompoundTag tag) {
             gradients.deserializeNBT(provider, tag);
         }
@@ -97,6 +100,8 @@ public class GradientResource extends Resource<GradientResource.Gradients> {
          * pre-HDR saves, which are all LDR.
          */
         public boolean hdr;
+        /** The {@link GradientMode} of {@link #gradient0} and {@link #gradient1}; saved only when not Blend. */
+        public GradientMode mode0 = GradientMode.Blend, mode1 = GradientMode.Blend;
 
         public Gradients(@Nonnull GradientColor gradient0, @Nullable GradientColor gradient1) {
             this.gradient0 = gradient0;
@@ -116,6 +121,12 @@ public class GradientResource extends Resource<GradientResource.Gradients> {
             return this;
         }
 
+        public Gradients setModes(GradientMode mode0, GradientMode mode1) {
+            this.mode0 = GradientMode.orBlend(mode0);
+            this.mode1 = GradientMode.orBlend(mode1);
+            return this;
+        }
+
         public boolean isRandomGradient() {
             return gradient1 != null;
         }
@@ -128,6 +139,12 @@ public class GradientResource extends Resource<GradientResource.Gradients> {
             }
             if (hdr) {
                 tag.putBoolean("hdr", true);
+            }
+            if (mode0 != GradientMode.Blend) {
+                tag.putString("mode_a", mode0.name());
+            }
+            if (gradient1 != null && mode1 != GradientMode.Blend) {
+                tag.putString("mode_b", mode1.name());
             }
             return tag;
         }
@@ -143,24 +160,32 @@ public class GradientResource extends Resource<GradientResource.Gradients> {
                 }
             }
             hdr = nbt.getBoolean("hdr");
+            mode0 = GradientMode.byName(nbt.getString("mode_a"));
+            mode1 = GradientMode.byName(nbt.getString("mode_b"));
         }
 
         public IGuiTexture preview() {
-            return isRandomGradient() ? new RandomGradientColorTexture(gradient0, gradient1) : new GradientColorTexture(gradient0);
+            return isRandomGradient() ? new RandomGradientColorTexture(gradient0, mode0, gradient1, mode1) : new GradientColorTexture(gradient0, mode0);
         }
 
         @Override
         public void buildConfigurator(ConfiguratorGroup father) {
             var container = new Configurator();
             container.addInlineChild(
-                    new GradientColorSelector(hdr).setValue(gradient0.copy(), false).setOnColorGradientChangeListener(gradientColor -> {
+                    new GradientColorSelector(hdr).bindMode(new GradientMode.Binding(() -> mode0, mode -> {
+                        mode0 = GradientMode.orBlend(mode);
+                        container.notifyChanges();
+                    })).setValue(gradient0.copy(), false).setOnColorGradientChangeListener(gradientColor -> {
                         gradient0.deserializeNBT(Platform.getFrozenRegistry(), gradientColor.serializeNBT(Platform.getFrozenRegistry()));
                         container.notifyChanges();
                     }).layout(layout -> layout.widthPercent(100))
             );
             if (gradient1 != null) {
                 container.addInlineChild(
-                        new GradientColorSelector(hdr).setValue(gradient1.copy(), false).setOnColorGradientChangeListener(gradientColor -> {
+                        new GradientColorSelector(hdr).bindMode(new GradientMode.Binding(() -> mode1, mode -> {
+                            mode1 = GradientMode.orBlend(mode);
+                            container.notifyChanges();
+                        })).setValue(gradient1.copy(), false).setOnColorGradientChangeListener(gradientColor -> {
                             gradient1.deserializeNBT(Platform.getFrozenRegistry(), gradientColor.serializeNBT(Platform.getFrozenRegistry()));
                             container.notifyChanges();
                         }).layout(layout -> layout.widthPercent(100))

@@ -4,6 +4,8 @@ import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
+import com.lowdragmc.lowdraglib2.syncdata.annotation.SkipPersistedValue;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialContext;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.neoforged.api.distmarker.Dist;
@@ -46,6 +48,8 @@ public class KilaDissolve extends KilaModule {
     @Persisted(subPersisted = true)
     public final GradientColor edgeGradientColors = new GradientColor(0xFFFFF4C8, 0xFFFFA030, 0xFFB02800, 0x001A0600);
     @Persisted
+    public GradientMode edgeGradientMode = GradientMode.Blend;
+    @Persisted
     public Direction direction = Direction.NONE;
     @Persisted
     public float directionWeight = 0.5f;
@@ -58,7 +62,12 @@ public class KilaDissolve extends KilaModule {
     @Persisted(subPersisted = true)
     public final KilaDriver offsetV = new KilaDriver(0);
 
-    private final KilaBakedGradient bakedEdge = new KilaBakedGradient(edgeGradientColors);
+    private final KilaBakedGradient bakedEdge = new KilaBakedGradient(edgeGradientColors, () -> edgeGradientMode);
+
+    @SkipPersistedValue(field = "edgeGradientMode")
+    private boolean skipBlendEdgeGradientMode(GradientMode mode) {
+        return mode == GradientMode.Blend;
+    }
 
     @Override
     public String id() {
@@ -129,7 +138,8 @@ public class KilaDissolve extends KilaModule {
         KilaUI.bool(group, "kila.dissolve.edge_tint", () -> edgeTint, v -> edgeTint = v);
         KilaUI.bool(group, "kila.dissolve.edge_gradient", () -> edgeGradient, v -> edgeGradient = v);
         KilaUI.showWhen(group, KilaUI.gradient(group, "kila.dissolve.edge_gradient_colors", edgeGradientColors::copy,
-                v -> KilaBakedGradient.copy(v, edgeGradientColors)), () -> edgeGradient);
+                v -> KilaBakedGradient.copy(v, edgeGradientColors),
+                new GradientMode.Binding(() -> edgeGradientMode, v -> edgeGradientMode = GradientMode.orBlend(v))), () -> edgeGradient);
         var dir = KilaUI.subGroup(group, "kila.dissolve.direction", true);
         KilaUI.choice(dir, "kila.dissolve.direction.mode", Direction.values(), () -> direction, v -> direction = v);
         KilaUI.number(dir, "kila.dissolve.direction.weight", () -> directionWeight, v -> directionWeight = v, 0.5f, 0, 1);

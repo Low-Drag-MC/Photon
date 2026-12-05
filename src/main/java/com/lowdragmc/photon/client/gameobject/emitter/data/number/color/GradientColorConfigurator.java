@@ -10,6 +10,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
 import com.lowdragmc.lowdraglib2.gui.util.DrawerHelper;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.configurator.PopupFrame;
 import com.lowdragmc.photon.gui.editor.resource.GradientResource;
 import com.lowdragmc.photon.gui.editor.resource.ResourceDialogs;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -27,8 +28,11 @@ import java.util.function.Supplier;
 public class GradientColorConfigurator extends ValueConfigurator<GradientColor> {
     public final GradientColorSelector gradientSelector;
     public final UIElement colorPreview;
+    public final PopupFrame frame;
     /** Whether the edited gradient's rgb stops hold premultiplied HDR values. */
     protected final boolean hdr;
+    @Nullable
+    protected final GradientMode.Binding mode;
     // keep the floating editor open while a resource load/save dialog is on top
     protected boolean keepOpen = false;
 
@@ -37,14 +41,23 @@ public class GradientColorConfigurator extends ValueConfigurator<GradientColor> 
     }
 
     public GradientColorConfigurator(String name, Supplier<GradientColor> supplier, Consumer<GradientColor> onUpdate, @Nonnull GradientColor defaultValue, boolean forceUpdate, boolean hdr) {
+        this(name, supplier, onUpdate, defaultValue, forceUpdate, hdr, null);
+    }
+
+    /**
+     * @param mode the edited gradient's {@link GradientMode}; when given the popup gets a mode row, and
+     *             the preview and saved presets follow the mode
+     */
+    public GradientColorConfigurator(String name, Supplier<GradientColor> supplier, Consumer<GradientColor> onUpdate, @Nonnull GradientColor defaultValue, boolean forceUpdate, boolean hdr, @Nullable GradientMode.Binding mode) {
         super(name, supplier, onUpdate, defaultValue, forceUpdate);
         this.hdr = hdr;
+        this.mode = mode;
 
         if (value == null) {
             value = defaultValue;
         }
 
-        this.gradientSelector = new GradientColorSelector(hdr);
+        this.gradientSelector = new GradientColorSelector(hdr).bindMode(mode);
         this.gradientSelector.style(style -> style.zIndex(1).backgroundTexture(Sprites.BORDER));
         this.gradientSelector.layout(layout -> {
             layout.positionType(TaffyPosition.ABSOLUTE);
@@ -56,9 +69,7 @@ public class GradientColorConfigurator extends ValueConfigurator<GradientColor> 
         this.gradientSelector.moveInlineAsDefault().addClass("panel_bg");
         this.gradientSelector.setOnColorGradientChangeListener(this::updateValueActively);
         this.gradientSelector.setFocusable(true);
-        this.gradientSelector.setEnforceFocus(e -> {
-            if (!keepOpen) hide();
-        });
+        this.gradientSelector.keepPopupAcrossModeDropdown(gradientSelector, this::hide);
         this.gradientSelector.addEventListener(UIEvents.LAYOUT_CHANGED, e -> gradientSelector.adaptPositionToScreen());
         this.gradientSelector.addChild(createResourceButtons());
 
@@ -74,6 +85,8 @@ public class GradientColorConfigurator extends ValueConfigurator<GradientColor> 
                         .addEventListener(UIEvents.MOUSE_DOWN, this::onClick)));
 
         this.gradientSelector.setValue(value, false);
+        this.frame = new PopupFrame(gradientSelector, "photon.gradient_popup", "photon.popup.gradient", 100, 40, true);
+        this.frame.closeOnBlur(() -> keepOpen, this::hide);
     }
 
     protected UIElement createResourceButtons() {
@@ -98,17 +111,26 @@ public class GradientColorConfigurator extends ValueConfigurator<GradientColor> 
 
     protected void onLoadFromResource(UIEvent event) {
         keepOpen = true;
-        holdOpen(ResourceDialogs.showLoadDialog(GradientResource.INSTANCE, getModularUI(), event.x, event.y, gradients -> {
-            if (value == null || !accepts(gradients)) return;
-            onValueUpdatePassively(gradients.gradient0.copy());
-            updateValue();
-        }));
+        holdOpen(ResourceDialogs.showLoadDialog(GradientResource.INSTANCE, getModularUI(), event.x, event.y, this::applyResource));
     }
 
     protected void onSaveToResource(UIEvent event) {
         keepOpen = true;
         holdOpen(ResourceDialogs.showSaveDialog(GradientResource.INSTANCE, getModularUI(), event.x, event.y,
-                () -> new GradientResource.Gradients(gradientSelector.getValue().copy()).setHDR(hdr)));
+                () -> new GradientResource.Gradients(gradientSelector.getValue().copy()).setHDR(hdr).setModes(getMode(), GradientMode.Blend)));
+    }
+
+    public GradientMode getMode() {
+        return mode == null ? GradientMode.Blend : mode.get();
+    }
+
+    protected void applyResource(GradientResource.Gradients gradients) {
+        if (value == null || !accepts(gradients)) return;
+        if (mode != null && mode.get() != gradients.mode0) {
+            mode.setter().accept(gradients.mode0);
+        }
+        onValueUpdatePassively(gradients.gradient0.copy());
+        updateValue();
     }
 
     private void holdOpen(@Nullable Dialog sub) {
@@ -133,9 +155,7 @@ public class GradientColorConfigurator extends ValueConfigurator<GradientColor> 
     @Override
     protected void onDropObject(@NotNull Object object) {
         if (object instanceof GradientResource.Gradients gradients) {
-            if (value == null || !accepts(gradients)) return;
-            onValueUpdatePassively(gradients.gradient0.copy());
-            updateValue();
+            applyResource(gradients);
         } else {
             super.onDropObject(object);
         }
@@ -162,14 +182,7 @@ public class GradientColorConfigurator extends ValueConfigurator<GradientColor> 
         }
         var mui = getModularUI();
         if (mui != null) {
-            var root = mui.ui.rootElement;
-            root.addChild(gradientSelector.layout(layout -> {
-                var x = colorPreview.getPositionX();
-                var y = colorPreview.getPositionY();
-                layout.left( x - root.getLayoutX());
-                layout.top( y - root.getLayoutY());
-                layout.width(colorPreview.getSizeWidth());
-            }));
+            frame.open(mui.ui.rootElement, colorPreview, Math.clamp(colorPreview.getSizeWidth(), 100, 150), 0);
             this.gradientSelector.focus();
         }
     }
@@ -192,17 +205,18 @@ public class GradientColorConfigurator extends ValueConfigurator<GradientColor> 
 
     protected void drawColorPreview(GuiGraphics graphics, float mouseX, float mouseY, float x, float y, float width, float height, float partialTicks) {
         var gradientColor = value == null ? defaultValue : value;
+        var mode = getMode();
         // render color bar
         var mat = graphics.pose().last().pose();
         var buffer = graphics.bufferSource().getBuffer(LDLibRenderTypes.guiOverlay());
         RenderSystem.disableDepthTest();
 
-        GradientColorTexture.drawGradient(mat, buffer, x, y, width, height, gradientColor);
-        GradientColorTexture.drawGradient(mat, buffer, x, y - 1, width, 1, gradientColor);
-        GradientColorTexture.drawGradient(mat, buffer, x, y + height, width, 1, gradientColor);
+        GradientColorTexture.drawGradient(mat, buffer, x, y, width, height, gradientColor, mode);
+        GradientColorTexture.drawGradient(mat, buffer, x, y - 1, width, 1, gradientColor, mode);
+        GradientColorTexture.drawGradient(mat, buffer, x, y + height, width, 1, gradientColor, mode);
 
-        DrawerHelper.drawSolidRect(graphics, x - 1, y, 1, height, gradientColor.getColor(0));
-        DrawerHelper.drawSolidRect(graphics, x + width, y, 1, height, gradientColor.getColor(1));
+        DrawerHelper.drawSolidRect(graphics, x - 1, y, 1, height, mode.getColor(gradientColor, 0));
+        DrawerHelper.drawSolidRect(graphics, x + width, y, 1, height, mode.getColor(gradientColor, 1));
     }
 
 }

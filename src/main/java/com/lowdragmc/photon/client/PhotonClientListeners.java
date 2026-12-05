@@ -5,6 +5,7 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.compat.iris.IrisOverlay;
 import com.lowdragmc.photon.client.fx.FXPreloader;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.OpaqueDepthCapture;
+import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.StackedDistortion;
 import com.lowdragmc.photon.client.collision.BlockFilter;
 import com.lowdragmc.photon.client.collision.CollisionWorld;
 import com.lowdragmc.photon.client.light.DynamicLightManager;
@@ -90,6 +91,7 @@ public class PhotonClientListeners {
             DynamicLightRenderer.release(level);
             PhotonLights.onLevelUnload(level);
             CollisionWorld.levelUnloaded(level);
+            StackedDistortion.release();
         }
     }
 

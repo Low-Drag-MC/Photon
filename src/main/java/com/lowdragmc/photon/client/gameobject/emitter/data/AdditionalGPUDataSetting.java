@@ -14,6 +14,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRConst
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRGradient;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRRandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRRandomGradient;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRGradientRandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.configurator.NumberFunctionConfigurator;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfig;
@@ -618,7 +619,7 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
         private float scalar;
         // HDR-only: this stream reaches the GPU as raw floats, so there is no reason to clamp it to
         // 8-bit here. Legacy LDR functions still load and render — CustomData.fromNBT upgrades them.
-        @NumberFunctionConfig(types = {HDRConstantColor.class, HDRRandomColor.class, HDRGradient.class, HDRRandomGradient.class}, defaultValue = -1)
+        @NumberFunctionConfig(types = {HDRConstantColor.class, HDRRandomColor.class, HDRGradient.class, HDRRandomGradient.class, HDRGradientRandomColor.class}, defaultValue = -1)
         private int color;
     }
 

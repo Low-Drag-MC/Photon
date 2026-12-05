@@ -417,7 +417,8 @@ public class AraTrailParticleRenderer {
         // Add vertex to buffer
         buffer.addVertex(pos.x, pos.y, pos.z)
                 .setUv(uv.x, uv.y)
-                .setColor(color.x, color.y, color.z, color.w)
+                .setColor(TileParticleRenderer.vertexColor(color.x), TileParticleRenderer.vertexColor(color.y),
+                        TileParticleRenderer.vertexColor(color.z), TileParticleRenderer.vertexColor(color.w))
                 .setLight(LightTexture.FULL_BRIGHT)
                 .setNormal(normal.x, normal.y, normal.z);
     }

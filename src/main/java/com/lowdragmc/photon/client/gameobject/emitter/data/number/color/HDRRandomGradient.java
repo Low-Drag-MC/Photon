@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.gameobject.emitter.data.number.color;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
+import com.lowdragmc.lowdraglib2.syncdata.annotation.SkipPersistedValue;
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunctionConfig;
@@ -28,6 +29,9 @@ public class HDRRandomGradient implements HDRColorFunction {
     @Getter
     @Persisted
     private final GradientColor gradientColor0, gradientColor1;
+    @Getter
+    @Persisted
+    private GradientMode mode0 = GradientMode.Blend, mode1 = GradientMode.Blend;
 
     public HDRRandomGradient() {
         this.gradientColor0 = new GradientColor();
@@ -42,6 +46,32 @@ public class HDRRandomGradient implements HDRColorFunction {
     public HDRRandomGradient(GradientColor a, GradientColor b) {
         this.gradientColor0 = a;
         this.gradientColor1 = b;
+    }
+
+    public HDRRandomGradient(GradientColor a, GradientMode modeA, GradientColor b, GradientMode modeB) {
+        this(a, b);
+        setMode0(modeA);
+        setMode1(modeB);
+    }
+
+    public HDRRandomGradient setMode0(GradientMode mode) {
+        this.mode0 = GradientMode.orBlend(mode);
+        return this;
+    }
+
+    public HDRRandomGradient setMode1(GradientMode mode) {
+        this.mode1 = GradientMode.orBlend(mode);
+        return this;
+    }
+
+    @SkipPersistedValue(field = "mode0")
+    private boolean skipBlendMode0(GradientMode mode) {
+        return mode == GradientMode.Blend;
+    }
+
+    @SkipPersistedValue(field = "mode1")
+    private boolean skipBlendMode1(GradientMode mode) {
+        return mode == GradientMode.Blend;
     }
 
     @Override
@@ -63,35 +93,36 @@ public class HDRRandomGradient implements HDRColorFunction {
 
     @Override
     public void sampleHDR(float t, Supplier<Float> lerp, Vector4f out) {
-        var rgb0 = gradientColor0.getRGB(t);
-        var rgb1 = gradientColor1.getRGB(t);
+        var c0 = mode0.sample(gradientColor0, t, new Vector4f());
+        var c1 = mode1.sample(gradientColor1, t, new Vector4f());
         var blend = lerp.get();
-        out.set(Mth.lerp(blend, rgb0.x, rgb1.x),
-                Mth.lerp(blend, rgb0.y, rgb1.y),
-                Mth.lerp(blend, rgb0.z, rgb1.z),
-                Mth.lerp(blend, gradientColor0.getAlpha(t), gradientColor1.getAlpha(t)));
+        out.set(Mth.lerp(blend, c0.x, c1.x),
+                Mth.lerp(blend, c0.y, c1.y),
+                Mth.lerp(blend, c0.z, c1.z),
+                Mth.lerp(blend, c0.w, c1.w));
     }
 
     @Override
     public NumberFunction copy() {
-        return new HDRRandomGradient(gradientColor0.copy(), gradientColor1.copy());
+        return new HDRRandomGradient(gradientColor0.copy(), mode0, gradientColor1.copy(), mode1);
     }
 
     @Override
     public void createConfigurator(NumberFunctionConfigurator configurator) {
         configurator.inlineContainer.addChildren(new RandomGradientColorConfigurator("",
                 () -> Pair.of(gradientColor0.copy(), gradientColor1.copy()), gradientColors -> {
-            this.gradientColor0.getAP().clear();
-            this.gradientColor0.getAP().addAll(gradientColors.getLeft().getAP());
-            this.gradientColor0.getRgbP().clear();
-            this.gradientColor0.getRgbP().addAll(gradientColors.getLeft().getRgbP());
-
-            this.gradientColor1.getAP().clear();
-            this.gradientColor1.getAP().addAll(gradientColors.getRight().getAP());
-            this.gradientColor1.getRgbP().clear();
-            this.gradientColor1.getRgbP().addAll(gradientColors.getRight().getRgbP());
+            GradientMode.copyStops(gradientColors.getLeft(), this.gradientColor0);
+            GradientMode.copyStops(gradientColors.getRight(), this.gradientColor1);
             configurator.updateValue(this);
-        }, Pair.of(gradientColor0.copy(), gradientColor1.copy()), true, true));
+        }, Pair.of(gradientColor0.copy(), gradientColor1.copy()), true, true,
+                new GradientMode.Binding(this::getMode0, mode -> {
+                    setMode0(mode);
+                    configurator.updateValue(this);
+                }),
+                new GradientMode.Binding(this::getMode1, mode -> {
+                    setMode1(mode);
+                    configurator.updateValue(this);
+                })));
     }
 
 }

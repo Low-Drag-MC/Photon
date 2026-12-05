@@ -250,10 +250,10 @@ public class TileParticleRenderer {
         var z = (float) (localPos.z - vec3.z);
 
         var color = particle.getRealColor(partialTicks);
-        var r = color.x();
-        var g = color.y();
-        var b = color.z();
-        var a = color.w();
+        var r = vertexColor(color.x());
+        var g = vertexColor(color.y());
+        var b = vertexColor(color.z());
+        var a = vertexColor(color.w());
 
         var light = particle.getRealLight(partialTicks);
 
@@ -315,6 +315,15 @@ public class TileParticleRenderer {
         putQuadCorner(buffer, -1, 1, u0, v0, r, g, b, a, light, normal);
         putQuadCorner(buffer, -1, -1, u0, v1, r, g, b, a, light, normal);
         return 1;
+    }
+
+    /**
+     * A colour channel for the CPU vertex path, clamped to [0, 1]: the vanilla vertex formats store it in a
+     * byte, so an HDR value past 1 would otherwise wrap around (1.5 comes out darker than 1). Only the
+     * instanced path, whose colour is a float attribute, keeps the HDR range.
+     */
+    static float vertexColor(float value) {
+        return value > 0 ? Math.min(value, 1f) : 0f;
     }
 
     private void putQuadCorner(VertexConsumer buffer, float cx, float cy, float u, float v,
@@ -1051,8 +1060,8 @@ public class TileParticleRenderer {
      * The outer term is the simulation space's rotation, unless a {@link FacingMode} replaces it;
      * {@code DEFAULT} is "no facing" for a model, where on a billboard it means "face the camera".
      */
-    private static Quaternionf computeModelQuaternion(TileParticle particle, Vector3f rotation,
-                                                      Camera camera, float partialTicks) {
+    public static Quaternionf computeModelQuaternion(TileParticle particle, Vector3f rotation,
+                                                     Camera camera, float partialTicks) {
         // the particle's own runtime, as the Billboard lambda does: a facing override needs no extra pass
         var renderer = particle.getRuntime().renderer;
         var facing = renderer.getFacingMode();

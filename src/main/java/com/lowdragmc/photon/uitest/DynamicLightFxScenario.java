@@ -46,6 +46,7 @@ public class DynamicLightFxScenario implements UIScenario {
     @Override
     public void define(ScenarioBuilder s) {
         s.step("hide the gui", ctx -> {
+                    ctx.put("hideGui", ctx.mc().options.hideGui);
                     ctx.mc().options.hideGui = true;
                     LightTestConfig.set(PhotonConfig.INSTANCE.dynamicLights, true);
                     LightDemoScene.stopLights();
@@ -178,7 +179,7 @@ public class DynamicLightFxScenario implements UIScenario {
             if (fog != null) PhotonLights.removeFog(fog);
             WeakReference<FogProvider> fogProvider = ctx.get("fogProvider");
             if (fogProvider != null && fogProvider.get() != null) PhotonLights.removeFogProvider(fogProvider.get());
-            ctx.mc().options.hideGui = false;
+            ctx.mc().options.hideGui = ctx.get("hideGui", false);
             LightTestConfig.restore();
         });
     }

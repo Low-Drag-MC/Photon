@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.gameobject.emitter.data.number.color;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
+import com.lowdragmc.lowdraglib2.syncdata.annotation.SkipPersistedValue;
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunctionConfig;
@@ -20,7 +21,7 @@ import java.util.function.Supplier;
  * values that may exceed 1, and the editor splits each stop back into a base colour + intensity (see
  * {@link GradientColorSelector}).
  *
- * <p>Sampling goes through {@link GradientColor#getRGB} rather than {@code getColor}, which would
+ * <p>Sampling goes through {@link GradientMode#sample} rather than {@code getColor}, which would
  * clamp the result back into 8-bit ARGB.
  */
 @LDLRegisterClient(name = "hdr_gradient", registry = "photon:number_function")
@@ -30,6 +31,9 @@ public class HDRGradient implements HDRColorFunction {
     @Getter
     @Persisted
     private final GradientColor gradientColor;
+    @Getter
+    @Persisted
+    private GradientMode mode = GradientMode.Blend;
 
     public HDRGradient() {
         this.gradientColor = new GradientColor();
@@ -41,6 +45,21 @@ public class HDRGradient implements HDRColorFunction {
 
     public HDRGradient(GradientColor gradientColor) {
         this.gradientColor = gradientColor;
+    }
+
+    public HDRGradient(GradientColor gradientColor, GradientMode mode) {
+        this.gradientColor = gradientColor;
+        setMode(mode);
+    }
+
+    public HDRGradient setMode(GradientMode mode) {
+        this.mode = GradientMode.orBlend(mode);
+        return this;
+    }
+
+    @SkipPersistedValue(field = "mode")
+    private boolean skipBlendMode(GradientMode mode) {
+        return mode == GradientMode.Blend;
     }
 
     @Override
@@ -58,24 +77,23 @@ public class HDRGradient implements HDRColorFunction {
 
     @Override
     public void sampleHDR(float t, Supplier<Float> lerp, Vector4f out) {
-        var rgb = gradientColor.getRGB(t);
-        out.set(rgb.x, rgb.y, rgb.z, gradientColor.getAlpha(t));
+        mode.sample(gradientColor, t, out);
     }
 
     @Override
     public NumberFunction copy() {
-        return new HDRGradient(gradientColor.copy());
+        return new HDRGradient(gradientColor.copy(), mode);
     }
 
     @Override
     public void createConfigurator(NumberFunctionConfigurator configurator) {
         configurator.inlineContainer.addChildren(new GradientColorConfigurator("", gradientColor::copy, gradientColor -> {
-            this.gradientColor.getAP().clear();
-            this.gradientColor.getAP().addAll(gradientColor.getAP());
-            this.gradientColor.getRgbP().clear();
-            this.gradientColor.getRgbP().addAll(gradientColor.getRgbP());
+            GradientMode.copyStops(gradientColor, this.gradientColor);
             configurator.updateValue(this);
-        }, getGradientColor(), true, true));
+        }, getGradientColor(), true, true, new GradientMode.Binding(this::getMode, mode -> {
+            setMode(mode);
+            configurator.updateValue(this);
+        })));
     }
 
 }

@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.number.curve;
 
 import com.lowdragmc.lowdraglib2.Platform;
+import com.lowdragmc.lowdraglib2.configurator.ui.SelectorConfigurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.ValueConfigurator;
 import com.lowdragmc.lowdraglib2.gui.texture.DynamicTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
@@ -10,16 +11,20 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.configurator.PopupFrame;
 import com.lowdragmc.photon.gui.editor.resource.CurveResource;
 import com.lowdragmc.photon.gui.editor.resource.ResourceDialogs;
 import org.jetbrains.annotations.Nullable;
 import dev.vfyjxf.taffy.style.FlexDirection;
+import dev.vfyjxf.taffy.style.FlexWrap;
 import dev.vfyjxf.taffy.style.TaffyPosition;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.NotNull;
 
 import javax.annotation.Nonnull;
-import java.awt.*;
+import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -30,6 +35,7 @@ public class CurveConfigurator extends ValueConfigurator<Curve> {
     public final UIElement dialog = new UIElement();
     public final CurveGraph curveGraph = new CurveGraph();
     public final UIElement curvePreview = new UIElement();
+    public final PopupFrame frame;
     // keep the floating editor open while a resource load/save dialog is on top
     protected boolean keepOpen = false;
 
@@ -75,18 +81,22 @@ public class CurveConfigurator extends ValueConfigurator<Curve> {
                 .addClass("configurator_preview_bg")
                 .addChildren(new UIElement()
                         .layout(layout -> layout.heightPercent(100))
-                        .style(style -> style.backgroundTexture(DynamicTexture.of(() -> new CurveTexture(value.getCurves()))))
+                        .style(style -> style.backgroundTexture(DynamicTexture.of(() -> new CurveTexture(value::sampleY))))
                         .addEventListener(UIEvents.MOUSE_DOWN, this::onClick)));
 
         this.curveGraph.setValue(value.getCurves(), false);
+        this.curveGraph.setPreWrap(() -> value.getPreWrap());
+        this.curveGraph.setPostWrap(() -> value.getPostWrap());
 
         this.dialog.style(style -> style.zIndex(1).backgroundTexture(Sprites.BORDER));
         this.dialog.layout(layout -> {
             layout.positionType(TaffyPosition.ABSOLUTE);
-            layout.widthPercent(100);
-            layout.height(100);
             layout.paddingAll(4);
+            layout.gapAll(2);
+        }).addChildren(new UIElement().layout(layout -> {
             layout.flexDirection(FlexDirection.ROW);
+            layout.widthPercent(100);
+            layout.flex(1);
         }).addChildren(boundContainer.layout(layout -> {
             layout.heightPercent(100);
             layout.width(40);
@@ -94,13 +104,48 @@ public class CurveConfigurator extends ValueConfigurator<Curve> {
         }).addChildren(upperBound, lowerBound), curveGraph.layout(layout -> {
             layout.heightPercent(100);
             layout.flex(1);
-        }), createResourceButtons());
+        }), createResourceButtons()), createWrapRow());
         this.dialog.setFocusable(true);
-        this.dialog.setEnforceFocus(e -> {
-            if (!keepOpen) hide();
-        });
         this.dialog.addEventListener(UIEvents.LAYOUT_CHANGED, e -> dialog.adaptPositionToScreen());
         this.dialog.moveInlineAsDefault().addClass("panel_bg");
+        this.frame = new PopupFrame(dialog, "photon.curve_popup", "photon.popup.curve", 200, 110, false);
+        this.frame.closeOnBlur(() -> keepOpen, this::hide);
+    }
+
+    /** The before-first-key and after-last-key wrap modes, under the graph. */
+    protected UIElement createWrapRow() {
+        return createWrapRow(() -> value.getPreWrap(), wrap -> {
+            value.setPreWrap(wrap);
+            updateValue();
+        }, () -> value.getPostWrap(), wrap -> {
+            value.setPostWrap(wrap);
+            updateValue();
+        });
+    }
+
+    static UIElement createWrapRow(Supplier<CurveWrap> pre, Consumer<CurveWrap> setPre,
+                                   Supplier<CurveWrap> post, Consumer<CurveWrap> setPost) {
+        return new UIElement().layout(layout -> {
+            layout.flexDirection(FlexDirection.ROW);
+            layout.wrap(FlexWrap.WRAP);
+            layout.widthPercent(100);
+            layout.gapAll(4);
+            layout.setFlexShrink(0);
+        }).addClass("__photon-curve_wrap-row__").addChildren(
+                wrapSelector("photon.curve.pre_wrap", pre, setPre),
+                wrapSelector("photon.curve.post_wrap", post, setPost));
+    }
+
+    private static SelectorConfigurator<CurveWrap> wrapSelector(String label, Supplier<CurveWrap> getter, Consumer<CurveWrap> setter) {
+        var selector = new SelectorConfigurator<>(label, getter, setter, CurveWrap.Clamp, true,
+                List.of(CurveWrap.values()), wrap -> I18n.get("photon.curve.wrap." + wrap.name().toLowerCase(Locale.ROOT)));
+        selector.setTips(label + ".tips");
+        selector.layout(layout -> {
+            layout.flex(1);
+            layout.minWidth(90);
+        });
+        selector.setPastable(type -> false, pasted -> {});
+        return selector;
     }
 
     @Override
@@ -181,14 +226,7 @@ public class CurveConfigurator extends ValueConfigurator<Curve> {
         }
         var mui = getModularUI();
         if (mui != null) {
-            var root = mui.ui.rootElement;
-            root.addChild(dialog.layout(layout -> {
-                var x = curvePreview.getPositionX();
-                var y = curvePreview.getPositionY();
-                layout.left( x - root.getLayoutX());
-                layout.top( y - root.getLayoutY());
-                layout.width(Math.max(curvePreview.getSizeWidth(), 300));
-            }));
+            frame.open(mui.ui.rootElement, curvePreview, Math.max(curvePreview.getSizeWidth(), 300), 150);
             this.dialog.focus();
         }
     }

@@ -19,6 +19,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.Color;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.Gradient;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.RandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.RandomGradient;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientRandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.ECBCurves;
@@ -108,7 +109,7 @@ public class TrailsSetting extends ToggleGroup {
     @Setter
     @Getter
     @Configurable(name = "TrailsSetting.colorOverLifetime", tips = "photon.emitter.config.trails.colorOverLifetime")
-    @NumberFunctionConfig(types = {Color.class, RandomColor.class, Gradient.class, RandomGradient.class}, defaultValue = -1)
+    @NumberFunctionConfig(types = {Color.class, RandomColor.class, Gradient.class, RandomGradient.class, GradientRandomColor.class}, defaultValue = -1)
     protected NumberFunction colorOverLifetime = new Gradient();
     @Setter
     @Getter

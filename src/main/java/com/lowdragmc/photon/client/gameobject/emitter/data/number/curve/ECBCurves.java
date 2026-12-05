@@ -53,6 +53,20 @@ public class ECBCurves implements INBTSerializable<ListTag> {
         return value;
     }
 
+    /** {@link #getCurveY(float)} with {@code x} wrapped around the first and last key. */
+    public float getCurveY(float x, CurveWrap pre, CurveWrap post) {
+        return getCurveY(wrapX(x, pre, post));
+    }
+
+    public float wrapX(float x, CurveWrap pre, CurveWrap post) {
+        if (segments.isEmpty()) return x;
+        float first = segments.getFirst().p0.x;
+        float last = segments.getLast().p1.x;
+        if (x < first) return pre.wrap(x, first, last);
+        if (x > last) return post.wrap(x, first, last);
+        return x;
+    }
+
     @Override
     public ListTag serializeNBT(@Nonnull HolderLookup.Provider provider) {
         var list = new ListTag();

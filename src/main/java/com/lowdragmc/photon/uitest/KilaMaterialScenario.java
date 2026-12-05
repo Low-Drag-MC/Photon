@@ -329,6 +329,42 @@ public class KilaMaterialScenario implements UIScenario {
         stackNormal.screenDistortion.stacking = true;
         stackNormal.blend = BlendMode.Preset.PREMULTIPLIED;
         configs.put("stacked screen distortion by the normal, premultiplied", stackNormal);
+        var stackFringe = new KilaMaterial();
+        stackFringe.screenDistortion.setEnable(true);
+        stackFringe.screenDistortion.stacking = true;
+        stackFringe.screenDistortion.chromatic = 0.3f;
+        stackFringe.screenDistortion.vectorOnly = true;
+        configs.put("stacked screen distortion, colour fringe + bend only", stackFringe);
+        var encoded = new KilaMaterial();
+        encoded.screenDistortion.setEnable(true);
+        encoded.screenDistortion.texture.texture = KilaTextures.NOISE_PERLIN;
+        encoded.screenDistortion.neutral = 0.3f;
+        encoded.screenDistortion.gainX = 2;
+        encoded.screenDistortion.textureAlpha = true;
+        encoded.screenDistortion.offsetU.bind(KilaDriver.Source.VERTEX_R, 1);
+        encoded.screenDistortion.offsetV.value = 0.25f;
+        configs.put("screen distortion encoded, offset driven", encoded);
+        var encodedNoise = new KilaMaterial();
+        encodedNoise.screenDistortion.setEnable(true);
+        encodedNoise.screenDistortion.stacking = true;
+        encodedNoise.screenDistortion.texture.noise(KilaTexture.Noise.SIMPLE, 4);
+        encodedNoise.screenDistortion.gainY = -1;
+        configs.put("stacked screen distortion noise with gains", encodedNoise);
+        var gainedNormal = new KilaMaterial();
+        gainedNormal.shading.setEnable(true);
+        gainedNormal.screenDistortion.setEnable(true);
+        gainedNormal.screenDistortion.source = com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaScreenDistortion.Source.NORMAL;
+        gainedNormal.screenDistortion.gainX = 0.5f;
+        configs.put("screen distortion by the normal with gains", gainedNormal);
+        for (var orientation : new com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaProjection.Orientation[]{
+                com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaProjection.Orientation.EMITTER,
+                com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaProjection.Orientation.PARTICLE}) {
+            var box = new KilaMaterial();
+            box.projection.setEnable(true);
+            box.projection.orientation = orientation;
+            box.main.texture.uvSource = KilaTexture.UvSource.WORLD_XZ;
+            configs.put("projection box turned with the " + orientation.name().toLowerCase() + ", world uv", box);
+        }
         var drawn = new KilaMaterial();
         drawn.frameRate = 12;
         drawn.boil = 0.02f;

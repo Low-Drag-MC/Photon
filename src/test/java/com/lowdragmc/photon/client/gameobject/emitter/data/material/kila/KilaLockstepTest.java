@@ -125,12 +125,25 @@ class KilaLockstepTest {
         var normalScreen = new KilaScreenDistortion();
         normalScreen.source = KilaScreenDistortion.Source.NORMAL;
         normalScreen.chromatic = 0.5f;
+        var emitterBox = new KilaProjection();
+        emitterBox.orientation = KilaProjection.Orientation.EMITTER;
+        var particleBox = new KilaProjection();
+        particleBox.orientation = KilaProjection.Orientation.PARTICLE;
+        var encodedScreen = new KilaScreenDistortion();
+        encodedScreen.gainY = -1;
+        encodedScreen.offsetU.value = 0.25f;
+        var fringedStack = new KilaScreenDistortion();
+        fringedStack.stack = true;
+        fringedStack.stacking = true;
+        fringedStack.chromatic = 0.5f;
+        fringedStack.vectorOnly = true;
         var passed = new HashSet<String>();
         for (var module : List.of(main, new KilaLayer(), mask, new KilaMask(2), dissolve, noisyDissolve, distortion,
                 noisyDistortion, new KilaUvEffects(), new KilaProjection(), screen, new KilaScreenDistortion(), new KilaRamp(), new KilaFresnel(),
                 vertex, new KilaVertexOffset(), new KilaDepth(), depth, texturedDepth, new KilaLayer(2), heightShading,
                 texturedHeight, mappedShading, normalScreen, new KilaMatcap(), new KilaVolume(), new KilaSimpleModules.CameraFade(),
-                new KilaSimpleModules.ColorAdjust(), new KilaSimpleModules.Pixelate(), new KilaSimpleModules.Lit())) {
+                new KilaSimpleModules.ColorAdjust(), new KilaSimpleModules.Pixelate(), new KilaSimpleModules.Lit(),
+                emitterBox, particleBox, encodedScreen, fringedStack)) {
             module.setEnable(true);
             for (var name : KilaLayout.surface().build(List.of(module)).defines) passed.add(name.split(" ")[0]);
         }
@@ -139,7 +152,9 @@ class KilaLockstepTest {
                 "KILA_REL_POS", "KILA_CONTACT_RAMP", "KILA_CONTACT_BREAKUP", "KILA_CONTACT_NOISE", "KILA_TEX_CONTACT",
                 "KILA_SCREEN_DEPTH", "KILA_LAYER2", "KILA_SHADING", "KILA_BUMP", "KILA_BUMP_HEIGHT", "KILA_BUMP_NOISE",
                 "KILA_SIXWAY", "KILA_TEX_SIXWAY", "KILA_TEX_BUMP", "KILA_SCREEN_NORMAL", "KILA_SCREEN_CHROMA", "KILA_MATCAP",
-                "KILA_VOLUME", "KILA_VOLUME_CLIP", "KILA_FLIPBOOK_MOTION", "KILA_TEX_MOTION")), passed.toString());
+                "KILA_VOLUME", "KILA_VOLUME_CLIP", "KILA_FLIPBOOK_MOTION", "KILA_TEX_MOTION", "KILA_PROJECTION_BOX",
+                "KILA_PROJECTION_PARTICLE", "KILA_SCREEN_ENCODE", "KILA_SCREEN_UV_OFFSET", "KILA_P7", "KILA_SCREEN_STACK_CHROMA")),
+                passed.toString());
         for (var name : defined) {
             assertFalse(tested.contains(name), name + " is #defined in the shader and also tested with #ifdef");
             assertFalse(passed.contains(name), name + " is #defined in the shader and also passed in by the layout");
@@ -270,9 +285,39 @@ class KilaLockstepTest {
     void projectionOrientationMatchesTheFragmentShader() throws IOException {
         var fsh = shader("core/kila.fsh");
         assertEquals(0, KilaProjection.Orientation.GROUND.ordinal());
-        assertEquals(KilaProjection.Orientation.values().length - 1, KilaProjection.Orientation.QUAD.ordinal());
+        assertEquals(1, KilaProjection.Orientation.QUAD.ordinal(), "saved and mirrored ordinals only ever grow");
         int quad = fsh.indexOf("if (KilaProjectionShape.x > 0.5) {");
         assertTrue(quad >= 0 && fsh.indexOf("up = n / area;", quad) - quad < 60, "QUAD is the quad's own plane");
+        // the posed modes are variants of their own, never the uniform branch above
+        for (var orientation : KilaProjection.Orientation.values()) {
+            var projection = new KilaProjection();
+            projection.setEnable(true);
+            projection.orientation = orientation;
+            var defines = KilaLayout.surface().build(List.of(projection)).defines;
+            assertEquals(orientation.posed(), defines.contains("KILA_PROJECTION_BOX"), orientation.name());
+            assertEquals(orientation == KilaProjection.Orientation.PARTICLE, defines.contains("KILA_PROJECTION_PARTICLE"),
+                    orientation.name());
+        }
+        var vsh = shader("core/kila.vsh");
+        int box = vsh.indexOf("#ifdef KILA_PROJECTION_PARTICLE");
+        assertTrue(box >= 0 && vsh.indexOf("kilaBoxRotation = photon_data_rotation();", box) > box);
+        assertTrue(vsh.indexOf("kilaBoxRotation = photon_data_emitter_rotation();", box) > box);
+        assertTrue(vsh.contains("kilaBoxCentre = photon_data_world_position() - KilaCameraPos;"));
+        assertTrue(vsh.contains("kilaBoxSize = photon_data_size();"));
+    }
+
+    /** The fringe a stacked distortion writes goes to the attachment StackedDistortion adds as the second. */
+    @Test
+    void stackedFringeIsTheSecondOutput() throws IOException {
+        var fsh = shader("core/kila.fsh");
+        assertTrue(fsh.startsWith("#version 330 core"), "explicit output locations need 330 core, as kila.vsh has");
+        assertTrue(shader("core/kila.vsh").startsWith("#version 330 core"));
+        assertTrue(fsh.contains("layout(location = 0) out vec4 fragColor;"));
+        assertTrue(fsh.contains("layout(location = 1) out vec2 kilaStackFringe;"));
+        assertTrue(fsh.contains("kilaStackFringe = outPush * KilaScreenParams.z;"));
+        var stack = shader("core/kila_stack.fsh");
+        assertTrue(stack.contains("uniform sampler2D FringeSampler;"));
+        assertTrue(shader("core/kila_stack.json").contains("\"FringeSampler\""));
     }
 
     @Test

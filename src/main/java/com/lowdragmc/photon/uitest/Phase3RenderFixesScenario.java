@@ -56,6 +56,7 @@ import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.CameraMotion;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.ParticleSorter;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.TileParticleRenderer;
+import com.lowdragmc.photon.gui.editor.FXProject;
 import com.lowdragmc.photon.gui.editor.resource.MeshResource;
 import com.lowdragmc.photon.gui.editor.resource.ShaderGraphResource;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -231,7 +232,8 @@ public class Phase3RenderFixesScenario implements UIScenario {
         downgradeToV8(tag);
         tag.putInt("version", 8);
         var fixed = FXHelper.applyVersionFixes(tag);
-        ctx.check("the save is migrated to V9", fixed.getInt("version") == 9, 9, fixed.getInt("version"));
+        ctx.check("the save is migrated to the current version", fixed.getInt("version") == FXProject.VERSION,
+                FXProject.VERSION, fixed.getInt("version"));
         var loaded = new FX();
         loaded.deserializeNBT(Platform.getFrozenRegistry(), fixed);
         var oldModel = byName(loaded, "legacy_model");

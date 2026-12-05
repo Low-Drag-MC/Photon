@@ -626,6 +626,10 @@ float photon_data_beam_length()     { return 0.0; }
 float photon_data_uv_blend()        { return PHOTON_DATA_SLOT(4).w; }
 vec4  photon_data_uv_frame()        { return PHOTON_DATA_SLOT(5); }
 vec4  photon_data_uv_frame_next()   { return PHOTON_DATA_SLOT(6); }
+vec3  photon_data_world_position()  { return PHOTON_DATA_SLOT(7).xyz; }
+vec3  photon_data_size()            { return PHOTON_DATA_SLOT(8).xyz; }
+vec4  photon_data_rotation()        { return PHOTON_DATA_SLOT(9); }
+vec4  photon_data_emitter_rotation(){ return PHOTON_DATA_SLOT(10); }
 
 #elif defined(TRAIL_INSTANCE) || defined(ARA_TRAIL_INSTANCE) || defined(ARA_TRAIL_TUBE_INSTANCE)
 
@@ -648,6 +652,10 @@ float photon_data_beam_length()     { return 0.0; }
 float photon_data_uv_blend()        { return 0.0; }
 vec4  photon_data_uv_frame()        { return vec4(0.0, 0.0, 1.0, 1.0); }
 vec4  photon_data_uv_frame_next()   { return vec4(0.0, 0.0, 1.0, 1.0); }
+vec3  photon_data_world_position()  { return vec3(0.0); }
+vec3  photon_data_size()            { return vec3(0.0); }
+vec4  photon_data_rotation()        { return vec4(0.0, 0.0, 0.0, 1.0); }
+vec4  photon_data_emitter_rotation(){ return vec4(0.0, 0.0, 0.0, 1.0); }
 
 #elif defined(BEAM_INSTANCE)
 
@@ -670,6 +678,10 @@ float photon_data_beam_length()     { return length(iEnd - iStart.xyz); }
 float photon_data_uv_blend()        { return 0.0; }
 vec4  photon_data_uv_frame()        { return vec4(0.0, 0.0, 1.0, 1.0); }
 vec4  photon_data_uv_frame_next()   { return vec4(0.0, 0.0, 1.0, 1.0); }
+vec3  photon_data_world_position()  { return vec3(0.0); }
+vec3  photon_data_size()            { return vec3(0.0); }
+vec4  photon_data_rotation()        { return vec4(0.0, 0.0, 0.0, 1.0); }
+vec4  photon_data_emitter_rotation(){ return vec4(0.0, 0.0, 0.0, 1.0); }
 
 #else
 
@@ -691,6 +703,10 @@ float photon_data_beam_length()     { return 0.0; }
 float photon_data_uv_blend()        { return 0.0; }
 vec4  photon_data_uv_frame()        { return vec4(0.0, 0.0, 1.0, 1.0); }
 vec4  photon_data_uv_frame_next()   { return vec4(0.0, 0.0, 1.0, 1.0); }
+vec3  photon_data_world_position()  { return vec3(0.0); }
+vec3  photon_data_size()            { return vec3(0.0); }
+vec4  photon_data_rotation()        { return vec4(0.0, 0.0, 0.0, 1.0); }
+vec4  photon_data_emitter_rotation(){ return vec4(0.0, 0.0, 0.0, 1.0); }
 
 #endif
 

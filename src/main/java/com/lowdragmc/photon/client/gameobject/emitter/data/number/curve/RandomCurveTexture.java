@@ -5,6 +5,7 @@ import com.lowdragmc.lowdraglib2.gui.ColorPattern;
 import com.lowdragmc.lowdraglib2.gui.texture.TransformTexture;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
+import it.unimi.dsi.fastutil.floats.Float2FloatFunction;
 import lombok.Setter;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -19,7 +20,7 @@ import java.util.function.Function;
  * @implNote RandomCurveTexture
  */
 public class RandomCurveTexture extends TransformTexture {
-    private final ECBCurves curves0, curves1;
+    private final Float2FloatFunction curves0, curves1;
 
     private int color = ColorPattern.T_GREEN.color;
 
@@ -27,6 +28,10 @@ public class RandomCurveTexture extends TransformTexture {
     private float width = 0.5f;
 
     public RandomCurveTexture(ECBCurves curves0, ECBCurves curves1) {
+        this(curves0::getCurveY, curves1::getCurveY);
+    }
+
+    public RandomCurveTexture(Float2FloatFunction curves0, Float2FloatFunction curves1) {
         this.curves0 = curves0;
         this.curves1 = curves1;
     }
@@ -51,10 +56,10 @@ public class RandomCurveTexture extends TransformTexture {
             float x0 = i * 1f / width;
             float x1 = (i + 1) * 1f / width;
 
-            var p0 = getPointPosition.apply(new Vector2f(x0, curves0.getCurveY(x0)));
-            var p1 = getPointPosition.apply(new Vector2f(x1, curves0.getCurveY(x1)));
-            var p2 = getPointPosition.apply(new Vector2f(x1, curves1.getCurveY(x1)));
-            var p3 = getPointPosition.apply(new Vector2f(x0, curves1.getCurveY(x0)));
+            var p0 = getPointPosition.apply(new Vector2f(x0, curves0.get(x0)));
+            var p1 = getPointPosition.apply(new Vector2f(x1, curves0.get(x1)));
+            var p2 = getPointPosition.apply(new Vector2f(x1, curves1.get(x1)));
+            var p3 = getPointPosition.apply(new Vector2f(x0, curves1.get(x0)));
 
             buffer.addVertex(matrix, p0.x, p0.y, 0.0f).setColor(ColorPattern.T_RED.color);
             buffer.addVertex(matrix, p1.x, p1.y, 0.0f).setColor(ColorPattern.T_RED.color);

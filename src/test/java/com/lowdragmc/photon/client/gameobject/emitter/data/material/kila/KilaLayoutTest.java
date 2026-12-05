@@ -1,11 +1,18 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.material.kila;
 
 import com.google.gson.JsonParser;
+import com.lowdragmc.lowdraglib2.registry.AutoRegistry;
+import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.PhotonRegistries;
+import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -201,13 +208,13 @@ class KilaLayoutTest {
     @Test
     void aWorldSlotDeclaresTheCameraOnce() {
         var main = new KilaMainTexture();
-        assertFalse(build(main).world);
+        assertFalse(build(main).readsCamera);
         main.texture.uvSource = KilaTexture.UvSource.WORLD_XZ;
         var mask = new KilaMask(1);
         mask.setEnable(true);
         mask.texture.uvSource = KilaTexture.UvSource.WORLD_XY;
         var layout = build(main, mask);
-        assertTrue(layout.world);
+        assertTrue(layout.readsCamera);
         assertTrue(layout.defines.contains("KILA_WORLD_UV"));
         assertEquals(1, names(layout).stream().filter("KilaCameraPos"::equals).count());
         var camera = layout.uniforms.stream().filter(u -> u.name().equals("KilaCameraPos")).findFirst().orElseThrow();
@@ -266,7 +273,7 @@ class KilaLayoutTest {
         var all = build(depth);
         assertTrue(all.defines.containsAll(List.of("KILA_REL_POS", "KILA_CONTACT_RAMP", "KILA_CONTACT_BREAKUP",
                 "KILA_CONTACT_NOISE")));
-        assertFalse(all.world, "the surface measure needs the position, not the camera");
+        assertFalse(all.readsCamera, "the surface measure needs the position, not the camera");
         assertEquals(1, all.textures.size(), "the gradient bakes into a texture; the default breakup noise takes none");
         assertTrue(names(all).containsAll(List.of("KilaContactST", "KilaContactNoise")));
 
@@ -392,6 +399,134 @@ class KilaLayoutTest {
         assertFalse(stacked.samplers.contains("SamplerSceneColor"), "the scene is read once, by the bend");
         assertFalse(stacked.samplers.contains("SamplerSceneDepth"), "so is the depth that masks the foreground");
         assertTrue(names(stacked).contains("KilaScreenParams"));
+    }
+
+    @Test
+    void aDefaultScreenDistortionCompilesAsBefore() {
+        var screen = new KilaScreenDistortion();
+        screen.setEnable(true);
+        assertFalse(screen.encoded());
+        assertFalse(screen.offset());
+        assertEquals(1, screen.structure(), "keep foreground alone, as before the encoding existed");
+        var plain = build(screen);
+        for (var added : List.of("KILA_SCREEN_ENCODE", "KILA_SCREEN_UV_OFFSET", "KILA_P7", "KILA_SCREEN_STACK_CHROMA")) {
+            assertFalse(plain.defines.contains(added), added);
+        }
+        assertFalse(names(plain).contains("KilaScreenEncode"));
+        screen.stack = true;
+        screen.stacking = true;
+        screen.chromatic = 0;
+        assertEquals(8, screen.structure());
+        var stacked = build(screen);
+        assertTrue(stacked.defines.contains("KILA_SCREEN_STACK"));
+        for (var added : Set.of("KILA_SCREEN_ENCODE", "KILA_SCREEN_UV_OFFSET", "KILA_P7", "KILA_SCREEN_STACK_CHROMA")) {
+            assertFalse(stacked.defines.contains(added), added);
+        }
+    }
+
+    @Test
+    void theEncodingIsAVariantOnlyWhileItChangesSomething() {
+        var screen = new KilaScreenDistortion();
+        screen.setEnable(true);
+        screen.texture.texture = KilaTextures.NOISE_FLOW;
+        long plain = screen.structure();
+        screen.neutral = 0.4f;
+        assertTrue(build(screen).defines.contains("KILA_SCREEN_ENCODE"));
+        assertTrue(names(build(screen)).contains("KilaScreenEncode"));
+        screen.neutral = 0.5f;
+        screen.textureAlpha = true;
+        assertTrue(screen.encoded());
+        screen.textureAlpha = false;
+        screen.gainX = 0;
+        assertTrue(screen.encoded());
+        screen.gainX = 1;
+        assertEquals(plain, screen.structure());
+        screen.offsetV.value = 0.1f;
+        var shifted = build(screen);
+        assertTrue(shifted.defines.contains("KILA_SCREEN_UV_OFFSET"));
+        assertTrue(shifted.groups[KilaParam.SCREEN_OFFSET_V.group]);
+        var drivers = new ArrayList<KilaParam>();
+        screen.drivers((param, driver) -> drivers.add(param));
+        assertEquals(List.of(KilaParam.SCREEN_STRENGTH, KilaParam.SCREEN_OFFSET_U, KilaParam.SCREEN_OFFSET_V), drivers);
+        screen.offsetV.value = 0;
+        screen.offsetU.bind(KilaDriver.Source.RANDOM, 1);
+        assertTrue(build(screen).defines.contains("KILA_P7"), "a driven offset travels per particle");
+        screen.offsetU.bind(KilaDriver.Source.CONSTANT, 1);
+
+        // the normal has no texture: only the gains apply to it
+        screen.source = KilaScreenDistortion.Source.NORMAL;
+        screen.neutral = 0.2f;
+        screen.textureAlpha = true;
+        screen.offsetU.value = 3;
+        assertFalse(screen.encoded());
+        assertFalse(screen.offset());
+        screen.gainY = 2;
+        assertTrue(build(screen).defines.contains("KILA_SCREEN_ENCODE"));
+    }
+
+    @Test
+    void aStackedFringeIsAVariantOfTheStackedProgramAndBendOnlyIsNot() {
+        var screen = new KilaScreenDistortion();
+        screen.setEnable(true);
+        screen.chromatic = 0.4f;
+        screen.vectorOnly = true;
+        var unstacked = build(screen);
+        assertTrue(unstacked.defines.contains("KILA_SCREEN_CHROMA"));
+        assertFalse(unstacked.defines.contains("KILA_SCREEN_STACK_CHROMA"));
+        screen.stack = true;
+        screen.stacking = true;
+        var stacked = build(screen);
+        assertTrue(stacked.defines.contains("KILA_SCREEN_STACK_CHROMA"));
+        long bendOnly = screen.structure();
+        screen.vectorOnly = false;
+        assertEquals(bendOnly, screen.structure(), "bend only is a uniform: the colour path must stay live for the layout");
+        assertFalse(stacked.defines.contains("KILA_SCREEN_CHROMA"), "the bend applies the fringe, not the particle");
+        assertFalse(stacked.samplers.contains("SamplerSceneColor"));
+    }
+
+    @Test
+    void aPosedProjectionReadsThePoseAndTheCamera() {
+        var projection = new KilaProjection();
+        projection.setEnable(true);
+        var ground = build(projection);
+        assertEquals(0, projection.structure());
+        assertEquals(0L, projection.channelMask());
+        assertFalse(ground.readsCamera);
+        projection.orientation = KilaProjection.Orientation.QUAD;
+        assertEquals(0, projection.structure(), "ground and quad share one program, told apart by a uniform");
+        assertEquals(ground.key, build(projection).key);
+
+        long position = bit("addition_gpu_data.world_position");
+        long size = bit("addition_gpu_data.size");
+        long rotation = bit("addition_gpu_data.rotation");
+        long emitterRotation = bit("addition_gpu_data.emitter_rotation");
+        projection.orientation = KilaProjection.Orientation.EMITTER;
+        var emitter = build(projection);
+        assertTrue(emitter.readsCamera);
+        assertTrue(emitter.defines.contains("KILA_PROJECTION_BOX"));
+        assertFalse(emitter.defines.contains("KILA_WORLD_UV"), "the camera, not world-space uvs");
+        assertEquals(position | size | emitterRotation, projection.channelMask());
+        projection.orientation = KilaProjection.Orientation.PARTICLE;
+        assertEquals(position | size | rotation, projection.channelMask());
+        assertTrue(build(projection).defines.contains("KILA_PROJECTION_PARTICLE"));
+        assertNotEquals(projection.structure(), 0);
+
+        // IMaterial's codec reads the registry the client builds at start-up
+        if (PhotonRegistries.MATERIALS == null) {
+            PhotonRegistries.MATERIALS = AutoRegistry.LDLibRegisterClient.create(Photon.id("material"), IMaterial.class,
+                    AutoRegistry::noArgsCreator);
+        }
+        var material = new KilaMaterial();
+        material.projection.setEnable(true);
+        assertEquals(0L, material.getUsedChannelMask(), "a ground decal needs no particle data");
+        material.projection.orientation = KilaProjection.Orientation.PARTICLE;
+        assertEquals(position | size | rotation, material.getUsedChannelMask(), "so the pass uploads the records");
+        material.projection.setEnable(false);
+        assertEquals(0L, material.getUsedChannelMask());
+    }
+
+    private static long bit(String id) {
+        return Objects.requireNonNull(PhotonGpuChannels.byId(id), id).bit();
     }
 
     @Test

@@ -40,6 +40,10 @@ public class Curve implements NumberFunction {
     @Getter
     @Persisted
     private float lower, upper;
+    @Setter
+    @Getter
+    @Persisted
+    private CurveWrap preWrap = CurveWrap.Clamp, postWrap = CurveWrap.Clamp;
 
     public Curve() {
         this(0, 0, 0, 0, 0, "", "");
@@ -80,18 +84,25 @@ public class Curve implements NumberFunction {
 
     @Override
     public Float get(RandomSource randomSource, float t) {
-        return lower + (upper - lower) * curves.getCurveY(t);
+        return lower + (upper - lower) * sampleY(t);
     }
 
     @Override
     public Float get(float t, Supplier<Float> lerp) {
-        return lower + (upper - lower) * curves.getCurveY(t);
+        return lower + (upper - lower) * sampleY(t);
+    }
+
+    /** The curve's normalized y (0..1 between lower and upper) at {@code t}, with the wrap modes applied. */
+    public float sampleY(float t) {
+        return curves.getCurveY(t, preWrap, postWrap);
     }
 
     @Override
     public Curve copy() {
         var copy = new Curve(min, max, lower, upper, xAxis, yAxis, curves.copy());
         copy.lockControlPoint = this.lockControlPoint;
+        copy.preWrap = this.preWrap;
+        copy.postWrap = this.postWrap;
         return copy;
     }
 

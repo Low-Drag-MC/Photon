@@ -296,7 +296,7 @@ public class KilaMaterial extends ShaderInstanceMaterial {
             (state == null ? STRAIGHT_BLEND : state.blendMode()).apply();
         }
         stackedDraw = screenDistortion.stacking && active(screenDistortion, layout);
-        if (stackedDraw) StackedDistortion.beginDraw();
+        if (stackedDraw) StackedDistortion.beginDraw(screenDistortion.stackedChromatic() != 0);
         // the slot's depth test would hide the projection behind the terrain it paints
         depthTestLifted = slotRenderState && !context.isRenderingPreview() && active(projection, layout);
         if (depthTestLifted) RenderSystem.disableDepthTest();
@@ -386,7 +386,7 @@ public class KilaMaterial extends ShaderInstanceMaterial {
         shader.safeGetUniform("KilaDebug").set(debugView.ordinal(), 0, 0, 0);
         if (cameraOffset != 0) shader.safeGetUniform("KilaCameraOffset").set(preview ? 0f : cameraOffset);
         if (frameRate > 0) shader.safeGetUniform("KilaTimeStep").set(frameRate, boil, 0f, 0f);
-        if (layout.world) {
+        if (layout.readsCamera) {
             var pipeline = preview ? null : RenderPassPipeline.getCurrent();
             var camera = pipeline == null ? null : pipeline.getCamera();
             var position = camera == null ? Vec3.ZERO : camera.getPosition();
@@ -441,6 +441,7 @@ public class KilaMaterial extends ShaderInstanceMaterial {
         for (var module : modules) {
             if (active(module, layout)) module.drivers(scanner);
         }
+        if (active(projection, layout)) scanMask |= projection.channelMask();
     }
 
     @Override

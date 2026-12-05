@@ -16,6 +16,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRConst
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRGradient;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRRandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRRandomGradient;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRGradientRandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
@@ -48,7 +49,7 @@ public class LightEmissionSetting extends ToggleGroup {
     protected boolean useParticleColor = true;
 
     @Configurable(name = "LightEmissionSetting.color", tips = "photon.emitter.config.lightEmission.color")
-    @NumberFunctionConfig(types = {HDRConstantColor.class, HDRRandomColor.class, HDRGradient.class, HDRRandomGradient.class}, defaultValue = -1)
+    @NumberFunctionConfig(types = {HDRConstantColor.class, HDRRandomColor.class, HDRGradient.class, HDRRandomGradient.class, HDRGradientRandomColor.class}, defaultValue = -1)
     protected NumberFunction color = new HDRConstantColor();
 
     @Configurable(name = "LightEmissionSetting.intensity", tips = "photon.emitter.config.lightEmission.intensity")

@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.gameobject.emitter.data.number.color;
 import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigNumber;
 import com.lowdragmc.lowdraglib2.configurator.ui.HDRColorConfigurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.NumberConfigurator;
+import com.lowdragmc.lowdraglib2.configurator.ui.SelectorConfigurator;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.texture.DynamicTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.BindableUIElement;
@@ -17,6 +18,7 @@ import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 import lombok.Getter;
+import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Consumer;
@@ -36,6 +38,12 @@ public class GradientColorSelector extends BindableUIElement<GradientColor> {
     /** HDR mode only: the selected rgb stop's intensity. */
     @Nullable
     public final NumberConfigurator intensityConfigurator;
+    /** Present once {@link #bindMode} bound the edited gradient's {@link GradientMode}. */
+    @Nullable
+    @Getter
+    protected SelectorConfigurator<GradientMode> modeConfigurator;
+    @Nullable
+    protected GradientMode.Binding modeBinding;
     @Getter
     protected GradientColor value = new GradientColor();
 
@@ -74,7 +82,7 @@ public class GradientColorSelector extends BindableUIElement<GradientColor> {
                 new UIElement().layout(layout -> {
                     layout.height(10);
                     layout.widthPercent(100);
-                }).style(style -> style.backgroundTexture(DynamicTexture.of(() -> new GradientColorTexture(value)))),
+                }).style(style -> style.backgroundTexture(DynamicTexture.of(() -> new GradientColorTexture(value, getMode())))),
                 rgbIndicatorContainer.layout(layout -> {
                     layout.flexDirection(FlexDirection.ROW);
                     layout.height(5);
@@ -243,6 +251,39 @@ public class GradientColorSelector extends BindableUIElement<GradientColor> {
         if (intensityConfigurator != null) {
             intensityConfigurator.setDisplay(rgbSelected);
         }
+    }
+
+    public GradientMode getMode() {
+        return modeBinding == null ? GradientMode.Blend : modeBinding.get();
+    }
+
+    /** Adds the mode row on top of the editor, reading and writing the mode through {@code binding}. */
+    public GradientColorSelector bindMode(@Nullable GradientMode.Binding binding) {
+        if (binding == null || modeBinding != null) return this;
+        modeBinding = binding;
+        modeConfigurator = new SelectorConfigurator<>("photon.gradient.mode", binding::get, binding.setter(),
+                GradientMode.Blend, true, GradientMode.VALUES, mode -> Component.translatable(mode.langKey()).getString());
+        modeConfigurator.setTips("photon.gradient.mode.tips");
+        addChildAt(modeConfigurator, 0);
+        return this;
+    }
+
+    /**
+     * The mode dropdown takes the focus from an enforce-focus {@code popup} holding this editor, and drops
+     * it when it closes. Hands it back to the popup after a pick, or closes the popup when the click that
+     * closed the dropdown landed outside both.
+     */
+    public void keepPopupAcrossModeDropdown(UIElement popup, Runnable hidePopup) {
+        if (modeConfigurator == null) return;
+        var dropdown = modeConfigurator.selector.dialog;
+        dropdown.addEventListener(UIEvents.REMOVED, e -> {
+            if (popup.getParent() == null) return;
+            if (popup.isSelfOrChildHover() || dropdown.isSelfOrChildHover()) {
+                popup.focus();
+            } else {
+                hidePopup.run();
+            }
+        });
     }
 
     public GradientColorSelector setOnColorGradientChangeListener(Consumer<GradientColor> listener) {

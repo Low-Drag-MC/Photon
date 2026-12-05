@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.particle;
 
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRColorFunction;
 import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.collision.ContactMemory;
 import com.lowdragmc.photon.client.gameobject.FXObject;
@@ -287,10 +288,18 @@ public class TileParticle implements IParticle {
             float alignYaw = (float) Math.atan2(alignDir.x, alignDir.z);
             this.initialRotation.add(alignPitch, alignYaw, 0f);
         }
-        var color = emitParams != null && emitParams.startColor != null
-                ? emitParams.startColor
-                : runtime.startColor.get().get(randomSource, emitterT).intValue();
-        this.initialColor = new Vector4f(ColorUtils.red(color), ColorUtils.green(color), ColorUtils.blue(color), ColorUtils.alpha(color));
+        var startColor = runtime.startColor.get();
+        if (emitParams != null && emitParams.startColorHDR != null) {
+            this.initialColor = new Vector4f(emitParams.startColorHDR);
+        } else if ((emitParams == null || emitParams.startColor == null) && startColor instanceof HDRColorFunction hdr) {
+            this.initialColor = new Vector4f();
+            hdr.sampleHDR(emitterT, randomSource::nextFloat, this.initialColor);
+        } else {
+            int color = emitParams != null && emitParams.startColor != null
+                    ? emitParams.startColor
+                    : startColor.get(randomSource, emitterT).intValue();
+            this.initialColor = new Vector4f(ColorUtils.red(color), ColorUtils.green(color), ColorUtils.blue(color), ColorUtils.alpha(color));
+        }
         if (this.shapeColorTint != null) {
             this.initialColor.mul(this.shapeColorTint);
         }

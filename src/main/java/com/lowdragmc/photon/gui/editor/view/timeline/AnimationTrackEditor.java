@@ -41,6 +41,7 @@ import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunctionConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientColorConfigurator;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.configurator.NumberFunctionConfigurator;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfig;
@@ -600,7 +601,7 @@ public class AnimationTrackEditor extends TrackEditor {
                     if (x1 < x || x0 > x + width || clip.gradient() == null) continue;
                     var cx0 = Math.max(x, x0);
                     var cx1 = Math.min(x + width, x1);
-                    drawGradientColorRegion(graphics, clip.gradient(), cx0, by, cx1 - cx0, barH);
+                    drawGradientColorRegion(graphics, clip.gradient(), clip.mode(), cx0, by, cx1 - cx0, barH);
                     DrawerHelper.drawSolidRect(graphics, cx0, by, cx1 - cx0, 1, withAlpha(ColorPattern.WHITE.color, 0x88));
                     DrawerHelper.drawSolidRect(graphics, cx0, by + barH - 1, cx1 - cx0, 1, withAlpha(ColorPattern.WHITE.color, 0x88));
                 }
@@ -1895,12 +1896,12 @@ public class AnimationTrackEditor extends TrackEditor {
     }
 
     /** Draw a gradient across [x, x+width] by stepping columns and sampling {@code gc} over its [0,1]. */
-    private void drawGradientColorRegion(GuiGraphics graphics, GradientColor gc, float x, float y, float width, float height) {
+    private void drawGradientColorRegion(GuiGraphics graphics, GradientColor gc, GradientMode mode, float x, float y, float width, float height) {
         var step = 2f;
         for (float cx = x; cx < x + width; cx += step) {
             var w = Math.min(step, x + width - cx);
             var frac = Math.max(0f, Math.min(1f, (cx + w / 2f - x) / width));
-            DrawerHelper.drawSolidRect(graphics, cx, y, w, height, gc.getColor(frac));
+            DrawerHelper.drawSolidRect(graphics, cx, y, w, height, mode.getColor(gc, frac));
         }
     }
 
@@ -1937,7 +1938,7 @@ public class AnimationTrackEditor extends TrackEditor {
             layout.bottom(14);  // band bottom (colorBandTop + colorBandH = y + h - 14)
         }).style(style -> style
                 .backgroundTexture((graphics, mx, my, x, y, w, h, pt) -> {
-                    if (clip.gradient() != null) drawGradientColorRegion(graphics, clip.gradient(), x, y, w, h);
+                    if (clip.gradient() != null) drawGradientColorRegion(graphics, clip.gradient(), clip.mode(), x, y, w, h);
                     if (st.subClipDragInvalid && st.gradientClipDragOrigins.containsKey(clip)) {
                         DrawerHelper.drawSolidRect(graphics, x, y, w, h, ColorPattern.T_RED.color); // overlapping drop is invalid
                     }
@@ -2086,7 +2087,16 @@ public class AnimationTrackEditor extends TrackEditor {
                             () -> { copyGradientInto(clip.gradient(), after); ctx.refreshPreview(); },
                             () -> { copyGradientInto(clip.gradient(), prev); ctx.refreshPreview(); });
                     ctx.refreshPreview();
-                }, clip.gradient().copy(), true, hdr)));
+                }, clip.gradient().copy(), true, hdr, new GradientMode.Binding(clip::mode, mode -> {
+                    var prev = clip.mode();
+                    var after = GradientMode.orBlend(mode);
+                    if (prev == after) return;
+                    clip.mode(after);
+                    ctx.pushApplied("photon.gui.editor.timeline.edit_curve",
+                            () -> { clip.mode(after); ctx.refreshPreview(); },
+                            () -> { clip.mode(prev); ctx.refreshPreview(); });
+                    ctx.refreshPreview();
+                }))));
         ctx.inspectProperty(track, cfg);
     }
 

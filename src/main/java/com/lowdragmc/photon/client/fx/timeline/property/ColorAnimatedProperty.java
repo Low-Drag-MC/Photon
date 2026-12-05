@@ -198,7 +198,7 @@ public class ColorAnimatedProperty extends AnimatedProperty {
     public NumberFunction sampleFunction(float time) {
         var clip = activeGradientClip(time);
         if (clip != null && clip.gradient() != null) {
-            return hdr ? new HDRGradient(clip.gradient().copy()) : new Gradient(clip.gradient().copy());
+            return hdr ? new HDRGradient(clip.gradient().copy(), clip.mode()) : new Gradient(clip.gradient().copy(), clip.mode());
         }
         if (hdr) {
             return new HDRConstantColor(HDRColor.fromARGB(sampleColor(time)).withIntensity(sampleIntensity(time)));

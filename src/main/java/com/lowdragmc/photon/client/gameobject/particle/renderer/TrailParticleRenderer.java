@@ -214,7 +214,10 @@ public class TrailParticleRenderer {
     }
 
     private static void pushVertex(VertexConsumer buffer, int light, Vector3f pos, Vector3f normal, float r, float g, float b, float a, float u, float v) {
-        buffer.addVertex(pos.x, pos.y, pos.z).setUv(u, v).setColor(r, g, b, a).setLight(light).setNormal(normal.x, normal.y, normal.z);
+        buffer.addVertex(pos.x, pos.y, pos.z).setUv(u, v)
+                .setColor(TileParticleRenderer.vertexColor(r), TileParticleRenderer.vertexColor(g),
+                        TileParticleRenderer.vertexColor(b), TileParticleRenderer.vertexColor(a))
+                .setLight(light).setNormal(normal.x, normal.y, normal.z);
     }
 
     // ---------------------------------------------------------------------

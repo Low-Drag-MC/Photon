@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -79,6 +80,9 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
     /** Formats the coordinate readout; input is the curve-space (x, y) where both spans are [0, 1]. */
     @Setter
     protected BiFunction<Float, Float, String> coordFormatter = (x, y) -> "(%.2f, %.2f)".formatted(x, y);
+    /** The edited curve's wrap modes, which shape what is drawn before the first key and after the last. */
+    @Setter
+    protected Supplier<CurveWrap> preWrap = () -> CurveWrap.Clamp, postWrap = () -> CurveWrap.Clamp;
 
     protected AbstractCurveGraph() {
         getLayout().flexDirection(FlexDirection.ROW);
@@ -132,6 +136,11 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
 
     /** The edited curves, one per series. Subclasses call {@link #refreshGraph()} after replacing them. */
     protected abstract List<ECBCurves> allCurves();
+
+    /** A series' y at {@code x}, with the wrap modes applied past its end keys. */
+    protected float sampleY(ECBCurves curves, float x) {
+        return curves.getCurveY(x, preWrap.get(), postWrap.get());
+    }
 
     /** Extra background drawn between the grid and the curve lines (the random graph fills the A-B area). */
     protected void drawArea(GuiGraphics graphics, float x, float y, float width, float height) {
@@ -662,6 +671,7 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
             index++;
             y = segments.getLast().p1.y;
         }
+        if (index == 0 || index > segments.size()) y = sampleY(value, x);
         var curveY = graphView.getContentY() + height * (1 - y);
         if (Math.abs(event.y - curveY) > CURVE_ADD_PX) return -1;
         if (index == 0) {
@@ -731,19 +741,9 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
         DrawerHelper.drawLines(graphics, points, -1, -1, 0.5f);
         Collections.reverse(points);
         DrawerHelper.drawLines(graphics, points, -1, -1, 0.5f);
-        // render outer lines
-        if (curves.getFirst().p0.x > 0) {
-            DrawerHelper.drawLines(graphics, List.of(
-                            toScreen(new Vector2f(0, curves.getFirst().p0.y), x, y, width, height),
-                            toScreen(curves.getFirst().p0, x, y, width, height)),
-                    ColorPattern.T_RED.color, ColorPattern.T_RED.color, 0.3f);
-        }
-        if (curves.getLast().p1.x < 1) {
-            DrawerHelper.drawLines(graphics, List.of(
-                            toScreen(new Vector2f(1, curves.getLast().p1.y), x, y, width, height),
-                            toScreen(curves.getLast().p1, x, y, width, height)),
-                    ColorPattern.T_RED.color, ColorPattern.T_RED.color, 0.3f);
-        }
+        // render outer lines: what the wrap modes make of the span past the end keys
+        drawOuterLine(graphics, value, 0, curves.getFirst().p0.x, x, y, width, height);
+        drawOuterLine(graphics, value, curves.getLast().p1.x, 1, x, y, width, height);
         // render control lines behind the floating handle elements
         if (armPoint >= 0) {
             if (armPoint > 0 && armPoint - 1 < curves.size()) {
@@ -757,6 +757,20 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
                         ColorPattern.T_GREEN.color, ColorPattern.T_GREEN.color, 0.3f);
             }
         }
+    }
+
+    private void drawOuterLine(GuiGraphics graphics, ECBCurves value, float from, float to,
+                               float x, float y, float width, float height) {
+        if (!(to > from)) return;
+        int steps = Math.max(1, (int) Math.ceil((to - from) * width));
+        var points = new ArrayList<Vector2f>(steps + 1);
+        for (int i = 0; i <= steps; i++) {
+            float px = from + (to - from) * i / steps;
+            points.add(toScreen(new Vector2f(px, sampleY(value, px)), x, y, width, height));
+        }
+        DrawerHelper.drawLines(graphics, points, ColorPattern.T_RED.color, ColorPattern.T_RED.color, 0.3f);
+        Collections.reverse(points);
+        DrawerHelper.drawLines(graphics, points, ColorPattern.T_RED.color, ColorPattern.T_RED.color, 0.3f);
     }
 
     /** Overlay above the point/handle elements: the marquee rect and the "(x, y)" coordinate readout. */

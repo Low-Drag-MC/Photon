@@ -356,6 +356,28 @@ public class KilaExportScenario implements UIScenario {
                 m.screenDistortion.keepForeground = false;
                 m.screenDistortion.texture.noise(KilaTexture.Noise.SIMPLE, 10);
             }),
+            pair("screen_encoding", m -> {
+                m.main.texture.texture = KilaTextures.WHITE;
+                m.color = new HDRColor(0.9f, 1f, 0.8f, 1f, 1f);
+                m.screenDistortion.setEnable(true);
+                m.screenDistortion.texture.texture = KilaTextures.NOISE_CLOUD;
+                m.screenDistortion.strength.value = 0.04f;
+                m.screenDistortion.neutral = 0.35f;
+                m.screenDistortion.gainX = 1.5f;
+                m.screenDistortion.gainY = -0.5f;
+                m.screenDistortion.textureAlpha = true;
+                m.screenDistortion.offsetU.value = 0.3f;
+                m.screenDistortion.offsetV.bind(KilaDriver.Source.VERTEX_G, 0.2f);
+            }),
+            pair("screen_noise_gain", m -> {
+                m.main.texture.texture = KilaTextures.WHITE;
+                m.color = new HDRColor(0.6f, 0.9f, 1f, 1f, 1f);
+                m.screenDistortion.setEnable(true);
+                m.screenDistortion.keepForeground = false;
+                m.screenDistortion.texture.noise(KilaTexture.Noise.SIMPLE, 10);
+                m.screenDistortion.gainX = 0;
+                m.screenDistortion.gainY = 2;
+            }),
             pair("drivers", m -> {
                 m.main.texture.texture = KilaTextures.NOISE_CELLS;
                 m.alpha.value = 0.5f;
@@ -491,6 +513,16 @@ public class KilaExportScenario implements UIScenario {
                 m.screenDistortion.setEnable(true);
                 m.screenDistortion.source = KilaScreenDistortion.Source.NORMAL;
                 m.screenDistortion.strength.value = 0.08f;
+            }),
+            pair("screen_normal_gain", m -> {
+                m.main.texture.texture = KilaTextures.SOFT_CIRCLE;
+                m.color = new HDRColor(1f, 0.9f, 0.8f, 1f, 1f);
+                m.shading.setEnable(true);
+                m.screenDistortion.setEnable(true);
+                m.screenDistortion.source = KilaScreenDistortion.Source.NORMAL;
+                m.screenDistortion.strength.value = 0.08f;
+                m.screenDistortion.gainX = -1;
+                m.screenDistortion.gainY = 2;
             }));
 
     private static void layer(KilaMaterial m, KilaLayer.Blend blend, boolean color, boolean alpha, float strength) {

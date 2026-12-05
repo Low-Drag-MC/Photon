@@ -83,7 +83,7 @@ public class CurveTexture implements AutoCloseable, IConfigurable, INBTSerializa
             }
             var curve = curves.get(h);
             for (int w = 0; w < width; w++) {
-                var y = curve.getCurves().getCurveY(w / (width - 1f));
+                var y = curve.sampleY(w / (width - 1f));
                 var r = Mth.clamp((int)(y * 255),0, 255);
                 pixels.setPixelRGBA(w, h, FastColor.ABGR32.color(255, 0, 0, r));
             }

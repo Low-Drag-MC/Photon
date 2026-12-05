@@ -50,8 +50,8 @@ public final class KilaLayout {
     public final List<KilaModule> dropped;
     /** Which {@code KILA_P<group>} parameter groups the variant carries. */
     public final boolean[] groups;
-    /** Whether a slot maps in world space, which reads {@code KilaCameraPos}. */
-    public final boolean world;
+    /** Whether it reads {@code KilaCameraPos}: a slot mapped in world space, or a projection box posed by the particle. */
+    public final boolean readsCamera;
     // per render path, so a draw does not build the cache key string
     private final Map<MaterialContext, KilaShaders.Variant> variants = new HashMap<>();
     private int variantsGeneration = -1;
@@ -82,7 +82,7 @@ public final class KilaLayout {
         this.textures = List.copyOf(builder.textures);
         this.dropped = List.copyOf(dropped);
         this.groups = builder.groups.clone();
-        this.world = defines.contains("KILA_WORLD_UV");
+        this.readsCamera = builder.uniforms.containsKey("KilaCameraPos");
     }
 
     @Nullable

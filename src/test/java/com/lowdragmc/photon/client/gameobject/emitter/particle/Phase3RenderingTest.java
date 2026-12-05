@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -173,11 +174,20 @@ class Phase3RenderingTest {
     // ---------------------------------------------------------------------
 
     @Test
-    void gpuChannelsUvPackingFitsWithin16AttributeBudget() {
-        assertEquals(7, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE));
-        assertEquals(7, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE_MODEL));
-        assertTrue(PhotonGpuChannels.Kind.TILE_MODEL.baseAttribLocation
-                + PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE_MODEL) <= 16);
+    void gpuChannelsPackUvAndPoseSlots() {
+        // record texels, not vertex attributes: the slots are not held to the 16-attribute budget
+        assertEquals(11, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE));
+        assertEquals(11, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE_MODEL));
+        for (var kind : List.of(PhotonGpuChannels.Kind.TILE, PhotonGpuChannels.Kind.TILE_MODEL)) {
+            assertEquals(new PhotonGpuChannels.SlotRef(7, 0), slot(kind, "addition_gpu_data.world_position"));
+            assertEquals(new PhotonGpuChannels.SlotRef(8, 0), slot(kind, "addition_gpu_data.size"));
+            assertEquals(new PhotonGpuChannels.SlotRef(9, 0), slot(kind, "addition_gpu_data.rotation"));
+            assertEquals(new PhotonGpuChannels.SlotRef(10, 0), slot(kind, "addition_gpu_data.emitter_rotation"));
+        }
+        for (var kind : List.of(PhotonGpuChannels.Kind.TRAIL, PhotonGpuChannels.Kind.ARA_TRAIL, PhotonGpuChannels.Kind.BEAM)) {
+            assertEquals(0L, PhotonGpuChannels.supportedMask(kind) & Objects.requireNonNull(
+                    PhotonGpuChannels.byId("addition_gpu_data.world_position")).bit(), "pose channels are tile-only: " + kind);
+        }
 
         var uvBlend = PhotonGpuChannels.byId("addition_gpu_data.uv_blend");
         var uvFrame = PhotonGpuChannels.byId("addition_gpu_data.uv_frame");
@@ -192,6 +202,10 @@ class Phase3RenderingTest {
         assertEquals(new PhotonGpuChannels.SlotRef(4, 3), PhotonGpuChannels.slotOf(PhotonGpuChannels.Kind.TILE_MODEL, uvBlend));
         assertEquals(new PhotonGpuChannels.SlotRef(5, 0), PhotonGpuChannels.slotOf(PhotonGpuChannels.Kind.TILE_MODEL, uvFrame));
         assertEquals(new PhotonGpuChannels.SlotRef(6, 0), PhotonGpuChannels.slotOf(PhotonGpuChannels.Kind.TILE_MODEL, uvNext));
+    }
+
+    private static PhotonGpuChannels.SlotRef slot(PhotonGpuChannels.Kind kind, String id) {
+        return PhotonGpuChannels.slotOf(kind, Objects.requireNonNull(PhotonGpuChannels.byId(id)));
     }
 
     @Test
@@ -301,6 +315,32 @@ class Phase3RenderingTest {
         assertFalse(VertexAnimationBake.isSnap(tableWithSnap[3]));
         assertTrue(VertexAnimationBake.isSnap(tableWithSnap[rowStride + 3]));
         assertFalse(VertexAnimationBake.isSnap(tableNoSnap[rowStride + 3]));
+    }
+
+    /** Every tile channel's accessor reads the slot and components the registry packs it at, in every variant. */
+    @Test
+    void everyTileChannelAccessorReadsItsSlot() throws IOException {
+        String glsl;
+        try (var in = Objects.requireNonNull(
+                Phase3RenderingTest.class.getResourceAsStream("/assets/photon/shaders/include/particle.glsl"))) {
+            glsl = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        int start = glsl.indexOf("#if defined(PARTICLE_INSTANCE) || defined(PARTICLE_MODEL_INSTANCE) || defined(PHOTON_CPU_DATA)");
+        assertTrue(start >= 0);
+        var tile = glsl.substring(start, glsl.indexOf("#elif", start));
+        for (var channel : PhotonGpuChannels.CHANNELS) {
+            var accessor = channel.glslAccessor() + "()";
+            var declaration = Pattern.compile("(?m)^(float|int|vec3|vec4)\\s+" + channel.glslAccessor() + "\\(\\)\\s*\\{");
+            assertEquals(4, declaration.matcher(glsl).results().count(), accessor + " is declared once in each of the four accessor blocks");
+            if (!channel.uploadable() || !channel.supported().contains(PhotonGpuChannels.Kind.TILE)) continue;
+            var ref = PhotonGpuChannels.slotOf(PhotonGpuChannels.Kind.TILE, channel);
+            var read = "PHOTON_DATA_SLOT(" + ref.slot() + ")" + (channel.floats() == 4 ? ";"
+                    : "." + "xyzw".substring(ref.component(), ref.component() + channel.floats()) + ";");
+            int line = tile.indexOf(" " + accessor);
+            assertTrue(line >= 0, accessor);
+            var body = tile.substring(line, tile.indexOf('\n', line));
+            assertTrue(body.contains("return " + read), accessor + " reads " + read + ": " + body.trim());
+        }
     }
 
     /** The names and markers the Java side writes and the shader reads; a rename on one side alone draws garbage. */

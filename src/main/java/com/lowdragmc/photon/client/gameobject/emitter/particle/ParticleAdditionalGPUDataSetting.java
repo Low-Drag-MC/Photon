@@ -4,8 +4,12 @@ import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 import com.lowdragmc.photon.client.gameobject.emitter.data.AdditionalGPUDataSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.CustomData;
 import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
+import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
+import com.lowdragmc.photon.client.gameobject.particle.renderer.TileParticleRenderer;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import org.apache.logging.log4j.util.TriConsumer;
 import org.jetbrains.annotations.Nullable;
 
@@ -89,8 +93,32 @@ public class ParticleAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
             Map.entry("addition_gpu_data.uv_frame_next", (particle, buffer, partialTick) -> {
                 var frame = UV_FRAME.get().of(particle, partialTick);
                 buffer.put(frame[4]).put(frame[5]).put(frame[6]).put(frame[7]);
+            }),
+            Map.entry("addition_gpu_data.world_position", (particle, buffer, partialTick) -> {
+                var position = particle.getWorldPos(partialTick);
+                buffer.put(position.x).put(position.y).put(position.z);
+            }),
+            Map.entry("addition_gpu_data.size", (particle, buffer, partialTick) -> {
+                var size = particle.getRealSize(partialTick).mul(particle.getSpaceScale());
+                buffer.put(size.x).put(size.y).put(size.z);
+            }),
+            Map.entry("addition_gpu_data.rotation", (particle, buffer, partialTick) -> {
+                var rotation = TileParticleRenderer.computeModelQuaternion(particle,
+                        particle.getRealRotation(partialTick), currentCamera(), partialTick);
+                buffer.put(rotation.x).put(rotation.y).put(rotation.z).put(rotation.w);
+            }),
+            Map.entry("addition_gpu_data.emitter_rotation", (particle, buffer, partialTick) -> {
+                var rotation = particle.getEmitter().transform().rotation();
+                buffer.put(rotation.x).put(rotation.y).put(rotation.z).put(rotation.w);
             })
     );
+
+    /** The camera a facing mode turns the particle towards: the pass's own, outside a pass the player's. */
+    private static Camera currentCamera() {
+        var pipeline = RenderPassPipeline.getCurrent();
+        var camera = pipeline == null ? null : pipeline.getCamera();
+        return camera != null ? camera : Minecraft.getInstance().gameRenderer.getMainCamera();
+    }
 
     private final ParticleConfig config;
     @Persisted

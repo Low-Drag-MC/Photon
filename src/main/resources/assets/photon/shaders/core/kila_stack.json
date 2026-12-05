@@ -4,7 +4,8 @@
     "samplers": [
         { "name": "DiffuseSampler" },
         { "name": "OffsetSampler" },
-        { "name": "DepthSampler" }
+        { "name": "DepthSampler" },
+        { "name": "FringeSampler" }
     ],
     "uniforms": [
         { "name": "U_InverseProjectionMatrix", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },

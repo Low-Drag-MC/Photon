@@ -158,6 +158,11 @@ public class KilaEffectsScenario implements UIScenario {
                     level.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false, level.getServer());
                     level.setDayTime(6000);
                 })
+                // the probes read the frame where the hotbar and the hand would be
+                .step("hide the gui", ctx -> {
+                    ctx.put("hideGui", ctx.mc().options.hideGui);
+                    ctx.mc().options.hideGui = true;
+                })
                 .ticks(2)
                 // the sky and the light map follow the client's clock, a tick or more behind the server's
                 .waitUntil("noon reached the client", ctx -> ctx.mc().level != null
@@ -188,6 +193,7 @@ public class KilaEffectsScenario implements UIScenario {
         s.step("the pictures", KilaEffectsScenario::comparePictures)
                 .teardown("stop any effect", KilaEffectsScenario::stop)
                 .teardown("look ahead again", ctx -> ctx.requirePlayer().setXRot(0))
+                .teardown("give the gui back", ctx -> ctx.mc().options.hideGui = ctx.get("hideGui", true))
                 .teardownServer("let the sun move again", sc -> {
                     if (DAY_TIME.get() == null) return;
                     var level = sc.level();

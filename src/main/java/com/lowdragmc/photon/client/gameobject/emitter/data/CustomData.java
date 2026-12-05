@@ -4,9 +4,11 @@ import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.Color;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.Gradient;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientRandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRColorFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRConstantColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRGradient;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRGradientRandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRRandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRRandomGradient;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.RandomColor;
@@ -222,9 +224,10 @@ public class CustomData {
             case Color color -> new HDRConstantColor(HDRColor.fromARGB(color.getNumber().intValue()));
             case RandomColor random -> new HDRRandomColor(HDRColor.fromARGB(random.getA().intValue()),
                     HDRColor.fromARGB(random.getB().intValue()));
-            case Gradient gradient -> new HDRGradient(gradient.getGradientColor().copy());
-            case RandomGradient random -> new HDRRandomGradient(random.getGradientColor0().copy(),
-                    random.getGradientColor1().copy());
+            case Gradient gradient -> new HDRGradient(gradient.getGradientColor().copy(), gradient.getMode());
+            case RandomGradient random -> new HDRRandomGradient(random.getGradientColor0().copy(), random.getMode0(),
+                    random.getGradientColor1().copy(), random.getMode1());
+            case GradientRandomColor random -> new HDRGradientRandomColor(random.getGradientColor().copy(), random.getMode());
             default -> function;
         };
     }

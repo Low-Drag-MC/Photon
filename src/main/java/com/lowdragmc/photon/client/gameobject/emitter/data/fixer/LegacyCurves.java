@@ -8,6 +8,7 @@ import net.minecraft.nbt.Tag;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 /**
@@ -25,6 +26,8 @@ public final class LegacyCurves {
      * only whole once the instance is baked, so the baker normalizes the segments the instance changed then.
      */
     public static final String PATCHED_KEY = "legacy_patched_curve";
+    /** RandomCurve's choice between Unity's blend from one curve to the other and Photon's original band. */
+    public static final String ENVELOPE_KEY = "envelope";
 
     private static final Set<String> SEGMENT_LISTS = Set.of("curves", "curves0", "curves1");
 
@@ -37,6 +40,37 @@ public final class LegacyCurves {
 
     /** Every Curve/RandomCurve data under {@code node}, wrapped or not; timeline channels and resources are not. */
     public static Dynamic<?> normalizeTree(Dynamic<?> node) {
+        return rewriteCurveData(node, curve -> {
+            var result = curve;
+            for (var key : SEGMENT_LISTS) {
+                var segments = curve.get(key).result();
+                if (segments.isEmpty()) continue;
+                var fixed = normalizeSegmentList(segments.get());
+                if (fixed != segments.get()) {
+                    result = result.set(key, fixed);
+                }
+            }
+            return result;
+        });
+    }
+
+    /**
+     * Every RandomCurve data under {@code node} saved before a random curve could blend across (V10) keeps the band
+     * between its lower and higher curve.
+     */
+    public static Dynamic<?> stampEnvelope(Dynamic<?> node) {
+        return rewriteCurveData(node, curve -> {
+            if (curve.get("curves0").asStreamOpt().result().isEmpty()
+                    || curve.get("curves1").asStreamOpt().result().isEmpty()
+                    || curve.get(ENVELOPE_KEY).result().isPresent()) {
+                return curve;
+            }
+            return curve.set(ENVELOPE_KEY, curve.createBoolean(true));
+        });
+    }
+
+    /** {@code node} with {@code fix} applied to each Curve/RandomCurve data map in it; untouched parts stay the same instances. */
+    private static Dynamic<?> rewriteCurveData(Dynamic<?> node, UnaryOperator<Dynamic<?>> fix) {
         var mapOpt = node.getMapValues().result();
         if (mapOpt.isPresent()) {
             var result = node;
@@ -45,13 +79,14 @@ public final class LegacyCurves {
                 var keyOpt = entry.getKey().asString().result();
                 if (keyOpt.isEmpty()) continue;
                 var key = keyOpt.get();
+                if (curveData && isSegmentListKey(key)) continue;
                 var child = entry.getValue();
-                var fixed = curveData && isSegmentListKey(key) ? normalizeSegmentList(child) : normalizeTree(child);
+                var fixed = rewriteCurveData(child, fix);
                 if (fixed != child) {
                     result = result.set(key, fixed);
                 }
             }
-            return result;
+            return curveData ? fix.apply(result) : result;
         }
         var streamOpt = node.asStreamOpt().result();
         if (streamOpt.isPresent()) {
@@ -68,7 +103,7 @@ public final class LegacyCurves {
             boolean changed = false;
             List<Dynamic<?>> mapped = new ArrayList<>(elements.size());
             for (var elem : elements) {
-                var fixed = normalizeTree(elem);
+                var fixed = rewriteCurveData(elem, fix);
                 if (fixed != elem) changed = true;
                 mapped.add(fixed);
             }

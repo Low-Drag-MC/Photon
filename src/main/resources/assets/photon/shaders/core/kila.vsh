@@ -22,8 +22,14 @@ out vec3 kilaViewNormal;
 // camera-relative, so the fragment adds the camera back at full precision
 out vec3 kilaRelPos;
 #endif
-#ifdef KILA_WORLD_UV
+#if defined(KILA_WORLD_UV) || defined(KILA_PROJECTION_BOX)
 uniform vec3 KilaCameraPos;
+#endif
+#ifdef KILA_PROJECTION_BOX
+// the decal box of the particle drawing this vertex: centre camera-relative, world rotation, the particle's size
+flat out vec3 kilaBoxCentre;
+flat out vec4 kilaBoxRotation;
+flat out vec3 kilaBoxSize;
 #endif
 #ifdef KILA_CAMERA_OFFSET
 // blocks the quad is drawn towards the camera
@@ -72,6 +78,12 @@ uniform vec4 KilaBase6;
 uniform vec4 KilaScale6;
 uniform ivec4 KilaSrc6;
 out vec4 kilaP6;
+#endif
+#ifdef KILA_P7
+uniform vec4 KilaBase7;
+uniform vec4 KilaScale7;
+uniform ivec4 KilaSrc7;
+out vec4 kilaP7;
 #endif
 
 #ifdef KILA_VERTEX_OFFSET
@@ -131,6 +143,18 @@ void main() {
 #endif
 #ifdef KILA_P6
     kilaP6 = kila_drive(KilaBase6, KilaScale6, KilaSrc6, data);
+#endif
+#ifdef KILA_P7
+    kilaP7 = kila_drive(KilaBase7, KilaScale7, KilaSrc7, data);
+#endif
+#ifdef KILA_PROJECTION_BOX
+    kilaBoxCentre = photon_data_world_position() - KilaCameraPos;
+#ifdef KILA_PROJECTION_PARTICLE
+    kilaBoxRotation = photon_data_rotation();
+#else
+    kilaBoxRotation = photon_data_emitter_rotation();
+#endif
+    kilaBoxSize = photon_data_size();
 #endif
 
     vec3 position = data.Position;

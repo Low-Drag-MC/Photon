@@ -16,11 +16,10 @@ import java.util.Map;
 /**
  * Registry of the per-instance "additional GPU data" channels shared between the instanced
  * renderers (upload/layout) and the shader side (shadergraph node + hand-written shaders).
- * Channels are packed canonically (registry order, first-fit) into vec4 attribute "slots"
- * (iCustom0..N) per particle {@link Kind}; a channel's slot+swizzle is FIXED regardless of which
- * channels a given config enables, so one compiled shader serves every enabled-set. Only slots
- * containing at least one enabled channel are present in the instance VBO (locations stay fixed,
- * buffer offsets compact over the active slots).
+ * Channels are packed canonically (registry order, first-fit) into vec4 "slots" — texels of one
+ * particle's {@code PhotonData} record, not vertex attributes — per particle {@link Kind}; a
+ * channel's slot+swizzle is FIXED regardless of which channels a given config enables, so one
+ * compiled shader serves every enabled-set.
  * <p>
  * The channel list is APPEND-ONLY: packing is derived from registry order, and the GLSL side is
  * MIRRORED IN assets/photon/shaders/include/particle.glsl ({@code photon_data_*()} accessors) —
@@ -115,6 +114,10 @@ public final class PhotonGpuChannels {
         channels.add(new Channel(channels.size(), "addition_gpu_data.uv_blend", "float", 1, false, true, tile));
         channels.add(new Channel(channels.size(), "addition_gpu_data.uv_frame", "vec4", 4, false, true, tile));
         channels.add(new Channel(channels.size(), "addition_gpu_data.uv_frame_next", "vec4", 4, false, true, tile));
+        channels.add(new Channel(channels.size(), "addition_gpu_data.world_position", "vec3", 3, false, true, tile));
+        channels.add(new Channel(channels.size(), "addition_gpu_data.size", "vec3", 3, false, true, tile));
+        channels.add(new Channel(channels.size(), "addition_gpu_data.rotation", "vec4", 4, false, true, tile));
+        channels.add(new Channel(channels.size(), "addition_gpu_data.emitter_rotation", "vec4", 4, false, true, tile));
         CHANNELS = List.copyOf(channels);
 
         if (CHANNELS.size() > 64) {
@@ -150,10 +153,6 @@ public final class PhotonGpuChannels {
             PACKING.put(kind, Map.copyOf(packing));
             SLOT_COUNTS.put(kind, slotFill.size());
             SUPPORTED_MASKS.put(kind, supported);
-
-            if (kind.baseAttribLocation + slotFill.size() > 16) {
-                throw new IllegalStateException("PhotonGpuChannels: " + kind + " exceeds the 16 vertex attribute budget");
-            }
         }
     }
 

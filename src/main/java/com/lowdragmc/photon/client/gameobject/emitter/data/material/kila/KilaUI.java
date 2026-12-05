@@ -22,6 +22,7 @@ import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.utils.LocalizationUtils;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientColorConfigurator;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientMode;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
@@ -105,8 +106,13 @@ public final class KilaUI {
 
     public static Configurator gradient(ConfiguratorGroup group, String key, Supplier<GradientColor> getter,
                                         Consumer<GradientColor> setter) {
+        return gradient(group, key, getter, setter, null);
+    }
+
+    public static Configurator gradient(ConfiguratorGroup group, String key, Supplier<GradientColor> getter,
+                                        Consumer<GradientColor> setter, @Nullable GradientMode.Binding mode) {
         var row = new Configurator(key);
-        row.inlineContainer.addChild(new GradientColorConfigurator("", getter, setter, new GradientColor(), true));
+        row.inlineContainer.addChild(new GradientColorConfigurator("", getter, setter, new GradientColor(), true, false, mode));
         return add(group, row, key);
     }
 

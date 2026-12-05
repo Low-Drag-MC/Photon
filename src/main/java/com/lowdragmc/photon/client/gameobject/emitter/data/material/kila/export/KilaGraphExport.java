@@ -40,6 +40,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMai
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMask;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaModule;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaScreenDistortion;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexture;
@@ -143,12 +144,16 @@ public final class KilaGraphExport {
         return w.variable(name, TypeHandles.HDR_COLOR, value.copy());
     }
 
-    private PortModel gradient(String name, GradientColor value) {
+    private PortModel gradient(String name, GradientColor value, GradientMode mode) {
         if (value.getRgbP().size() > GradientGlsl.MAX_KEYS || value.getAP().size() > GradientGlsl.MAX_KEYS) {
             skipped.add("kila.export.skipped.gradient_keys");
         }
-        return w.variable(name, RenderTypeGraphTypes.GRADIENT,
-                new RenderTypeGraphTypes.GradientValue(value.copy(), RenderTypeGraphTypes.BlendMode.BLEND));
+        // the graph gradient has no Oklab blend; it falls back to a plain blend
+        if (mode == GradientMode.PerceptualBlend) {
+            skipped.add("kila.export.skipped.perceptual_gradient");
+        }
+        var blend = mode == GradientMode.Fixed ? RenderTypeGraphTypes.BlendMode.FIXED : RenderTypeGraphTypes.BlendMode.BLEND;
+        return w.variable(name, RenderTypeGraphTypes.GRADIENT, new RenderTypeGraphTypes.GradientValue(value.copy(), blend));
     }
 
     private PortModel expr(String output, GlslType type, String body, GraphWriter.Port... inputs) {
@@ -786,7 +791,7 @@ public final class KilaGraphExport {
         var x = expr("x", FLOAT, "x = clamp(" + input + " + offset, 0.0, 1.0);", in("c", VEC4, c),
                 in("uv", VEC2, meshUv()), in("offset", FLOAT, driver("Ramp Offset", ramp.offset)));
         var sample = w.node(SampleGradientNode.class);
-        w.wire(sample, "gradient", gradient("Ramp", ramp.gradient));
+        w.wire(sample, "gradient", gradient("Ramp", ramp.gradient, ramp.gradientMode));
         w.wire(sample, "time", x);
         String mode = switch (ramp.mode) {
             case REPLACE -> "vec4(r.rgb, c.a)";
@@ -926,12 +931,33 @@ public final class KilaGraphExport {
         w.row("Screen Distortion");
         var strength = driver("Screen Strength", screen.strength);
         PortModel push;
+        var gain = screen.encoded() ? vector("Screen Gain", new Vector2f(screen.gainX, screen.gainY)) : null;
         if (screen.source == KilaScreenDistortion.Source.NORMAL) {
-            push = expr("push", VEC2, "push = n.xy * strength;", in("n", VEC3, normal()), in("strength", FLOAT, strength));
+            push = gain == null
+                    ? expr("push", VEC2, "push = n.xy * strength;", in("n", VEC3, normal()), in("strength", FLOAT, strength))
+                    : expr("push", VEC2, "push = n.xy * strength * gain;", in("n", VEC3, normal()),
+                    in("strength", FLOAT, strength), in("gain", VEC2, gain));
         } else {
             var source = new Source("Screen", screen.texture);
-            push = expr("push", VEC2, "push = (n * 2.0 - 1.0) * strength;",
-                    in("n", VEC2, source.pair(slotUv("Screen", screen.texture, null))), in("strength", FLOAT, strength));
+            var uv = slotUv("Screen", screen.texture, offset("Screen Offset", screen.offsetU, screen.offsetV));
+            if (gain == null) {
+                push = expr("push", VEC2, "push = (n * 2.0 - 1.0) * strength;", in("n", VEC2, source.pair(uv)),
+                        in("strength", FLOAT, strength));
+            } else {
+                PortModel n;
+                PortModel weight;
+                if (screen.texture.isProcedural()) {
+                    n = source.pair(uv);
+                    weight = number("Screen Alpha Weight", 1);
+                } else {
+                    var texel = source.texel(uv);
+                    n = expr("rg", VEC2, "rg = c.rg;", in("c", VEC4, texel));
+                    weight = screen.textureAlpha ? split(texel, "a") : number("Screen Alpha Weight", 1);
+                }
+                push = expr("push", VEC2, "push = (n - neutral) * 2.0 * weight * strength * gain;", in("n", VEC2, n),
+                        in("neutral", FLOAT, number("Screen Neutral", screen.neutral)), in("weight", FLOAT, weight),
+                        in("strength", FLOAT, strength), in("gain", VEC2, gain));
+            }
         }
         var here = screenUv();
         if (screen.keepForeground) {
@@ -1053,7 +1079,7 @@ public final class KilaGraphExport {
                 """);
         if (d.edgeGradient) {
             var sample = w.node(SampleGradientNode.class);
-            w.wire(sample, "gradient", gradient("Dissolve Edge Gradient", d.edgeGradientColors));
+            w.wire(sample, "gradient", gradient("Dissolve Edge Gradient", d.edgeGradientColors, d.edgeGradientMode));
             w.wire(sample, "time", out(cut, "band"));
             finish.add(in("ramp", VEC4, out(sample, "color")));
             // across the band: left at the burnt side, right at the intact side; its alpha fades the band

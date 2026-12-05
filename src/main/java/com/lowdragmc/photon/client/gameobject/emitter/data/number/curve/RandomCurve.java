@@ -39,6 +39,19 @@ public class RandomCurve implements NumberFunction {
     @Getter
     @Persisted
     private float lower, upper;
+    @Setter
+    @Getter
+    @Persisted
+    private CurveWrap preWrap = CurveWrap.Clamp, postWrap = CurveWrap.Clamp;
+    /**
+     * True: a particle keeps its place in the band between the lower and the higher of the two curves, even where
+     * they cross (Photon's original sampling, which older saves keep). False: it blends from curve A to curve B, as
+     * Unity's MinMaxCurve does, so it follows its own curve through a crossing.
+     */
+    @Setter
+    @Getter
+    @Persisted
+    private boolean envelope;
 
     public RandomCurve() {
         this(0, 0, 0, 0, 0, "", "");
@@ -83,16 +96,33 @@ public class RandomCurve implements NumberFunction {
 
     @Override
     public Float get(float t, Supplier<Float> lerp) {
-        var a = curves0.getCurveY(t);
-        var b = curves1.getCurveY(t);
-        var randomY = a == b ? a : (Math.min(a, b) + lerp.get() * Math.abs(a - b));
-        return lower + (upper - lower) * randomY;
+        return lower + (upper - lower) * sampleY(t, lerp);
+    }
+
+    /** The normalized y (0..1 between lower and upper) at {@code t} for the random draw {@code lerp}. */
+    public float sampleY(float t, Supplier<Float> lerp) {
+        var a = curves0.getCurveY(t, preWrap, postWrap);
+        var b = curves1.getCurveY(t, preWrap, postWrap);
+        // equal curves never drew a random value; seeded streams stay in step
+        if (a == b) return a;
+        return envelope ? Math.min(a, b) + lerp.get() * Math.abs(a - b) : a + lerp.get() * (b - a);
+    }
+
+    public float sampleY0(float t) {
+        return curves0.getCurveY(t, preWrap, postWrap);
+    }
+
+    public float sampleY1(float t) {
+        return curves1.getCurveY(t, preWrap, postWrap);
     }
 
     @Override
     public NumberFunction copy() {
         var copy = new RandomCurve(min, max, lower, upper, xAxis, yAxis, curves0.copy(), curves1.copy());
         copy.lockControlPoint = this.lockControlPoint;
+        copy.preWrap = this.preWrap;
+        copy.postWrap = this.postWrap;
+        copy.envelope = this.envelope;
         return copy;
     }
 

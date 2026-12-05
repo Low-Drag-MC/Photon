@@ -1,4 +1,4 @@
-#version 150
+#version 330 core
 
 #moj_import <fog.glsl>
 #moj_import <photon:kila_lib.glsl>
@@ -63,6 +63,9 @@ in vec4 kilaP5;
 #ifdef KILA_P6
 in vec4 kilaP6;
 #endif
+#ifdef KILA_P7
+in vec4 kilaP7;
+#endif
 #define KILA_ALPHA kilaP0.x
 #define KILA_INTENSITY kilaP0.y
 #define KILA_MAIN_OFFSET kilaP0.zw
@@ -85,6 +88,7 @@ in vec4 kilaP6;
 #define KILA_CONTACT_WIDTH kilaP6.y
 #define KILA_FLIPBOOK_SEED kilaP6.z
 #define KILA_LAYER2_STRENGTH kilaP6.w
+#define KILA_SCREEN_OFFSET kilaP7.xy
 
 // distortion targets — ⚠️ MIRRORED FROM KilaDistortion.Target
 #define KILA_FLOW_MAIN 1
@@ -93,7 +97,11 @@ in vec4 kilaP6;
 #define KILA_FLOW_MASK2 8
 #define KILA_FLOW_DISSOLVE 16
 
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
+#ifdef KILA_SCREEN_STACK_CHROMA
+// how much further red and less far blue go than the push: StackedDistortion's second attachment
+layout(location = 1) out vec2 kilaStackFringe;
+#endif
 
 // where every slot starts from, set once at the top of main()
 vec2 kilaMeshUv;
@@ -166,12 +174,29 @@ float kila_noise_scalar(vec4 st, vec4 anim, vec4 polar, ivec4 opts, vec4 noise, 
 // x = box half-height in blocks, y = where in that it starts fading, z = 1 keeps only faces square to up,
 // w = 1 while the scene depth is bound
 uniform vec4 KilaProjection;
-// x = orientation (⚠️ MIRRORED FROM KilaProjection.Orientation: 0 ground, 1 the quad's own plane),
-// y = the decal's width as a share of the quad's
+// x = orientation (⚠️ MIRRORED FROM KilaProjection.Orientation: 0 ground, 1 the quad's own plane, 2 the emitter's
+// rotation, 3 the particle's), y = the decal's width as a share of the quad's
 uniform vec4 KilaProjectionShape;
+uniform mat4 ModelViewMat;
+#ifdef KILA_PROJECTION_BOX
+flat in vec3 kilaBoxCentre;
+flat in vec4 kilaBoxRotation;
+flat in vec3 kilaBoxSize;
+
+vec3 kila_rotate(vec4 q, vec3 v) {
+    return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+#endif
 
 // the surface the decal paints, camera-relative: what world-space uvs follow
 vec3 kilaSurfaceRel;
+
+// The opaque surface behind the fragment, camera-relative. A perspective view finds it along the ray from the eye;
+// an orthographic one (no w from z) straight down the view axis.
+vec3 kila_scene_rel(float sceneEye) {
+    if (abs(U_InverseProjectionMatrix[2][3]) > 1e-6) return kilaRelPos * (sceneEye / -kilaViewPos.z);
+    return kilaRelPos + inverse(mat3(ModelViewMat)) * vec3(0.0, 0.0, -kilaViewPos.z - sceneEye);
+}
 
 // The decal uv of the scene surface behind the fragment, in the box the quad sets; keep = how much is inside it.
 vec2 kila_project(out float keep) {
@@ -180,10 +205,26 @@ vec2 kila_project(out float keep) {
     if (KilaProjection.w < 0.5) return texCoord0;
     vec2 depthUv = gl_FragCoord.xy / vec2(textureSize(SamplerSceneDepth, 0));
     float sceneEye = photon_eye_from_ndcz(texture(SamplerSceneDepth, depthUv).r * 2.0 - 1.0);
-    vec3 scene = kilaRelPos * (sceneEye / -kilaViewPos.z);
+    vec3 scene = kila_scene_rel(sceneEye);
     kilaSurfaceRel = scene;
     // every derivative before the early return
     vec3 face = cross(dFdx(scene), dFdy(scene));
+#ifdef KILA_PROJECTION_BOX
+    float share = max(KilaProjectionShape.y, 1e-3);
+#ifdef KILA_PROJECTION_PARTICLE
+    vec3 extent = kilaBoxSize * share;
+#else
+    vec3 extent = vec3(kilaBoxSize.x * share, KilaProjection.x, kilaBoxSize.z * share);
+#endif
+    if (any(lessThanEqual(abs(extent), vec3(0.0)))) {
+        keep = 0.0;
+        return texCoord0;
+    }
+    vec3 d = kila_rotate(vec4(-kilaBoxRotation.xyz, kilaBoxRotation.w), scene - kilaBoxCentre);
+    vec3 up = kila_rotate(kilaBoxRotation, vec3(0.0, 1.0, 0.0));
+    vec2 uv = d.xz / (2.0 * abs(extent.xz)) + 0.5;
+    float h = abs(d.y) / abs(extent.y);
+#else
     vec3 t;
     vec3 b;
     if (!kila_quad_frame(kilaRelPos, t, b)) {
@@ -204,6 +245,7 @@ vec2 kila_project(out float keep) {
         uv = d.xz / (length(t) * share) + 0.5;
     }
     float h = abs(dot(d, up)) / KilaProjection.x;
+#endif
     bool inside = all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0))) && h <= 1.0;
     keep = inside ? 1.0 - smoothstep(min(KilaProjection.y, 0.999), 1.0, h) : 0.0;
     float faceArea = length(face);
@@ -488,22 +530,44 @@ uniform ivec4 KilaScreenOpts;
 uniform vec4 KilaScreenNoise;
 #endif
 #endif
-// x = 1 while a scene copy is bound (not in the thumbnail), y = 1 while the scene depth is too, z = colour fringe
+// x = 1 while a scene copy is bound (not in the thumbnail), y = 1 while the scene depth is too, z = colour fringe,
+// w = 1 stacked and bending only
 uniform vec4 KilaScreenParams;
+#ifdef KILA_SCREEN_ENCODE
+// x = the value that pushes nothing, y, z = gain per axis, w = 1 weighs the push by the texture's alpha
+uniform vec4 KilaScreenEncode;
+#endif
 
 // how far the scene behind is pushed, in screen uv
 vec2 kila_screen_push() {
 #ifdef KILA_SCREEN_NORMAL
     vec2 push = kilaNormal.xy * KILA_SCREEN_STRENGTH;
+#ifdef KILA_SCREEN_ENCODE
+    push *= KilaScreenEncode.yz;
+#endif
 #else
     int flags = KilaScreenOpts.x;
+#ifdef KILA_SCREEN_UV_OFFSET
+    vec2 uv = kila_uv(kila_base(flags), KilaScreenST, KilaScreenAnim, KilaScreenPolar, flags, KILA_SCREEN_OFFSET, vec2(0.0));
+#else
     vec2 uv = kila_uv(kila_base(flags), KilaScreenST, KilaScreenAnim, KilaScreenPolar, flags, vec2(0.0), vec2(0.0));
+#endif
+#ifdef KILA_SCREEN_ENCODE
+#ifdef KILA_SCREEN_NOISE
+    vec4 sampled = vec4(kila_noise2(uv, KilaScreenNoise), 0.0, 1.0);
+#else
+    vec4 sampled = texture(KILA_TEX_SCREEN, uv);
+#endif
+    float weight = KilaScreenEncode.w > 0.5 ? sampled.a : 1.0;
+    vec2 push = (sampled.rg - KilaScreenEncode.x) * 2.0 * weight * KILA_SCREEN_STRENGTH * KilaScreenEncode.yz;
+#else
 #ifdef KILA_SCREEN_NOISE
     vec2 n = kila_noise2(uv, KilaScreenNoise);
 #else
     vec2 n = texture(KILA_TEX_SCREEN, uv).rg;
 #endif
     vec2 push = (n * 2.0 - 1.0) * KILA_SCREEN_STRENGTH;
+#endif
 #endif
     return push;
 }
@@ -1192,12 +1256,16 @@ void main() {
     float stackSrc = preset <= 1 ? c.a : 1.0;
     float stackDst = preset == 1 ? 1.0 : preset == 0 || preset == 2 ? 1.0 - c.a : 0.0;
     vec2 outPush = stackPush * stackCoverage;
-    float outTint = 1.0 - stackSrc * kila_luma(max(c.rgb, 0.0)) - stackDst;
+    // bending only, the colour neither tints nor darkens what is behind
+    float outTint = KilaScreenParams.w > 0.5 ? 0.0 : 1.0 - stackSrc * kila_luma(max(c.rgb, 0.0)) - stackDst;
     // avoid polluting offsets.a (GL_MIN foreground-protection depth) on zero-effect fragments
     if (dot(outPush, outPush) <= 1e-10 && abs(outTint) <= 1e-5) {
         discard;
     }
     fragColor = vec4(outPush, outTint, -kilaViewPos.z);
+#ifdef KILA_SCREEN_STACK_CHROMA
+    kilaStackFringe = outPush * KilaScreenParams.z;
+#endif
 #else
     fragColor = c;
 #endif

@@ -7,6 +7,7 @@ import com.lowdragmc.photon.client.gameobject.FXObjectType;
 import com.lowdragmc.photon.client.gameobject.RuntimeBinding;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRColorFunction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -191,6 +192,9 @@ public class ColorPropertyType implements AnimatedPropertyType {
                 if (clip.gradient() != null) {
                     t.put("gradient", clip.gradient().serializeNBT(provider));
                 }
+                if (clip.mode() != GradientMode.Blend) {
+                    t.putString("mode", clip.mode().name());
+                }
                 clips.add(t);
             }
         }
@@ -216,7 +220,7 @@ public class ColorPropertyType implements AnimatedPropertyType {
                 gc.deserializeNBT(provider, t.getCompound("gradient"));
             }
             property.gradientClips().add(new com.lowdragmc.photon.client.fx.timeline.GradientClip(
-                    t.getDouble("start"), t.getDouble("duration"), gc));
+                    t.getDouble("start"), t.getDouble("duration"), gc, GradientMode.byName(t.getString("mode"))));
         }
         return property;
     }

@@ -1,6 +1,8 @@
 package com.lowdragmc.photon.client.gameobject.emitter.particle;
 
 import org.joml.Vector3f;
+import org.joml.Vector4f;
+import org.joml.Vector4fc;
 
 import javax.annotation.Nullable;
 
@@ -24,6 +26,9 @@ public final class EmitParams {
     public Vector3f rotation3D;
     @Nullable
     public Integer startColor;
+    /** Unclamped rgba with any HDR intensity multiplied in; wins over {@link #startColor}. */
+    @Nullable
+    public Vector4f startColorHDR;
     @Nullable
     public Float startLifetime;
     @Nullable
@@ -86,6 +91,16 @@ public final class EmitParams {
 
     public EmitParams startColor(@Nullable Integer argb) {
         this.startColor = argb;
+        return this;
+    }
+
+    public EmitParams startColorHDR(float r, float g, float b, float a) {
+        this.startColorHDR = new Vector4f(r, g, b, a);
+        return this;
+    }
+
+    public EmitParams startColorHDR(@Nullable Vector4fc rgba) {
+        this.startColorHDR = rgba == null ? null : new Vector4f(rgba);
         return this;
     }
 

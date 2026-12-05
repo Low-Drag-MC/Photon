@@ -6,6 +6,13 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunctionConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.Gradient;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.RandomGradient;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientRandomColor;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRColorFunction;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRConstantColor;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRRandomColor;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRGradient;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRRandomGradient;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRGradientRandomColor;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import lombok.Getter;
 import lombok.Setter;
@@ -26,7 +33,8 @@ public class ColorOverLifetimeSetting extends ToggleGroup {
 
 
     @Configurable(name = "color", tips = "photon.emitter.config.colorOverLifetime.color")
-    @NumberFunctionConfig(types = {Gradient.class, RandomGradient.class}, defaultValue = -1)
+    @NumberFunctionConfig(types = {Gradient.class, RandomGradient.class, GradientRandomColor.class,
+            HDRConstantColor.class, HDRRandomColor.class, HDRGradient.class, HDRRandomGradient.class, HDRGradientRandomColor.class}, defaultValue = -1)
     protected NumberFunction color = new Gradient();
 
     public Runtime createRuntime() {
@@ -49,8 +57,9 @@ public class ColorOverLifetimeSetting extends ToggleGroup {
         }
 
         public Vector4f getColor(IParticle particle, float partialTicks) {
-            var c = color.get().get(particle.getT(partialTicks), () -> particle.getMemRandom("colorOverLifetime")).intValue();
-            return new Vector4f((c >> 16 & 0xff) / 255f, (c >> 8 & 0xff) / 255f, (c & 0xff) / 255f, (c >> 24 & 0xff) / 255f);
+            var out = new Vector4f();
+            HDRColorFunction.sample(color.get(), particle.getT(partialTicks), () -> particle.getMemRandom("colorOverLifetime"), out);
+            return out;
         }
 
         public void clear() {

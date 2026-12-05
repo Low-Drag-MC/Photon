@@ -1372,15 +1372,8 @@ public class FxInstanceEditorScenario implements UIScenario {
         return ctx.query().type(FXEditor.class).one().as(FXEditor.class);
     }
 
-    /** The fixture folder, in front: a layout an earlier run saved may have left another tab over the resources. */
     private static void showFolder(TestContext ctx) {
-        var view = editor(ctx).resourceView;
-        for (var parent = view.getParent(); parent != null; parent = parent.getParent()) {
-            if (parent instanceof com.lowdragmc.lowdraglib2.editor.ui.ViewContainer container) {
-                container.selectView(view);
-                break;
-            }
-        }
+        EditorViews.show(editor(ctx).resourceView);
         browser(ctx).openDirectory(fixtureDir());
     }
 
