@@ -141,6 +141,48 @@ public class RendererSetting {
     public String getMaskGroup() { return customMask.getMaskGroup(); }
     public float getMaskAlphaCutoff() { return customMask.getMaskAlphaCutoff(); }
 
+    /** Stencil portal: masks mark where a group's portal is seen, its content draws only there
+     *  (or only elsewhere). Part of the batching key: a mask and a content pass must never merge. */
+    @Configurable(name = "photon.emitter.config.renderer.portal", subConfigurable = true, tips = "photon.emitter.config.renderer.portal.tips")
+    @EqualsAndHashCode.Include
+    protected final PortalSetting portal = new PortalSetting();
+
+    public static class PortalSetting extends ToggleGroup {
+        @Getter
+        @Setter
+        @Configurable(name = "photon.emitter.config.renderer.portal.role", tips = "photon.emitter.config.renderer.portal.role.tips")
+        protected PortalRole role = PortalRole.MASK;
+
+        /** Masks and contents of the same group belong together; any string, like a mask group. */
+        @Getter
+        @Setter
+        @Configurable(name = "photon.emitter.config.renderer.portal.group", tips = "photon.emitter.config.renderer.portal.group.tips")
+        protected String group = "default";
+
+        /** A mask opens the portal where the alpha it draws is above this. */
+        @Getter
+        @Setter
+        @Configurable(name = "photon.emitter.config.renderer.portal.cutoff", tips = "photon.emitter.config.renderer.portal.cutoff.tips")
+        @ConfigNumber(range = {0, 1})
+        protected float cutoff = 0.5f;
+
+        @Override
+        public boolean equals(@Nullable Object o) {
+            return o instanceof PortalSetting that && isEnable() == that.isEnable() && role == that.role
+                    && Objects.equals(group, that.group) && cutoff == that.cutoff;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(isEnable(), role, group, cutoff);
+        }
+    }
+
+    public boolean isPortal() { return portal.isEnable(); }
+    public PortalRole getPortalRole() { return portal.getRole(); }
+    public String getPortalGroup() { return portal.getGroup(); }
+    public float getPortalCutoff() { return portal.getCutoff(); }
+
     /**
      * The render pass whose instanced GL to tear down when this AUTHORED renderer's structure changes via
      * a setter (transient; NOT persisted / NOT in equals/hashCode). The config renderer points this at its
@@ -230,6 +272,10 @@ public class RendererSetting {
         public final RuntimeValue<Boolean> writeCustomMask;
         public final RuntimeValue<String> maskGroup;
         public final RuntimeValue<Float> maskAlphaCutoff;
+        public final RuntimeValue<Boolean> portal;
+        public final RuntimeValue<PortalRole> portalRole;
+        public final RuntimeValue<String> portalGroup;
+        public final RuntimeValue<Float> portalCutoff;
 
         protected Runtime(RendererSetting config) {
             this.config = config;
@@ -245,6 +291,10 @@ public class RendererSetting {
             this.writeCustomMask = new RuntimeValue<>(config::isWriteCustomMask);
             this.maskGroup = new RuntimeValue<>(config::getMaskGroup);
             this.maskAlphaCutoff = new RuntimeValue<>(config::getMaskAlphaCutoff);
+            this.portal = new RuntimeValue<>(config::isPortal);
+            this.portalRole = new RuntimeValue<>(config::getPortalRole);
+            this.portalGroup = new RuntimeValue<>(config::getPortalGroup);
+            this.portalCutoff = new RuntimeValue<>(config::getPortalCutoff);
         }
 
         public List<MaterialSetting> getMaterials() { return materials.get(); }
@@ -259,6 +309,15 @@ public class RendererSetting {
         public boolean isWriteCustomMask() { return writeCustomMask.get(); }
         public String getMaskGroup() { return maskGroup.get(); }
         public float getMaskAlphaCutoff() { return maskAlphaCutoff.get(); }
+        public boolean isPortal() { return portal.get(); }
+        public PortalRole getPortalRole() { return portalRole.get(); }
+        public String getPortalGroup() { return portalGroup.get(); }
+        public float getPortalCutoff() { return portalCutoff.get(); }
+
+        /** Whether the emitter draws in the translucent queue: a portal's masks and contents meet there. */
+        public boolean drawsTranslucent() {
+            return getLayer() == Layer.Translucent || isPortal();
+        }
 
         /**
          * Whether a PASS-LEVEL slot is overridden — i.e. this emitter needs its own render pass instead
@@ -273,7 +332,9 @@ public class RendererSetting {
                     || vertexSortingMode.isOverridden()
                     || compositeMode.isOverridden()
                     || writeCustomMask.isOverridden() || maskGroup.isOverridden()
-                    || maskAlphaCutoff.isOverridden();
+                    || maskAlphaCutoff.isOverridden()
+                    || portal.isOverridden() || portalRole.isOverridden() || portalGroup.isOverridden()
+                    || portalCutoff.isOverridden();
         }
 
         /** Clear every override slot (fall back to the authored config). */
@@ -290,6 +351,10 @@ public class RendererSetting {
             writeCustomMask.clear();
             maskGroup.clear();
             maskAlphaCutoff.clear();
+            portal.clear();
+            portalRole.clear();
+            portalGroup.clear();
+            portalCutoff.clear();
         }
 
         /**
@@ -308,13 +373,18 @@ public class RendererSetting {
                     && getCompositeMode() == o.getCompositeMode()
                     && isWriteCustomMask() == o.isWriteCustomMask()
                     && Objects.equals(getMaskGroup(), o.getMaskGroup())
-                    && getMaskAlphaCutoff() == o.getMaskAlphaCutoff();
+                    && getMaskAlphaCutoff() == o.getMaskAlphaCutoff()
+                    && isPortal() == o.isPortal()
+                    && getPortalRole() == o.getPortalRole()
+                    && Objects.equals(getPortalGroup(), o.getPortalGroup())
+                    && getPortalCutoff() == o.getPortalCutoff();
         }
 
         public int effectiveHashCode() {
             return Objects.hash(getMaterials(), getLayer(), getSortingLayer(), getOrderInLayer(),
                     getSortingFudge(), isSortByDistance(), getVertexSortingMode(),
-                    getCompositeMode(), isWriteCustomMask(), getMaskGroup(), getMaskAlphaCutoff());
+                    getCompositeMode(), isWriteCustomMask(), getMaskGroup(), getMaskAlphaCutoff(),
+                    isPortal(), getPortalRole(), getPortalGroup(), getPortalCutoff());
         }
     }
 

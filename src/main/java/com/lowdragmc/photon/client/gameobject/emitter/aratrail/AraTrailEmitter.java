@@ -225,7 +225,7 @@ public class AraTrailEmitter extends Emitter {
 
     @Override
     public boolean useTranslucentPipeline() {
-        return runtime().renderer.getLayer() == RendererSetting.Layer.Translucent;
+        return runtime().renderer.drawsTranslucent();
     }
 
     /** The render pass this emitter draws through (per-instance override pass, or the shared singleton). */

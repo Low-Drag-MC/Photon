@@ -9,6 +9,7 @@ import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
 import com.lowdragmc.photon.client.compat.iris.IrisFrameTarget;
 import com.lowdragmc.photon.client.gameobject.SortingGroupObject;
 import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
+import com.lowdragmc.photon.client.gameobject.emitter.data.PortalRole;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.ParticleSorter;
 import com.lowdragmc.photon.client.postfx.graph.TargetFormat;
@@ -48,6 +49,11 @@ public class RenderPassPipeline extends BufferBuilder {
     /** True while the custom-mask sub-pass is drawing (flagged passes redraw flat mask ids). */
     @Getter
     private boolean maskSubPass = false;
+    /** True while portal masks draw their coverage, see {@link PortalStencil}. */
+    @Getter
+    private boolean portalCoverage = false;
+    /** True while portal contents draw: the scene depth they sample is the portal's. */
+    private boolean portalContent = false;
     /** CustomMask/CustomDepth target (SCENE_SAMPLER-style pipeline static): lazily created only
      *  while any pass writes a mask; R8 color (the id encoding is 8-bit by design — 1 byte/px)
      *  with its OWN depth, pre-filled from the scene. */
@@ -321,13 +327,21 @@ public class RenderPassPipeline extends BufferBuilder {
         // layer, and unreproducible blends are approximated rather than rerouted.
         if (irisTarget != null || !isLateCapablePipeline()) return sortedAll;
 
+        // a portal's masks and contents share one stencil, so they go together: late only if all can
+        boolean portalsLate = true;
+        for (var bucket : sortedAll) {
+            if (!bucket.particles.isEmpty() && bucket.key.pass.renderer.isPortal() && !isLatePass(bucket.key.pass)) {
+                portalsLate = false;
+                break;
+            }
+        }
         boolean anyInline = false;
         boolean anyLate = false;
         for (var bucket : sortedAll) {
             // an empty queue draws nothing; letting it vote would allocate and composite a blank
             // layer, and would keep the depth snapshot armed, for a pass with no particles in it
             if (bucket.particles.isEmpty()) continue;
-            if (isLatePass(bucket.key.pass)) anyLate = true; else anyInline = true;
+            if (routesLate(bucket.key.pass, portalsLate)) anyLate = true; else anyInline = true;
             if (anyInline && anyLate) break;
         }
         if (!anyLate) return sortedAll;
@@ -345,7 +359,7 @@ public class RenderPassPipeline extends BufferBuilder {
         var inline = new ArrayList<DrawBucket>(sortedAll.size());
         var late = new ArrayList<DrawBucket>(sortedAll.size());
         for (var bucket : sortedAll) {
-            (isLatePass(bucket.key.pass) ? late : inline).add(bucket);
+            (routesLate(bucket.key.pass, portalsLate) ? late : inline).add(bucket);
         }
         lateGroup = late;
         return inline;
@@ -378,6 +392,10 @@ public class RenderPassPipeline extends BufferBuilder {
      * destination colour (multiply, min/max) cannot — its backdrop would be transparent black — so
      * it keeps drawing in place, with the vanilla artefacts, rather than being silently approximated.
      */
+    private static boolean routesLate(PhotonFXRenderPass pass, boolean portalsLate) {
+        return pass.renderer.isPortal() ? portalsLate : isLatePass(pass);
+    }
+
     private static boolean isLatePass(PhotonFXRenderPass pass) {
         return pass.renderer.getCompositeMode().resolve() == FXCompositeMode.LATE
                 && PremultipliedBlendPlan.areLayerSafe(pass.renderer.getMaterials());
@@ -410,6 +428,7 @@ public class RenderPassPipeline extends BufferBuilder {
         // shaded sub-pass (DRAW and BOTH)
         if (drawMode != SceneView.DrawMode.WIREFRAME) {
             wireframeSubPass = false;
+            renderPortals();
             renderQueuedPasses();
             // in place, the working copy is bent once every effect is on it; the late/after-pack paths bend at their composite
             if (!late && irisTarget == null) StackedDistortion.bend(DRAW_TARGET, depthOf(DRAW_TARGET));
@@ -500,7 +519,7 @@ public class RenderPassPipeline extends BufferBuilder {
      *  for {@link IrisCompositeMode#AFTER_PACK}, the one path that bends the finished frame. */
     public boolean supportsStackedDistortion() {
         return (irisTarget == null || irisTarget.compositeMode() == IrisCompositeMode.AFTER_PACK)
-                && !maskSubPass && !wireframeSubPass;
+                && !maskSubPass && !wireframeSubPass && !PortalStencil.isActive();
     }
 
     /** Frame boundary: mask textures are only valid for the frame their sub-pass ran in — a
@@ -513,6 +532,7 @@ public class RenderPassPipeline extends BufferBuilder {
         pendingLateLayer = null;
         lateLayerStarted = false;
         StackedDistortion.endFrame();
+        PortalStencil.endFrame();
         // likewise the opaque depth snapshot: a frame that never reached AFTER_BLOCK_ENTITIES must
         // not depth-test this frame's FX against last frame's geometry
         OpaqueDepthCapture.endFrame();
@@ -524,16 +544,136 @@ public class RenderPassPipeline extends BufferBuilder {
         for (var bucket : activeGroup) {
             var renderPass = bucket.key.pass;
             var particleQueue = bucket.particles;
-            if (!particleQueue.isEmpty()) {
-                renderPass.prepareStatus(this);
-                var drewSomething = renderPass.drawParticles(this, particleQueue, camera, partialTicks);
-                renderPass.releaseStatus(this);
-                if (drewSomething) {
-                    // only a pass that wrote pixels can change what a later scene-sampling
-                    // material sees; skipping the mark avoids a redundant scene re-copy
-                    markSceneSamplerDirty();
+            if (particleQueue.isEmpty()) continue;
+            // drawn by renderPortals; the wireframe and the mask sub-pass take them like any other pass
+            if (!wireframeSubPass && !maskSubPass && drawsOnlyInPortalPhase(renderPass)) continue;
+            if (drawBucket(bucket)) {
+                // only a pass that wrote pixels can change what a later scene-sampling
+                // material sees; skipping the mark avoids a redundant scene re-copy
+                markSceneSamplerDirty();
+            }
+        }
+    }
+
+    private boolean drawBucket(DrawBucket bucket) {
+        var renderPass = bucket.key.pass;
+        renderPass.prepareStatus(this);
+        var drewSomething = renderPass.drawParticles(this, bucket.particles, camera, partialTicks);
+        renderPass.releaseStatus(this);
+        return drewSomething;
+    }
+
+    private static boolean drawsOnlyInPortalPhase(PhotonFXRenderPass pass) {
+        return pass.renderer.isPortal() && pass.renderer.getPortalRole() != PortalRole.MASK;
+    }
+
+    private static String portalGroupOf(PhotonFXRenderPass pass) {
+        var group = pass.renderer.getPortalGroup();
+        return group == null || group.isBlank() ? "default" : group;
+    }
+
+    /**
+     * The stencil portals of the active group, before its other passes. Masks are drawn into a coverage
+     * target per group and cutoff, which opens their portal in the stencil; then the contents that show
+     * around the portals; then, with the depth inside the portals pushed to the far plane, the contents
+     * that show through them. A visible mask draws again with the other passes, over what it opened.
+     *
+     * <p>Costs nothing while no portal pass has particles.</p>
+     */
+    private void renderPortals() {
+        boolean any = false;
+        for (var bucket : activeGroup) {
+            if (!bucket.particles.isEmpty() && bucket.key.pass.renderer.isPortal()) {
+                any = true;
+                break;
+            }
+        }
+        if (!any) return;
+        if (!PortalStencil.begin(DRAW_TARGET, depthOf(DRAW_TARGET))) return;
+        try {
+            var batches = new ArrayList<List<DrawBucket>>();
+            for (var bucket : activeGroup) {
+                var pass = bucket.key.pass;
+                if (bucket.particles.isEmpty() || !pass.renderer.isPortal() || !pass.renderer.getPortalRole().isMask()) continue;
+                List<DrawBucket> batch = null;
+                for (var candidate : batches) {
+                    var first = candidate.getFirst().key.pass;
+                    if (portalGroupOf(first).equals(portalGroupOf(pass))
+                            && first.renderer.getPortalCutoff() == pass.renderer.getPortalCutoff()) {
+                        batch = candidate;
+                        break;
+                    }
+                }
+                if (batch == null) batches.add(batch = new ArrayList<>());
+                batch.add(bucket);
+            }
+            var ids = new HashMap<String, Integer>();
+            for (var batch : batches) {
+                var first = batch.getFirst().key.pass;
+                var group = portalGroupOf(first);
+                Integer id = ids.get(group);
+                if (id == null) {
+                    // 8 stencil bits
+                    if (ids.size() >= 255) continue;
+                    ids.put(group, id = ids.size() + 1);
+                }
+                PortalStencil.beginCoverage();
+                portalCoverage = true;
+                boolean drew = false;
+                for (var bucket : batch) {
+                    drew |= drawBucket(bucket);
+                }
+                portalCoverage = false;
+                PortalStencil.endCoverage(id, Math.max(0f, first.renderer.getPortalCutoff()), drew);
+            }
+
+            portalContent = true;
+            boolean inside = false;
+            for (var bucket : activeGroup) {
+                var pass = bucket.key.pass;
+                if (bucket.particles.isEmpty() || !pass.renderer.isPortal()) continue;
+                var role = pass.renderer.getPortalRole();
+                if (role == PortalRole.INSIDE) {
+                    inside |= ids.containsKey(portalGroupOf(pass));
+                } else if (role == PortalRole.OUTSIDE) {
+                    Integer id = ids.get(portalGroupOf(pass));
+                    // no portal of its group open this frame: all of it is outside
+                    PortalStencil.restrict(id == null ? GL11.GL_ALWAYS : GL11.GL_NOTEQUAL, id == null ? 0 : id);
+                    drawContent(bucket);
                 }
             }
+            if (inside) {
+                PortalStencil.sinkInteriors();
+                for (var bucket : activeGroup) {
+                    var pass = bucket.key.pass;
+                    if (bucket.particles.isEmpty() || !pass.renderer.isPortal()
+                            || pass.renderer.getPortalRole() != PortalRole.INSIDE) continue;
+                    Integer id = ids.get(portalGroupOf(pass));
+                    if (id == null) continue;
+                    PortalStencil.restrict(GL11.GL_EQUAL, id);
+                    drawContent(bucket);
+                }
+            }
+        } finally {
+            portalCoverage = false;
+            portalContent = false;
+            PortalStencil.end(DRAW_TARGET);
+        }
+    }
+
+    private void drawContent(DrawBucket bucket) {
+        if (drawBucket(bucket)) {
+            markSceneSamplerDirty();
+            PortalStencil.markInteriorDirty();
+        }
+    }
+
+    /** Binds what the build draws into: {@link #DRAW_TARGET}, or the portal framebuffer while portals draw. */
+    public static void bindDrawing() {
+        if (PortalStencil.isActive()) {
+            PortalStencil.rebind();
+        } else if (DRAW_TARGET != null) {
+            DRAW_TARGET.bindWrite(false);
         }
     }
 
@@ -995,6 +1135,11 @@ public class RenderPassPipeline extends BufferBuilder {
      * degradation rather than silently papered over.
      */
     public @Nonnull SceneSamplers getSceneSamplers() {
+        var samplers = sceneSamplers();
+        return portalContent ? new SceneSamplers(samplers.colorTexture(), PortalStencil.interiorDepth()) : samplers;
+    }
+
+    private SceneSamplers sceneSamplers() {
         if (irisTarget != null) {
             IrisCompat.degrade("SCENE_SAMPLER", "materials sampling scene colour read the pack's "
                     + "colortex0 (lit, pre-tonemap, pack colour space) instead of the finished frame");
@@ -1025,14 +1170,14 @@ public class RenderPassPipeline extends BufferBuilder {
         SCENE_SAMPLER.copyDepthAndColorFrom(mainTarget);
         IS_SCENE_SAMPLER_DIRTY = false;
         sceneSamplerCopies++;
-        DRAW_TARGET.bindWrite(false);
+        bindDrawing();
         return SCENE_SAMPLER;
     }
 
     public @Nonnull HDRTarget getSceneSampler() {
         if (SCENE_SAMPLER != null && !IS_SCENE_SAMPLER_DIRTY) return SCENE_SAMPLER;
         updateSceneSampler();
-        DRAW_TARGET.bindWrite(false);
+        bindDrawing();
         return SCENE_SAMPLER;
     }
 

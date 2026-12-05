@@ -26,6 +26,7 @@ import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -104,6 +105,7 @@ public class MaterialSetting implements IConfigurable, IPersistedSerializable {
     private transient boolean appliedDepthMask = false;
     @Getter(AccessLevel.NONE) @Setter(AccessLevel.NONE)
     private transient boolean appliedTwoPass = false;
+    private transient boolean appliedCoverage = false;
 
     public MaterialSetting() {
         this(Optional.ofNullable(MaterialResource.INSTANCE.getResourceInstance().getResource(new BuiltinPath("circle"))).orElseGet(TextureMaterial::new));
@@ -178,6 +180,12 @@ public class MaterialSetting implements IConfigurable, IPersistedSerializable {
         } else {
             appliedBlend.apply();
         }
+        // a portal mask's coverage is the most alpha it draws anywhere, whatever it blends like
+        appliedCoverage = pipeline != null && pipeline.isPortalCoverage();
+        if (appliedCoverage) {
+            RenderSystem.enableBlend();
+            RenderSystem.blendEquation(GL14.GL_MAX);
+        }
         if (appliedCull) RenderSystem.enableCull(); else RenderSystem.disableCull();
         if (appliedDepthTest) RenderSystem.enableDepthTest(); else RenderSystem.disableDepthTest();
         RenderSystem.depthMask(appliedDepthMask);
@@ -188,7 +196,7 @@ public class MaterialSetting implements IConfigurable, IPersistedSerializable {
             GL11.glCullFace(GL11.GL_BACK);
             appliedTwoPass = false;
         }
-        if (appliedBlend.getBlendFunc() != BlendMode.BlendFuc.ADD) {
+        if (appliedCoverage || appliedBlend.getBlendFunc() != BlendMode.BlendFuc.ADD) {
             RenderSystem.blendEquation(BlendMode.BlendFuc.ADD.op);
         }
         appliedBlend.reset();

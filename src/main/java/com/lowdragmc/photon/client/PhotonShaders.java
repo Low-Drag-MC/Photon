@@ -68,6 +68,8 @@ public class PhotonShaders {
     private static ShaderInstance kilaPreviewShader;
     @Getter
     private static ShaderInstance kilaStackShader;
+    @Getter
+    private static ShaderInstance portalShader;
 
     /** How many {@link ShaderInstance}s were created this session; a draw that raises it compiled on the spot. */
     public static int shaderInstancesCreated() {
@@ -178,6 +180,9 @@ public class PhotonShaders {
             registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
                             Photon.id("kila_stack"), DefaultVertexFormat.POSITION),
                     shaderInstance -> kilaStackShader = shaderInstance);
+            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
+                            Photon.id("portal"), DefaultVertexFormat.POSITION),
+                    shaderInstance -> portalShader = shaderInstance);
         } catch (IOException e) {
             throw new RuntimeException(e);
         }

@@ -149,8 +149,7 @@ public final class StackedDistortion {
         RenderSystem.blendEquation(GL14.GL_FUNC_ADD);
         RenderSystem.defaultBlendFunc();
         RenderSystem.depthMask(true);
-        var target = RenderPassPipeline.drawTarget();
-        if (target != null) target.bindWrite(false);
+        if (RenderPassPipeline.drawTarget() != null) RenderPassPipeline.bindDrawing();
     }
 
     /** Bends {@code frame} by the summed offsets and starts over; {@code depthTexture} 0 for none. Leaves {@code frame} bound. */

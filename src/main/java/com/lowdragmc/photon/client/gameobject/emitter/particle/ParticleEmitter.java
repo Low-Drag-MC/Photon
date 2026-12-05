@@ -2306,7 +2306,7 @@ public class ParticleEmitter extends Emitter {
     @Override
     public boolean useTranslucentPipeline() {
         // slot-or-config layer: honour a per-instance layer override for the pipeline choice too
-        return runtime().renderer.getLayer() == RendererSetting.Layer.Translucent;
+        return runtime().renderer.drawsTranslucent();
     }
 
     /** The render pass this emitter draws through (per-instance override pass, or the shared singleton). */

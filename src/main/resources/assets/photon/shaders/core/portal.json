@@ -1,0 +1,11 @@
+{
+    "vertex": "ldlib2:fast_blit",
+    "fragment": "photon:portal",
+    "samplers": [
+        { "name": "DiffuseSampler" }
+    ],
+    "uniforms": [
+        { "name": "PortalMode", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "Cutoff", "type": "float", "count": 1, "values": [ 0.5 ] }
+    ]
+}
