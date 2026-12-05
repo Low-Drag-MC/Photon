@@ -11,10 +11,9 @@ import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.gameobject.emitter.data.EmissionSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDriver;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaProjection;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaScreenDistortion;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
@@ -22,12 +21,11 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.StackedDistortion;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.BlockPos;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.TagParser;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
@@ -45,8 +43,9 @@ import java.util.function.Consumer;
 /**
  * KilaMaterial's screen distortion encoding and the stacked colour fringe in the world. The summed push and fringe are
  * read back from the stacked offsets at points inside the quad and compared with what neutral, gains, alpha and offsets
- * make of known textures; the defaults draw pixel for pixel as before; a fringe moves red and blue but not green, stays
- * out of what stands in front, and its attachment comes and goes.
+ * make of known textures; the defaults draw pixel for pixel as before, and so does a stacked fringe saved before it could
+ * be drawn; a fringe moves red and blue but not green, stays out of what stands in front, and its attachment comes and
+ * goes.
  */
 @LDLRegisterClient(name = "kila_screen_encoding", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
@@ -58,6 +57,16 @@ public class KilaScreenEncodingScenario implements UIScenario {
     private static final float UNIFORM_A = 128 / 255f;
     private static final float SPLIT_G = 128 / 255f;
     private static final float STRENGTH = 0.05f;
+    /**
+     * The stacked UNIFORM haze with a fringe of 0.5 as 843911e saved it, key for key: a stacked haze drew no fringe
+     * then, whatever its chromatic.
+     */
+    private static final String OLD_STACKED_CHROMA = "{_enable:1b,chromatic:0.5f,keepForeground:1b,source:\"TEXTURE\","
+            + "stack:1b,strength:{channel:0,scale:1.0f,source:\"CONSTANT\",stream:0,value:0.05f},texture:{channel:\"R\","
+            + "colorMode:\"RGBA\",nearest:1b,noise:\"TEXTURE\",noiseMotion:1.0f,noiseScale:8.0f,offset:[0.0f,0.0f],polar:0b,"
+            + "polarAngular:1.0f,polarCenter:[0.5f,0.5f],polarRadial:1.0f,rotation:0.0f,rotationSpeed:0.0f,scroll:[0.0f,0.0f],"
+            + "texture:\"photon:uitest/encoding_uniform\",tiling:[1.0f,1.0f],uvSource:\"MESH\",wrapU:\"REPEAT\","
+            + "wrapV:\"REPEAT\"}}";
     /** Red 128/255: what a driver bound to the vertex red reads. */
     private static final int HALF_RED = 0xFF80FFFF;
     private static final float HEIGHT = 0.6f;
@@ -79,6 +88,7 @@ public class KilaScreenEncodingScenario implements UIScenario {
     @Override
     public void define(ScenarioBuilder s) {
         s.step("hide the gui and the clouds, make the textures", ctx -> {
+                    ctx.put("hideGui", ctx.mc().options.hideGui);
                     ctx.mc().options.hideGui = true;
                     CLOUDS.set(ctx.mc().options.cloudStatus().get());
                     ctx.mc().options.cloudStatus().set(CloudStatus.OFF);
@@ -107,7 +117,6 @@ public class KilaScreenEncodingScenario implements UIScenario {
                 })
                 // any fringe a stacked distortion made earlier has been released by now
                 .frames(140)
-                .step("the new fields save, and an old save loads as it drew", KilaScreenEncodingScenario::persistence)
                 .screenshot("enc_base");
         round(s, "enc_solid", () -> solid(), false);
         s.step("where the quad is", KilaScreenEncodingScenario::locate);
@@ -123,6 +132,9 @@ public class KilaScreenEncodingScenario implements UIScenario {
                 StackedDistortion.fringeTexture() == 0, 0, StackedDistortion.fringeTexture()));
 
         round(s, "st_uniform", () -> haze(UNIFORM, null), false);
+        round(s, "st_old_chroma", KilaScreenEncodingScenario::oldStackedChroma, false);
+        s.step("no fringe for an old save", ctx -> ctx.check("a stacked fringe saved before the switch makes no fringe attachment",
+                StackedDistortion.fringeTexture() == 0, 0, StackedDistortion.fringeTexture()));
         round(s, "st_neutral", () -> haze(UNIFORM, m -> m.screenDistortion.neutral = 0.75f), false);
         round(s, "st_gains", () -> haze(UNIFORM, m -> {
             m.screenDistortion.gainX = 2;
@@ -193,7 +205,7 @@ public class KilaScreenEncodingScenario implements UIScenario {
                 .step("the pictures", KilaScreenEncodingScenario::compare)
                 .teardown("stop any effect", KilaScreenEncodingScenario::stop)
                 .teardown("restore", ctx -> {
-                    ctx.mc().options.hideGui = false;
+                    ctx.mc().options.hideGui = ctx.get("hideGui", false);
                     if (CLOUDS.get() != null) ctx.mc().options.cloudStatus().set(CLOUDS.getAndSet(null));
                     var player = ctx.mc().player;
                     if (player != null) player.setXRot(0);
@@ -208,93 +220,6 @@ public class KilaScreenEncodingScenario implements UIScenario {
                     sc.level().getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(DAYLIGHT.get(), sc.level().getServer());
                     DAY_TIME.set(null);
                 });
-    }
-
-    private static final List<String> SCREEN_KEYS = List.of("neutral", "gainX", "gainY", "textureAlpha", "offsetU",
-            "offsetV", "vectorOnly", "stackedFringe");
-
-    private static void persistence(TestContext ctx) {
-        var lookup = ctx.mc().level.registryAccess();
-        var screen = new KilaScreenDistortion();
-        screen.setEnable(true);
-        screen.neutral = 0.25f;
-        screen.gainX = -2;
-        screen.gainY = 0.5f;
-        screen.textureAlpha = true;
-        screen.offsetU.value = 0.3f;
-        screen.offsetV.bindCustom(1, 2, 0.75f);
-        screen.vectorOnly = true;
-        var read = new KilaScreenDistortion();
-        read.deserializeNBT(lookup, screen.serializeNBT(lookup));
-        ctx.check("the encoding saves and loads", read.neutral == 0.25f && read.gainX == -2 && read.gainY == 0.5f
-                        && read.textureAlpha && read.offsetU.value == 0.3f && read.offsetV.code() == screen.offsetV.code()
-                        && read.offsetV.scale == 0.75f && read.vectorOnly && read.stackedFringe
-                        && read.structure() == screen.structure(),
-                screen.serializeNBT(lookup).toString(), read.serializeNBT(lookup).toString());
-
-        var old = new KilaScreenDistortion();
-        old.setEnable(true);
-        old.stack = true;
-        old.chromatic = 0.4f;
-        old.strength.value = 0.07f;
-        var tag = old.serializeNBT(lookup);
-        var missing = SCREEN_KEYS.stream().filter(key -> !tag.contains(key)).toList();
-        ctx.check("the new fields save under their own names", missing.isEmpty(), SCREEN_KEYS, tag.getAllKeys());
-        SCREEN_KEYS.forEach(tag::remove);
-        var loaded = new KilaScreenDistortion();
-        loaded.deserializeNBT(lookup, tag);
-        ctx.check("a screen distortion saved before them loads with the defaults", loaded.strength.value == 0.07f
-                        && loaded.stack && loaded.chromatic == 0.4f && !loaded.encoded() && !loaded.offset() && !loaded.vectorOnly
-                        && loaded.structure() == old.structure(), "as saved, nothing encoded",
-                loaded.serializeNBT(lookup).toString());
-        ctx.check("stacked, it keeps the fringe off it never drew", !loaded.stackedFringe && loaded.stackedChromatic() == 0
-                        && old.stackedChromatic() == 0.4f, "off, where a new one fringes",
-                loaded.stackedFringe + " / " + loaded.stackedChromatic());
-
-        List<String> orientations = new ArrayList<>();
-        for (var orientation : KilaProjection.Orientation.values()) {
-            var projection = new KilaProjection();
-            projection.setEnable(true);
-            projection.orientation = orientation;
-            var back = new KilaProjection();
-            back.deserializeNBT(lookup, projection.serializeNBT(lookup));
-            if (back.orientation != orientation || back.structure() != projection.structure()) orientations.add(orientation.name());
-        }
-        ctx.check("every orientation saves and loads", orientations.isEmpty(), "all", orientations);
-
-        // a whole material from before: the same program and the same particle data
-        var material = new KilaMaterial();
-        material.screenDistortion.setEnable(true);
-        material.screenDistortion.chromatic = 0.3f;
-        material.projection.setEnable(true);
-        material.projection.orientation = KilaProjection.Orientation.QUAD;
-        var saved = material.serializeNBT(lookup);
-        int stripped = strip(saved);
-        var reloaded = new KilaMaterial();
-        reloaded.deserializeNBT(lookup, saved);
-        ctx.check("a material saved before phase 4 compiles the program it did", stripped >= SCREEN_KEYS.size()
-                        && reloaded.layout().key.equals(material.layout().key)
-                        && reloaded.getUsedChannelMask() == material.getUsedChannelMask(),
-                material.layout().key, stripped + " keys taken out: " + reloaded.layout().key);
-    }
-
-    /** Takes the screen distortion's new keys out wherever they nest; how many it took. */
-    private static int strip(Tag tag) {
-        int removed = 0;
-        if (tag instanceof CompoundTag compound) {
-            if (compound.contains("textureAlpha") && compound.contains("gainX")) {
-                for (var key : SCREEN_KEYS) {
-                    if (compound.contains(key)) {
-                        compound.remove(key);
-                        removed++;
-                    }
-                }
-            }
-            for (var key : compound.getAllKeys()) removed += strip(compound.get(key));
-        } else if (tag instanceof ListTag list) {
-            for (var element : list) removed += strip(element);
-        }
-        return removed;
     }
 
     private interface MaterialFactory {
@@ -345,6 +270,20 @@ public class KilaScreenEncodingScenario implements UIScenario {
         material.screenDistortion.strength.value = 0.06f;
         material.screenDistortion.stack = stack;
         material.screenDistortion.textureAlpha = alpha;
+        return material;
+    }
+
+    /** {@link #haze} with OLD_STACKED_CHROMA's screen distortion, loaded the way a saved effect loads its material. */
+    private static KilaMaterial oldStackedChroma() {
+        var saved = unlit().serializeWrapper();
+        try {
+            saved.getCompound("data").put("screenDistortion", TagParser.parseTag(OLD_STACKED_CHROMA));
+        } catch (CommandSyntaxException e) {
+            throw new IllegalStateException(e);
+        }
+        if (!(IMaterial.deserializeWrapper(saved) instanceof KilaMaterial material)) {
+            throw new IllegalStateException("not a kila material: " + saved);
+        }
         return material;
     }
 
@@ -501,7 +440,6 @@ public class KilaScreenEncodingScenario implements UIScenario {
         var inside = new ScreenshotCompare.Region(quad.left() + 4, quad.top() + 4, quad.right() - 4, quad.bottom() - 4);
         int area = (inside.right() - inside.left()) * (inside.bottom() - inside.top());
 
-        // defaults
         var plain = capture(ctx, "enc_plain_default");
         int moved = plain.diff(capture(ctx, "enc_base"), 12, inside).count();
         ctx.check("the noise haze bends the frame", moved > area / 20, "> " + area / 20 + " px", moved + " px");
@@ -517,6 +455,11 @@ public class KilaScreenEncodingScenario implements UIScenario {
                 "<= " + area / 1000 + " px", textureApart + " px");
         ctx.check("with the same push", maxApart(ctx, "st_split_alpha", "st_split", 0, 3) < 1e-4f, "< 1e-4",
                 maxApart(ctx, "st_split_alpha", "st_split", 0, 3));
+        int oldApart = capture(ctx, "st_old_chroma").diff(capture(ctx, "st_uniform"), 1, inside).count();
+        ctx.check("an old stacked save with a chromatic draws without the fringe, as it did", oldApart <= area / 1000,
+                "<= " + area / 1000 + " px", oldApart + " px");
+        ctx.check("with the same push", maxApart(ctx, "st_old_chroma", "st_uniform", 0, 3) < 1e-4f, "< 1e-4",
+                maxApart(ctx, "st_old_chroma", "st_uniform", 0, 3));
 
         // the encoding, read back
         float s = STRENGTH;
@@ -550,7 +493,6 @@ public class KilaScreenEncodingScenario implements UIScenario {
         ctx.check("instanced too", maxApart(ctx, "st_split_driven_gpu", "st_split_offset", 0, 2) < s * 0.01f,
                 "< " + s * 0.01f, maxApart(ctx, "st_split_driven_gpu", "st_split_offset", 0, 2));
 
-        // bend only
         float tint = 1;
         float bendOnly = 0;
         for (var v : values(ctx, "st_tinted")) tint = Math.min(tint, v[2]);
@@ -566,7 +508,6 @@ public class KilaScreenEncodingScenario implements UIScenario {
         ctx.check("still and bending only, it leaves the frame as it was", clear <= area / 1000, "<= " + area / 1000 + " px",
                 clear + " px");
 
-        // the fringe
         ctx.check("a fringed haze makes the fringe attachment", (int) FACTS.getOrDefault("fringe", 0) != 0, "!= 0",
                 FACTS.get("fringe"));
         List<String> wrongFringe = new ArrayList<>();

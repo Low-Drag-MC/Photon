@@ -7,6 +7,7 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.gameobject.emitter.data.EmissionSetting;
@@ -14,10 +15,13 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaProjection.Orientation;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
+import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
+import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleRendererSetting;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.phys.Vec3;
@@ -37,11 +41,12 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * KilaMaterial's projection boxes in the world: the decal's uv, shown by the UV debug view, read back at ground points
  * and compared with the box the particle's pose sets, for every orientation on the CPU and instanced paths in Local
- * and World space; then what the box keeps, drawn for real.
+ * and World space, under a scaled emitter and on a cube model; then what the box keeps, drawn for real.
  */
 @LDLRegisterClient(name = "kila_projection_pose", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
@@ -57,6 +62,7 @@ public class KilaProjectionPoseScenario implements UIScenario {
     static final float[][] OFFSETS = {{0, 0}, {-0.35f, -0.3f}, {0.35f, -0.3f}, {-0.35f, 0.3f}, {0.35f, 0.3f}};
     /** per uv channel */
     static final float TOLERANCE = 0.04f;
+    private static final float SCALE = 1.6f;
     private static final Orientation[] ORIENTATIONS = Orientation.values();
     private static final ParticleConfig.Space[] SPACES = {ParticleConfig.Space.World, ParticleConfig.Space.Local};
 
@@ -89,6 +95,22 @@ public class KilaProjectionPoseScenario implements UIScenario {
         }
     }
 
+    /** The emitter's scale and whether the particle is a unit cube model rather than a billboard. */
+    record Pose(float scale, boolean model) {
+        static final Pose PLAIN = new Pose(1, false);
+    }
+
+    /** A Local round beyond the orientation and space matrix. */
+    private record Extra(String tag, Orientation orientation, Pose pose, boolean instanced) {
+    }
+
+    private static final List<Extra> EXTRAS = List.of(
+            new Extra("pose_particle_local_scaled_cpu", Orientation.PARTICLE, new Pose(SCALE, false), false),
+            new Extra("pose_particle_local_scaled_gpu", Orientation.PARTICLE, new Pose(SCALE, false), true),
+            new Extra("pose_emitter_local_scaled_cpu", Orientation.EMITTER, new Pose(SCALE, false), false),
+            new Extra("pose_particle_local_model_cpu", Orientation.PARTICLE, new Pose(1, true), false),
+            new Extra("pose_particle_local_model_gpu", Orientation.PARTICLE, new Pose(1, true), true));
+
     /** What a capture was taken of: the box, the ground and the camera it was seen from. */
     private record Shot(@Nullable Box box, float groundY, Matrix4f viewProjection, Vec3 camera) {
     }
@@ -101,6 +123,7 @@ public class KilaProjectionPoseScenario implements UIScenario {
     @Override
     public void define(ScenarioBuilder s) {
         s.step("hide the gui and watch the camera", ctx -> {
+                    ctx.put("hideGui", ctx.mc().options.hideGui);
                     ctx.mc().options.hideGui = true;
                     SHOTS.clear();
                     NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.class, CAMERA_CAPTURE);
@@ -128,23 +151,25 @@ public class KilaProjectionPoseScenario implements UIScenario {
         for (var orientation : ORIENTATIONS) {
             for (var space : SPACES) {
                 for (var instanced : new boolean[]{false, true}) {
-                    var tag = tag(orientation, space, instanced);
-                    s.step("start " + tag, ctx -> start(ctx, debugUv(orientation), space, instanced))
-                            .frames(10)
-                            .step("record " + tag, ctx -> record(ctx, tag, orientation, space))
-                            .screenshot(tag)
-                            .step("stop " + tag, KilaProjectionPoseScenario::stop);
+                    round(s, tag(orientation, space, instanced), () -> debugUv(orientation), orientation, space, Pose.PLAIN,
+                            instanced);
                 }
             }
         }
+        for (var extra : EXTRAS) {
+            round(s, extra.tag(), () -> debugUv(extra.orientation()), extra.orientation(), ParticleConfig.Space.Local,
+                    extra.pose(), extra.instanced());
+        }
         // drawn for real: what is in the box is painted, what is out of it is not
-        coverage(s, "keep_emitter_cpu", Orientation.EMITTER, ParticleConfig.Space.World, false);
-        coverage(s, "keep_particle_gpu", Orientation.PARTICLE, ParticleConfig.Space.World, true);
+        round(s, "keep_emitter_cpu", () -> painted(Orientation.EMITTER), Orientation.EMITTER, ParticleConfig.Space.World,
+                Pose.PLAIN, false);
+        round(s, "keep_particle_gpu", () -> painted(Orientation.PARTICLE), Orientation.PARTICLE, ParticleConfig.Space.World,
+                Pose.PLAIN, true);
         s.step("the pictures", KilaProjectionPoseScenario::comparePictures)
                 .teardown("stop any effect", KilaProjectionPoseScenario::stop)
                 .teardown("restore", ctx -> {
                     NeoForge.EVENT_BUS.unregister(CAMERA_CAPTURE);
-                    ctx.mc().options.hideGui = false;
+                    ctx.mc().options.hideGui = ctx.get("hideGui", false);
                     var player = ctx.mc().player;
                     if (player != null) player.setXRot(0);
                 })
@@ -156,11 +181,11 @@ public class KilaProjectionPoseScenario implements UIScenario {
                 });
     }
 
-    private static void coverage(ScenarioBuilder s, String tag, Orientation orientation, ParticleConfig.Space space,
-                                 boolean instanced) {
-        s.step("start " + tag, ctx -> start(ctx, painted(orientation), space, instanced))
+    private static void round(ScenarioBuilder s, String tag, Supplier<KilaMaterial> material, Orientation orientation,
+                              ParticleConfig.Space space, Pose pose, boolean instanced) {
+        s.step("start " + tag, ctx -> start(ctx, material.get(), space, pose, instanced))
                 .frames(10)
-                .step("record " + tag, ctx -> record(ctx, tag, orientation, space))
+                .step("record " + tag, ctx -> record(ctx, tag, orientation, space, pose))
                 .screenshot(tag)
                 .step("stop " + tag, KilaProjectionPoseScenario::stop);
     }
@@ -201,6 +226,10 @@ public class KilaProjectionPoseScenario implements UIScenario {
 
     /** One still billboard, big enough to cover its decal from here, turned and offset as the box rounds want. */
     static ParticleEmitter emitter(KilaMaterial material, ParticleConfig.Space space, boolean instanced) {
+        return emitter(material, space, Pose.PLAIN, instanced);
+    }
+
+    static ParticleEmitter emitter(KilaMaterial material, ParticleConfig.Space space, Pose pose, boolean instanced) {
         var emitter = new ParticleEmitter();
         var config = emitter.config;
         config.setLooping(true);
@@ -223,14 +252,19 @@ public class KilaProjectionPoseScenario implements UIScenario {
         config.emission.getBursts().add(burst);
         config.renderer.getMaterials().clear();
         config.renderer.getMaterials().add(new MaterialSetting(material));
+        if (pose.model()) {
+            config.renderer.setRenderMode(ParticleRendererSetting.Mode.Model);
+            config.renderer.setModel(new MeshData(new ObjModelSource(Photon.id("models/cube.obj"))));
+        }
         emitter.transform().localRotation(new Quaternionf(EMITTER_ROTATION));
+        emitter.transform().localScale(new Vector3f(pose.scale()));
         return emitter;
     }
 
-    private static void start(TestContext ctx, KilaMaterial material, ParticleConfig.Space space, boolean instanced) {
+    private static void start(TestContext ctx, KilaMaterial material, ParticleConfig.Space space, Pose pose, boolean instanced) {
         stop(ctx);
         var fx = new FX();
-        fx.getFxData().objects().add(emitter(material, space, instanced));
+        fx.getFxData().objects().add(emitter(material, space, pose, instanced));
         var player = ctx.requirePlayer();
         var pos = player.blockPosition().relative(player.getDirection(), 3);
         var executor = new BlockEffectExecutor(fx, player.level(), pos);
@@ -261,32 +295,39 @@ public class KilaProjectionPoseScenario implements UIScenario {
         return null;
     }
 
-    /** The box the shader should build: the particle's centre; turned and sized as the orientation says. */
     @Nullable
     static Box expected(Orientation orientation, ParticleConfig.Space space, Vector3f centre) {
+        return expected(orientation, space, centre, 1);
+    }
+
+    /** The box the shader should build: the particle's centre; turned and sized as the orientation says. */
+    @Nullable
+    static Box expected(Orientation orientation, ParticleConfig.Space space, Vector3f centre, float scale) {
+        var size = new Vector3f(SIZE).mul(scale);
         var turned = new Quaternionf().rotateY(rad(START_ROTATION.y)).rotateX(rad(START_ROTATION.x)).rotateZ(rad(START_ROTATION.z));
         return switch (orientation) {
             // the quad's width is twice the billboard's size; the decal is that times the share
-            case GROUND -> new Box(centre, new Quaternionf(), new Vector3f(SIZE.x * SHARE, DEPTH, SIZE.x * SHARE));
+            case GROUND -> new Box(centre, new Quaternionf(), new Vector3f(size.x * SHARE, DEPTH, size.x * SHARE));
             case QUAD -> null;
-            case EMITTER -> new Box(centre, new Quaternionf(EMITTER_ROTATION), new Vector3f(SIZE.x * SHARE, DEPTH, SIZE.z * SHARE));
+            case EMITTER -> new Box(centre, new Quaternionf(EMITTER_ROTATION), new Vector3f(size.x * SHARE, DEPTH, size.z * SHARE));
             // Local carries the emitter's rotation; World leaves it behind
             case PARTICLE -> new Box(centre, space == ParticleConfig.Space.Local
-                    ? new Quaternionf(EMITTER_ROTATION).mul(turned) : turned, new Vector3f(SIZE).mul(SHARE));
+                    ? new Quaternionf(EMITTER_ROTATION).mul(turned) : turned, size.mul(SHARE));
         };
     }
 
-    private static void record(TestContext ctx, String tag, Orientation orientation, ParticleConfig.Space space) {
+    private static void record(TestContext ctx, String tag, Orientation orientation, ParticleConfig.Space space, Pose pose) {
         var executor = ctx.<BlockEffectExecutor>get("executor");
         ctx.require("the effect of " + tag + " runs", executor != null && executor.getRuntime() != null);
         var particle = particle(executor.getRuntime().objects.values());
         ctx.require("the particle of " + tag + " is alive", particle != null);
         var centre = particle.getWorldPos(0);
         var root = executor.getRuntime().getRoot().transform().position();
-        var placed = new Vector3f(root).add(new Quaternionf(EMITTER_ROTATION).transform(new Vector3f(SHAPE_OFFSET)));
+        var placed = new Vector3f(root).add(new Quaternionf(EMITTER_ROTATION).transform(new Vector3f(SHAPE_OFFSET).mul(pose.scale())));
         ctx.check("the particle of " + tag + " sits where its turned emitter put it", centre.distance(placed) < 1e-3,
                 placed.toString(), centre.toString());
-        SHOTS.put(tag, new Shot(expected(orientation, space, centre), ctx.<Float>get("ground"), new Matrix4f(VIEW_PROJECTION), CAMERA[0]));
+        SHOTS.put(tag, new Shot(expected(orientation, space, centre, pose.scale()), ctx.<Float>get("ground"),
+                new Matrix4f(VIEW_PROJECTION), CAMERA[0]));
     }
 
     /** Window pixel of a world point, or null off screen. */
@@ -374,6 +415,32 @@ public class KilaProjectionPoseScenario implements UIScenario {
         }
         ctx.check("the uv points tell a Local particle box from a World one", apart > TOLERANCE * 3,
                 "> " + TOLERANCE * 3, apart);
+
+        for (var extra : EXTRAS) {
+            var shot = SHOTS.get(extra.tag());
+            ctx.require("the " + extra.tag() + " round was recorded", shot != null && shot.box() != null);
+            var capture = capture(ctx, extra.tag());
+            var drawn = capture.diff(bare, 30, middle);
+            ctx.check(extra.tag() + " draws its decal", drawn.count() > 2000, "> 2000 px", drawn.count() + " px");
+            if (extra.instanced()) {
+                var cpu = capture(ctx, extra.tag().replace("_gpu", "_cpu"));
+                var gpuApart = capture.diff(cpu, 6, middle);
+                ctx.check(extra.tag() + " draws as the CPU path does", gpuApart.count() <= drawn.count() / 200 + 20,
+                        "<= " + (drawn.count() / 200 + 20) + " px", gpuApart.count() + " px at " + gpuApart.box());
+            }
+            checkUv(ctx, extra.tag(), capture, shot.box(), shot.groundY(), p -> pixel(ctx, shot, p));
+        }
+        // far enough from what the box would read at a scale of 1 to tell
+        var scaledShot = SHOTS.get("pose_particle_local_scaled_cpu");
+        var scaled = scaledShot.box();
+        var unscaled = new Box(scaled.centre(), scaled.rotation(), new Vector3f(scaled.extent()).div(SCALE));
+        float scaleApart = 0;
+        for (var offset : OFFSETS) {
+            var ground = new Vector3f(scaled.centre().x + offset[0], scaledShot.groundY(), scaled.centre().z + offset[1]);
+            scaleApart = Math.max(scaleApart, scaled.uv(ground).distance(unscaled.uv(ground)));
+        }
+        ctx.check("the uv points tell a scaled box from an unscaled one", scaleApart > TOLERANCE * 1.5f,
+                "> " + TOLERANCE * 1.5f, scaleApart);
 
         for (var tag : new String[]{"keep_emitter_cpu", "keep_particle_gpu"}) checkCoverage(ctx, tag, bare);
     }

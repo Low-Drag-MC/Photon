@@ -83,7 +83,7 @@ public final class PhotonGpuChannels {
     private static final Map<Kind, Integer> SLOT_COUNTS = new EnumMap<>(Kind.class);
     private static final Map<Kind, Long> SUPPORTED_MASKS = new EnumMap<>(Kind.class);
 
-    /** Fixed canonical position of a channel: vec4 slot index (attribute = base + slot) and first component (0=x..3=w). */
+    /** Fixed canonical position of a channel: the record texel it is in and its first component (0=x..3=w). */
     public record SlotRef(int slot, int component) {
     }
 

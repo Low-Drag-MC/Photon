@@ -107,6 +107,7 @@ public class KilaProjectionOrthoScenario implements UIScenario {
         // with a project open, loading asks whether to open a new window instead
         editor.closeCurrentProject(false, null);
         editor.loadProject(project, null);
+        EditorViews.show(editor.sceneView);
         var scene = editor.sceneView.sceneEditor.scene;
         scene.useOrtho(true);
         scene.setZoom(ZOOM);

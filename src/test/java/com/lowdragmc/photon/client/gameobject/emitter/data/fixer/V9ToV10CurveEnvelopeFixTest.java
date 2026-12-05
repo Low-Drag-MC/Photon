@@ -1,9 +1,16 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.fixer;
 
+import com.lowdragmc.lowdraglib2.registry.AutoRegistry;
+import com.lowdragmc.photon.PhotonRegistries;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveWrap;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.ECBCurves;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
 import com.mojang.datafixers.DataFixer;
 import com.mojang.datafixers.DataFixerBuilder;
 import com.mojang.datafixers.schemas.Schema;
 import com.mojang.serialization.Dynamic;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.ByteTag;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.FloatTag;
@@ -11,6 +18,8 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.util.function.BiFunction;
@@ -19,6 +28,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class V9ToV10CurveEnvelopeFixTest {
     private static final BiFunction<Integer, Schema, Schema> SAME = Schema::new;
+
+    @BeforeAll
+    static void initNumberFunctionRegistry() {
+        if (PhotonRegistries.NUMBER_FUNCTIONS == null) {
+            PhotonRegistries.NUMBER_FUNCTIONS = AutoRegistry.LDLibRegisterClient.create(
+                    ResourceLocation.fromNamespaceAndPath("photon", "number_function"),
+                    NumberFunction.class, AutoRegistry::noArgsCreator);
+        }
+    }
 
     private static DataFixer fixer() {
         var builder = new DataFixerBuilder(10);
@@ -277,6 +295,114 @@ class V9ToV10CurveEnvelopeFixTest {
                 .getCompound(0).getList("clips", Tag.TAG_COMPOUND).getCompound(0).getList("keys", Tag.TAG_COMPOUND)
                 .getCompound(0).getCompound("value");
         assertEnvelope(value.getCompound("data"), "timeline key");
+    }
+
+    @Test
+    void stampsCurveClipsHeldInNestedLists() {
+        // a config property's curve clips: one list of clips per channel
+        var clip = new CompoundTag();
+        clip.putDouble("start", 0);
+        clip.putDouble("duration", 20);
+        clip.put("curve", randomCurveFn());
+        var clips = new ListTag();
+        clips.add(clip);
+        var channels = new ListTag();
+        channels.add(clips);
+        var property = new CompoundTag();
+        property.put("curveClips", channels);
+        var properties = new ListTag();
+        properties.add(property);
+        var track = new CompoundTag();
+        track.put("properties", properties);
+        var tracks = new ListTag();
+        tracks.add(track);
+        var timeline = new CompoundTag();
+        timeline.put("tracks", tracks);
+        var data = fxData();
+        data.put("timeline", timeline);
+
+        var fixed = apply(project(data), 9);
+        var curve = fixed.getCompound("fx").getCompound("fxData").getCompound("timeline").getList("tracks", Tag.TAG_COMPOUND)
+                .getCompound(0).getList("properties", Tag.TAG_COMPOUND).getCompound(0).getList("curveClips", Tag.TAG_LIST)
+                .getList(0).getCompound(0).getCompound("curve");
+        assertEnvelope(curve.getCompound("data"), "a curve clip");
+    }
+
+    @Test
+    void stampsFromEveryOlderVersionAndOnlyOnce() {
+        var config = new CompoundTag();
+        config.put("startSize", randomCurveFn());
+        for (int version : new int[]{1, 5, 9}) {
+            var once = apply(project(fxData(emitter(config.copy()))), version);
+            assertEnvelope(config(once, 0).getCompound("startSize").getCompound("data"), "from V" + version);
+            assertEquals(once, apply(once.copy(), 9), "a second pass from V" + version);
+        }
+    }
+
+    @Test
+    void addsTheStampAndNothingElse() {
+        var config = new CompoundTag();
+        config.put("startSize", randomCurveFn());
+        config.put("startSpeed", curveFn());
+        var rotation = new CompoundTag();
+        rotation.putBoolean("_enable", false);
+        rotation.put("roll", randomCurveFn());
+        config.put("rotationOverLifetime", rotation);
+        config.putIntArray("seedWords", new int[]{1, 2, 3});
+        var pending = new ListTag();
+        pending.add(modification("00000000-0000-0000-0000-000000000002", StringTag.valueOf("Legacy"), "config", "gravityMode"));
+        var data = fxData(emitter(config));
+        data.put("legacyPlacedStamps", pending);
+        var before = project(data);
+
+        var fixed = apply(before.copy(), 9);
+        assertNotEquals(before, fixed);
+        assertEquals(before, withoutEnvelope(fixed.copy()));
+        assertEquals(pending, fixed.getCompound("fx").getCompound("fxData").getList("legacyPlacedStamps", Tag.TAG_COMPOUND));
+    }
+
+    /** A random curve exactly as V9 saved it, through the fix and into the real class: every sample as before. */
+    @Test
+    void aV9RandomCurveSamplesAsItDid() {
+        var config = new CompoundTag();
+        config.put("startSize", randomCurveFn());
+        var fixed = apply(project(fxData(emitter(config))), 9);
+        var data = config(fixed, 0).getCompound("startSize").getCompound("data");
+        var curves0 = new ECBCurves();
+        curves0.deserializeNBT(RegistryAccess.EMPTY, data.getList("curves0", Tag.TAG_LIST));
+        var curves1 = new ECBCurves();
+        curves1.deserializeNBT(RegistryAccess.EMPTY, data.getList("curves1", Tag.TAG_LIST));
+        var curve = new RandomCurve(data.getFloat("min"), data.getFloat("max"), data.getFloat("lower"), data.getFloat("upper"),
+                data.getString("xAxis"), data.getString("yAxis"), curves0, curves1);
+        curve.setEnvelope(data.getBoolean(LegacyCurves.ENVELOPE_KEY));
+        assertTrue(curve.isEnvelope());
+        assertEquals(CurveWrap.Clamp, curve.getPreWrap());
+        assertEquals(CurveWrap.Clamp, curve.getPostWrap());
+        for (float t = -0.25f; t <= 1.25f; t += 0.01f) {
+            var a = curve.getCurves0().getCurveY(t);
+            var b = curve.getCurves1().getCurveY(t);
+            for (float r : new float[]{0f, 0.2f, 0.5f, 0.8f, 1f}) {
+                // RandomCurve.get before V10 (843911e)
+                var randomY = a == b ? a : (Math.min(a, b) + r * Math.abs(a - b));
+                float before = curve.getLower() + (curve.getUpper() - curve.getLower()) * randomY;
+                assertEquals(0, Float.compare(before, curve.get(t, () -> r)), "t = " + t + ", r = " + r);
+            }
+        }
+    }
+
+    private static CompoundTag withoutEnvelope(CompoundTag tag) {
+        tag.remove("envelope");
+        for (var key : tag.getAllKeys()) {
+            var child = tag.get(key);
+            if (child instanceof CompoundTag compound) {
+                withoutEnvelope(compound);
+            } else if (child instanceof ListTag list) {
+                for (var element : list) {
+                    if (element instanceof CompoundTag compound) withoutEnvelope(compound);
+                }
+            }
+        }
+        return tag;
     }
 
     @Test

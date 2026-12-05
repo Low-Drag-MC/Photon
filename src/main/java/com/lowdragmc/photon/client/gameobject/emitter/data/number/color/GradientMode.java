@@ -25,11 +25,18 @@ public enum GradientMode {
 
     public static final List<GradientMode> VALUES = List.of(values());
 
-    /** The modes of a gradient editor that edits one: the model getter and the setter it calls on a pick. */
+    /** Where a gradient editor reads the edited gradient's mode, and the setter it calls on a pick. */
     public record Binding(Supplier<GradientMode> getter, Consumer<GradientMode> setter) {
         public GradientMode get() {
-            var mode = getter.get();
-            return mode == null ? Blend : mode;
+            return orBlend(getter.get());
+        }
+
+        /** This binding, running {@code after} once a pick has been set. */
+        public Binding then(Runnable after) {
+            return new Binding(getter, mode -> {
+                setter.accept(mode);
+                after.run();
+            });
         }
     }
 
@@ -51,7 +58,10 @@ public enum GradientMode {
         return Blend;
     }
 
-    /** Samples {@code gradient} at {@code t} into {@code out} as unclamped rgba. */
+    /**
+     * Samples {@code gradient} at {@code t} into {@code out} as unclamped rgba. A component that comes out NaN (two
+     * keys at the same time, which {@link GradientColor#getRGB} divides by) is 0, as {@link #getColor} packs it.
+     */
     public Vector4f sample(GradientColor gradient, float t, Vector4f out) {
         switch (this) {
             case Blend -> {
@@ -74,6 +84,11 @@ public enum GradientMode {
                 out.w = gradient.getAP().isEmpty() ? 1 : gradient.getAlpha(t);
             }
         }
+        // an HDR sample is a float colour on the GPU, where a NaN spreads through bloom
+        if (Float.isNaN(out.x)) out.x = 0;
+        if (Float.isNaN(out.y)) out.y = 0;
+        if (Float.isNaN(out.z)) out.z = 0;
+        if (Float.isNaN(out.w)) out.w = 0;
         return out;
     }
 
@@ -142,7 +157,7 @@ public enum GradientMode {
         out.z = (float) toGamma(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
     }
 
-    // Math.cbrt is signed, so a negative LMS component (never produced from clamped input) still has a root
+    // Math.cbrt is signed, so a negative LMS component (toLinear never yields one) still has a root
     private static double[] toOklab(double r, double g, double b) {
         double l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
         double m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);

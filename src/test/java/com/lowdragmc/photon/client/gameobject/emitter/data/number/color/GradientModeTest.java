@@ -6,17 +6,22 @@ import com.lowdragmc.lowdraglib2.syncdata.AccessorRegistries;
 import com.lowdragmc.lowdraglib2.syncdata.accessor.direct.EnumAccessor;
 import com.lowdragmc.lowdraglib2.syncdata.accessor.direct.PrimitiveAccessor;
 import com.lowdragmc.lowdraglib2.syncdata.accessor.readonly.INBTSerializableReadOnlyAccessor;
+import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.mojang.serialization.Codec;
 import com.lowdragmc.photon.PhotonRegistries;
 import com.lowdragmc.photon.client.fx.timeline.GradientClip;
 import com.lowdragmc.photon.client.fx.timeline.property.ColorAnimatedProperty;
+import com.lowdragmc.photon.client.fx.timeline.property.ColorPropertyType;
 import com.lowdragmc.photon.client.gameobject.emitter.data.ColorOverLifetimeSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaRamp;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.gui.editor.resource.GradientResource;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.TagParser;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.RandomSource;
@@ -195,6 +200,25 @@ class GradientModeTest {
     }
 
     @Test
+    void keysSharingATimeNeverSampleNaN() {
+        // two stops dragged onto the same spot: GradientColor divides by their zero-width span
+        var gc = gradient(new float[][]{{0, 1, 0, 0}, {0, 0, 1, 0}, {1, 0, 0, 1}},
+                new float[][]{{0, 1}, {0, 0.5f}, {1, 1}});
+        assertTrue(Float.isNaN(gc.getRGB(0).x), "the legacy sampling divides by zero here");
+        for (var mode : GradientMode.values()) {
+            for (float t : new float[]{-1, 0, 0.5f, 1, 2, Float.NaN}) {
+                var s = sample(mode, gc, t);
+                assertTrue(s.isFinite(), mode + " at " + t + ": " + s);
+                assertEquals(mode.getColor(gc, t), ColorUtils.color(s.w, s.x, s.y, s.z), mode + " packs what it samples at " + t);
+            }
+        }
+        assertEquals(gc.getColor(0), GradientMode.Blend.getColor(gc, 0), "the packed LDR colour stays the legacy one");
+        var hdr = new Vector4f();
+        new HDRGradient(gc.copy()).sampleHDR(0, () -> 0f, hdr);
+        assertTrue(hdr.isFinite(), "an HDR gradient never hands the GPU a NaN");
+    }
+
+    @Test
     void perceptualAlphaStaysLinear() {
         var gc = gradient(new float[][]{{0, 1, 0, 0}, {1, 0, 0, 1}}, new float[][]{{0, 0.2f}, {1, 1}});
         assertEquals(0.6f, sample(GradientMode.PerceptualBlend, gc, 0.5f).w, 1e-6f);
@@ -272,10 +296,6 @@ class GradientModeTest {
 
         var blendTag = new Gradient(gc.copy()).serializeNBT(PROVIDER);
         assertFalse(blendTag.contains("mode"), "Blend is left out, so a pre-mode save re-saves identically");
-        var legacy = new Gradient(new GradientColor());
-        legacy.setMode(GradientMode.PerceptualBlend);
-        legacy.deserializeNBT(PROVIDER, blendTag);
-        assertEquals(GradientMode.PerceptualBlend, legacy.getMode(), "a missing key keeps the field");
         assertEquals(GradientMode.Blend, deserialize(new Gradient(), blendTag).getMode());
 
         var random = new HDRRandomGradient(gc.copy(), GradientMode.Blend, gc.copy(), GradientMode.PerceptualBlend);
@@ -292,6 +312,82 @@ class GradientModeTest {
         assertEquals(ldrRandom, deserialize(new RandomGradient(), ldrRandom.serializeNBT(PROVIDER)));
         var hdr = new HDRGradient(gc.copy(), GradientMode.PerceptualBlend);
         assertEquals(hdr, deserialize(new HDRGradient(), hdr.serializeNBT(PROVIDER)));
+    }
+
+    @Test
+    void aSaveWithoutModesLoadsAsBlendEvenIntoALiveFunction() {
+        initAccessors();
+        var gc = redGreenBlue();
+        assertLoadsAsSaved(new Gradient(gc.copy(), GradientMode.Fixed), new Gradient(gc.copy()));
+        assertLoadsAsSaved(new HDRGradient(gc.copy(), GradientMode.PerceptualBlend), new HDRGradient(gc.copy()));
+        assertLoadsAsSaved(new RandomGradient(gc.copy(), GradientMode.Fixed, gc.copy(), GradientMode.PerceptualBlend),
+                new RandomGradient(gc.copy(), gc.copy()));
+        assertLoadsAsSaved(new HDRRandomGradient(gc.copy(), GradientMode.PerceptualBlend, gc.copy(), GradientMode.Fixed),
+                new HDRRandomGradient(gc.copy(), gc.copy()));
+        assertLoadsAsSaved(new GradientRandomColor(gc.copy(), GradientMode.Fixed), new GradientRandomColor(gc.copy()));
+        assertLoadsAsSaved(new HDRGradientRandomColor(gc.copy(), GradientMode.Fixed), new HDRGradientRandomColor(gc.copy()));
+    }
+
+    private static void assertLoadsAsSaved(NumberFunction live, NumberFunction saved) {
+        live.deserializeNBT(PROVIDER, saved.serializeNBT(PROVIDER));
+        assertEquals(saved, live, live.getClass().getSimpleName() + " takes the saved Blend, not the mode it had");
+    }
+
+    @Test
+    void kilaRampLoadingABlendSaveDropsItsMode() {
+        initAccessors();
+        var saved = new KilaRamp();
+        saved.setEnable(true);
+        var tag = saved.serializeNBT(PROVIDER);
+        assertFalse(tag.contains("gradientMode"), "a Blend ramp saves as before the modes");
+        var live = new KilaRamp();
+        live.setEnable(true);
+        live.gradientMode = GradientMode.Fixed;
+        live.deserializeNBT(PROVIDER, tag);
+        assertEquals(GradientMode.Blend, live.gradientMode, "an undo or a preset over a Fixed ramp brings Blend back");
+
+        saved.gradientMode = GradientMode.PerceptualBlend;
+        live.deserializeNBT(PROVIDER, saved.serializeNBT(PROVIDER));
+        assertEquals(GradientMode.PerceptualBlend, live.gradientMode);
+    }
+
+    @Test
+    void presetFilesFromBeforeTheModesLoadAndResaveUnchanged() throws Exception {
+        var single = TagParser.parseTag("{a:{a:[0.0f,1.0f,1.0f,0.25f],rgb:[0.0f,1.0f,0.0f,0.0f,0.5f,0.0f,1.0f,0.0f,1.0f,0.0f,0.0f,1.0f]}}");
+        var random = TagParser.parseTag("{a:{a:[0.0f,1.0f,1.0f,1.0f],rgb:[0.0f,1.0f,1.0f,1.0f,1.0f,1.0f,1.0f,1.0f]},"
+                + "b:{a:[0.0f,1.0f,1.0f,0.5f],rgb:[0.0f,0.0f,0.0f,0.0f,1.0f,0.2f,0.4f,0.6f]}}");
+        var hdr = TagParser.parseTag("{a:{a:[0.0f,1.0f,1.0f,1.0f],rgb:[0.0f,3.0f,1.5f,0.0f,1.0f,0.0f,0.0f,2.0f]},hdr:1b}");
+        for (var tag : List.of(single, random, hdr)) {
+            var read = GradientResource.INSTANCE.deserializeResource(tag, PROVIDER);
+            assertEquals(GradientMode.Blend, read.mode0, "mode_a absent: " + tag);
+            assertEquals(GradientMode.Blend, read.mode1, "mode_b absent: " + tag);
+            assertEquals(tag, GradientResource.INSTANCE.serializeResource(read, PROVIDER), "re-saves unchanged: " + tag);
+        }
+        assertFalse(GradientResource.INSTANCE.deserializeResource(single, PROVIDER).isRandomGradient());
+        var readRandom = GradientResource.INSTANCE.deserializeResource(random, PROVIDER);
+        assertTrue(readRandom.isRandomGradient(), "a saved random gradient keeps its second gradient");
+        assertEquals(new Vector4f(1, 0.2f, 0.4f, 0.6f), readRandom.gradient1.getRgbP().getLast());
+        var readHdr = GradientResource.INSTANCE.deserializeResource(hdr, PROVIDER);
+        assertTrue(readHdr.hdr);
+        assertEquals(new Vector4f(0, 3, 1.5f, 0), readHdr.gradient0.getRgbP().getFirst());
+    }
+
+    @Test
+    void timelineClipsFromBeforeTheModesLoadAsBlendAndResaveUnchanged() throws Exception {
+        var tag = TagParser.parseTag("{type:\"config\",path:\"startColor\",valueType:\"COLOR\",label:\"ParticleConfig.startColor\","
+                + "stops:[{tick:0.0f,argb:-1}],gradientClips:[{start:5.0d,duration:10.0d,gradient:{a:[0.0f,1.0f,1.0f,0.5f],"
+                + "rgb:[0.0f,1.0f,0.0f,0.0f,0.5f,0.0f,1.0f,0.0f,1.0f,0.0f,0.0f,1.0f]}}]}");
+        var type = new ColorPropertyType("startColor", "ParticleConfig.startColor");
+        var property = (ColorAnimatedProperty) type.deserialize(PROVIDER, tag);
+        assertEquals(GradientMode.Blend, property.gradientClips().getFirst().mode());
+        assertEquals(tag, type.serialize(PROVIDER, property), "re-saves unchanged");
+        var legacy = new GradientColor();
+        legacy.deserializeNBT(PROVIDER, tag.getList("gradientClips", Tag.TAG_COMPOUND).getCompound(0).getCompound("gradient"));
+        var function = property.sampleFunction(8);
+        for (int i = 0; i <= 40; i++) {
+            float t = i / 40f;
+            assertEquals(legacy.getColor(t), function.get(t, () -> 0f).intValue(), "clip colour at " + t);
+        }
     }
 
     private static boolean accessorsReady;

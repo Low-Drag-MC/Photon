@@ -172,20 +172,16 @@ public class GradientResource extends Resource<GradientResource.Gradients> {
         public void buildConfigurator(ConfiguratorGroup father) {
             var container = new Configurator();
             container.addInlineChild(
-                    new GradientColorSelector(hdr).bindMode(new GradientMode.Binding(() -> mode0, mode -> {
-                        mode0 = GradientMode.orBlend(mode);
-                        container.notifyChanges();
-                    })).setValue(gradient0.copy(), false).setOnColorGradientChangeListener(gradientColor -> {
+                    new GradientColorSelector(hdr).bindMode(new GradientMode.Binding(() -> mode0, mode -> mode0 = GradientMode.orBlend(mode)))
+                            .setValue(gradient0.copy(), false).setOnColorGradientChangeListener(gradientColor -> {
                         gradient0.deserializeNBT(Platform.getFrozenRegistry(), gradientColor.serializeNBT(Platform.getFrozenRegistry()));
                         container.notifyChanges();
                     }).layout(layout -> layout.widthPercent(100))
             );
             if (gradient1 != null) {
                 container.addInlineChild(
-                        new GradientColorSelector(hdr).bindMode(new GradientMode.Binding(() -> mode1, mode -> {
-                            mode1 = GradientMode.orBlend(mode);
-                            container.notifyChanges();
-                        })).setValue(gradient1.copy(), false).setOnColorGradientChangeListener(gradientColor -> {
+                        new GradientColorSelector(hdr).bindMode(new GradientMode.Binding(() -> mode1, mode -> mode1 = GradientMode.orBlend(mode)))
+                                .setValue(gradient1.copy(), false).setOnColorGradientChangeListener(gradientColor -> {
                             gradient1.deserializeNBT(Platform.getFrozenRegistry(), gradientColor.serializeNBT(Platform.getFrozenRegistry()));
                             container.notifyChanges();
                         }).layout(layout -> layout.widthPercent(100))

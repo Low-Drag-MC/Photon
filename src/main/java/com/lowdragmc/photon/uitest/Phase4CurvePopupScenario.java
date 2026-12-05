@@ -1,6 +1,8 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.Platform;
+import com.lowdragmc.lowdraglib2.configurator.ui.BooleanConfigurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.configurator.ui.SelectorConfigurator;
@@ -21,14 +23,25 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.lowdraglib2.uitest.input.Keys;
+import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.fx.FXHelper;
+import com.lowdragmc.photon.client.fx.instance.InstanceRecord;
+import com.lowdragmc.photon.client.fx.instance.NbtPatch;
+import com.lowdragmc.photon.client.fx.timeline.AnimationTrack;
+import com.lowdragmc.photon.client.fx.timeline.CurveClip;
+import com.lowdragmc.photon.client.fx.timeline.property.ConfigAnimatedProperty;
+import com.lowdragmc.photon.client.fx.timeline.property.ConfigPropertyType;
+import com.lowdragmc.photon.client.fx.timeline.property.ConfigValueType;
+import com.lowdragmc.photon.client.gameobject.FXInstanceObject;
+import com.lowdragmc.photon.client.gameobject.emitter.data.fixer.LegacyCurves;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.CurveTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientColorConfigurator;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.RandomGradient;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.RandomGradientColorConfigurator;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.configurator.PopupFrame;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfigurator;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveWrap;
@@ -41,16 +54,30 @@ import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
 import com.lowdragmc.photon.gui.editor.FXEditor;
 import com.lowdragmc.photon.gui.editor.FXProject;
 import com.lowdragmc.photon.gui.editor.InspectorLayout;
+import com.lowdragmc.photon.gui.editor.resource.CurveResource;
+import com.lowdragmc.photon.gui.editor.view.timeline.PhotonTrackTypes;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.FloatTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
+import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector2f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.system.MemoryUtil;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 
 import static com.lowdragmc.photon.uitest.KilaUiTestKit.*;
@@ -98,21 +125,17 @@ public class Phase4CurvePopupScenario implements UIScenario {
                 .step("open every group", KilaUiTestKit::openEveryGroup)
                 .frames(5);
         // sizes outlive the session: start from the same ones every run, so a grown popup never meets the screen's edge
-        s.step("start every popup from a known size", ctx -> {
-            for (var key : POPUP_KEYS) {
-                var size = DialogSizeStore.get(key);
-                if (size != null) ctx.put("size before:" + key, size);
-            }
+        s.step("start every popup from a known size and place", ctx -> {
+            ctx.put("popups before", PopupState.capture());
             DialogSizeStore.put("photon.curve_popup", 300, 150);
             DialogSizeStore.put("photon.random_curve_popup", 300, 150);
             DialogSizeStore.put("photon.gradient_popup", 120, 40);
             DialogSizeStore.put("photon.random_gradient_popup", 260, 40);
+            PopupState.livePositions().keySet().removeAll(List.of(POPUP_KEYS));
         });
-        s.teardown("give back the popup sizes the run found", ctx -> {
-            for (var key : POPUP_KEYS) {
-                var size = ctx.<org.joml.Vector2f>get("size before:" + key);
-                if (size != null) DialogSizeStore.put(key, size.x, size.y);
-            }
+        s.teardown("give back the popup sizes and places the run found", ctx -> {
+            PopupState before = ctx.get("popups before");
+            if (before != null) before.restore();
         });
         curvePopup(s);
         otherPopups(s);
@@ -121,10 +144,91 @@ public class Phase4CurvePopupScenario implements UIScenario {
 
     private static final String[] POPUP_KEYS = {
             "photon.curve_popup", "photon.random_curve_popup", "photon.gradient_popup", "photon.random_gradient_popup"};
+    private static final String FIXTURE_DIR = "uitest_p4curve";
+    private static final UUID SRC_EMIT = UUID.fromString("7c4e2d1a-5b3f-4e8a-9d6c-0f1e2a3b4c5d");
+    /** A random curve's data as V9 (843911e) saved it. */
+    private static final Set<String> V9_RANDOM_CURVE_KEYS = Set.of(
+            "min", "max", "curves0", "curves1", "xAxis", "yAxis", "lockControlPoint", "lower", "upper");
+
+    /**
+     * The popup sizes LDLib2 keeps on disk and the places PopupFrame keeps for the session, as the run found them:
+     * neither has a way to forget a key, so the restore goes in by reflection.
+     */
+    private record PopupState(Map<String, CompoundTag> sizes, boolean hadSizeFile, Map<String, Vector2f> positions) {
+        static PopupState capture() {
+            DialogSizeStore.get(POPUP_KEYS[0]);
+            var root = sizeRoot();
+            var sizes = new HashMap<String, CompoundTag>();
+            var positions = new HashMap<String, Vector2f>();
+            for (var key : POPUP_KEYS) {
+                if (root.get(key) instanceof CompoundTag size) sizes.put(key, size.copy());
+                var at = livePositions().get(key);
+                if (at != null) positions.put(key, new Vector2f(at));
+            }
+            return new PopupState(sizes, sizeFile().exists(), positions);
+        }
+
+        void restore() {
+            var root = sizeRoot();
+            var live = livePositions();
+            for (var key : POPUP_KEYS) {
+                root.remove(key);
+                if (sizes.containsKey(key)) root.put(key, sizes.get(key));
+                live.remove(key);
+                if (positions.containsKey(key)) live.put(key, positions.get(key));
+            }
+            var file = sizeFile();
+            try {
+                if (root.isEmpty() && !hadSizeFile) {
+                    Files.deleteIfExists(file.toPath());
+                } else {
+                    Files.createDirectories(file.getParentFile().toPath());
+                    NbtIo.write(root, file.toPath());
+                }
+            } catch (IOException e) {
+                throw new IllegalStateException("failed to restore " + file, e);
+            }
+        }
+
+        private static CompoundTag sizeRoot() {
+            try {
+                var cached = DialogSizeStore.class.getDeclaredField("cached");
+                cached.setAccessible(true);
+                return (CompoundTag) cached.get(null);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        private static File sizeFile() {
+            try {
+                var file = DialogSizeStore.class.getDeclaredMethod("file");
+                file.setAccessible(true);
+                return (File) file.invoke(null);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        @SuppressWarnings("unchecked")
+        static Map<String, Vector2f> livePositions() {
+            try {
+                var positions = PopupFrame.class.getDeclaredField("POSITIONS");
+                positions.setAccessible(true);
+                return (Map<String, Vector2f>) positions.get(null);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
 
     // ---- saves, particles, the GPU texture
 
     private static void data(ScenarioBuilder s) {
+        s.teardown("delete the fixtures", ctx -> {
+            deleteTree(new File(LDLib2.getAssetsDir(), Photon.MOD_ID + "/fx/" + FIXTURE_DIR));
+            FXHelper.clearCache();
+        });
         s.step("an old save keeps its random curves' band, on particles and in a module switched off", ctx -> {
             var old = crossingEmitter();
             var tag = save(old);
@@ -145,6 +249,170 @@ public class Phase4CurvePopupScenario implements UIScenario {
             var again = load(FXHelper.applyVersionFixes(resaved));
             ctx.check("saving it again keeps the band", ((RandomCurve) again.config.sizeOverLifetime.getSize().x).isEnvelope(),
                     true, false);
+        });
+        s.step("a V9 save samples as before: a module on, a module off, a timeline clip", ctx -> {
+            var emitter = crossingEmitter();
+            var track = (AnimationTrack) PhotonTrackTypes.ANIMATION.create().targetId(emitter.id());
+            var enable = new ConfigPropertyType("rotationOverLifetime.enable", ConfigValueType.BOOL,
+                    "rotationOverLifetime.enable").create(emitter);
+            enable.putKey(0, 0, 1);
+            track.properties().add(enable);
+            var speed = (ConfigAnimatedProperty) new ConfigPropertyType("startSpeed", ConfigValueType.NUMBER_FUNCTION,
+                    "startSpeed").create(emitter);
+            speed.curveClips(0).add(new CurveClip(0, 40, crossing(0, 4)));
+            track.properties().add(speed);
+            var fx = new FX();
+            fx.getFxData().objects().add(emitter);
+            fx.getFxData().timeline().tracks().add(track);
+            var tag = asV9(fx.serializeNBT(Platform.getFrozenRegistry()));
+            var shapes = randomCurveKeys(tag);
+            ctx.check("the save holds its five random curves as V9 wrote them", shapes.size() == 5
+                    && shapes.stream().allMatch(V9_RANDOM_CURVE_KEYS::equals), "5 x " + V9_RANDOM_CURVE_KEYS, shapes);
+
+            var loadedFx = new FX();
+            loadedFx.deserializeNBT(Platform.getFrozenRegistry(), FXHelper.applyVersionFixes(tag));
+            var loaded = (ParticleEmitter) loadedFx.getFxData().objects().getFirst();
+            var size = (RandomCurve) loaded.config.sizeOverLifetime.getSize().x;
+            var roll = (RandomCurve) loaded.config.rotationOverLifetime.getRoll();
+            loaded.reset();
+            for (int i = 0; i < 8; i++) loaded.emit(EmitParams.create().position(0f, 0f, 0f).velocity(0f, 0f, 0f));
+            loaded.tick();
+            var tiles = UnityParticlesFixesScenario.tiles(loaded);
+            var runtime = loaded.runtime();
+            var mismatches = new ArrayList<String>();
+            for (var tile : tiles) {
+                float t = tile.getT(0);
+                float sizeNow = runtime.sizeOverLifetime.getSize(tile, 0).x;
+                float sizeBefore = oldSample(size, t, tile.getMemRandom("sol0"));
+                if (Float.compare(sizeNow, sizeBefore) != 0) mismatches.add("size " + sizeNow + " != " + sizeBefore);
+                float rollNow = runtime.rotationOverLifetime.getRotation(tile, 0).z;
+                float rollBefore = oldSample(roll, t, tile.getMemRandom("rol0")) * (Mth.TWO_PI / 360);
+                if (Float.compare(rollNow, rollBefore) != 0) mismatches.add("roll " + rollNow + " != " + rollBefore);
+                var sizeFn = runtime.sizeOverLifetime.size.get();
+                for (float at = 0; at <= 1.001f; at += 0.05f) {
+                    float now = sizeFn.get(at, () -> tile.getMemRandom("sol0")).x;
+                    float before = oldSample(size, at, tile.getMemRandom("sol0"));
+                    if (Float.compare(now, before) != 0) mismatches.add("size@" + at + " " + now + " != " + before);
+                }
+            }
+            ctx.check("eight particles", tiles.size() == 8, 8, tiles.size());
+            ctx.check("each particle's size and roll are the ones 843911e drew", mismatches.isEmpty(), "none",
+                    mismatches.size() > 8 ? mismatches.subList(0, 8) : mismatches);
+
+            var loadedTrack = (AnimationTrack) loadedFx.getFxData().timeline().tracks().getFirst();
+            ConfigAnimatedProperty clipped = null;
+            for (var property : loadedTrack.properties()) {
+                if (property instanceof ConfigAnimatedProperty c && !c.curveClips(0).isEmpty()) clipped = c;
+                else property.apply(loaded, 0);
+            }
+            ctx.require("the curve clip loads", clipped != null);
+            ctx.check("the timeline still switches the module on", runtime.rotationOverLifetime.isEnable(), true, false);
+            var clipCurve = (RandomCurve) clipped.curveClips(0).getFirst().curve();
+            clipped.apply(loaded, 10);
+            ctx.check("the clip drives start speed", runtime.startSpeed.get() == clipCurve, "the clip's curve",
+                    runtime.startSpeed.get());
+            var clipMismatches = samplesUnlikeBefore(clipCurve);
+            ctx.check("the clip's random curve samples as before", clipCurve.isEnvelope() && clipMismatches.isEmpty(),
+                    "band, no mismatch", clipCurve.isEnvelope() + " " + clipMismatches);
+        });
+        s.step("a V9 instance's overrides sample as before: whole values and a single value", ctx -> {
+            var dir = FIXTURE_DIR + "/" + Long.toString(System.nanoTime() & 0xffffffL, 36);
+            var source = new ParticleEmitter();
+            source.setName("p4_inst_emit");
+            source.transform()._setInternalID(SRC_EMIT);
+            source.config.setStartSpeed(crossing(0, 4));
+            var src = new FX();
+            src.getFxData().objects().add(source);
+            writeFx(dir, "src", asV9(src.serializeNBT(Platform.getFrozenRegistry())));
+
+            var lifetime = stripV10Keys(crossing(20, 60).serializeWrapper());
+            var module = stripV10Keys(crossingEmitter().serializeWrapper().getCompound("data").getCompound("config")
+                    .getCompound("sizeOverLifetime").copy());
+            var record = new InstanceRecord(List.of(
+                    new InstanceRecord.Modification(SRC_EMIT, NbtPatch.Change.set(List.of("config", "startLifetime"), lifetime)),
+                    new InstanceRecord.Modification(SRC_EMIT, NbtPatch.Change.set(List.of("config", "sizeOverLifetime"), module)),
+                    new InstanceRecord.Modification(SRC_EMIT, NbtPatch.Change.set(List.of("config", "startSpeed", "data", "lower"),
+                            FloatTag.valueOf(0.25f)))),
+                    List.of(), List.of());
+            for (int version : new int[]{9, FXProject.VERSION}) {
+                var host = new FX();
+                var instance = new FXInstanceObject(Photon.id(dir + "/src"));
+                instance.setName("p4_instance");
+                instance.setOverrides(record.write());
+                host.getFxData().objects().add(instance);
+                var hostTag = host.serializeNBT(Platform.getFrozenRegistry());
+                hostTag.putInt("version", version);
+                writeFx(dir, "host" + version, hostTag);
+            }
+
+            var v9 = placedEmitter(ctx, dir + "/host9");
+            var startLifetime = (RandomCurve) v9.config.getStartLifetime();
+            var lifetimeMismatches = samplesUnlikeBefore(startLifetime);
+            ctx.check("a whole function override keeps the band", startLifetime.isEnvelope() && lifetimeMismatches.isEmpty(),
+                    "band, no mismatch", startLifetime.isEnvelope() + " " + lifetimeMismatches);
+            var moduleSize = (RandomCurve) v9.config.sizeOverLifetime.getSize().x;
+            ctx.check("a whole module override keeps the band", v9.config.sizeOverLifetime.isEnable() && moduleSize.isEnvelope()
+                    && samplesUnlikeBefore(moduleSize).isEmpty(), "on, band", v9.config.sizeOverLifetime.isEnable() + ", "
+                    + moduleSize.isEnvelope());
+            var startSpeed = (RandomCurve) v9.config.getStartSpeed();
+            ctx.check("a single value lands on the source's curve, which keeps its own band",
+                    startSpeed.getLower() == 0.25f && startSpeed.isEnvelope() && samplesUnlikeBefore(startSpeed).isEmpty(),
+                    "lower 0.25, band", startSpeed.getLower() + ", " + startSpeed.isEnvelope());
+
+            var current = placedEmitter(ctx, dir + "/host" + FXProject.VERSION);
+            var newLifetime = (RandomCurve) current.config.getStartLifetime();
+            ctx.check("the same override saved by this version blends: the stamp is what keeps the band",
+                    !newLifetime.isEnvelope(), false, newLifetime.isEnvelope());
+            ctx.check("...while the V9 source's own curve keeps it", ((RandomCurve) current.config.getStartSpeed()).isEnvelope(),
+                    true, false);
+        });
+        s.step("an old library random curve keeps the band of the curve it is dropped on", ctx -> {
+            var a = line(0, 0, 1, 1);
+            var b = line(0, 1, 1, 0);
+            var old = new CompoundTag();
+            old.put("a", a.serializeNBT(Platform.getFrozenRegistry()));
+            old.put("b", b.serializeNBT(Platform.getFrozenRegistry()));
+            var resource = CurveResource.INSTANCE.deserializeResource(old, Platform.getFrozenRegistry());
+            ctx.check("it loads as the same two curves", resource.isRandomCurve() && a.equals(resource.curves0)
+                    && b.equals(resource.curves1), "A and B", resource.curves0 + " / " + resource.curves1);
+
+            var stamped = crossing(0, 1);
+            stamped.setEnvelope(true);
+            stamped.getCurves0().getSegments().set(0, line(0, 0.5f, 1, 0.5f).getSegments().getFirst());
+            var fresh = crossing(0, 1);
+            fresh.getCurves0().getSegments().set(0, line(0, 0.5f, 1, 0.5f).getSegments().getFirst());
+            for (var target : List.of(stamped, fresh)) {
+                var configurator = new RandomCurveConfigurator("", () -> target, v -> {}, target, true);
+                try {
+                    var drop = RandomCurveConfigurator.class.getDeclaredMethod("onDropObject", Object.class);
+                    drop.setAccessible(true);
+                    drop.invoke(configurator, resource);
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            ctx.check("the curves are the library's", a.equals(stamped.getCurves0()) && b.equals(stamped.getCurves1())
+                    && a.equals(fresh.getCurves0()), "A and B", stamped.getCurves0());
+            ctx.check("an old curve keeps its band and samples as before", stamped.isEnvelope()
+                    && samplesUnlikeBefore(stamped).isEmpty(), true, stamped.isEnvelope());
+            ctx.check("a new curve keeps blending", !fresh.isEnvelope(), false, fresh.isEnvelope());
+        });
+        s.step("wrap modes and the envelope are saved under the keys the datafix stamps", ctx -> {
+            var rc = crossing(0, 1);
+            rc.setPreWrap(CurveWrap.PingPong);
+            rc.setPostWrap(CurveWrap.Loop);
+            rc.setEnvelope(true);
+            var tag = rc.serializeNBT(Platform.getFrozenRegistry());
+            ctx.check("the envelope key", tag.contains(LegacyCurves.ENVELOPE_KEY), LegacyCurves.ENVELOPE_KEY, tag.getAllKeys());
+            var read = new RandomCurve();
+            read.deserializeNBT(Platform.getFrozenRegistry(), tag);
+            ctx.check("a random curve reads back whole", rc.equals(read), rc, read);
+            tag.remove("preWrap");
+            tag.remove("postWrap");
+            var unwrapped = new RandomCurve();
+            unwrapped.deserializeNBT(Platform.getFrozenRegistry(), tag);
+            ctx.check("missing wrap keys read as Clamp", unwrapped.getPreWrap() == CurveWrap.Clamp
+                    && unwrapped.getPostWrap() == CurveWrap.Clamp, "Clamp/Clamp", unwrapped.getPreWrap() + "/" + unwrapped.getPostWrap());
         });
         s.step("a new random curve blends from one curve to the other", ctx -> {
             var fresh = crossingEmitter();
@@ -214,7 +482,97 @@ public class Phase4CurvePopupScenario implements UIScenario {
     }
 
     private static RandomCurve crossing() {
-        return new RandomCurve(0, 1, 0, 1, "lifetime", "size", line(0, 0, 1, 1), line(0, 1, 1, 0));
+        return crossing(0, 1);
+    }
+
+    private static RandomCurve crossing(float lower, float upper) {
+        return new RandomCurve(Math.min(0, lower), Math.max(1, upper), lower, upper, "lifetime", "value",
+                line(0, 0, 1, 1), line(0, 1, 1, 0));
+    }
+
+    /** RandomCurve.get as 843911e sampled it, before random curves could blend across, verbatim. */
+    private static float oldSample(RandomCurve rc, float t, float random) {
+        var a = rc.getCurves0().getCurveY(t);
+        var b = rc.getCurves1().getCurveY(t);
+        var randomY = a == b ? a : (Math.min(a, b) + random * Math.abs(a - b));
+        return rc.getLower() + (rc.getUpper() - rc.getLower()) * randomY;
+    }
+
+    /** Samples over t and the random value that differ, by a single bit, from {@link #oldSample}. */
+    private static List<String> samplesUnlikeBefore(RandomCurve rc) {
+        var out = new ArrayList<String>();
+        for (float t = -0.25f; t <= 1.25f; t += 0.05f) {
+            for (float random : new float[]{0f, 0.15f, 0.5f, 0.85f, 1f}) {
+                float now = rc.get(t, () -> random);
+                float before = oldSample(rc, t, random);
+                if (Float.compare(now, before) != 0) out.add("%.2f/%.2f: %s != %s".formatted(t, random, now, before));
+            }
+        }
+        return out;
+    }
+
+    /** {@code tag} as V9 saved it: version 9, and no key a curve gained since. */
+    private static CompoundTag asV9(CompoundTag tag) {
+        stripV10Keys(tag);
+        tag.putInt("version", 9);
+        return tag;
+    }
+
+    private static CompoundTag stripV10Keys(CompoundTag tag) {
+        stripKeys(tag);
+        return tag;
+    }
+
+    private static void stripKeys(Tag tag) {
+        if (tag instanceof CompoundTag compound) {
+            if (compound.contains("curves0") || compound.contains("curves")) {
+                compound.remove(LegacyCurves.ENVELOPE_KEY);
+                compound.remove("preWrap");
+                compound.remove("postWrap");
+            }
+            for (var key : compound.getAllKeys()) stripKeys(compound.get(key));
+        } else if (tag instanceof ListTag list) {
+            for (var element : list) stripKeys(element);
+        }
+    }
+
+    /** The key set of every random curve's data in {@code tag}. */
+    private static List<Set<String>> randomCurveKeys(Tag tag) {
+        var out = new ArrayList<Set<String>>();
+        if (tag instanceof CompoundTag compound) {
+            if (compound.contains("curves0") && compound.contains("curves1")) out.add(Set.copyOf(compound.getAllKeys()));
+            for (var key : compound.getAllKeys()) out.addAll(randomCurveKeys(compound.get(key)));
+        } else if (tag instanceof ListTag list) {
+            for (var element : list) out.addAll(randomCurveKeys(element));
+        }
+        return out;
+    }
+
+    private static void writeFx(String dir, String name, CompoundTag tag) {
+        var file = new File(LDLib2.getAssetsDir(), Photon.MOD_ID + "/fx/" + dir + "/" + name + FX.SUFFIX);
+        try {
+            Files.createDirectories(file.getParentFile().toPath());
+            NbtIo.writeCompressed(tag, file.toPath());
+        } catch (IOException e) {
+            throw new IllegalStateException("failed to write " + file, e);
+        }
+    }
+
+    private static ParticleEmitter placedEmitter(TestContext ctx, String path) {
+        var fx = FXHelper.getFX(Photon.id(path));
+        ctx.require("the " + path + " effect loads", fx != null);
+        for (var object : fx.getFxData().objects()) {
+            if (object instanceof ParticleEmitter emitter && "p4_inst_emit".equals(emitter.getName())) return emitter;
+        }
+        throw new IllegalStateException(path + " placed no emitter");
+    }
+
+    private static void deleteTree(File root) {
+        if (!root.exists()) return;
+        try (var walk = Files.walk(root.toPath())) {
+            walk.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+        } catch (IOException ignored) {
+        }
     }
 
     private static ECBCurves line(float x0, float y0, float x1, float y1) {
@@ -373,9 +731,24 @@ public class Phase4CurvePopupScenario implements UIScenario {
         });
         s.screenshot("curve_popup_loop");
 
-        clickOn(s, "the empty top bar, outside the popup", ctx -> editor(ctx).topPlaceholder);
-        s.frames(3).step("a click outside closes it", ctx -> ctx.check("closed",
-                curveConfigurator(ctx).frame.popup.getParent() == null, "closed", "open"));
+        clickOn(s, "the post wrap selector again", ctx -> wrapSelector(ctx, 1).selector);
+        s.waitUntil("the wrap dropdown is open again", ctx -> selectorEntry(ctx, "Ping Pong") != null).frames(2);
+        clickOn(s, "the upper bound field, inside the popup", ctx -> curveConfigurator(ctx).upperBound);
+        s.frames(3).step("a click on a field in the popup shuts the dropdown and leaves the field its focus", ctx -> {
+            var configurator = curveConfigurator(ctx);
+            ctx.check("the dropdown is shut", selectorEntry(ctx, "Ping Pong") == null, "shut", "open");
+            ctx.check("the popup is still open", configurator.frame.popup.getParent() != null, "open", "closed");
+            var mui = configurator.frame.popup.getModularUI();
+            var focused = mui == null ? null : mui.getFocusedElement();
+            ctx.check("the field has the focus", focused == configurator.upperBound, "the upper bound field", focused);
+        });
+        clickOn(s, "the post wrap selector once more", ctx -> wrapSelector(ctx, 1).selector);
+        s.waitUntil("the wrap dropdown is open once more", ctx -> selectorEntry(ctx, "Ping Pong") != null).frames(2);
+        clickOn(s, "the empty top bar, outside the popup and its dropdown", ctx -> editor(ctx).topPlaceholder);
+        s.frames(3).step("a click outside while the dropdown is open closes both", ctx -> {
+            ctx.check("the dropdown is shut", selectorEntry(ctx, "Ping Pong") == null, "shut", "open");
+            ctx.check("the popup is closed", curveConfigurator(ctx).frame.popup.getParent() == null, "closed", "open");
+        });
         clickOn(s, "the start speed curve again", ctx -> curveConfigurator(ctx).curvePreview);
         s.frames(3).step("it reopens where and as large as it was left", ctx -> {
             var configurator = curveConfigurator(ctx);
@@ -406,6 +779,14 @@ public class Phase4CurvePopupScenario implements UIScenario {
             ctx.put("random", rect(configurator.frame.popup));
         });
         s.screenshot("random_curve_popup");
+        clickOn(s, "the envelope switch", ctx -> envelopeSwitch(ctx).toggle);
+        s.frames(3).step("the envelope switch sets the curve, keeps the popup open and is saved", ctx -> {
+            var curve = (RandomCurve) ctx.<ParticleEmitter>get("emitter").config.getStartLifetime();
+            ctx.check("the curve keeps the band now", curve.isEnvelope(), true, false);
+            ctx.check("the popup is still open", randomCurveConfigurator(ctx).frame.popup.getParent() != null, "open", "closed");
+            var saved = curve.serializeNBT(Platform.getFrozenRegistry());
+            ctx.check("saved on", saved.getBoolean(LegacyCurves.ENVELOPE_KEY), true, saved.get(LegacyCurves.ENVELOPE_KEY));
+        });
         drag(s, "the random curve's bottom-right corner", ctx -> {
             var popup = ElementBounds.of(randomCurveConfigurator(ctx).frame.popup);
             return new float[]{popup.right() - 1, popup.bottom() - 1, 30, 20};
@@ -440,6 +821,21 @@ public class Phase4CurvePopupScenario implements UIScenario {
             var after = rect(gradientConfigurator(ctx).frame.popup);
             ctx.check("moved", near(after[0] - before[0], -120) && near(after[1] - before[1], -30), "-120,-30",
                     (after[0] - before[0]) + "," + (after[1] - before[1]));
+            ctx.put("gradient", after);
+            ctx.put("gradient size", DialogSizeStore.get("photon.gradient_popup"));
+        });
+        drag(s, "the gradient's top edge", ctx -> {
+            var popup = ElementBounds.of(gradientConfigurator(ctx).frame.popup);
+            return new float[]{popup.centerX(), popup.y() + 1, 0, 20};
+        });
+        s.step("its content sets its height, so its top edge moves it like the header", ctx -> {
+            var before = ctx.<float[]>get("gradient");
+            var after = rect(gradientConfigurator(ctx).frame.popup);
+            ctx.check("moved down whole", near(after[1] - before[1], 20) && near(after[3], before[3]) && near(after[2], before[2]),
+                    "+20, same size", (after[1] - before[1]) + ", " + after[2] + "x" + after[3]);
+            var stored = DialogSizeStore.get("photon.gradient_popup");
+            ctx.check("no size remembered from it", ctx.<Vector2f>get("gradient size").equals(stored),
+                    ctx.<Vector2f>get("gradient size"), stored);
             ctx.put("gradient", after);
         });
         drag(s, "the gradient's right edge", ctx -> {
@@ -597,6 +993,11 @@ public class Phase4CurvePopupScenario implements UIScenario {
     private static <T extends UIElement> T only(TestContext ctx, Class<T> type) {
         return ctx.query().type(type).list().stream().map(ref -> ref.as(type)).filter(KilaUiTestKit::shown)
                 .findFirst().orElseThrow(() -> new IllegalStateException("no " + type.getSimpleName()));
+    }
+
+    private static BooleanConfigurator envelopeSwitch(TestContext ctx) {
+        return randomCurveConfigurator(ctx).frame.popup.selfAndAllChildren()
+                .filter(e -> e instanceof BooleanConfigurator).map(e -> (BooleanConfigurator) e).findFirst().orElseThrow();
     }
 
     @SuppressWarnings("unchecked")

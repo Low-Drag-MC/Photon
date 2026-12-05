@@ -268,24 +268,6 @@ public class GradientColorSelector extends BindableUIElement<GradientColor> {
         return this;
     }
 
-    /**
-     * The mode dropdown takes the focus from an enforce-focus {@code popup} holding this editor, and drops
-     * it when it closes. Hands it back to the popup after a pick, or closes the popup when the click that
-     * closed the dropdown landed outside both.
-     */
-    public void keepPopupAcrossModeDropdown(UIElement popup, Runnable hidePopup) {
-        if (modeConfigurator == null) return;
-        var dropdown = modeConfigurator.selector.dialog;
-        dropdown.addEventListener(UIEvents.REMOVED, e -> {
-            if (popup.getParent() == null) return;
-            if (popup.isSelfOrChildHover() || dropdown.isSelfOrChildHover()) {
-                popup.focus();
-            } else {
-                hidePopup.run();
-            }
-        });
-    }
-
     public GradientColorSelector setOnColorGradientChangeListener(Consumer<GradientColor> listener) {
         registerValueListener(listener);
         return this;

@@ -70,6 +70,11 @@ public class KilaDissolve extends KilaModule {
     }
 
     @Override
+    public void beforeDeserialize() {
+        edgeGradientMode = GradientMode.Blend;
+    }
+
+    @Override
     public String id() {
         return "dissolve";
     }

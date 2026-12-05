@@ -68,8 +68,11 @@ public class RandomGradientColorConfigurator extends ValueConfigurator<Pair<Grad
                         .style(style -> style.backgroundTexture(this::drawColorPreview))
                         .addEventListener(UIEvents.MOUSE_DOWN, this::onClick)));
 
-        this.gradientSelector0 = createGradientSelector(gradient -> updateValueActively(Pair.of(gradient, value.getRight() ) ), value.getLeft()).bindMode(mode0);
-        this.gradientSelector1 = createGradientSelector(gradient -> updateValueActively(Pair.of(value.getLeft(), gradient) ), value.getRight()).bindMode(mode1);
+        // the mode rows live in a popup outside the inspector, so their changes are announced from here
+        this.gradientSelector0 = createGradientSelector(gradient -> updateValueActively(Pair.of(gradient, value.getRight())), value.getLeft())
+                .bindMode(mode0 == null ? null : mode0.then(this::notifyChanges));
+        this.gradientSelector1 = createGradientSelector(gradient -> updateValueActively(Pair.of(value.getLeft(), gradient)), value.getRight())
+                .bindMode(mode1 == null ? null : mode1.then(this::notifyChanges));
 
         this.gradientSelector = new UIElement().layout(layout -> {
             layout.positionType(TaffyPosition.ABSOLUTE);
@@ -82,9 +85,6 @@ public class RandomGradientColorConfigurator extends ValueConfigurator<Pair<Grad
         this.gradientSelector.moveInlineAsDefault().addClass("panel_bg");
 
         this.gradientSelector.setFocusable(true);
-        this.gradientSelector0.keepPopupAcrossModeDropdown(gradientSelector, this::hide);
-        this.gradientSelector1.keepPopupAcrossModeDropdown(gradientSelector, this::hide);
-        this.gradientSelector.addEventListener(UIEvents.LAYOUT_CHANGED, e -> gradientSelector.adaptPositionToScreen());
         this.frame = new PopupFrame(gradientSelector, "photon.random_gradient_popup", "photon.popup.random_gradient", 160, 40, true);
         this.frame.closeOnBlur(() -> keepOpen, this::hide);
     }
@@ -210,7 +210,6 @@ public class RandomGradientColorConfigurator extends ValueConfigurator<Pair<Grad
         var right = gradientColor.getRight();
         var leftMode = gradientSelector0.getMode();
         var rightMode = gradientSelector1.getMode();
-        // render color bar
         var mat = graphics.pose().last().pose();
         var buffer = graphics.bufferSource().getBuffer(LDLibRenderTypes.guiOverlay());
         RenderSystem.disableDepthTest();

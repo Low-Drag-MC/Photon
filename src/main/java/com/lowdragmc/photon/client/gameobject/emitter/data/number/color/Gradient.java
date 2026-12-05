@@ -66,10 +66,15 @@ public class Gradient implements NumberFunction {
         return this;
     }
 
-    // Blend is left out of the save, so an old save and a re-save of it stay the same NBT
+    // Blend is never written, so a save from before the modes re-saves unchanged; a missing key is Blend
     @SkipPersistedValue(field = "mode")
     private boolean skipBlendMode(GradientMode mode) {
         return mode == GradientMode.Blend;
+    }
+
+    @Override
+    public void beforeDeserialize() {
+        mode = GradientMode.Blend;
     }
 
     @Override

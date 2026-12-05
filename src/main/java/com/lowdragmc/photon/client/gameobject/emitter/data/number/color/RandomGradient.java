@@ -74,6 +74,12 @@ public class RandomGradient implements NumberFunction {
         return mode == GradientMode.Blend;
     }
 
+    @Override
+    public void beforeDeserialize() {
+        mode0 = GradientMode.Blend;
+        mode1 = GradientMode.Blend;
+    }
+
     public void loadConfig(NumberFunctionConfig config) {
         var color = (int) config.defaultValue();
         gradientColor0.getAP().clear();

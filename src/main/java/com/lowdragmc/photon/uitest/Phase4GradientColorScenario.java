@@ -1,6 +1,8 @@
 package com.lowdragmc.photon.uitest;
 
 import com.lowdragmc.lowdraglib2.Platform;
+import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
+import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
@@ -15,6 +17,7 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.lowdraglib2.uitest.input.Keys;
+import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.fx.FXHelper;
@@ -34,6 +37,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunctionConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.Gradient;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientColorConfigurator;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientColorSelector;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientRandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRColorFunction;
@@ -54,19 +58,23 @@ import com.lowdragmc.photon.client.gameobject.particle.renderer.TileParticleRend
 import com.lowdragmc.photon.gui.editor.resource.GradientResource;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.TagParser;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -90,6 +98,12 @@ public class Phase4GradientColorScenario implements UIScenario {
     private final List<BlockEffectExecutor> executors = new ArrayList<>();
     private NumberFunction editedGradient = new Gradient();
     private NumberFunction editedRandom = new RandomGradient();
+    private GradientResource.Gradients editedPreset = new GradientResource.Gradients();
+    private UIElement presetBox;
+    // change events reaching the gradient, random gradient and preset editors, as the inspector counts them
+    private final int[] changes = new int[3];
+    @Nullable
+    private Boolean hideGuiBefore;
 
     @Override
     public void configure(ScenarioOptions options) {
@@ -120,6 +134,7 @@ public class Phase4GradientColorScenario implements UIScenario {
                 .step("unpause and stop", ctx -> {
                     ctx.mc().setScreen(null);
                     stopAll();
+                    restoreHideGui(ctx);
                 });
 
         s.openModularUI("gradient editors", ctx -> new ModularUI(UI.of(editorRoot())))
@@ -138,10 +153,12 @@ public class Phase4GradientColorScenario implements UIScenario {
             ctx.check("dropdown open", configurator.gradientSelector.getModeConfigurator().selector.isOpen());
             ctx.check("popup kept open", configurator.gradientSelector.getParent() != null);
         });
+        s.step("count changes from here", ctx -> Arrays.fill(changes, 0));
         clickOn(s, "Fixed in the dropdown", ctx -> centreOf(dropdownItem(gradientConfigurator(ctx).gradientSelector.getModeConfigurator().selector, 1)));
         s.frames(3).screenshot("p4_gradient_popup").step("Fixed is picked and the popup keeps the focus", ctx -> {
             var configurator = gradientConfigurator(ctx);
             ctx.check("model mode", ((Gradient) editedGradient).getMode() == GradientMode.Fixed, GradientMode.Fixed, ((Gradient) editedGradient).getMode());
+            ctx.check("the pick reaches the inspector once", changes[0] == 1, 1, changes[0]);
             ctx.check("dropdown closed", !configurator.gradientSelector.getModeConfigurator().selector.isOpen());
             ctx.check("popup kept open", configurator.gradientSelector.getParent() != null);
             ctx.check("popup focused", configurator.gradientSelector.isFocused());
@@ -156,29 +173,51 @@ public class Phase4GradientColorScenario implements UIScenario {
         s.frames(2);
         clickOn(s, "the second gradient's mode selector", ctx -> centreOf(randomConfigurator(ctx).gradientSelector1.getModeConfigurator().selector));
         s.frames(2);
+        s.step("count changes from here", ctx -> Arrays.fill(changes, 0));
         clickOn(s, "Perceptual Blend in the dropdown", ctx -> centreOf(dropdownItem(randomConfigurator(ctx).gradientSelector1.getModeConfigurator().selector, 2)));
         s.frames(2).step("only the second gradient changed mode", ctx -> {
             var random = (RandomGradient) editedRandom;
             ctx.check("mode1", random.getMode1() == GradientMode.PerceptualBlend, GradientMode.PerceptualBlend, random.getMode1());
             ctx.check("mode0", random.getMode0() == GradientMode.Blend, GradientMode.Blend, random.getMode0());
             ctx.check("popup kept open", randomConfigurator(ctx).gradientSelector.getParent() != null);
+            ctx.check("the pick reaches the inspector once", changes[1] == 1 && changes[0] == 0, "0 / 1", changes[0] + " / " + changes[1]);
         });
         clickOn(s, "the second gradient's mode selector again", ctx -> centreOf(randomConfigurator(ctx).gradientSelector1.getModeConfigurator().selector));
-        s.frames(2);
+        s.frames(2).step("count changes from here", ctx -> Arrays.fill(changes, 0));
         clickOn(s, "an empty spot with the dropdown open", ctx -> emptySpot(ctx));
         s.frames(2).step("the outside click closes the dropdown and the popup", ctx -> {
             var configurator = randomConfigurator(ctx);
             ctx.check("dropdown closed", !configurator.gradientSelector1.getModeConfigurator().selector.isOpen());
             ctx.check("popup closed", configurator.gradientSelector.getParent() == null);
             ctx.check("mode unchanged", ((RandomGradient) editedRandom).getMode1() == GradientMode.PerceptualBlend);
+            ctx.check("dismissing changes nothing", changes[1] == 0, 0, changes[1]);
+        });
+
+        clickOn(s, "the preset's mode selector", ctx -> centreOf(presetSelector().getModeConfigurator().selector));
+        s.frames(2).step("the preset's dropdown opened", ctx -> {
+            ctx.require("dropdown open", presetSelector().getModeConfigurator().selector.isOpen());
+            Arrays.fill(changes, 0);
+        });
+        clickOn(s, "Fixed in the preset's dropdown", ctx -> centreOf(dropdownItem(presetSelector().getModeConfigurator().selector, 1)));
+        s.frames(2).step("the preset takes Fixed as one change", ctx -> {
+            ctx.check("preset mode", editedPreset.mode0 == GradientMode.Fixed, GradientMode.Fixed, editedPreset.mode0);
+            ctx.check("one change, so one undo entry", changes[2] == 1, 1, changes[2]);
         });
         s.step("close the editors", ctx -> ctx.mc().setScreen(null));
 
-        s.teardown("unpause and stop", ctx -> {
-            if (ctx.mc().screen instanceof FreezeScreen) ctx.mc().setScreen(null);
+        s.teardown("close the screens and stop", ctx -> {
+            ctx.mc().setScreen(null);
             stopAll();
+            restoreHideGui(ctx);
             FXHelper.clearCache();
         });
+    }
+
+    private void restoreHideGui(TestContext ctx) {
+        if (hideGuiBefore != null) {
+            ctx.mc().options.hideGui = hideGuiBefore;
+            hideGuiBefore = null;
+        }
     }
 
     // ---- fixtures ----------------------------------------------------------------------------------
@@ -322,53 +361,93 @@ public class Phase4GradientColorScenario implements UIScenario {
 
     // ---- saves, timeline, custom data, Kila, presets -------------------------------------------------
 
+    // colour functions as a save from before the modes holds them, written out by hand
+    private static final String OLD_START = "{type:\"gradient\",data:{gradientColor:{a:[0.0f,1.0f,0.6f,0.35f,1.0f,0.8f],"
+            + "rgb:[0.0f,1.0f,0.2f,0.0f,0.45f,0.1f,0.9f,0.3f,1.0f,0.0f,0.3f,1.0f]}}}";
+    private static final String OLD_OVER_LIFETIME = "{type:\"random_gradient\",data:{"
+            + "gradientColor0:{a:[0.0f,1.0f,1.0f,0.5f],rgb:[0.0f,1.0f,1.0f,1.0f,1.0f,1.0f,0.5f,0.25f]},"
+            + "gradientColor1:{a:[0.0f,1.0f,1.0f,1.0f],rgb:[0.0f,0.125f,0.25f,1.0f,1.0f,1.0f,1.0f,1.0f]}}}";
+    private static final String OLD_BY_SPEED = "{type:\"random_gradient\",data:{"
+            + "gradientColor0:{a:[0.0f,1.0f,1.0f,1.0f],rgb:[0.0f,0.2f,1.0f,0.2f,1.0f,1.0f,0.2f,0.2f]},"
+            + "gradientColor1:{a:[0.0f,0.5f,1.0f,1.0f],rgb:[0.0f,1.0f,1.0f,1.0f,0.6f,0.4f,0.4f,1.0f,1.0f,0.0f,0.0f,0.0f]}}}";
+
     private void checkOldSave(TestContext ctx) {
-        var start = redGreenBlue(1f);
-        var col0 = new GradientColor(0xFFFFFFFF, 0x80FF8040);
-        var col1 = new GradientColor(0xFF2040FF, 0xFFFFFFFF);
-        var trail = new GradientColor(0xFF00FFFF, 0x00FF00FF);
-        var fx = new FX();
-        var emitter = configured(new ParticleEmitter(), "legacy", c -> {
-            c.setStartColor(new Gradient(start.copy()));
-            c.colorOverLifetime.setEnable(true);
-            c.colorOverLifetime.setColor(new RandomGradient(col0.copy(), col1.copy()));
-            c.trails.setColorOverLifetime(new Gradient(trail.copy()));
-        });
-        fx.getFxData().objects().add(emitter);
-        var tag = fx.serializeNBT(Platform.getFrozenRegistry());
-        var gradientData = new ArrayList<CompoundTag>();
-        collect(tag, gradientData);
-        boolean oldShape = !gradientData.isEmpty() && gradientData.stream().allMatch(data ->
-                data.getAllKeys().equals(java.util.Set.of("gradientColor"))
-                        || data.getAllKeys().equals(java.util.Set.of("gradientColor0", "gradientColor1")));
-        ctx.check("Blend gradients save in the pre-mode shape", oldShape, "gradientColor[0/1] only",
-                gradientData.stream().map(CompoundTag::getAllKeys).toList());
-        tag.putInt("version", 5);
-        var loaded = new FX();
-        loaded.deserializeNBT(Platform.getFrozenRegistry(), FXHelper.applyVersionFixes(tag));
-        var legacy = byName(loaded, "legacy");
-        var config = legacy.config;
-        int mismatches = 0;
-        for (int i = 0; i <= 20; i++) {
-            float t = i / 20f;
-            for (float lerp : new float[]{0, 0.3f, 1}) {
-                if (config.getStartColor().get(t, () -> lerp).intValue() != start.getColor(t)) mismatches++;
-                int blended = com.lowdragmc.lowdraglib2.utils.ColorUtils.blendRGBColor(col0.getColor(t), col1.getColor(t), lerp);
-                if (config.colorOverLifetime.getColor().get(t, () -> lerp).intValue() != blended) mismatches++;
-                if (config.trails.getColorOverLifetime().get(t, () -> lerp).intValue() != trail.getColor(t)) mismatches++;
+        var provider = Platform.getFrozenRegistry();
+        var start = snbt(OLD_START);
+        var overLifetime = snbt(OLD_OVER_LIFETIME);
+        var bySpeed = snbt(OLD_BY_SPEED);
+        var startStops = stops(start, "gradientColor");
+        var col0 = stops(overLifetime, "gradientColor0");
+        var col1 = stops(overLifetime, "gradientColor1");
+        var cbs0 = stops(bySpeed, "gradientColor0");
+        var cbs1 = stops(bySpeed, "gradientColor1");
+        for (int version : new int[]{5, 9}) {
+            var label = "V" + version + ": ";
+            var fx = new FX();
+            fx.getFxData().objects().add(configured(new ParticleEmitter(), "legacy", c -> {
+                c.setDuration(24);
+                c.setStartLifetime(NumberFunction.constant(24));
+                c.colorOverLifetime.setEnable(true);
+                c.colorBySpeed.setEnable(true);
+            }));
+            var tag = fx.serializeNBT(provider);
+            var config = configTag(tag);
+            ctx.require(label + "the save has an emitter config", config != null);
+            config.put("startColor", start.copy());
+            config.getCompound("colorOverLifetime").put("color", overLifetime.copy());
+            config.getCompound("colorBySpeed").put("color", bySpeed.copy());
+            tag.putInt("version", version);
+            var fixed = FXHelper.applyVersionFixes(tag);
+            ctx.check(label + "the version fixes leave the colours alone", sameColors(configTag(fixed), start, overLifetime, bySpeed));
+
+            var loaded = new FX();
+            loaded.deserializeNBT(provider, fixed);
+            var emitter = byName(loaded, "legacy");
+            var c = emitter.config;
+            ctx.check(label + "old gradients load as Blend", c.getStartColor() instanceof Gradient g && g.getMode() == GradientMode.Blend
+                    && c.colorOverLifetime.getColor() instanceof RandomGradient r && r.getMode0() == GradientMode.Blend && r.getMode1() == GradientMode.Blend
+                    && c.colorBySpeed.getColor() instanceof RandomGradient s && s.getMode0() == GradientMode.Blend && s.getMode1() == GradientMode.Blend);
+            emitter.setLevel(ctx.mc().level);
+            emitter.reset();
+            var spawned = new ArrayList<TileParticle>();
+            var spawnT = new ArrayList<Float>();
+            for (int i = 0; i < 20; i++) {
+                spawnT.add(emitter.getT());
+                // a speed per particle, so colour by speed samples across its gradients
+                spawned.add(emitOne(emitter, EmitParams.create().velocity(0, 0.0025f * i, 0)));
             }
+            var range = c.colorBySpeed.getSpeedRange();
+            float lo = range.getA().floatValue(), hi = range.getB().floatValue();
+            int mismatches = 0;
+            String first = "";
+            var lifeTs = new HashSet<Integer>();
+            var speedTs = new HashSet<Integer>();
+            for (int i = 0; i < spawned.size(); i++) {
+                var p = spawned.get(i);
+                // the colours as the code before the modes computed them: packed gradient samples, unpacked
+                var wantStart = unpack(startStops.getColor(spawnT.get(i)));
+                float lifeT = p.getT(0);
+                var wantCol = unpack(ColorUtils.blendRGBColor(col0.getColor(lifeT), col1.getColor(lifeT), p.getMemRandom("colorOverLifetime")));
+                float speedT = Math.clamp((p.getRealVelocity().length() * 20 - lo) / (hi - lo), 0f, 1f);
+                var wantBySpeed = unpack(ColorUtils.blendRGBColor(cbs0.getColor(speedT), cbs1.getColor(speedT), p.getMemRandom("colorBySpeed")));
+                var wantDrawn = new Vector4f(wantStart).mul(wantCol).mul(wantBySpeed);
+                lifeTs.add(Math.round(lifeT * 20));
+                speedTs.add(Math.round(speedT * 20));
+                String bad = !initialColor(p).equals(wantStart) ? "start " + initialColor(p) + " != " + wantStart
+                        : !emitter.runtime().colorOverLifetime.getColor(p, 0).equals(wantCol) ? "over lifetime at " + lifeT
+                        : !emitter.runtime().colorBySpeed.getColor(p).equals(wantBySpeed) ? "by speed at " + speedT
+                        : distance(p.getRealColor(1f), wantDrawn) > 1e-6f ? "drawn " + p.getRealColor(1f) + " != " + wantDrawn : null;
+                if (bad != null && mismatches++ == 0) first = "particle " + i + ": " + bad;
+            }
+            ctx.check(label + "every particle gets the colours it got before the modes", mismatches == 0, 0, mismatches + " " + first);
+            ctx.check(label + "the particles sample across the gradients", lifeTs.size() >= 12 && speedTs.size() >= 6,
+                    ">= 12 ages, >= 6 speeds", lifeTs.size() + " ages, " + speedTs.size() + " speeds");
+            ctx.check(label + "re-saving writes the colours back unchanged", sameColors(configTag(loaded.serializeNBT(provider)), start, overLifetime, bySpeed));
         }
-        ctx.check("an old save samples exactly as before", mismatches == 0, 0, mismatches);
-        ctx.check("old gradients load as Blend", config.getStartColor() instanceof Gradient g && g.getMode() == GradientMode.Blend
-                && config.colorOverLifetime.getColor() instanceof RandomGradient r && r.getMode0() == GradientMode.Blend && r.getMode1() == GradientMode.Blend);
-        var resaved = new ArrayList<CompoundTag>();
-        collect(loaded.serializeNBT(Platform.getFrozenRegistry()), resaved);
-        long withMode = resaved.stream().filter(d -> d.contains("mode") || d.contains("mode0") || d.contains("mode1")).count();
-        ctx.check("re-saving an old save writes no mode", withMode == 0, 0, withMode);
 
         var modern = new FX();
         modern.getFxData().objects().add(configured(new ParticleEmitter(), "modern", c ->
-                c.setStartColor(new HDRRandomGradient(start.copy(), GradientMode.PerceptualBlend, start.copy(), GradientMode.Fixed))));
+                c.setStartColor(new HDRRandomGradient(startStops.copy(), GradientMode.PerceptualBlend, startStops.copy(), GradientMode.Fixed))));
         var round = new FX();
         round.deserializeNBT(Platform.getFrozenRegistry(), modern.serializeNBT(Platform.getFrozenRegistry()));
         var function = byName(round, "modern").config.getStartColor();
@@ -376,12 +455,55 @@ public class Phase4GradientColorScenario implements UIScenario {
                 && r.getMode0() == GradientMode.PerceptualBlend && r.getMode1() == GradientMode.Fixed, "PerceptualBlend / Fixed", function);
     }
 
-    private static void collect(Tag tag, List<CompoundTag> out) {
+    private static CompoundTag snbt(String text) {
+        try {
+            return TagParser.parseTag(text);
+        } catch (CommandSyntaxException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static GradientColor stops(CompoundTag function, String key) {
+        var gradient = new GradientColor();
+        gradient.deserializeNBT(Platform.getFrozenRegistry(), function.getCompound("data").getCompound(key));
+        return gradient;
+    }
+
+    private static Vector4f unpack(int argb) {
+        return new Vector4f(ColorUtils.red(argb), ColorUtils.green(argb), ColorUtils.blue(argb), ColorUtils.alpha(argb));
+    }
+
+    /** The emitter config of a save: the compound holding the colour modules. */
+    @Nullable
+    private static CompoundTag configTag(Tag tag) {
         if (tag instanceof CompoundTag compound) {
-            if (compound.contains("gradientColor") || compound.contains("gradientColor0")) out.add(compound);
-            for (var key : compound.getAllKeys()) collect(compound.get(key), out);
+            if (compound.contains("startColor") && compound.contains("colorOverLifetime")) return compound;
+            for (var key : compound.getAllKeys()) {
+                var found = configTag(compound.get(key));
+                if (found != null) return found;
+            }
         } else if (tag instanceof ListTag list) {
-            for (var element : list) collect(element, out);
+            for (var element : list) {
+                var found = configTag(element);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static boolean sameColors(@Nullable CompoundTag config, CompoundTag start, CompoundTag overLifetime, CompoundTag bySpeed) {
+        return config != null && start.equals(config.get("startColor"))
+                && overLifetime.equals(config.getCompound("colorOverLifetime").get("color"))
+                && bySpeed.equals(config.getCompound("colorBySpeed").get("color"));
+    }
+
+    private static Vector4f initialColor(TileParticle particle) {
+        try {
+            var field = TileParticle.class.getDeclaredField("initialColor");
+            field.setAccessible(true);
+            return (Vector4f) field.get(particle);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -468,6 +590,29 @@ public class Phase4GradientColorScenario implements UIScenario {
         var perceptual = KilaGraphExport.export(material);
         ctx.check("Perceptual Blend is reported as exported as Blend",
                 perceptual.skipped().contains("kila.export.skipped.perceptual_gradient"), true, perceptual.skipped());
+
+        // a preset is taken by loading it into the live material, where a Blend ramp has no key to load
+        var preset = new KilaMaterial();
+        preset.ramp.setEnable(true);
+        preset.dissolve.setEnable(true);
+        preset.depth.setEnable(true);
+        var edited = new KilaMaterial();
+        edited.copyFrom(preset);
+        edited.ramp.gradientMode = GradientMode.Fixed;
+        edited.dissolve.edgeGradientMode = GradientMode.PerceptualBlend;
+        edited.depth.contactGradientMode = GradientMode.Fixed;
+        edited.copyFrom(preset);
+        ctx.check("taking a Blend preset resets the live modes to Blend", edited.ramp.gradientMode == GradientMode.Blend
+                        && edited.dissolve.edgeGradientMode == GradientMode.Blend && edited.depth.contactGradientMode == GradientMode.Blend,
+                "Blend / Blend / Blend", edited.ramp.gradientMode + " / " + edited.dissolve.edgeGradientMode + " / " + edited.depth.contactGradientMode);
+        preset.ramp.gradientMode = GradientMode.PerceptualBlend;
+        edited.copyFrom(preset);
+        ctx.check("taking a preset takes its mode", edited.ramp.gradientMode == GradientMode.PerceptualBlend, GradientMode.PerceptualBlend, edited.ramp.gradientMode);
+        edited.ramp.setEnable(false);
+        edited.ramp.gradientMode = GradientMode.Fixed;
+        var off = edited.serializeNBT(Platform.getFrozenRegistry());
+        edited.deserializeNBT(Platform.getFrozenRegistry(), off);
+        ctx.check("a switched-off ramp keeps its mode through an undo", edited.ramp.gradientMode == GradientMode.Fixed, GradientMode.Fixed, edited.ramp.gradientMode);
     }
 
     private static com.mojang.blaze3d.platform.NativeImage bakedRamp(KilaMaterial material) {
@@ -521,6 +666,8 @@ public class Phase4GradientColorScenario implements UIScenario {
 
     private void spawnHdr(TestContext ctx) {
         stopAll();
+        hideGuiBefore = ctx.mc().options.hideGui;
+        ctx.mc().options.hideGui = true;
         aimSkyward(ctx, 0f);
         var fx = new FX();
         fx.getFxData().objects().add(hdrEmitter("hdr_gpu", 3f, true));
@@ -589,6 +736,8 @@ public class Phase4GradientColorScenario implements UIScenario {
     private UIElement editorRoot() {
         editedGradient = new Gradient(redGreenBlue(1f));
         editedRandom = new RandomGradient(redGreenBlue(1f), new GradientColor(0xFF000000, 0xFFFFFFFF));
+        editedPreset = new GradientResource.Gradients(redGreenBlue(1f));
+        Arrays.fill(changes, 0);
         var config = startColorConfig();
         var root = new UIElement().layout(layout -> {
             layout.widthPercent(100);
@@ -596,12 +745,37 @@ public class Phase4GradientColorScenario implements UIScenario {
             layout.paddingAll(30);
             layout.gapAll(20);
         });
+        var presetGroup = new ConfiguratorGroup("preset", false);
+        editedPreset.buildConfigurator(presetGroup);
+        presetBox = counted(2, presetGroup);
         root.addChildren(
-                new NumberFunctionConfigurator("gradient", () -> editedGradient, f -> editedGradient = f, true, config)
-                        .layout(layout -> layout.width(220)),
-                new NumberFunctionConfigurator("random gradient", () -> editedRandom, f -> editedRandom = f, true, config)
-                        .layout(layout -> layout.width(300)));
+                counted(0, new NumberFunctionConfigurator("gradient", () -> editedGradient, f -> editedGradient = f, true, config)
+                        .layout(layout -> layout.width(220))),
+                counted(1, new NumberFunctionConfigurator("random gradient", () -> editedRandom, f -> editedRandom = f, true, config)
+                        .layout(layout -> layout.width(300))),
+                presetBox.layout(layout -> layout.width(220)));
         return root;
+    }
+
+    /** Wraps an editor the way the inspector listens to one: counting the change events that bubble out of it. */
+    private UIElement counted(int index, UIElement editor) {
+        return new UIElement().addChild(editor).addEventListener(Configurator.CHANGE_EVENT, e -> changes[index]++);
+    }
+
+    private GradientColorSelector presetSelector() {
+        var found = find(presetBox, GradientColorSelector.class);
+        if (found == null) throw new IllegalStateException("no gradient selector in the preset editor");
+        return found;
+    }
+
+    @Nullable
+    private static <T extends UIElement> T find(UIElement root, Class<T> type) {
+        if (type.isInstance(root)) return type.cast(root);
+        for (var child : root.getChildren()) {
+            var found = find(child, type);
+            if (found != null) return found;
+        }
+        return null;
     }
 
     private static NumberFunctionConfig startColorConfig() {

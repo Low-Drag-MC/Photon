@@ -7,7 +7,9 @@ import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -158,6 +160,115 @@ class CurveWrapTest {
             }), EPS);
         }
         assertEquals(0, draws.get());
+    }
+
+    /** RandomCurve.get as Photon sampled it before random curves could blend across (843911e), verbatim. */
+    private static float oldSample(RandomCurve rc, float t, Supplier<Float> lerp) {
+        var a = rc.getCurves0().getCurveY(t);
+        var b = rc.getCurves1().getCurveY(t);
+        var randomY = a == b ? a : (Math.min(a, b) + lerp.get() * Math.abs(a - b));
+        return rc.getLower() + (rc.getUpper() - rc.getLower()) * randomY;
+    }
+
+    private static List<RandomCurve> oldShapes() {
+        var touching = new ECBCurves(0, 0.2f, 1f / 6f, 0.2f, 1f / 3f, 0.6f, 0.5f, 0.6f,
+                0.5f, 0.6f, 2f / 3f, 0.6f, 5f / 6f, 0.9f, 1, 0.9f);
+        return List.of(
+                new RandomCurve(0, 1, 0, 1, "t", "v", line(0, 0, 1, 1), line(0, 1, 1, 0)),
+                new RandomCurve(-5, 5, -2, 3, "t", "v", line(0, 0.9f, 1, 0.7f), line(0, 0.1f, 1, 0.3f)),
+                new RandomCurve(0, 10, 1, 9, "t", "v", touching, line(0.25f, 0.6f, 0.75f, 0.6f)));
+    }
+
+    @Test
+    void envelopeSamplesBitForBitAsBefore() {
+        float[] randoms = {0f, 0.1f, 0.37f, 0.5f, 0.999f, 1f};
+        for (var rc : oldShapes()) {
+            rc.setEnvelope(true);
+            for (float t = -0.5f; t <= 1.5f; t += 0.01f) {
+                for (float r : randoms) {
+                    var now = new AtomicInteger();
+                    var before = new AtomicInteger();
+                    float sampled = rc.get(t, () -> {
+                        now.incrementAndGet();
+                        return r;
+                    });
+                    float expected = oldSample(rc, t, () -> {
+                        before.incrementAndGet();
+                        return r;
+                    });
+                    assertEquals(0, Float.compare(expected, sampled), "t = " + t + ", r = " + r);
+                    assertEquals(before.get(), now.get(), "random draws at t = " + t);
+                }
+            }
+        }
+    }
+
+    @Test
+    void clampIsTheOldCurveForEveryX() {
+        var curves = line(0.25f, 0.1f, 0.75f, 0.9f);
+        float[] xs = {Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.MAX_VALUE, -Float.MAX_VALUE,
+                -0f, 0f, 1f, 0.25f, 0.75f, Math.nextUp(0.75f), Math.nextDown(0.25f), 1e30f, -1e30f};
+        for (float x : xs) {
+            assertEquals(0, Float.compare(curves.getCurveY(x), curves.getCurveY(x, CurveWrap.Clamp, CurveWrap.Clamp)), "x = " + x);
+        }
+    }
+
+    @Test
+    void wrapAtWholeSpansFromTheKeys() {
+        // span [0.25, 0.75]: one whole span past either end lands on a key
+        assertEquals(0.25f, CurveWrap.Loop.wrap(1.25f, 0.25f, 0.75f));
+        assertEquals(0.25f, CurveWrap.Loop.wrap(-0.25f, 0.25f, 0.75f));
+        assertEquals(0.25f, CurveWrap.PingPong.wrap(1.25f, 0.25f, 0.75f));
+        assertEquals(0.75f, CurveWrap.PingPong.wrap(-0.25f, 0.25f, 0.75f));
+        var curves = line(0.25f, 0f, 0.75f, 1f);
+        // the end keys themselves are inside the span: no wrap there
+        assertEquals(1f, curves.getCurveY(0.75f, CurveWrap.Loop, CurveWrap.Loop), EPS);
+        assertEquals(0f, curves.getCurveY(0.25f, CurveWrap.PingPong, CurveWrap.PingPong), EPS);
+        // just past the last key a loop starts over, a ping-pong turns back
+        assertEquals(0f, curves.getCurveY(Math.nextUp(0.75f), CurveWrap.Clamp, CurveWrap.Loop), EPS);
+        assertEquals(1f, curves.getCurveY(Math.nextUp(0.75f), CurveWrap.Clamp, CurveWrap.PingPong), EPS);
+    }
+
+    @Test
+    void wrapOfNonFiniteXHoldsTheEndKeys() {
+        var curves = line(0.25f, 0.1f, 0.75f, 0.9f);
+        for (var mode : new CurveWrap[]{CurveWrap.Loop, CurveWrap.PingPong}) {
+            assertEquals(0.9f, curves.getCurveY(Float.POSITIVE_INFINITY, mode, mode), EPS, mode + " +inf");
+            assertEquals(0.1f, curves.getCurveY(Float.NEGATIVE_INFINITY, mode, mode), EPS, mode + " -inf");
+            assertEquals(0, Float.compare(curves.getCurveY(Float.NaN), curves.getCurveY(Float.NaN, mode, mode)), mode + " NaN");
+        }
+    }
+
+    @Test
+    void wrapOfHugeXStaysInsideTheSpan() {
+        float[] xs = {1e6f + 0.3f, 1e9f, 1e20f, Float.MAX_VALUE, -1e20f, -Float.MAX_VALUE, Math.nextUp(1e7f)};
+        for (var mode : new CurveWrap[]{CurveWrap.Loop, CurveWrap.PingPong}) {
+            for (float x : xs) {
+                float w = mode.wrap(x, 0.2f, 0.6f);
+                assertTrue(w >= 0.2f && w <= 0.6f, mode + " at " + x + " gave " + w);
+            }
+        }
+    }
+
+    @Test
+    void aSingleKeyHasNothingToRepeat() {
+        // one zero-width segment: a step at 0.5
+        var step = new ECBCurves(0.5f, 0.2f, 0.5f, 0.2f, 0.5f, 0.8f, 0.5f, 0.8f);
+        for (float x : new float[]{-3f, 0f, 0.25f, 0.5f, 0.75f, 1f, 7f}) {
+            assertEquals(0, Float.compare(step.getCurveY(x), step.getCurveY(x, CurveWrap.Loop, CurveWrap.PingPong)), "x = " + x);
+        }
+    }
+
+    @Test
+    void envelopeTakesPartInEquality() {
+        var a = new RandomCurve(0, 1, 0, 1, "t", "v", line(0, 0, 1, 1), line(0, 1, 1, 0));
+        var b = (RandomCurve) a.copy();
+        assertEquals(a, b);
+        b.setEnvelope(true);
+        assertNotEquals(a, b);
+        b.setEnvelope(false);
+        b.setPostWrap(CurveWrap.Loop);
+        assertNotEquals(a, b);
     }
 
     @Test

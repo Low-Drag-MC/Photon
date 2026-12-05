@@ -95,6 +95,11 @@ public class KilaDepth extends KilaModule {
     }
 
     @Override
+    public void beforeDeserialize() {
+        contactGradientMode = GradientMode.Blend;
+    }
+
+    @Override
     public String id() {
         return "depth";
     }

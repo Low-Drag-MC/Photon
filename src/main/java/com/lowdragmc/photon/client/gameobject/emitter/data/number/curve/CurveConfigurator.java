@@ -106,7 +106,6 @@ public class CurveConfigurator extends ValueConfigurator<Curve> {
             layout.flex(1);
         }), createResourceButtons()), createWrapRow());
         this.dialog.setFocusable(true);
-        this.dialog.addEventListener(UIEvents.LAYOUT_CHANGED, e -> dialog.adaptPositionToScreen());
         this.dialog.moveInlineAsDefault().addClass("panel_bg");
         this.frame = new PopupFrame(dialog, "photon.curve_popup", "photon.popup.curve", 200, 110, false);
         this.frame.closeOnBlur(() -> keepOpen, this::hide);

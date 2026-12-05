@@ -44,6 +44,12 @@ public class KilaRamp extends KilaModule {
         return mode == GradientMode.Blend;
     }
 
+    // Blend is never written: a live module loading a save (undo, a preset) must not keep its own mode
+    @Override
+    public void beforeDeserialize() {
+        gradientMode = GradientMode.Blend;
+    }
+
     @Override
     public String id() {
         return "ramp";

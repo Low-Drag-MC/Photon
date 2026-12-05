@@ -34,6 +34,8 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLay
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaModule;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaPresets;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaProjection;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaScreenDistortion;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShaders;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
@@ -308,7 +310,7 @@ public class KilaMaterialScenario implements UIScenario {
         var glass = new KilaMaterial();
         glass.shading.setEnable(true);
         glass.screenDistortion.setEnable(true);
-        glass.screenDistortion.source = com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaScreenDistortion.Source.NORMAL;
+        glass.screenDistortion.source = KilaScreenDistortion.Source.NORMAL;
         glass.screenDistortion.chromatic = 0.4f;
         configs.put("screen distortion by the normal + colour fringe", glass);
         var fringe = new KilaMaterial();
@@ -325,7 +327,7 @@ public class KilaMaterialScenario implements UIScenario {
         var stackNormal = new KilaMaterial();
         stackNormal.shading.setEnable(true);
         stackNormal.screenDistortion.setEnable(true);
-        stackNormal.screenDistortion.source = com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaScreenDistortion.Source.NORMAL;
+        stackNormal.screenDistortion.source = KilaScreenDistortion.Source.NORMAL;
         stackNormal.screenDistortion.stacking = true;
         stackNormal.blend = BlendMode.Preset.PREMULTIPLIED;
         configs.put("stacked screen distortion by the normal, premultiplied", stackNormal);
@@ -353,12 +355,10 @@ public class KilaMaterialScenario implements UIScenario {
         var gainedNormal = new KilaMaterial();
         gainedNormal.shading.setEnable(true);
         gainedNormal.screenDistortion.setEnable(true);
-        gainedNormal.screenDistortion.source = com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaScreenDistortion.Source.NORMAL;
+        gainedNormal.screenDistortion.source = KilaScreenDistortion.Source.NORMAL;
         gainedNormal.screenDistortion.gainX = 0.5f;
         configs.put("screen distortion by the normal with gains", gainedNormal);
-        for (var orientation : new com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaProjection.Orientation[]{
-                com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaProjection.Orientation.EMITTER,
-                com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaProjection.Orientation.PARTICLE}) {
+        for (var orientation : new KilaProjection.Orientation[]{KilaProjection.Orientation.EMITTER, KilaProjection.Orientation.PARTICLE}) {
             var box = new KilaMaterial();
             box.projection.setEnable(true);
             box.projection.orientation = orientation;

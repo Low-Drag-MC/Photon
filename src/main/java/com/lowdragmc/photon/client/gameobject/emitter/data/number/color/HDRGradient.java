@@ -63,6 +63,11 @@ public class HDRGradient implements HDRColorFunction {
     }
 
     @Override
+    public void beforeDeserialize() {
+        mode = GradientMode.Blend;
+    }
+
+    @Override
     public void loadConfig(NumberFunctionConfig config) {
         var color = (int) config.defaultValue();
         gradientColor.getAP().clear();

@@ -30,7 +30,6 @@ public class GradientColorTexture extends TransformTexture {
     @Override
     @OnlyIn(Dist.CLIENT)
     protected void drawInternal(GuiGraphics graphics, float mouseX, float mouseY, float x, float y, float width, float height, float partialTicks) {
-        // render color bar
         var buffer = graphics.bufferSource().getBuffer(LDLibRenderTypes.guiOverlay());
         RenderSystem.disableDepthTest();
 

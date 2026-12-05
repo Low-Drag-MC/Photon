@@ -51,6 +51,11 @@ public class GradientRandomColor implements NumberFunction {
     }
 
     @Override
+    public void beforeDeserialize() {
+        mode = GradientMode.Blend;
+    }
+
+    @Override
     public void loadConfig(NumberFunctionConfig config) {
         var color = (int) config.defaultValue();
         GradientMode.copyStops(new GradientColor(color, color), gradientColor);

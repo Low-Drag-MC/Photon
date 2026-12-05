@@ -57,7 +57,8 @@ public class GradientColorConfigurator extends ValueConfigurator<GradientColor> 
             value = defaultValue;
         }
 
-        this.gradientSelector = new GradientColorSelector(hdr).bindMode(mode);
+        // the mode row lives in a popup outside the inspector, so its change is announced from here
+        this.gradientSelector = new GradientColorSelector(hdr).bindMode(mode == null ? null : mode.then(this::notifyChanges));
         this.gradientSelector.style(style -> style.zIndex(1).backgroundTexture(Sprites.BORDER));
         this.gradientSelector.layout(layout -> {
             layout.positionType(TaffyPosition.ABSOLUTE);
@@ -69,8 +70,6 @@ public class GradientColorConfigurator extends ValueConfigurator<GradientColor> 
         this.gradientSelector.moveInlineAsDefault().addClass("panel_bg");
         this.gradientSelector.setOnColorGradientChangeListener(this::updateValueActively);
         this.gradientSelector.setFocusable(true);
-        this.gradientSelector.keepPopupAcrossModeDropdown(gradientSelector, this::hide);
-        this.gradientSelector.addEventListener(UIEvents.LAYOUT_CHANGED, e -> gradientSelector.adaptPositionToScreen());
         this.gradientSelector.addChild(createResourceButtons());
 
         inlineContainer.addChildren(colorPreview = new UIElement().layout(layout -> {
@@ -206,7 +205,6 @@ public class GradientColorConfigurator extends ValueConfigurator<GradientColor> 
     protected void drawColorPreview(GuiGraphics graphics, float mouseX, float mouseY, float x, float y, float width, float height, float partialTicks) {
         var gradientColor = value == null ? defaultValue : value;
         var mode = getMode();
-        // render color bar
         var mat = graphics.pose().last().pose();
         var buffer = graphics.bufferSource().getBuffer(LDLibRenderTypes.guiOverlay());
         RenderSystem.disableDepthTest();

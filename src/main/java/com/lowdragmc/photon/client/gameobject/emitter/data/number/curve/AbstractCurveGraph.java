@@ -137,7 +137,6 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
     /** The edited curves, one per series. Subclasses call {@link #refreshGraph()} after replacing them. */
     protected abstract List<ECBCurves> allCurves();
 
-    /** A series' y at {@code x}, with the wrap modes applied past its end keys. */
     protected float sampleY(ECBCurves curves, float x) {
         return curves.getCurveY(x, preWrap.get(), postWrap.get());
     }

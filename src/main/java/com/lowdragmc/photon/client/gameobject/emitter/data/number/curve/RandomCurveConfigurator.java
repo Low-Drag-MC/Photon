@@ -102,7 +102,6 @@ public class RandomCurveConfigurator extends ValueConfigurator<RandomCurve> {
             layout.flex(1);
         }), createResourceButtons()), createOptionRow());
         this.dialog.setFocusable(true);
-        this.dialog.addEventListener(UIEvents.LAYOUT_CHANGED, e -> dialog.adaptPositionToScreen());
         this.dialog.moveInlineAsDefault().addClass("panel_bg");
         this.frame = new PopupFrame(dialog, "photon.random_curve_popup", "photon.popup.random_curve", 200, 110, false);
         this.frame.closeOnBlur(() -> keepOpen, this::hide);

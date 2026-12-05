@@ -1,11 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.material.kila;
 
 import com.google.gson.JsonParser;
-import com.lowdragmc.lowdraglib2.registry.AutoRegistry;
-import com.lowdragmc.photon.Photon;
-import com.lowdragmc.photon.PhotonRegistries;
 import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -511,11 +507,7 @@ class KilaLayoutTest {
         assertTrue(build(projection).defines.contains("KILA_PROJECTION_PARTICLE"));
         assertNotEquals(projection.structure(), 0);
 
-        // IMaterial's codec reads the registry the client builds at start-up
-        if (PhotonRegistries.MATERIALS == null) {
-            PhotonRegistries.MATERIALS = AutoRegistry.LDLibRegisterClient.create(Photon.id("material"), IMaterial.class,
-                    AutoRegistry::noArgsCreator);
-        }
+        KilaTestSupport.ensure();
         var material = new KilaMaterial();
         material.projection.setEnable(true);
         assertEquals(0L, material.getUsedChannelMask(), "a ground decal needs no particle data");

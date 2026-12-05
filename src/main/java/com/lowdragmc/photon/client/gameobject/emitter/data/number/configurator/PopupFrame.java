@@ -11,22 +11,20 @@ import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.util.WindowDragHelper;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.TaffyPosition;
-import lombok.Getter;
 import net.minecraft.client.gui.GuiGraphics;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
 
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 /**
  * The frame of a floating editor popup (the curve and gradient editors): a header to drag it by, resizing from
- * every edge and corner, kept inside the screen, and opened where and as large as that kind of popup was last
+ * its edges and corners, kept inside the screen, and opened where and as large as that kind of popup was last
  * left. Sizes persist across sessions in LDLib2's {@link DialogSizeStore}; positions last for the session.
- * <p>
- * The popup keeps its own content and focus handling; the frame lays the header over the popup's top padding and
- * otherwise only touches its position and size.
  */
 public final class PopupFrame {
     /** Width (px) of the band along the popup's border that resizes it. */
@@ -34,11 +32,13 @@ public final class PopupFrame {
     /** Height of the header's title line. */
     public static final float HEADER = 10;
     private static final Map<String, Vector2f> POSITIONS = new HashMap<>();
+    private static final Set<WindowDragHelper.ResizeHandle> ALL_HANDLES = EnumSet.allOf(WindowDragHelper.ResizeHandle.class);
+    private static final Set<WindowDragHelper.ResizeHandle> BELOW_TOP = EnumSet.complementOf(EnumSet.of(
+            WindowDragHelper.ResizeHandle.TOP, WindowDragHelper.ResizeHandle.TOP_LEFT, WindowDragHelper.ResizeHandle.TOP_RIGHT));
 
     public final UIElement popup;
     public final UIElement header;
     public final Label title;
-    @Getter
     private final String key;
     private final float minWidth, minHeight;
     /** The content decides the height (gradients): the size the user drags to is the least it gets. */
@@ -83,7 +83,6 @@ public final class PopupFrame {
         }).style(style -> style.tooltips("photon.popup.drag_hint")).addChild(this.title).moveInlineAsDefault();
         popup.addChildAt(header, 0);
         popup.layout(layout -> layout.paddingTop(HEADER + 4));
-        // the resize arrow under the mouse on the border band
         popup.style(style -> style.overlayTexture(this::drawResizeCue));
 
         header.addEventListener(UIEvents.MOUSE_DOWN, this::onHeaderDown);
@@ -120,12 +119,15 @@ public final class PopupFrame {
     /** Closes the popup when it loses focus, unless {@code keepOpen} or the focus went to a dropdown inside it. */
     public void closeOnBlur(BooleanSupplier keepOpen, Runnable close) {
         popup.setEnforceFocus(e -> {
-            if (!keepOpen.getAsBoolean() && !keepsFocus(e)) close.run();
+            if (!keepOpen.getAsBoolean() && !toOwnDropdown(e, close)) close.run();
         });
     }
 
-    /** Whether losing focus to {@code blur.relatedTarget} keeps the popup open: a dropdown opened from inside it. */
-    public boolean keepsFocus(UIEvent blur) {
+    /**
+     * Whether the focus went to a dropdown opened from inside the popup. When that dropdown closes, the popup takes
+     * the focus back if the mouse is on either of them, and closes if the click that shut the dropdown was elsewhere.
+     */
+    private boolean toOwnDropdown(UIEvent blur, Runnable close) {
         var target = blur.relatedTarget;
         if (target == null) return false;
         var owned = popup.selfAndAllChildren()
@@ -134,17 +136,20 @@ public final class PopupFrame {
                 .map(e -> ((Selector<?>) e).dialog)
                 .findFirst().orElse(null);
         if (owned == null) return false;
-        // once the dropdown closes, the popup takes the focus back so a click outside still dismisses it
         owned.addEventListener(UIEvents.REMOVED, event -> {
             if (event.target != owned) return;
             owned.removeEventListener(UIEvents.REMOVED, event.currentListener);
-            if (popup.getParent() != null) popup.focus();
+            var mui = popup.getModularUI();
+            if (mui == null) return;
+            var focused = mui.getFocusedElement();
+            if (focused != null && (focused == popup || popup.isAncestorOf(focused))) return;
+            if (popup.isSelfOrChildHover() || owned.isSelfOrChildHover()) {
+                popup.focus();
+            } else {
+                close.run();
+            }
         });
         return true;
-    }
-
-    public boolean isDragging() {
-        return drag != null;
     }
 
     private void onHeaderDown(UIEvent e) {
@@ -156,7 +161,7 @@ public final class PopupFrame {
 
     private void onEdgeDown(UIEvent e) {
         if (e.button != 0) return;
-        var handle = WindowDragHelper.detectResizeHandle(popup, e.x, e.y, EDGE);
+        var handle = WindowDragHelper.detectResizeHandle(popup, e.x, e.y, EDGE, handles());
         if (handle == null) return;
         drag = new Resize(new WindowDragHelper.DragResize(popup.getLayoutX(), popup.getLayoutY(),
                 popup.getSizeWidth(), popup.getSizeHeight(), handle));
@@ -219,9 +224,14 @@ public final class PopupFrame {
         popup.adaptPositionToScreen();
     }
 
+    /** A popup its content sizes cannot be shortened from the top: the drag would only move it. */
+    private Set<WindowDragHelper.ResizeHandle> handles() {
+        return contentHeight ? BELOW_TOP : ALL_HANDLES;
+    }
+
     private void drawResizeCue(GuiGraphics graphics, float mouseX, float mouseY, float x, float y, float width, float height, float partialTicks) {
         if (drag != null || !popup.isHover()) return;
-        var handle = WindowDragHelper.detectResizeHandle(popup, mouseX, mouseY, EDGE);
+        var handle = WindowDragHelper.detectResizeHandle(popup, mouseX, mouseY, EDGE, handles());
         if (handle == null) return;
         var w = handle.icon.spriteSize.width;
         var h = handle.icon.spriteSize.height;
