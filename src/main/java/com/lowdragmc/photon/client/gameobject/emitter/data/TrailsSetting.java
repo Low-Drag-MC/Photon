@@ -380,24 +380,18 @@ public class TrailsSetting extends ToggleGroup {
             }
             if (runtime.noise.isField()) {
                 var noise = runtime.noise;
-                bound *= noiseSizeFactor(noise.size.get(), noise.damping.get(), noise.frequency.get(),
-                        noise.activeRemapCurve());
+                bound *= noiseSizeFactor(noise.size.get(), noise.strength.get().x, noise.damping.get(),
+                        noise.frequency.get(), noise.activeRemapCurve());
             }
             return Math.max(bound, Vector3fHelper.max(particle.getRealSize(0)));
         }
 
-        /** The most the noise module multiplies a size by: {@code 1 + |size amount| * |field|}. */
-        static float noiseSizeFactor(@Nullable NumberFunction size, boolean damping, float frequency,
-                                     @Nullable NumberFunction remap) {
-            float field;
-            if (remap != null) {
-                field = absUpperBound(remap);
-            } else {
-                // the raw field peaks a little past 1, and undamped it is scaled by the frequency (see CurlNoise3D)
-                float gain = damping ? 1f : Math.max(1e-4f, Float.isFinite(frequency) ? Math.abs(frequency) : 1f);
-                field = 2f * gain;
-            }
-            return 1f + field * absUpperBound(size);
+        /** The most the noise module multiplies a size by: {@code 1 + |field| * gain * |strength| * |size amount|}. */
+        static float noiseSizeFactor(@Nullable NumberFunction size, @Nullable NumberFunction strength, boolean damping,
+                                     float frequency, @Nullable NumberFunction remap) {
+            // the raw field peaks a little past 1 (see CurlNoise3D); a remap replaces it with its own value
+            float field = remap != null ? absUpperBound(remap) : 2f;
+            return 1f + field * CurlNoise3D.frequencyGain(damping, frequency) * absUpperBound(strength) * absUpperBound(size);
         }
 
         /**
@@ -406,11 +400,11 @@ public class TrailsSetting extends ToggleGroup {
          */
         private static final class RetentionKey {
             @Nullable
-            private Object lifetime, size, speed, noise, remap;
+            private Object lifetime, size, speed, noise, noiseStrength, remap;
             private float noiseGain = Float.NaN;
 
             boolean changed(NumberFunction lifetime, @Nullable TileParticle particle) {
-                Object size = null, speed = null, noise = null, remap = null;
+                Object size = null, speed = null, noise = null, noiseStrength = null, remap = null;
                 float noiseGain = 0f;
                 if (particle != null) {
                     var runtime = particle.getRuntime();
@@ -419,17 +413,20 @@ public class TrailsSetting extends ToggleGroup {
                     if (runtime.noise.isEnable()) {
                         noise = runtime.noise.size.get();
                         remap = runtime.noise.activeRemapCurve();
-                        noiseGain = runtime.noise.isLegacy() ? -1f : runtime.noise.damping.get() ? 1f : runtime.noise.frequency.get();
+                        noiseGain = runtime.noise.isLegacy() ? -1f : runtime.noise.gain();
+                        if (!runtime.noise.isLegacy()) noiseStrength = runtime.noise.strength.get();
                     }
                 }
                 if (lifetime == this.lifetime && size == this.size && speed == this.speed && noise == this.noise
-                        && remap == this.remap && Float.compare(noiseGain, this.noiseGain) == 0) {
+                        && noiseStrength == this.noiseStrength && remap == this.remap
+                        && Float.compare(noiseGain, this.noiseGain) == 0) {
                     return false;
                 }
                 this.lifetime = lifetime;
                 this.size = size;
                 this.speed = speed;
                 this.noise = noise;
+                this.noiseStrength = noiseStrength;
                 this.remap = remap;
                 this.noiseGain = noiseGain;
                 return true;

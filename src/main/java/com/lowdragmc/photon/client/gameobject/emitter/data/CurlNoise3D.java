@@ -3,8 +3,10 @@ package com.lowdragmc.photon.client.gameobject.emitter.data;
 import org.joml.Vector3f;
 
 /**
- * Allocation-free, thread-safe analytical Perlin curl noise (1D/2D/3D, multi-octave fBM). Each potential
- * is evaluated with its exact gradient, so the 3D field is divergence-free.
+ * Allocation-free, thread-safe analytical Perlin curl noise (multi-octave fBM), the curl of three potentials
+ * evaluated with their exact gradients, so every quality is divergence-free. Like Unity, the qualities differ in
+ * what each potential depends on: 3D noise of the point, 2D noise of two axes, or 1D noise of one axis, so even the
+ * cheapest field still varies along every axis.
  */
 public final class CurlNoise3D {
 
@@ -56,15 +58,16 @@ public final class CurlNoise3D {
 
     /**
      * Evaluate multi-octave analytical curl field at spatial coordinate {@code (x, y, z)} and write
-     * the normalized result (roughly in {@code [-1, 1]}) into {@code out}.
+     * the normalized result (roughly in {@code [-1, 1]}) into {@code out}. Damping is not applied here: Unity remaps
+     * this signal first and scales by {@link #frequencyGain} after.
      */
     public static Vector3f sample(NoiseSetting.Quality quality, double x, double y, double z,
                                   float frequency, int octaves, float octaveMultiplier, float octaveScale,
-                                  boolean damping, Vector3f out) {
+                                  Vector3f out) {
         if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
             return out.zero();
         }
-        double baseFreq = Math.max(0.0001, Math.abs(Double.isFinite(frequency) ? frequency : 1.0));
+        double baseFreq = effectiveFrequency(frequency);
         int clampedOctaves = Math.clamp(octaves, 1, 4);
         double mult = Double.isFinite(octaveMultiplier) ? Math.clamp(octaveMultiplier, 0.0, 1.0) : 0.5;
         double scale = Double.isFinite(octaveScale) ? Math.clamp(octaveScale, 1.0, 4.0) : 2.0;
@@ -80,8 +83,8 @@ public final class CurlNoise3D {
             double sy = y * freq;
             double sz = z * freq;
             switch (quality) {
-                case Noise1D -> sample1DOctave(sx, out, g);
-                case Noise2D -> sample2DOctave(sx, sy, out, g);
+                case Noise1D -> sample1DOctave(sx, sy, sz, out, g);
+                case Noise2D -> sample2DOctave(sx, sy, sz, out, g);
                 case Noise3D -> sample3DOctave(sx, sy, sz, out, g);
             }
             sumX += out.x * weight;
@@ -93,15 +96,26 @@ public final class CurlNoise3D {
         }
 
         double invWeight = totalWeight > 0.0 ? 1.0 / totalWeight : 0.0;
-        double gain = damping ? 1.0 : baseFreq;
-        double factor = invWeight * gain;
-        return out.set((float) (sumX * factor), (float) (sumY * factor), (float) (sumZ * factor));
+        return out.set((float) (sumX * invWeight), (float) (sumY * invWeight), (float) (sumZ * invWeight));
+    }
+
+    /**
+     * What Unity multiplies the (remapped) field by: 1 with damping, else the frequency, since each octave is
+     * differentiated in its own scaled coordinates and the true spatial derivative grows with the frequency.
+     */
+    public static float frequencyGain(boolean damping, float frequency) {
+        return damping ? 1f : (float) effectiveFrequency(frequency);
+    }
+
+    private static double effectiveFrequency(float frequency) {
+        return Math.max(0.0001, Math.abs(Float.isFinite(frequency) ? frequency : 1f));
     }
 
     public static void sample3DOctave(double x, double y, double z, Vector3f out) {
         sample3DOctave(x, y, z, out, new double[4]);
     }
 
+    /** Potentials {@code N(p)}, {@code N(p + OFF1)}, {@code N(p + OFF2)}. */
     static void sample3DOctave(double x, double y, double z, Vector3f out, double[] g) {
         evalGrad3D(x, y, z, g);
         double d0y = g[1], d0z = g[2];
@@ -109,35 +123,42 @@ public final class CurlNoise3D {
         double d1x = g[0], d1z = g[2];
         evalGrad3D(x + OFF2_X, y + OFF2_Y, z + OFF2_Z, g);
         double d2x = g[0], d2y = g[1];
-        // Scale by 0.5 so curl amplitude stays near [-1, 1].
-        out.set(
-                (float) (0.5 * (d2y - d1z)),
-                (float) (0.5 * (d0z - d2x)),
-                (float) (0.5 * (d1x - d0y))
-        );
+        curl(d0y, d0z, d1x, d1z, d2x, d2y, out);
     }
 
-    public static void sample2DOctave(double x, double y, Vector3f out) {
-        sample2DOctave(x, y, out, new double[4]);
+    public static void sample2DOctave(double x, double y, double z, Vector3f out) {
+        sample2DOctave(x, y, z, out, new double[4]);
     }
 
-    static void sample2DOctave(double x, double y, Vector3f out, double[] g) {
-        evalGrad2D(x, y, g);
-        double curlX = 0.5 * g[1];
-        double curlY = -0.5 * g[0];
-        evalGrad2D(x + OFF1_X, y + OFF1_Y, g);
-        out.set((float) curlX, (float) curlY, (float) g[3]);
+    /** Potentials {@code N(y, z)}, {@code N(z, x)}, {@code N(x, y)}: each axis of the field depends on all three. */
+    static void sample2DOctave(double x, double y, double z, Vector3f out, double[] g) {
+        evalGrad2D(y, z, g);
+        double d0y = g[0], d0z = g[1];
+        evalGrad2D(z + OFF1_Z, x + OFF1_X, g);
+        double d1z = g[0], d1x = g[1];
+        evalGrad2D(x + OFF2_X, y + OFF2_Y, g);
+        double d2x = g[0], d2y = g[1];
+        curl(d0y, d0z, d1x, d1z, d2x, d2y, out);
     }
 
-    public static void sample1DOctave(double x, Vector3f out) {
-        sample1DOctave(x, out, new double[4]);
+    public static void sample1DOctave(double x, double y, double z, Vector3f out) {
+        sample1DOctave(x, y, z, out, new double[4]);
     }
 
-    static void sample1DOctave(double x, Vector3f out, double[] g) {
-        evalGrad1D(x, g);
-        double vx = g[3], vy = 0.5 * g[0];
-        evalGrad1D(x + OFF1_X, g);
-        out.set((float) vx, (float) vy, (float) g[3]);
+    /** Potentials {@code N(y)}, {@code N(z)}, {@code N(x)}: the field's x varies along z, y along x, z along y. */
+    static void sample1DOctave(double x, double y, double z, Vector3f out, double[] g) {
+        evalGrad1D(y, g);
+        double d0y = g[0];
+        evalGrad1D(z + OFF1_Z, g);
+        double d1z = g[0];
+        evalGrad1D(x + OFF2_X, g);
+        double d2x = g[0];
+        curl(d0y, 0, 0, d1z, d2x, 0, out);
+    }
+
+    /** Half the curl of the potentials, so the amplitude stays near [-1, 1]. */
+    private static void curl(double d0y, double d0z, double d1x, double d1z, double d2x, double d2y, Vector3f out) {
+        out.set((float) (0.5 * (d2y - d1z)), (float) (0.5 * (d0z - d2x)), (float) (0.5 * (d1x - d0y)));
     }
 
     /**
@@ -223,7 +244,7 @@ public final class CurlNoise3D {
         out[3] = val;
     }
 
-    /** Evaluates 2D Perlin noise and its exact analytical gradient {@code [df/dx, df/dy, 0, f]}. */
+    /** The 3D noise on the plane z = 0 and its exact analytical gradient {@code [df/dx, df/dy, 0, f]}. */
     static void evalGrad2D(double x, double y, double[] out) {
         double xi = Math.floor(x);
         double yi = Math.floor(y);
@@ -264,7 +285,10 @@ public final class CurlNoise3D {
         out[3] = val;
     }
 
-    /** Evaluates 1D Perlin noise and its exact analytical derivative {@code [df/dx, 0, 0, f]}. */
+    /**
+     * The 3D noise on the line y = z = 0 and its exact analytical derivative {@code [df/dx, 0, 0, f]}. Sharing the
+     * 3D hash and gradients (a third of them flat along the line) keeps the 1D amplitude close to the 2D and 3D one.
+     */
     static void evalGrad1D(double x, double[] out) {
         double xi = Math.floor(x);
         double xf = x - xi;
@@ -273,8 +297,8 @@ public final class CurlNoise3D {
         double u = fade(xf);
         double du = fadeDeriv(xf);
 
-        double g0 = (PERM[X] & 1) == 0 ? 1.0 : -1.0;
-        double g1 = (PERM[X + 1] & 1) == 0 ? 1.0 : -1.0;
+        double g0 = GRAD3[PERM_MOD12[PERM[PERM[X]]]][0];
+        double g1 = GRAD3[PERM_MOD12[PERM[PERM[X + 1]]]][0];
         double n0 = g0 * xf;
         double n1 = g1 * (xf - 1.0);
 

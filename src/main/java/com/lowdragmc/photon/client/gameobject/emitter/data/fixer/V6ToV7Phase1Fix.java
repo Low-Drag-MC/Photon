@@ -27,8 +27,9 @@ import static com.mojang.datafixers.DSL.remainderFinder;
  *   <li>enabled physics: {@code physics.gravity} moves to {@code gravityModifier} scaled by 16 / 9.81 and
  *       {@code gravityMode = Legacy} keeps it per-lifetime and tied to the physics module; with physics off the
  *       gravity is dropped, since it never applied.</li>
- *   <li>every particle emitter's {@code noise}, even switched off: {@code legacy = true} with the old position and
- *       quality defaults, since a track or an override may switch it on (V7 noise is a field).</li>
+ *   <li>every particle emitter's {@code noise}, even switched off: {@code legacy = true} with the old position,
+ *       quality, frequency and remap curve defaults, since a track or an override may switch it on (V7 noise is a
+ *       field).</li>
  * </ul>
  */
 public final class V6ToV7Phase1Fix extends DataFix {
@@ -185,7 +186,29 @@ public final class V6ToV7Phase1Fix extends DataFix {
                     .set("data", result.emptyMap().set("number", result.createFloat(0.1f)));
             result = result.set("position", result.createList(Stream.of(axis, axis, axis)));
         }
+        if (result.get("frequency").result().isEmpty()) {
+            result = result.set("frequency", result.createFloat(1f));
+        }
+        var remap = result.get("remap").result().orElse(result.emptyMap());
+        if (remap.get("remapCurve").result().isEmpty()) {
+            // read only if an override switches the remap on: a remap that is off loads none of its fields
+            result = result.set("remap", remap.set("remapCurve", legacyRemapCurve(result)));
+        }
         return result;
+    }
+
+    /** The pre-V7 remap default: flat at 1. */
+    private static <T> Dynamic<T> legacyRemapCurve(Dynamic<T> ops) {
+        var segment = ops.createList(Stream.of(0f, 1f, 1f / 3f, 1f, 2f / 3f, 1f, 1f, 1f).map(ops::createFloat));
+        var data = ops.emptyMap()
+                .set("min", ops.createFloat(Integer.MIN_VALUE))
+                .set("max", ops.createFloat(Integer.MAX_VALUE))
+                .set("lower", ops.createFloat(-1f))
+                .set("upper", ops.createFloat(1f))
+                .set("curves", ops.createList(Stream.of(segment)))
+                .set("xAxis", ops.createString("base noise"))
+                .set("yAxis", ops.createString("remap result"));
+        return ops.emptyMap().set("type", ops.createString("curve")).set("data", data);
     }
 
     private Dynamic<?> fixRotationModule(Dynamic<?> module, boolean animated) {

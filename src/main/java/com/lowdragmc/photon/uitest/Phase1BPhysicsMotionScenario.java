@@ -23,6 +23,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.*;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.RandomConstant;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.Dot;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.EmitParams;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleConfig;
@@ -489,9 +490,9 @@ public class Phase1BPhysicsMotionScenario implements UIScenario {
             var d0 = ps.get(0).getSimPos(1f).sub(start.get(0));
             var d1 = ps.get(1).getSimPos(1f).sub(start.get(1));
             var d2 = ps.get(2).getSimPos(1f).sub(start.get(2));
-            ctx.check("a particle at rest drifts along the field with no scrolling (1 s at 1 block/s)",
-                    d0.length() > 0.05f && d0.length() < 1.8f, "0.05 .. 1.8", d0.length());
-            ctx.check("nearby particles drift together", d0.distance(d1) < 0.05f, "< 0.05", d0.distance(d1));
+            ctx.check("a particle at rest drifts along the field with no scrolling (1 s at up to 2 blocks/s an axis)",
+                    d0.length() > 0.05f && d0.length() < 3.6f, "0.05 .. 3.6", d0.length());
+            ctx.check("nearby particles drift together", d0.distance(d1) < 0.1f, "< 0.1", d0.distance(d1));
             ctx.check("distant particles drift differently", d0.distance(d2) > d0.distance(d1) + 0.02f,
                     "> " + d0.distance(d1), d0.distance(d2));
             ctx.check("noise never ends up in the stored velocity", ps.get(0).getStoredVelocity().length() < 1e-6f,
@@ -537,6 +538,39 @@ public class Phase1BPhysicsMotionScenario implements UIScenario {
                     Math.abs(s1 - s0) <= 0.55f && s1 > 0.6f, "s0~s1", "s0=" + s0 + ", s1=" + s1);
             ctx.check("RandomConstant scrollSpeed samples above lower bound",
                     s1 > 11 * 1.0f * 0.05f + 1e-3f, "> 0.55", s1);
+        })
+
+        .step("1B-8b: Field noise moves, spins and scales in Unity's units", ctx -> {
+            // a flat remap makes the field exactly 0.6 everywhere; undamped at frequency 2 the gain is 2
+            var plain = unitsEmitter(false);
+            var modified = unitsEmitter(true);
+            plain.emit(EmitParams.create().position(0.3f, 0.2f, -0.4f).velocity(0f, 0f, 0f));
+            modified.emit(EmitParams.create().position(0.3f, 0.2f, -0.4f).velocity(0f, 0f, 0f));
+            plain.tick();
+            modified.tick();
+            var particle = tiles(plain).getFirst();
+            var other = tiles(modified).getFirst();
+            var start = particle.getSimPos(1f);
+            var otherStart = other.getSimPos(1f);
+            float roll0 = particle.getRealRotation(1f).z;
+            for (int i = 0; i < 10; i++) {
+                plain.tick();
+                modified.tick();
+            }
+            // 2 * field 0.6 * strength (1, 2, 0.5) * position 0.5 * gain 2 blocks/s, for 0.5 s
+            var moved = particle.getSimPos(1f).sub(start);
+            ctx.check("position: 2 x field x strength x amount x gain blocks per second",
+                    moved.distance(new Vector3f(0.6f, 1.2f, 0.3f)) < 1e-3f, "(0.6, 1.2, 0.3)", moved);
+            var otherMoved = other.getSimPos(1f).sub(otherStart);
+            ctx.check("the speed modifier leaves the noise alone", otherMoved.distance(moved) < 1e-4f, moved, otherMoved);
+            // field 0.6 * strength z 0.5 * 90 deg/s * gain 2 = 54 deg/s, for 0.5 s
+            float roll = particle.getRealRotation(1f).z - roll0;
+            ctx.check("rotation: field x strength x amount x gain degrees per second",
+                    Math.abs(roll - (float) Math.toRadians(27)) < 1e-3f, Math.toRadians(27), roll);
+            // 1 + field 0.6 * strength x 1 * size 0.5 * gain 2
+            var size = particle.getRealSize(1f);
+            ctx.check("size: multiplied by 1 + field x strength x amount x gain",
+                    size.distance(new Vector3f(1.6f)) < 1e-4f, "(1.6, 1.6, 1.6)", size);
         })
 
         // ---- Real FXEditor UI inspection & screenshots (EN + ZH) ----
@@ -811,6 +845,24 @@ public class Phase1BPhysicsMotionScenario implements UIScenario {
         emitter.config.noise.setScrollSpeed(NumberFunction.constant(scroll));
         emitter.config.noise.setPosition(new NumberFunction3(amount, amount, amount));
         emitter.config.noise.setRotation(NumberFunction.constant(degreesPerSecond));
+        emitter.reset();
+        return emitter;
+    }
+
+    private static ParticleEmitter unitsEmitter(boolean zeroSpeedModifier) {
+        var emitter = noiseEmitter(0f, 0.5f, 90f);
+        emitter.config.setStartSize(new NumberFunction3(1f, 1f, 1f));
+        var noise = emitter.config.noise;
+        noise.setStrength(new NumberFunction3(1f, 2f, 0.5f));
+        noise.setDamping(false);
+        noise.setFrequency(2f);
+        noise.setSize(NumberFunction.constant(0.5f));
+        noise.getRemap().setEnable(true);
+        noise.getRemap().setRemapCurve(new Curve(-1, 1, -1, 1, 0.6f, "base noise", "remap result"));
+        if (zeroSpeedModifier) {
+            emitter.config.velocityOverLifetime.setEnable(true);
+            emitter.config.velocityOverLifetime.setSpeedModifier(NumberFunction.constant(0f));
+        }
         emitter.reset();
         return emitter;
     }

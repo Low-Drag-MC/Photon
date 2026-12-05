@@ -3,7 +3,9 @@ package com.lowdragmc.photon.client.gameobject.emitter.data.fixer;
 import com.mojang.datafixers.DataFixer;
 import com.mojang.datafixers.DataFixerBuilder;
 import com.mojang.datafixers.schemas.Schema;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.ECBCurves;
 import com.mojang.serialization.Dynamic;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.FloatTag;
 import net.minecraft.nbt.ListTag;
@@ -739,6 +741,16 @@ class V6ToV7Phase1FixTest {
         for (int i = 0; i < 3; i++) {
             assertEquals("constant", position.getCompound(i).getString("type"));
             assertEquals(0.1f, position.getCompound(i).getCompound("data").getFloat("number"), 1e-6f);
+        }
+        assertEquals(1f, noise.getFloat("frequency"));
+        var remapCurve = noise.getCompound("remap").getCompound("remapCurve");
+        assertEquals("curve", remapCurve.getString("type"));
+        var data = remapCurve.getCompound("data");
+        var curves = new ECBCurves();
+        curves.deserializeNBT(RegistryAccess.EMPTY, data.getList("curves", Tag.TAG_LIST));
+        for (float x : new float[]{0f, 0.3f, 1f}) {
+            float value = data.getFloat("lower") + (data.getFloat("upper") - data.getFloat("lower")) * curves.getCurveY(x);
+            assertEquals(1f, value, 1e-6f, "the old remap default is flat at 1");
         }
     }
 

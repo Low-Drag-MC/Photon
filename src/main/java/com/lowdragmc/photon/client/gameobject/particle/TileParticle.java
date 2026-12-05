@@ -886,7 +886,7 @@ public class TileParticle implements IParticle {
             accumRotZ += delta.z;
         }
         if (runtime.noise.isField()) {
-            accumRotZ += runtime.noise.getAngularVelocity(this, noiseZ) * dtSec;
+            accumRotZ += runtime.noise.getAngularVelocity(this, getT(-dt * 0.5f), noiseZ) * dtSec;
         }
     }
 
@@ -896,6 +896,11 @@ public class TileParticle implements IParticle {
             noiseX = field.x;
             noiseY = field.y;
             noiseZ = field.z;
+            // the curves are read mid-step; age has already advanced by dt
+            var velocity = runtime.noise.getVelocity(this, getT(-dt * 0.5f), noiseX, noiseY, noiseZ);
+            noiseVelocityX = velocity.x;
+            noiseVelocityY = velocity.y;
+            noiseVelocityZ = velocity.z;
         }
         if (runtime.velocityOverLifetime.isEnable()) {
             stepVelocityAddition = runtime.velocityOverLifetime.getVelocityAddition(this, dt);
@@ -1018,6 +1023,8 @@ public class TileParticle implements IParticle {
     private Vector3f stepVelocityAddition;
     /** The noise field where this particle stood when its last step began. */
     private float noiseX, noiseY, noiseZ;
+    /** The velocity that field gives this step, in simulation space and blocks per tick. */
+    private float noiseVelocityX, noiseVelocityY, noiseVelocityZ;
 
     public ContactMemory reportedTargets() {
         if (reportedTargets == null) reportedTargets = new ContactMemory();
@@ -1103,9 +1110,6 @@ public class TileParticle implements IParticle {
         if (runtime.velocityOverLifetime.isEnable()) {
             velocity.add(velocityAddition(dt));
         }
-        if (runtime.noise.isField()) {
-            velocity.add(runtime.noise.getVelocity(this, noiseX, noiseY, noiseZ));
-        }
         return velocity;
     }
 
@@ -1117,6 +1121,7 @@ public class TileParticle implements IParticle {
      *         (Acceleration mode integrates in {@link #applyForces} instead)</li>
      *     <li>{@code + inheritVelocity} (CURRENT mode, non-Local simulation spaces)</li>
      *     <li>{@code * velocityOverLifetime speed modifier}</li>
+     *     <li>{@code + simToWorld * noise} (the field noise, which as in Unity the speed modifier leaves alone)</li>
      * </ol>
      * Must stay side-effect-free and cheap; it is called several times per tick/frame.
      */
@@ -1148,6 +1153,9 @@ public class TileParticle implements IParticle {
         if (runtime.velocityOverLifetime.isEnable()) {
             var velocityMultiplier = runtime.velocityOverLifetime.getVelocityMultiplier(this);
             velocity.mul(velocityMultiplier);
+        }
+        if (runtime.noise.isField()) {
+            velocity.add(simDirToWorld(new Vector3f(noiseVelocityX, noiseVelocityY, noiseVelocityZ)));
         }
         return velocity;
     }

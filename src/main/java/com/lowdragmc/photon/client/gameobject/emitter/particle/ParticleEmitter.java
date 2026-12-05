@@ -319,6 +319,8 @@ public class ParticleEmitter extends Emitter {
                     o -> ((ParticleEmitter) o).runtime().rotationBySpeed.pitch),
             new RuntimeBinding("rotationBySpeed.yaw", "RotationBySpeedSetting.yaw", ConfigValueType.NUMBER_FUNCTION,
                     o -> ((ParticleEmitter) o).runtime().rotationBySpeed.yaw),
+            new RuntimeBinding("noise.strength", "NoiseSetting.strength", ConfigValueType.NUMBER_FUNCTION3,
+                    o -> ((ParticleEmitter) o).runtime().noise.strength),
             new RuntimeBinding("noise.frequency", "NoiseSetting.frequency", ConfigValueType.FLOAT,
                     o -> ((ParticleEmitter) o).runtime().noise.frequency),
             new RuntimeBinding("noise.scrollSpeed", "NoiseSetting.scrollSpeed", ConfigValueType.NUMBER_FUNCTION,
@@ -1727,7 +1729,7 @@ public class ParticleEmitter extends Emitter {
 
     private void stepParticles(float dt, boolean allowAuthoredEmission) {
         updateLightRegistration();
-        runtime().noise.advanceScroll(t, dt, () -> getMemRandom("noise-scroll"));
+        runtime().noise.advanceScroll(t, dt, getLifetime(), isLooping(), () -> getMemRandom("noise-scroll"));
         var maxParticles = effectiveMaxParticles(runtime().maxParticles.get());
 
         drainWaitToAdded(maxParticles);

@@ -91,14 +91,13 @@ class TrailRetentionBoundTest {
         assertEquals(0f, TrailsSetting.Runtime.upperBound(NumberFunction.constant(-2f)), 1e-6f);
     }
 
-    /** The largest |x| of the field CurlNoise3D hands the size module, over a spread of positions. */
-    private static float largestField(float frequency, boolean damping) {
+    /** The largest |x| of the field the size module multiplies by, gain included, over a spread of positions. */
+    private static float largestField(NoiseSetting.Quality quality, float frequency, boolean damping) {
         var out = new Vector3f();
         float largest = 0f;
         for (int i = 0; i < 4000; i++) {
-            CurlNoise3D.sample(NoiseSetting.Quality.Noise3D, i * 0.37, i * 0.11, i * 0.23,
-                    frequency, 2, 0.5f, 2f, damping, out);
-            largest = Math.max(largest, Math.abs(out.x));
+            CurlNoise3D.sample(quality, i * 0.37, i * 0.11, i * 0.23, frequency, 2, 0.5f, 2f, out);
+            largest = Math.max(largest, Math.abs(out.x) * CurlNoise3D.frequencyGain(damping, frequency));
         }
         return largest;
     }
@@ -106,24 +105,34 @@ class TrailRetentionBoundTest {
     @Test
     void undampedNoiseIsBoundedWithItsFrequency() {
         var size = NumberFunction.constant(0.5f);
-        float undamped = largestField(3f, false);
-        assertTrue(undamped > 2f, "undamped at frequency 3 the field passes the damped ceiling of 2: " + undamped);
-        float factor = TrailsSetting.Runtime.noiseSizeFactor(size, false, 3f, null);
-        assertTrue(1f + 0.5f * undamped <= factor, "factor " + factor + " < 1 + 0.5 * " + undamped);
+        var strength = NumberFunction.constant(1f);
+        for (var quality : NoiseSetting.Quality.values()) {
+            float undamped = largestField(quality, 3f, false);
+            assertTrue(undamped > 1f, quality + " undamped at frequency 3 the field passes 1: " + undamped);
+            float factor = TrailsSetting.Runtime.noiseSizeFactor(size, strength, false, 3f, null);
+            assertTrue(1f + 0.5f * undamped <= factor, quality + " factor " + factor + " < 1 + 0.5 * " + undamped);
 
-        float damped = largestField(3f, true);
-        float dampedFactor = TrailsSetting.Runtime.noiseSizeFactor(size, true, 3f, null);
-        assertTrue(1f + 0.5f * damped <= dampedFactor, "damped factor " + dampedFactor + " vs field " + damped);
-        assertEquals(2f, dampedFactor, 1e-6f, "damping keeps the old ceiling");
+            float damped = largestField(quality, 3f, true);
+            float dampedFactor = TrailsSetting.Runtime.noiseSizeFactor(size, strength, true, 3f, null);
+            assertTrue(1f + 0.5f * damped <= dampedFactor, quality + " damped factor " + dampedFactor + " vs field " + damped);
+            assertEquals(2f, dampedFactor, 1e-6f, "damping keeps the old ceiling");
+        }
+        assertEquals(1f + 2f * 0.5f * 3f, TrailsSetting.Runtime.noiseSizeFactor(size, NumberFunction.constant(-3f), true, 3f, null),
+                1e-6f, "the strength scales the size noise too");
     }
 
     @Test
-    void aRemapCurveIsTheFieldsBound() {
-        // the remap replaces the field with its own value, here never past 0.4 in either direction
+    void aRemapCurveIsTheFieldsBoundBeforeTheGain() {
+        // the remap replaces the field with its own value, here never past 0.4 in either direction; undamped, Unity
+        // then multiplies it by the frequency
         var remap = new Curve(-1f, 1f, -1f, 1f, "base noise", "remap result",
                 new ECBCurves(0f, 0.3f, 1f / 3f, 0.4f, 2f / 3f, 0.6f, 1f, 0.7f));
-        float factor = TrailsSetting.Runtime.noiseSizeFactor(NumberFunction.constant(2f), false, 5f, remap);
-        assertEquals(1f + 2f * 0.4f, factor, 1e-5f);
+        float factor = TrailsSetting.Runtime.noiseSizeFactor(NumberFunction.constant(2f), NumberFunction.constant(1f),
+                false, 5f, remap);
+        assertEquals(1f + 0.4f * 5f * 2f, factor, 1e-5f);
+        float damped = TrailsSetting.Runtime.noiseSizeFactor(NumberFunction.constant(2f), NumberFunction.constant(1f),
+                true, 5f, remap);
+        assertEquals(1f + 0.4f * 2f, damped, 1e-5f);
     }
 
     private static float sampledMaxRandom(RandomCurve curve, float random) {
