@@ -201,7 +201,7 @@ final class ParticlePhysics {
                 }
             }
         }
-        // the box stays where it stuck: the position moves under this tick's noise the other way
+        // the box stays where it stuck: the position moves under this tick's legacy noise the other way
         var inverse = particle.getSpaceTransformInverse();
         var noise = particle.collisionNoise(scratch.scale);
         var local = inverse.transformPosition(scratch.vector3.set((float) x, (float) y, (float) z)).sub(noise);

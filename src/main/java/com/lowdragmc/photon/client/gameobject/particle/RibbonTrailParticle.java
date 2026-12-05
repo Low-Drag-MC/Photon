@@ -18,10 +18,7 @@ public final class RibbonTrailParticle extends TrailParticle {
     private static final float VISIBLE_LIFETIME_TICKS = 20f;
 
     private final ParticleEmitter ownerEmitter;
-    private List<TileParticle> liveOwners = List.of();
-    private int firstMember;
-    private int memberStride;
-    private int memberCount;
+    private List<TileParticle> members = List.of();
     private boolean attachToTransform;
 
     public RibbonTrailParticle(TrailEmitter renderOwner, ParticleEmitter ownerEmitter) {
@@ -30,25 +27,37 @@ public final class RibbonTrailParticle extends TrailParticle {
         setDelay(0f);
     }
 
-    public void setMembers(List<TileParticle> liveOwners, int first, int stride, int count, boolean attachToTransform) {
-        this.liveOwners = liveOwners;
-        this.firstMember = first;
-        this.memberStride = stride;
-        this.memberCount = count;
+    /** {@code members} is oldest first and stays owned by the manager; it is read until the next prepare. */
+    public void setMembers(List<TileParticle> members, boolean attachToTransform) {
+        this.members = members;
         this.attachToTransform = attachToTransform;
     }
 
     public void clearMembers() {
-        this.liveOwners = List.of();
-        this.memberCount = 0;
+        this.members = List.of();
         this.tails.clear();
         this.rawTails.clear();
+    }
+
+    public List<TileParticle> getMembers() {
+        return members;
+    }
+
+    @Override
+    public boolean isFrameProjected() {
+        return true;
+    }
+
+    @Override
+    public TailArray getRenderTails() {
+        return tails;
     }
 
     @Override
     public void prepareForRender(float partialTicks) {
         tails.clear();
         rawTails.clear();
+        int memberCount = members.size();
         if (memberCount <= 0) return;
 
         var trailRuntime = ownerEmitter.runtime().trails;
@@ -85,8 +94,8 @@ public final class RibbonTrailParticle extends TrailParticle {
 
             Vector4f color = inheritColor ? particle.getRealColor(partialTicks) : ownerEmitter.getRGBAColor();
             if (colorOverLifetime != null) {
-                float pRand = ownerSample(particle);
-                int c = colorOverLifetime.get(particle.getT(partialTicks), () -> pRand).intValue();
+                // same per-particle random as Particles mode, so switching modes keeps each particle's color
+                int c = colorOverLifetime.get(particle.getT(partialTicks), () -> particle.getMemRandom("trails-color")).intValue();
                 color.mul(ColorUtils.red(c), ColorUtils.green(c), ColorUtils.blue(c), ColorUtils.alpha(c));
             }
             int trailCol = colorOverTrail.get(t, colorSample).intValue();
@@ -97,13 +106,7 @@ public final class RibbonTrailParticle extends TrailParticle {
     }
 
     private TileParticle member(int index) {
-        return liveOwners.get(firstMember + index * memberStride);
-    }
-
-    private static float ownerSample(TileParticle particle) {
-        int hash = particle.getSerial() * 0x9e3779b9;
-        hash ^= hash >>> 16;
-        return (hash >>> 8) * 0x1.0p-24f;
+        return members.get(index);
     }
 
     @Override
@@ -132,13 +135,9 @@ public final class RibbonTrailParticle extends TrailParticle {
 
     @Override
     public int getRealLight(float partialTicks) {
-        if (runtime.lights.isEnable() || memberCount <= 0) {
+        if (runtime.lights.isEnable() || members.isEmpty()) {
             return super.getRealLight(partialTicks);
         }
-        int lastIdx = firstMember + (memberCount - 1) * memberStride;
-        if (lastIdx < 0 || lastIdx >= liveOwners.size()) {
-            return super.getRealLight(partialTicks);
-        }
-        return liveOwners.get(lastIdx).getRealLight(partialTicks);
+        return members.getLast().getRealLight(partialTicks);
     }
 }

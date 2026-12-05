@@ -555,7 +555,12 @@ public final class GltfMeshParser {
             var primitives = meshes.get(meshIndex).getAsJsonObject().getAsJsonArray("primitives");
             if (primitives == null) return;
             for (var element : primitives) {
-                readPrimitive(element.getAsJsonObject(), world, normalMatrix, mirrored, jointSlots, rigidSlot);
+                try {
+                    readPrimitive(element.getAsJsonObject(), world, normalMatrix, mirrored, jointSlots, rigidSlot);
+                } finally {
+                    // every primitive takes a submesh index, even one that adds nothing, so later ones keep theirs
+                    builder.endSubmesh();
+                }
             }
         }
 
@@ -612,7 +617,6 @@ public final class GltfMeshParser {
             if (normals == null) {
                 readUnindexed(indices, vertexCount, positions, uvs, tangents, colors, extraUvs, world, normalMatrix,
                         mirrored, handedness, jointIndices, jointWeights, jointSlots, rigidSlot);
-                builder.endSubmesh();
                 return;
             }
 
@@ -646,7 +650,6 @@ public final class GltfMeshParser {
                 }
                 builder.triangle(base + a, base + b, base + c);
             }
-            builder.endSubmesh();
         }
 
         /** No {@code NORMAL} means a per-FACE normal, which no two faces can share, so de-index. */

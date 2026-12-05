@@ -9,33 +9,23 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 import static com.mojang.datafixers.DSL.remainderFinder;
 
 /**
- * V5 → V6: preserves legacy V1–V5 effect behavior after fixing three physics/math bugs in V6:
- * <ol>
- *   <li><b>ForceOverLifetime (B1):</b> V6 defaults {@code ForceOverLifetimeSetting.mode} to
- *       {@code Acceleration} (Unity/physics integration). Enabled V1–V5 {@code forceOverLifetime}
- *       blocks without an explicit {@code mode} are stamped {@code mode = "Velocity"} so old saves
- *       keep their exact per-tick velocity-addition behavior.</li>
- *   <li><b>VelocityOverLifetime.radial (B2):</b> V6 fixes the radial unit multiplier from
- *       {@code 0.01f} to {@code 0.05f} (blocks/sec → blocks/tick, 5×). Enabled V1–V5
- *       {@code velocityOverLifetime.radial} values (plus Timeline {@code velocityOverLifetime.radial}
- *       properties/clips and FXInstance overrides) are rescaled by {@code 0.2f} so radial speed
- *       matches V5.</li>
- *   <li><b>2D Parametric Bezier Curves (C2):</b> LDLib2's {@code ExplicitCubicBezierCurve2} now
- *       inverts {@code B_x(u) = x} instead of ignoring control-point X coordinates. By the Bernstein
- *       linear-X identity, setting non-step control points to {@code c0.x = p0.x + dx/3} and
- *       {@code c1.x = p0.x + 2*dx/3} makes {@code B_x(u) == p0.x + u * dx} identically, reproducing
- *       V5 curve evaluation bit-for-bit across all {@code curve}, {@code random_curve}, and Timeline
- *       keyframe channels while preserving legacy step segments.</li>
- * </ol>
+ * V5 → V6: keeps V1–V5 saves behaving as before:
+ * <ul>
+ *   <li>{@code forceOverLifetime} without a mode, enabled or timeline-animated, gets {@code mode = Velocity}
+ *       (V6 defaults to Acceleration);</li>
+ *   <li>enabled {@code velocityOverLifetime.radial} values, timeline tracks and instance overrides are scaled
+ *       by 0.2 (its unit multiplier went from 0.01 to 0.05);</li>
+ *   <li>bezier segments everywhere are rewritten by {@link LegacyCurves}.</li>
+ * </ul>
  */
 public final class V5ToV6BehaviorFix extends DataFix {
     public static final float RADIAL_LEGACY_SCALE = 0.2f;
-    private static final float STEP_NUDGE = 1e-4f;
 
     public V5ToV6BehaviorFix(Schema outputSchema) {
         super(outputSchema, true);
@@ -54,21 +44,42 @@ public final class V5ToV6BehaviorFix extends DataFix {
 
     private Dynamic<?> fixFxData(Dynamic<?> fxData) {
         var result = fxData;
+        Set<UUID> forceAnimated = new HashSet<>();
+        result.get("timeline").get("tracks").result().ifPresent(tracks ->
+                tracks.asStream().forEach(track -> collectForceTargets(track, forceAnimated)));
         if (result.get("fxObjects").result().isPresent()) {
             result = result.update("fxObjects", fxObjects ->
-                    fxObjects.createList(fxObjects.asStream().map(this::fixFXObject)));
+                    fxObjects.createList(fxObjects.asStream().map(obj -> fixFXObject(obj, forceAnimated))));
         }
         if (result.get("timeline").result().isPresent()) {
             result = result.update("timeline", this::fixTimeline);
         }
-        return normalizeAllCurves(result);
+        var placed = new PlacedStamps();
+        forceAnimated.forEach(id -> placed.add(id, List.of("config", "forceOverLifetime", "mode"), d -> d.createString("Velocity")));
+        return LegacyCurves.normalizeTree(placed.apply(result));
     }
 
-    private Dynamic<?> fixFXObject(Dynamic<?> fxObject) {
+    private static void collectForceTargets(Dynamic<?> track, Set<UUID> out) {
+        var data = track.get("data");
+        data.get("children").result().ifPresent(children ->
+                children.asStream().forEach(child -> collectForceTargets(child, out)));
+        var target = V6ToV7Phase1Fix.readUuid(data.get("target").result().orElse(null));
+        if (target == null) return;
+        data.get("properties").result().ifPresent(props -> props.asStream().forEach(prop -> {
+            if ("config".equals(prop.get("type").asString(""))
+                    && prop.get("path").asString("").startsWith("forceOverLifetime.")) {
+                out.add(target);
+            }
+        }));
+    }
+
+    private Dynamic<?> fixFXObject(Dynamic<?> fxObject, Set<UUID> forceAnimated) {
         return fxObject.update("data", data -> {
             var result = data;
             if (result.get("config").result().isPresent()) {
-                result = result.update("config", this::fixConfig);
+                var id = V6ToV7Phase1Fix.readUuid(result.get("transform").get("id").result().orElse(null));
+                boolean animated = id != null && forceAnimated.contains(id);
+                result = result.update("config", config -> fixConfig(config, animated));
             }
             if (result.get("overrides").result().isPresent()) {
                 result = result.update("overrides", this::fixOverrides);
@@ -77,22 +88,22 @@ public final class V5ToV6BehaviorFix extends DataFix {
         });
     }
 
-    private Dynamic<?> fixConfig(Dynamic<?> config) {
+    private Dynamic<?> fixConfig(Dynamic<?> config, boolean forceAnimated) {
         var result = config;
         if (result.get("forceOverLifetime").result().isPresent()) {
-            result = result.update("forceOverLifetime", this::fixForceOverLifetime);
+            result = result.update("forceOverLifetime", force -> fixForceOverLifetime(force, forceAnimated));
         }
         if (result.get("velocityOverLifetime").result().isPresent()) {
             result = result.update("velocityOverLifetime", this::fixVelocityOverLifetime);
         }
         if (result.get("trails").get("config").result().isPresent()) {
-            result = result.update("trails", trails -> trails.update("config", this::fixConfig));
+            result = result.update("trails", trails -> trails.update("config", nested -> fixConfig(nested, false)));
         }
         return result;
     }
 
-    private Dynamic<?> fixForceOverLifetime(Dynamic<?> forceOverLifetime) {
-        if (isEnabled(forceOverLifetime) && forceOverLifetime.get("mode").result().isEmpty()) {
+    private Dynamic<?> fixForceOverLifetime(Dynamic<?> forceOverLifetime, boolean animated) {
+        if ((animated || isEnabled(forceOverLifetime)) && forceOverLifetime.get("mode").result().isEmpty()) {
             return forceOverLifetime.set("mode", forceOverLifetime.createString("Velocity"));
         }
         return forceOverLifetime;
@@ -113,7 +124,6 @@ public final class V5ToV6BehaviorFix extends DataFix {
         var entries = modOpt.get().asStream().toList();
         if (entries.isEmpty()) return overrides;
 
-        // Track (target + forceOverLifetime prefix) keys that already have an explicit "mode" override
         Set<String> existingForceModes = new HashSet<>();
         for (var entry : entries) {
             var path = readStringList(entry.get("path").result().orElse(null));
@@ -125,6 +135,7 @@ public final class V5ToV6BehaviorFix extends DataFix {
 
         List<Dynamic<?>> updated = new ArrayList<>(entries.size());
         List<Dynamic<?>> appended = new ArrayList<>();
+        Set<String> patchedCurves = new HashSet<>();
         for (var entry : entries) {
             if (entry.get("remove").asBoolean(false) || entry.get("value").result().isEmpty()) {
                 updated.add(entry);
@@ -133,8 +144,19 @@ public final class V5ToV6BehaviorFix extends DataFix {
             var path = readStringList(entry.get("path").result().orElse(null));
             var next = entry;
             int n = path.size();
-            if (n >= 2 && "forceOverLifetime".equals(path.getLast())) {
-                next = entry.update("value", this::fixForceOverLifetime);
+            if (n >= 4 && isIndex(path.getLast()) && isIndex(path.get(n - 2)) && LegacyCurves.isSegmentListKey(path.get(n - 3))) {
+                // a single value of a segment: the rest of it is in the source, so the baker normalizes it
+                var target = entry.get("target").asString("");
+                var mark = new ArrayList<>(path.subList(0, n - 3));
+                mark.add(LegacyCurves.PATCHED_KEY);
+                if (patchedCurves.add(target + "|" + String.join("/", mark))) {
+                    appended.add(entry.emptyMap()
+                            .set("target", entry.createString(target))
+                            .set("path", entry.createList(mark.stream().map(entry::createString)))
+                            .set("value", entry.createBoolean(true)));
+                }
+            } else if (n >= 2 && "forceOverLifetime".equals(path.getLast())) {
+                next = entry.update("value", force -> fixForceOverLifetime(force, false));
             } else if (n >= 3 && "_enable".equals(path.getLast()) && "forceOverLifetime".equals(path.get(n - 2))) {
                 var val = entry.get("value").result().orElse(null);
                 if (val != null && isTruthy(val)) {
@@ -151,6 +173,10 @@ public final class V5ToV6BehaviorFix extends DataFix {
                         appended.add(modeEntry);
                     }
                 }
+            } else if (n >= 2 && LegacyCurves.isSegmentListKey(path.getLast())) {
+                next = entry.update("value", LegacyCurves::normalizeSegmentList);
+            } else if (n >= 3 && LegacyCurves.isSegmentListKey(path.get(n - 2)) && isIndex(path.getLast())) {
+                next = entry.update("value", LegacyCurves::normalizeSegment);
             } else if (n >= 2 && "velocityOverLifetime".equals(path.getLast())) {
                 next = entry.update("value", this::fixVelocityOverLifetime);
             } else if (n >= 3 && "radial".equals(path.getLast()) && "velocityOverLifetime".equals(path.get(n - 2))) {
@@ -164,6 +190,10 @@ public final class V5ToV6BehaviorFix extends DataFix {
         }
         updated.addAll(appended);
         return overrides.set("modified", overrides.createList(updated.stream()));
+    }
+
+    private static boolean isIndex(String segment) {
+        return !segment.isEmpty() && segment.chars().allMatch(Character::isDigit);
     }
 
     private static boolean isRadialScaledLeaf(String key) {
@@ -244,10 +274,10 @@ public final class V5ToV6BehaviorFix extends DataFix {
                         })));
             }
         }
-        // C2: normalize all Timeline keyframe channel bezier segments (after radial Y scaling)
+        // after the radial scaling: scaled afterwards, a step's one-ulp nudge can round away
         if (result.get("channels").result().isPresent()) {
             result = result.update("channels", channels ->
-                    channels.createList(channels.asStream().map(V5ToV6BehaviorFix::normalizeSegmentList)));
+                    channels.createList(channels.asStream().map(LegacyCurves::normalizeSegmentList)));
         }
         return result;
     }
@@ -304,81 +334,6 @@ public final class V5ToV6BehaviorFix extends DataFix {
         return value.createFloat(n.floatValue() * factor);
     }
 
-    // ---- Recursive Curve / RandomCurve Bezier normalization (C2) ---------------------------------
-
-    private static Dynamic<?> normalizeAllCurves(Dynamic<?> node) {
-        var mapOpt = node.getMapValues().result();
-        if (mapOpt.isPresent()) {
-            var type = node.get("type").asString("");
-            if ("curve".equals(type)) {
-                var dataOpt = node.get("data").result();
-                if (dataOpt.isPresent()) {
-                    var curvesOpt = dataOpt.get().get("curves").result();
-                    if (curvesOpt.isPresent()) {
-                        var curves = curvesOpt.get();
-                        var fixed = normalizeSegmentList(curves);
-                        return fixed == curves ? node : node.set("data", dataOpt.get().set("curves", fixed));
-                    }
-                }
-            }
-            if ("random_curve".equals(type)) {
-                var dataOpt = node.get("data").result();
-                if (dataOpt.isPresent()) {
-                    var data = dataOpt.get();
-                    var updated = data;
-                    var c0Opt = updated.get("curves0").result();
-                    if (c0Opt.isPresent()) {
-                        var fixed0 = normalizeSegmentList(c0Opt.get());
-                        if (fixed0 != c0Opt.get()) updated = updated.set("curves0", fixed0);
-                    }
-                    var c1Opt = updated.get("curves1").result();
-                    if (c1Opt.isPresent()) {
-                        var fixed1 = normalizeSegmentList(c1Opt.get());
-                        if (fixed1 != c1Opt.get()) updated = updated.set("curves1", fixed1);
-                    }
-                    return updated == data ? node : node.set("data", updated);
-                }
-            }
-            var result = node;
-            for (var entry : mapOpt.get().entrySet()) {
-                var keyOpt = entry.getKey().asString().result();
-                if (keyOpt.isEmpty()) continue;
-                var child = entry.getValue();
-                var fixed = normalizeAllCurves(child);
-                if (fixed != child) {
-                    result = result.set(keyOpt.get(), fixed);
-                }
-            }
-            return result;
-        }
-
-        // Only recurse into lists whose elements are compound/list containers; primitive arrays
-        // (IntArrayTag, ByteArrayTag, LongArrayTag, Float list, String list) cannot contain curve wrappers
-        // and must not be rewritten into generic ListTags.
-        var streamOpt = node.asStreamOpt().result();
-        if (streamOpt.isPresent()) {
-            var elements = streamOpt.get().toList();
-            if (elements.isEmpty()) return node;
-            boolean hasContainer = false;
-            for (var elem : elements) {
-                if (elem.getMapValues().result().isPresent() || elem.asStreamOpt().result().isPresent()) {
-                    hasContainer = true;
-                    break;
-                }
-            }
-            if (!hasContainer) return node;
-            boolean changed = false;
-            List<Dynamic<?>> mapped = new ArrayList<>(elements.size());
-            for (var elem : elements) {
-                var fixed = normalizeAllCurves(elem);
-                if (fixed != elem) changed = true;
-                mapped.add(fixed);
-            }
-            return changed ? node.createList(mapped.stream()) : node;
-        }
-        return node;
-    }
-
     private static Dynamic<?> scaleSegmentListY(Dynamic<?> segList, float factor) {
         var streamOpt = segList.asStreamOpt().result();
         if (streamOpt.isEmpty()) return segList;
@@ -409,65 +364,6 @@ public final class V5ToV6BehaviorFix extends DataFix {
         v[5] *= factor;
         v[7] *= factor;
         return createFloatList(seg, v);
-    }
-
-    private static Dynamic<?> normalizeSegmentList(Dynamic<?> segList) {
-        var streamOpt = segList.asStreamOpt().result();
-        if (streamOpt.isEmpty()) return segList;
-        var segments = streamOpt.get().toList();
-        boolean changed = false;
-        List<Dynamic<?>> mapped = new ArrayList<>(segments.size());
-        for (var seg : segments) {
-            var fixed = normalizeSegment(seg);
-            if (fixed != seg) changed = true;
-            mapped.add(fixed);
-        }
-        return changed ? segList.createList(mapped.stream()) : segList;
-    }
-
-    private static Dynamic<?> normalizeSegment(Dynamic<?> seg) {
-        var streamOpt = seg.asStreamOpt().result();
-        if (streamOpt.isEmpty()) return seg;
-        var elems = streamOpt.get().toList();
-        if (elems.size() != 8) return seg;
-        float[] v = new float[8];
-        for (int i = 0; i < 8; i++) {
-            var num = elems.get(i).asNumber().result();
-            if (num.isEmpty()) return seg;
-            v[i] = num.get().floatValue();
-        }
-        float p0x = v[0], p0y = v[1], c0x = v[2], c0y = v[3];
-        float c1x = v[4], c1y = v[5], p1x = v[6], p1y = v[7];
-        float dx = p1x - p0x;
-        if (dx <= 0f) {
-            return seg;
-        }
-        boolean changed = false;
-        if (c0x == p0x) {
-            // Old ExplicitCubicBezierCurve2 returned (c0y > p0y ? p0y : p1y).
-            // New ExplicitCubicBezierCurve2 treats c0 == p0 as smooth zero-weight; nudge c0y below p0y
-            // so stepHold() stays StepHold.RIGHT (= p1y).
-            if (c0y == p0y && (p0y != p1y || c1y != p0y)) {
-                v[3] = p0y - STEP_NUDGE;
-                changed = true;
-            }
-        } else if (c1x == p1x) {
-            // Old ExplicitCubicBezierCurve2 returned (c1y > p1y ? p1y : p0y).
-            // Nudge c1y below p1y so stepHold() stays StepHold.LEFT (= p0y).
-            if (c1y == p1y && (p0y != p1y || c0y != p1y)) {
-                v[5] = p1y - STEP_NUDGE;
-                changed = true;
-            }
-        } else {
-            float newC0x = p0x + dx / 3f;
-            float newC1x = p0x + dx * (2f / 3f);
-            if (Float.compare(c0x, newC0x) != 0 || Float.compare(c1x, newC1x) != 0) {
-                v[2] = newC0x;
-                v[4] = newC1x;
-                changed = true;
-            }
-        }
-        return changed ? createFloatList(seg, v) : seg;
     }
 
     private static Dynamic<?> createFloatList(Dynamic<?> ops, float[] values) {

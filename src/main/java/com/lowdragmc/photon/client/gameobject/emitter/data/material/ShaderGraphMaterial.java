@@ -233,6 +233,12 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
     }
 
     @Override
+    public boolean usesMeshAttributes() {
+        var entry = refreshEntry();
+        return entry != null && entry.isValid() && entry.isUsesMeshAttributes();
+    }
+
+    @Override
     public void preload(MaterialContext context, PreloadContext preload) {
         preload.onRenderThread(() -> {
             var entry = refreshEntry();

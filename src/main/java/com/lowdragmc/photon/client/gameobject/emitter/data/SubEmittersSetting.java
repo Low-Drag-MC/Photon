@@ -176,8 +176,13 @@ public class SubEmittersSetting extends ToggleGroup {
         TriggerExit,
         Manual;
 
+        /** Whether a contact can be behind it, which is what {@link Surface} filters. */
         public boolean fromContact() {
-            return this == Death || this == Collision || this == FirstCollision;
+            return this == Death || this == Collision || this == FirstCollision || isTrigger();
+        }
+
+        public boolean isTrigger() {
+            return this == TriggerEnter || this == TriggerExit;
         }
     }
 
@@ -225,6 +230,9 @@ public class SubEmittersSetting extends ToggleGroup {
         protected boolean inheritLifetime = false;
         @Configurable(name = "Emitter.inheritDuration", tips = "photon.emitter.config.sub_emitters.emitter.inherit_duration")
         protected boolean inheritDuration = false;
+        /** Saved before V8, when inheritDuration reached every emitter but particle emitters. */
+        @Persisted
+        protected boolean legacyDuration = false;
         @Configurable(name = "Emitter.spawnAtContact", tips = "photon.emitter.config.sub_emitters.emitter.spawn_at_contact")
         protected boolean spawnAtContact = false;
         @Configurable(name = "Emitter.alignToNormal", tips = "photon.emitter.config.sub_emitters.emitter.align_to_normal")
@@ -258,7 +266,8 @@ public class SubEmittersSetting extends ToggleGroup {
         public boolean accepts(@Nullable CollisionEvent contact) {
             var surface = getSurface();
             if (surface == Surface.Any || event == null || !event.fromContact()) return true;
-            if (contact == null) return false;
+            // the Triggers module reports volumes, not contacts: there is no surface to filter
+            if (contact == null) return event.isTrigger();
             byte kind = switch (surface) {
                 case Blocks -> Contact.BLOCK;
                 case Fluids -> Contact.FLUID;
@@ -316,7 +325,7 @@ public class SubEmittersSetting extends ToggleGroup {
                 if (particleEmitter.getSubEmitterSpawnDepth() >= MAX_SUB_EMITTER_DEPTH) return;
                 boolean dedupes = contact != null && particleEmitter.dedupes(contact);
                 if (!spawns && !dedupes) return;
-                particleEmitter.scheduleSubEmitterSpawn(father.nextSpawnOrder(), () -> {
+                particleEmitter.scheduleSubEmitterSpawn(father.nextSpawnOrder(), event == Event.Birth ? father : null, () -> {
                     if (dedupes && !particleEmitter.passesDedupe(father, contact)) return;
                     if (spawns) doSpawn(father, contact);
                 });
@@ -362,14 +371,19 @@ public class SubEmittersSetting extends ToggleGroup {
 
         @Nullable
         private FXRuntime createSubRuntime(IParticleEmitter owner) {
+            var hostRuntime = owner.getScene() instanceof FXRuntime scene ? scene : null;
             if (getTargetType() == TargetType.Hierarchy) {
                 var targetId = hierarchyTarget == null ? null : hierarchyTarget.getTransformId();
-                if (targetId == null || !(owner.getScene() instanceof FXRuntime hostRuntime)) return null;
-                return hostRuntime.instantiateSubtree(targetId, shareMaxParticles);
+                if (targetId == null || hostRuntime == null) return null;
+                return hostRuntime.instantiateSubtree(targetId, shareMaxParticles, owner.self());
             }
             if (fxLocation == null) return null;
+            if (hostRuntime != null && !hostRuntime.admitsResourceSpawn(fxLocation, owner.self())) return null;
             var fx = FXHelper.getFX(fxLocation);
-            return fx == null ? null : fx.createRuntime();
+            if (fx == null) return null;
+            var runtime = fx.createRuntime();
+            if (hostRuntime != null) hostRuntime.adoptAsResourceSpawn(runtime, fxLocation);
+            return runtime;
         }
 
         private void applyAndEmit(FXRuntime runtime, IParticleEmitter owner, IEffectExecutor executor,
@@ -403,12 +417,20 @@ public class SubEmittersSetting extends ToggleGroup {
             }
 
             runtime.emit(executor);
+            if (owner instanceof ParticleEmitter pe) {
+                pe.trackSpawnedRuntime(runtime);
+            }
 
             for (var value : runtime.objects.values()) {
                 if (value instanceof IParticleEmitter particleEmitter) {
                     if (inheritDuration) {
                         float fatherLife = snapshot.totalLifetime();
-                        particleEmitter.self().setLifetime(fatherLife > 0f ? Math.max(1, Math.round(fatherLife)) : 0);
+                        int life = fatherLife > 0f ? Math.max(1, Math.round(fatherLife)) : 0;
+                        if (particleEmitter instanceof ParticleEmitter pe && !legacyDuration) {
+                            if (life > 0) pe.runtime().duration.set(life);
+                        } else {
+                            particleEmitter.self().setLifetime(life);
+                        }
                     }
                     if (!particleMode) {
                         if (inheritLifetime) {
@@ -465,7 +487,7 @@ public class SubEmittersSetting extends ToggleGroup {
         private static Quaternionf velocityRotation(Vector3f vel) {
             if (!vel.isFinite() || vel.lengthSquared() <= 1e-10f) return null;
             var dir = new Vector3f(vel).normalize();
-            return new Quaternionf().rotationTo(0f, 0f, 1f, dir.x, dir.y, dir.z);
+            return new Quaternionf().rotationTo(0f, 1f, 0f, dir.x, dir.y, dir.z);
         }
 
         @Override

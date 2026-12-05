@@ -21,6 +21,7 @@ public final class RibbonTrailManager {
 
     private final ArrayList<TileParticle> liveOwners = new ArrayList<>();
     private final ArrayList<TileParticle> orderedOwners = new ArrayList<>();
+    private final ArrayList<ArrayList<TileParticle>> slotMembers = new ArrayList<>();
     private final ArrayList<RibbonTrailParticle> pool = new ArrayList<>();
     private final ArrayList<IParticle> activeStrips = new ArrayList<>();
     private TrailEmitter renderOwner;
@@ -28,25 +29,48 @@ public final class RibbonTrailManager {
     public void pipe(ParticleEmitter emitter, RenderPassPipeline pipeline, int ribbonCount, boolean attachToTransform) {
         var strips = prepare(emitter, ribbonCount, attachToTransform);
         if (!strips.isEmpty()) {
-            pipeline.pipeQueue(emitter.config.trails.config.particleRenderType, strips);
+            pipeline.pipeQueue(emitter.config.trails.config.particleRenderType, strips, emitter);
         }
     }
 
+    /**
+     * Strip {@code k} links the live particles whose emission serial is {@code k} modulo the ribbon count,
+     * oldest first. Keyed on the serial rather than the rank, so a dying particle never moves the others to
+     * another strip; strip {@code k} is always pool entry {@code k}.
+     */
     public List<IParticle> prepare(ParticleEmitter emitter, int ribbonCount, boolean attachToTransform) {
         int count = Math.max(1, ribbonCount);
         collectOwners(emitter);
         activeStrips.clear();
 
-        int stripCount = Math.min(count, orderedOwners.size());
-        for (int slot = 0; slot < stripCount; slot++) {
-            int memberCount = 1 + (orderedOwners.size() - slot - 1) / count;
-            if (memberCount == 1 && !attachToTransform) continue;
+        if (slotMembers.size() > count) {
+            slotMembers.subList(count, slotMembers.size()).clear();
+        }
+        for (var members : slotMembers) {
+            members.clear();
+        }
+        int usedSlots = 0;
+        for (var owner : orderedOwners) {
+            int slot = (int) (Integer.toUnsignedLong(owner.getSerial()) % count);
+            while (slotMembers.size() <= slot) {
+                slotMembers.add(new ArrayList<>());
+            }
+            slotMembers.get(slot).add(owner);
+            usedSlots = Math.max(usedSlots, slot + 1);
+        }
 
-            var strip = acquireStrip(emitter, activeStrips.size());
-            strip.setMembers(orderedOwners, slot, count, memberCount, attachToTransform);
+        for (int slot = 0; slot < usedSlots; slot++) {
+            var members = slotMembers.get(slot);
+            var strip = slot < pool.size() ? pool.get(slot) : null;
+            if (members.isEmpty() || (members.size() == 1 && !attachToTransform)) {
+                if (strip != null) strip.clearMembers();
+                continue;
+            }
+            strip = acquireStrip(emitter, slot);
+            strip.setMembers(members, attachToTransform);
             activeStrips.add(strip);
         }
-        for (int i = activeStrips.size(); i < pool.size(); i++) {
+        for (int i = usedSlots; i < pool.size(); i++) {
             pool.get(i).clearMembers();
         }
         return activeStrips;
@@ -91,7 +115,8 @@ public final class RibbonTrailManager {
     }
 
     private RibbonTrailParticle acquireStrip(ParticleEmitter emitter, int index) {
-        if (index == pool.size()) {
+        // built in index order, so pool entry k always draws the same randoms from the seeded owner
+        while (pool.size() <= index) {
             if (renderOwner == null) {
                 // Isolated TrailEmitter so constructing strips never consumes the parent emitter's RNG.
                 renderOwner = new TrailEmitter(emitter.config.trails.config);
@@ -108,6 +133,7 @@ public final class RibbonTrailManager {
         }
         liveOwners.clear();
         orderedOwners.clear();
+        slotMembers.clear();
         activeStrips.clear();
         pool.clear();
         renderOwner = null;

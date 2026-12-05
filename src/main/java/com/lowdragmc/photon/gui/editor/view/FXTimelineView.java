@@ -43,6 +43,7 @@ import com.lowdragmc.photon.client.gameobject.FXInstanceObject;
 import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.FXObjectType;
 import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
+import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.gui.editor.FXEditor;
 import com.lowdragmc.photon.gui.editor.view.timeline.ClipTrackEditor;
 import com.lowdragmc.photon.gui.editor.view.timeline.SectionStrip;
@@ -1682,6 +1683,11 @@ public class FXTimelineView extends View implements TimelineContext {
 
     private int subtreeLifetime(FXObject object) {
         var max = object instanceof Emitter emitter ? Math.max(0, emitter.getStartDelay() + emitter.getLifetime()) : 0;
+        // a faster simulation runs through its delay and duration sooner
+        if (object instanceof ParticleEmitter emitter) {
+            float speed = emitter.runtime().simulationSpeed.get();
+            if (speed > 0f && Float.isFinite(speed)) max = (int) Math.ceil(max / speed);
+        }
         // an instance plays its source's timeline once started, so a clip that restarts it should hold all of it
         if (object instanceof FXInstanceObject instance) {
             max = Math.max(max, (int) Math.ceil(instance.getTimeline().getDuration()));

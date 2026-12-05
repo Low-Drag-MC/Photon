@@ -516,7 +516,7 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
             segments.removeFirst();
         } else if (index < segments.size()) {
             segments.get(index - 1).p1.set(segments.get(index).p1);
-            segments.get(index - 1).c1.set(segments.get(index).c0);
+            segments.get(index - 1).c1.set(segments.get(index).c1); // the handle that belongs to the far key
             segments.remove(index);
         } else {
             segments.removeLast();

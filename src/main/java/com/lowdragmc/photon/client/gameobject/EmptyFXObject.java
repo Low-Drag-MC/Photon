@@ -31,4 +31,10 @@ public class EmptyFXObject extends FXObject {
         return TYPE;
     }
 
+    @Override
+    public IFXObject shallowCopy() {
+        // nothing but a transform, which copy(false) carries over
+        return new EmptyFXObject();
+    }
+
 }

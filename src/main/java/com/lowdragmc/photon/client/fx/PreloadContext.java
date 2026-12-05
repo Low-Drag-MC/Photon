@@ -19,6 +19,11 @@ public interface PreloadContext {
     /** GL work such as compiling a program variant. Always runs on the render thread, one job per frame slice when asynchronous. */
     void onRenderThread(Runnable job);
 
+    /** CPU work that needs no GL, such as decoding an image; on a worker thread when asynchronous. */
+    default void offThread(Runnable job) {
+        onRenderThread(job);
+    }
+
     /** Another effect this one spawns, e.g. from a sub-emitter. Each effect is preloaded once per request. */
     void fx(ResourceLocation fxLocation);
 

@@ -4,19 +4,29 @@ import com.lowdragmc.lowdraglib2.editor.ui.sceneeditor.sceneobject.IScene;
 import com.lowdragmc.lowdraglib2.editor.ui.sceneeditor.sceneobject.ISceneObject;
 import com.lowdragmc.lowdraglib2.utils.virtuallevel.DummyWorld;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.fx.timeline.AnimationTrack;
 import com.lowdragmc.photon.client.fx.timeline.SectionControl;
+import com.lowdragmc.photon.client.fx.timeline.Timeline;
 import com.lowdragmc.photon.client.fx.timeline.TimelinePlayer;
+import com.lowdragmc.photon.client.fx.timeline.property.ConfigPropertyType;
 import com.lowdragmc.photon.client.gameobject.EmptyFXObject;
 import com.lowdragmc.photon.client.gameobject.FXInstanceObject;
 import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
+import com.lowdragmc.photon.client.gameobject.RuntimeValue;
 import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmittersSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import lombok.AccessLevel;
 import lombok.Getter;
+import lombok.Setter;
+import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 import java.lang.ref.WeakReference;
+import com.google.common.collect.Iterables;
+
 import java.util.*;
 
 /**
@@ -30,6 +40,7 @@ import java.util.*;
 @Getter
 public class FXRuntime implements IScene {
     public final static UUID ROOT_UUID = new UUID(0, 0);
+    private static final Set<UUID> WARNED_UNREACHABLE = java.util.concurrent.ConcurrentHashMap.newKeySet();
     public final FXData fxData;
     public final Map<UUID, IFXObject> objects = new LinkedHashMap<>();
     public final IFXObject root;
@@ -57,6 +68,24 @@ public class FXRuntime implements IScene {
     @Getter(AccessLevel.NONE)
     @Nullable
     private WeakReference<FXRuntime> templateHostRuntime;
+    /** Template roots and effects whose copies led to this runtime; spawning one of them again would never end. */
+    @Getter(AccessLevel.NONE)
+    private Set<Object> spawnChain = Set.of();
+    /** The effect file this runtime was created from, if any. */
+    @Setter
+    @Nullable
+    private ResourceLocation source;
+    @Getter(AccessLevel.NONE)
+    private final Set<Object> warnedRecursion = new HashSet<>();
+    @Getter(AccessLevel.NONE)
+    private final List<WeakReference<FXRuntime>> hierarchyCopies = new ArrayList<>();
+    @Getter(AccessLevel.NONE)
+    private int pruneCopiesAt = 16;
+    /** Template objects whose animated values this copy takes once emitted: emitting resets them. */
+    @Getter(AccessLevel.NONE)
+    private List<Map.Entry<FXObject, FXObject>> templateValues = List.of();
+    /** Sub-emitter templates that nothing playing ever starts. */
+    private Set<UUID> idleSubEmitterTemplates = Set.of();
 
     public FXRuntime(FXData fxData) {
         this.fxData = fxData;
@@ -112,7 +141,11 @@ public class FXRuntime implements IScene {
     public ISceneObject getSceneObject(UUID uuid) {
         // unknown ids return null (a stale parent ref is re-parented to root by initRuntime, and
         // Transform.awake tolerates null); silently substituting the root here masked lookup bugs
-        return objects.get(uuid);
+        var object = objects.get(uuid);
+        if (object != null) return object;
+        // a sub-emitter copy still refers to the rest of the effect it was copied from
+        var host = templateHostRuntime == null ? null : templateHostRuntime.get();
+        return host == null || host == this ? null : host.getSceneObject(uuid);
     }
 
     @Override
@@ -231,6 +264,10 @@ public class FXRuntime implements IScene {
             // set after emit: emit() resets the object, which zeroes its delay
             fxObject.setDelay(delay);
         }
+        for (var pair : templateValues) {
+            copyAnimatedValues(pair.getKey(), pair.getValue());
+        }
+        templateValues = List.of();
         timelinePlayer.begin(effect, startSection);
     }
 
@@ -241,6 +278,7 @@ public class FXRuntime implements IScene {
     private void collectSubEmitterTemplates() {
         Set<UUID> roots = null;
         Set<UUID> templates = null;
+        Map<UUID, List<UUID>> targetsOf = null;
         for (var obj : objects.values()) {
             if (!(obj instanceof ParticleEmitter emitter)) continue;
             if (!emitter.config.subEmitters.isEnable() && !animatesSubEmittersEnable(emitter.id())) continue;
@@ -253,21 +291,63 @@ public class FXRuntime implements IScene {
                 if (roots == null) {
                     roots = new HashSet<>();
                     templates = new HashSet<>();
+                    targetsOf = new HashMap<>();
                 }
                 roots.add(target.id());
                 markSubtree(target, templates);
+                targetsOf.computeIfAbsent(emitter.id(), k -> new ArrayList<>()).add(target.id());
             }
         }
         this.subEmitterTemplateRoots = roots == null ? Set.of() : roots;
         this.subEmitterTemplates = templates == null ? Set.of() : templates;
+        this.idleSubEmitterTemplates = roots == null ? Set.of() : idleTemplates(roots, templates, targetsOf);
+    }
+
+    /** Templates only other templates start, none of which ever plays (A and B targeting each other). */
+    private Set<UUID> idleTemplates(Set<UUID> roots, Set<UUID> templates, Map<UUID, List<UUID>> targetsOf) {
+        var reached = new HashSet<UUID>();
+        var queue = new ArrayDeque<UUID>();
+        targetsOf.forEach((requester, targets) -> {
+            if (!templates.contains(requester)) {
+                for (var target : targets) if (reached.add(target)) queue.add(target);
+            }
+        });
+        while (!queue.isEmpty()) {
+            var subtree = new HashSet<UUID>();
+            markSubtree(objects.get(queue.poll()), subtree);
+            targetsOf.forEach((requester, targets) -> {
+                if (subtree.contains(requester)) {
+                    for (var target : targets) if (reached.add(target)) queue.add(target);
+                }
+            });
+        }
+        if (reached.size() == roots.size()) return Set.of();
+        var idle = new HashSet<UUID>();
+        for (var root : roots) {
+            if (reached.contains(root)) continue;
+            idle.add(root);
+            if (WARNED_UNREACHABLE.add(root)) {
+                Photon.LOGGER.warn("Sub-emitter template {} is only started by templates that never play themselves, so it never plays",
+                        objects.get(root).getName());
+            }
+        }
+        return Set.copyOf(idle);
     }
 
     private boolean animatesSubEmittersEnable(UUID emitterId) {
-        for (var track : fxData.timeline().leafTracks(false)) {
-            if (track instanceof com.lowdragmc.photon.client.fx.timeline.AnimationTrack anim
-                    && emitterId.equals(anim.targetId())) {
-                for (var prop : anim.properties()) {
-                    if ("subEmitters.enable".equals(prop.type().key())) return true;
+        var timelines = new ArrayList<Timeline>();
+        timelines.add(fxData.timeline());
+        for (var object : objects.values()) {
+            if (object instanceof FXInstanceObject instance) timelines.add(instance.getTimeline());
+        }
+        for (var timeline : timelines) {
+            for (var track : timeline.leafTracks(false)) {
+                if (track instanceof AnimationTrack anim && emitterId.equals(anim.targetId())) {
+                    for (var prop : anim.properties()) {
+                        if (prop.type() instanceof ConfigPropertyType config && "subEmitters.enable".equals(config.storeKey())) {
+                            return true;
+                        }
+                    }
                 }
             }
         }
@@ -290,63 +370,144 @@ public class FXRuntime implements IScene {
         }
     }
 
+    /**
+     * A copy of the hierarchy sub-emitter template {@code templateRootId} for {@code requester} (an emitter of this
+     * runtime) to play. Null when there is no such template, or when playing it would copy the requester again.
+     */
     @Nullable
-    public FXRuntime instantiateSubtree(UUID templateRootId, boolean shareMaxParticles) {
+    public FXRuntime instantiateSubtree(UUID templateRootId, boolean shareMaxParticles, @Nullable IFXObject requester) {
+        if (spawnChain.contains(templateRootId)) {
+            warnRecursion(templateRootId, requester);
+            return null;
+        }
+        var host = templateHostRuntime == null ? null : templateHostRuntime.get();
+        if (host != null && host != this) {
+            return host.instantiate(templateRootId, shareMaxParticles, requester, spawnChain);
+        }
+        return instantiate(templateRootId, shareMaxParticles, requester, spawnChain);
+    }
+
+    @Nullable
+    private FXRuntime instantiate(UUID templateRootId, boolean shareMaxParticles, @Nullable IFXObject requester,
+                                  Set<Object> chain) {
         var templateRoot = objects.get(templateRootId);
-        if (templateRoot == null) {
-            var host = templateHostRuntime == null ? null : templateHostRuntime.get();
-            return host == null || host == this ? null : host.instantiateSubtree(templateRootId, shareMaxParticles);
+        if (templateRoot == null) return null;
+        // copies keep their ids, so the requester's id finds what it was copied from
+        var requesterSource = requester == null ? null : objects.get(requester.id());
+        if (requesterSource != null && isSelfOrAncestor(templateRoot, requesterSource)) {
+            warnRecursion(templateRootId, requester);
+            return null;
         }
 
         var sources = new ArrayList<IFXObject>();
-        var seen = new HashSet<UUID>();
-        collectSubtree(templateRoot, sources, seen, true);
-
-        var idMap = new HashMap<UUID, UUID>(sources.size());
+        collectSubtree(templateRoot, sources, new HashSet<>(), true);
         var copies = new ArrayList<IFXObject>(sources.size());
+        var byId = new HashMap<UUID, IFXObject>(sources.size());
         for (var src : sources) {
             var copy = src.copy(false);
-            var freshId = UUID.randomUUID();
-            copy.transform()._setInternalID(freshId);
-            idMap.put(src.id(), freshId);
-            if (copy instanceof ParticleEmitter copyEmitter && src instanceof ParticleEmitter srcEmitter) {
-                if (shareMaxParticles) {
-                    copyEmitter.setSubEmitterTemplate(srcEmitter);
-                }
+            if (shareMaxParticles && copy instanceof ParticleEmitter copyEmitter && src instanceof ParticleEmitter srcEmitter) {
+                copyEmitter.setSubEmitterTemplate(srcEmitter);
             }
             copies.add(copy);
+            byId.put(copy.id(), copy);
         }
-
         for (int i = 0; i < sources.size(); i++) {
-            var src = sources.get(i);
             var copy = copies.get(i);
             if (i == 0) {
-                copy.transform().parent(null, false);
-                copy.transform().localPosition(new org.joml.Vector3f());
+                // placed where the template sits in the effect, then moved to each spawn point
+                copy.transform()._setInternalParentID(null);
+                copy.transform().localPosition(new Vector3f());
+                copy.transform().localRotation(new Quaternionf(templateRoot.transform().rotation()));
+                copy.transform().localScale(new Vector3f(templateRoot.transform().scale()));
             } else {
-                var srcParent = src.transform().parent();
-                var mappedParentId = srcParent == null ? null : idMap.get(srcParent.id());
-                if (mappedParentId != null) {
-                    for (int j = 0; j < copies.size(); j++) {
-                        if (mappedParentId.equals(copies.get(j).id())) {
-                            copy.transform().parent(copies.get(j).transform(), false);
-                            break;
-                        }
-                    }
+                var srcParent = sources.get(i).transform().parent();
+                var parentCopy = srcParent == null ? null : byId.get(srcParent.id());
+                if (parentCopy != null) {
+                    copy.transform().parent(parentCopy.transform(), false);
                 }
             }
         }
 
-        var subData = new FXData(copies);
-        var subRuntime = new FXRuntime(subData);
-        var host = templateHostRuntime == null ? null : templateHostRuntime.get();
-        subRuntime.templateHostRuntime = new WeakReference<>(host != null ? host : this);
+        var templateValues = new ArrayList<Map.Entry<FXObject, FXObject>>(sources.size());
+        for (int i = 0; i < sources.size(); i++) {
+            if (sources.get(i) instanceof FXObject from && copies.get(i) instanceof FXObject to) {
+                templateValues.add(Map.entry(from, to));
+            }
+        }
+
+        var subRuntime = new FXRuntime(new FXData(copies));
+        subRuntime.templateHostRuntime = new WeakReference<>(this);
+        subRuntime.spawnChain = extend(source == null ? chain : extend(chain, source), templateRootId);
+        subRuntime.templateValues = templateValues;
+        if (hierarchyCopies.size() >= pruneCopiesAt) {
+            liveHierarchyCopies();
+            pruneCopiesAt = Math.max(16, hierarchyCopies.size() * 2);
+        }
+        hierarchyCopies.add(new WeakReference<>(subRuntime));
         return subRuntime;
     }
 
+    /** A copy starts with the values the timeline has given its template so far. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void copyAnimatedValues(FXObject from, FXObject to) {
+        for (var binding : from.getFXObjectType().runtimeBindings()) {
+            var value = binding.slot(from);
+            if (value.isOverridden()) {
+                ((RuntimeValue) binding.slot(to)).set(value.get());
+            }
+        }
+    }
+
+    /** The objects of this runtime and, for a sub-emitter copy, of the effect it was copied from. */
+    public Iterable<IFXObject> reachableObjects() {
+        var host = templateHostRuntime == null ? null : templateHostRuntime.get();
+        return host == null || host == this ? objects.values() : Iterables.concat(objects.values(), host.objects.values());
+    }
+
+    /** The hierarchy sub-emitter copies of this effect still playing, which its timeline animates with their templates. */
+    public List<FXRuntime> liveHierarchyCopies() {
+        var live = new ArrayList<FXRuntime>(hierarchyCopies.size());
+        hierarchyCopies.removeIf(ref -> {
+            var copy = ref.get();
+            if (copy == null || copy.emitted && !copy.isTracked()) return true;
+            live.add(copy);
+            return false;
+        });
+        return live;
+    }
+
+    /** {@code location} spawned for {@code requester} from this runtime: refused when it already led here. */
+    public boolean admitsResourceSpawn(ResourceLocation location, @Nullable IFXObject requester) {
+        if (location.equals(source) || spawnChain.contains(location)) {
+            warnRecursion(location, requester);
+            return false;
+        }
+        return true;
+    }
+
+    /** Called on a runtime created from an effect file to play as a sub-emitter of this one. */
+    public void adoptAsResourceSpawn(FXRuntime spawned, ResourceLocation location) {
+        var chain = source == null ? spawnChain : extend(spawnChain, source);
+        spawned.spawnChain = extend(chain, location);
+    }
+
+    private static Set<Object> extend(Set<Object> chain, Object next) {
+        var extended = new HashSet<>(chain);
+        extended.add(next);
+        return Set.copyOf(extended);
+    }
+
+    private void warnRecursion(Object target, @Nullable IFXObject requester) {
+        var host = templateHostRuntime == null ? null : templateHostRuntime.get();
+        var owner = host != null && host != this ? host : this;
+        if (owner.warnedRecursion.add(target)) {
+            Photon.LOGGER.warn("Sub-emitter of {} targets {}, which would spawn itself again; it is skipped",
+                    requester == null ? "?" : requester.getName(), target);
+        }
+    }
+
     private void collectSubtree(IFXObject node, List<IFXObject> out, Set<UUID> seen, boolean isRoot) {
-        // Nested hierarchy sub-emitter templates live under this subtree in the scene graph
-        // but must only spawn when explicitly triggered, not auto-play with their parent.
+        // a nested template only plays when its own sub-emitter spawns it
         if (!isRoot && subEmitterTemplateRoots.contains(node.id())) return;
         if (!seen.add(node.id())) return;
         out.add(node);

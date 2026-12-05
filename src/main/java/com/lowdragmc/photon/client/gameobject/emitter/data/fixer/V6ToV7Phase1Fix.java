@@ -13,32 +13,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static com.mojang.datafixers.DSL.remainderFinder;
 
 /**
- * V6 → V7: preserves legacy V1–V6 particle emitter behavior across Phase 1 Unity-parity defaults:
- * <ol>
- *   <li><b>EmissionSetting.distanceMode (1A-5):</b> V7 defaults {@code distanceMode} to {@code Density}
- *       (particles per block, Unity parity). Legacy V1–V6 emitters whose {@code emission.distanceRate}
- *       is non-zero (or animated on the Timeline, or overridden non-zero on an FXInstanceObject) and
- *       lack an explicit {@code distanceMode} are stamped {@code distanceMode = "Spacing"}.</li>
- *   <li><b>ParticleConfig.delayMode (1A-7):</b> V7 defaults {@code delayMode} to {@code Emitter}
- *       (emitter-level start delay, Unity parity). Legacy V1–V6 emitters whose {@code startDelay} is
- *       non-zero (or animated on the Timeline, or overridden non-zero on an FXInstanceObject) and lack
- *       an explicit {@code delayMode} are stamped {@code delayMode = "Particle"}.</li>
- *   <li><b>RotationOverLifetimeSetting / RotationBySpeedSetting mode (1B-3):</b> V7 defaults both to
- *       {@code AngularVelocity} (degrees/second, Unity parity). Legacy V1–V6 emitters where either module
- *       is enabled (or animated on the Timeline, or overridden enabled on an FXInstanceObject) and lacks
- *       an explicit {@code mode} are stamped {@code mode = "AbsoluteAngle"}.</li>
- *   <li><b>PhysicsSetting.gravity → ParticleConfig.gravityModifier (1B-4):</b> V7 lifts gravity onto
- *       {@code ParticleConfig.gravityModifier} and switches units from legacy MC {@code 0.04 blocks/tick²}
- *       ({@code 16 m/s²}) to Unity {@code 9.81 m/s²} ({@code 9.81/400 blocks/tick²}). Only when
- *       {@code physics._enable == true} (or {@code physics.enable} is animated on the Timeline), moves
- *       {@code physics.gravity} to {@code config.gravityModifier} scaled by {@code 16.0 / 9.81}; when
- *       physics is disabled, drops {@code physics.gravity} without moving it. Also migrates Timeline
- *       {@code physics.gravity} tracks and {@code FXInstanceObject} overrides.</li>
- * </ol>
+ * V6 → V7: keeps V1–V6 saves behaving as before. Each stamp also applies to timeline-animated values and
+ * instance overrides, and is skipped where the mode is already explicit:
+ * <ul>
+ *   <li>non-zero {@code emission.distanceRate}: {@code distanceMode = Spacing} (V7 defaults to Density);</li>
+ *   <li>non-zero {@code startDelay}: {@code delayMode = Particle} (V7 defaults to Emitter);</li>
+ *   <li>enabled rotation over lifetime / by speed: {@code mode = AbsoluteAngle} (V7 defaults to AngularVelocity);</li>
+ *   <li>enabled physics: {@code physics.gravity} moves to {@code gravityModifier} scaled by 16 / 9.81 and
+ *       {@code gravityMode = Legacy} keeps it per-lifetime and tied to the physics module; with physics off the
+ *       gravity is dropped, since it never applied.</li>
+ *   <li>every particle emitter's {@code noise}, even switched off: {@code legacy = true} with the old position and
+ *       quality defaults, since a track or an override may switch it on (V7 noise is a field).</li>
+ * </ul>
  */
 public final class V6ToV7Phase1Fix extends DataFix {
 
@@ -66,15 +57,15 @@ public final class V6ToV7Phase1Fix extends DataFix {
         final Set<UUID> rotationOverLifetime = new HashSet<>();
         final Set<UUID> rotationBySpeed = new HashSet<>();
         final Set<UUID> physicsEnable = new HashSet<>();
+        final Set<UUID> physicsGravity = new HashSet<>();
     }
 
     private Dynamic<?> fixFxData(Dynamic<?> fxData) {
         var animated = new AnimatedFlags();
         fxData.get("timeline").result().ifPresent(timeline -> collectAnimatedTargets(timeline, animated));
 
-        // Gather which FXObjects have physics enabled before mutating them, so timeline gravity migration
-        // knows whether physics.gravity was active on each target.
         Set<UUID> physicsEnabledTargets = new HashSet<>();
+        Set<UUID> knownTargets = new HashSet<>();
         fxData.get("fxObjects").result().ifPresent(fxObjects ->
                 fxObjects.asStream().forEach(obj -> {
                     var dataOpt = obj.get("data").result();
@@ -82,6 +73,7 @@ public final class V6ToV7Phase1Fix extends DataFix {
                     var data = dataOpt.get();
                     var id = readUuid(data.get("transform").get("id").result().orElse(null));
                     if (id == null) return;
+                    knownTargets.add(id);
                     var physOpt = data.get("config").get("physics").result();
                     if (physOpt.isPresent() && physOpt.get().get("_enable").asBoolean(false)) {
                         physicsEnabledTargets.add(id);
@@ -95,17 +87,28 @@ public final class V6ToV7Phase1Fix extends DataFix {
         }
         if (result.get("timeline").result().isPresent()) {
             result = result.update("timeline", timeline ->
-                    fixTimeline(timeline, physicsEnabledTargets, animated.physicsEnable));
+                    fixTimeline(timeline, knownTargets, physicsEnabledTargets, animated.physicsEnable));
         }
-        return result;
+        var placed = new PlacedStamps();
+        animated.distanceRate.forEach(id -> placed.add(id, List.of("config", "emission", "distanceMode"), d -> d.createString("Spacing")));
+        animated.startDelay.forEach(id -> placed.add(id, List.of("config", "delayMode"), d -> d.createString("Particle")));
+        animated.rotationOverLifetime.forEach(id -> placed.add(id, List.of("config", "rotationOverLifetime", "mode"), d -> d.createString("AbsoluteAngle")));
+        animated.rotationBySpeed.forEach(id -> placed.add(id, List.of("config", "rotationBySpeed", "mode"), d -> d.createString("AbsoluteAngle")));
+        animated.physicsEnable.forEach(id -> placed.add(id, List.of("config", "gravityMode"), d -> d.createString("Legacy")));
+        animated.physicsGravity.forEach(id -> placed.add(id, List.of("config", "gravityMode"), d -> d.createString("Legacy")));
+        return placed.apply(result);
     }
 
     private Dynamic<?> fixFXObject(Dynamic<?> fxObject, AnimatedFlags animated) {
+        boolean particle = "particle_emitter".equals(fxObject.get("type").asString(""));
         return fxObject.update("data", data -> {
             var result = data;
             var objectId = readUuid(result.get("transform").get("id").result().orElse(null));
             if (result.get("config").result().isPresent()) {
                 result = result.update("config", cfg -> fixConfig(cfg, objectId, animated));
+                if (particle) {
+                    result = result.update("config", V6ToV7Phase1Fix::stampNoise);
+                }
             }
             if (result.get("overrides").result().isPresent()) {
                 result = result.update("overrides", this::fixOverrides);
@@ -138,17 +141,20 @@ public final class V6ToV7Phase1Fix extends DataFix {
             result = result.update("rotationBySpeed", rbs -> fixRotationModule(rbs, animRbs));
         }
         var physOpt = result.get("physics").result();
+        boolean physEnabled = animPhysEnable || physOpt.map(p -> p.get("_enable").asBoolean(false)).orElse(false);
         if (physOpt.isPresent()) {
             var phys = physOpt.get();
             var gravOpt = phys.get("gravity").result();
             if (gravOpt.isPresent()) {
-                boolean physEnabled = phys.get("_enable").asBoolean(false) || animPhysEnable;
                 if (physEnabled && result.get("gravityModifier").result().isEmpty()
                         && hasNonZeroNumberFunction(gravOpt.get())) {
                     result = result.set("gravityModifier", scaleNumberFunction(gravOpt.get(), LEGACY_GRAVITY_TO_UNITY));
                 }
                 result = result.set("physics", phys.remove("gravity"));
             }
+        }
+        if (physEnabled && result.get("gravityMode").result().isEmpty()) {
+            result = result.set("gravityMode", result.createString("Legacy"));
         }
         return result;
     }
@@ -161,6 +167,25 @@ public final class V6ToV7Phase1Fix extends DataFix {
             }
         }
         return emission;
+    }
+
+    private static <T> Dynamic<T> stampNoise(Dynamic<T> config) {
+        return config.set("noise", fixNoise(config.get("noise").result().orElse(config.emptyMap())));
+    }
+
+    static <T> Dynamic<T> fixNoise(Dynamic<T> noise) {
+        if (noise.get("legacy").result().isPresent()) return noise;
+        var result = noise.set("legacy", noise.createBoolean(true));
+        if (result.get("quality").result().isEmpty()) {
+            result = result.set("quality", result.createString("Noise2D"));
+        }
+        if (result.get("position").result().isEmpty()) {
+            var axis = result.emptyMap()
+                    .set("type", result.createString("constant"))
+                    .set("data", result.emptyMap().set("number", result.createFloat(0.1f)));
+            result = result.set("position", result.createList(Stream.of(axis, axis, axis)));
+        }
+        return result;
     }
 
     private Dynamic<?> fixRotationModule(Dynamic<?> module, boolean animated) {
@@ -184,7 +209,7 @@ public final class V6ToV7Phase1Fix extends DataFix {
         Set<String> existingRolModes = new HashSet<>();
         Set<String> existingRbsModes = new HashSet<>();
         Set<String> existingGravityModifiers = new HashSet<>();
-        // Track explicit physics._enable override per (target, configPrefix): TRUE / FALSE / absent
+        Set<String> existingGravityModes = new HashSet<>();
         Map<String, Boolean> physicsEnableOverrides = new HashMap<>();
 
         for (var entry : entries) {
@@ -201,6 +226,8 @@ public final class V6ToV7Phase1Fix extends DataFix {
                 existingRbsModes.add(target + "|" + String.join("/", path.subList(0, n - 1)));
             } else if (n >= 2 && "gravityModifier".equals(path.getLast()) && "config".equals(path.get(n - 2))) {
                 existingGravityModifiers.add(target + "|" + String.join("/", path.subList(0, n - 1)));
+            } else if (n >= 2 && "gravityMode".equals(path.getLast()) && "config".equals(path.get(n - 2))) {
+                existingGravityModes.add(target + "|" + String.join("/", path.subList(0, n - 1)));
             } else if (n >= 3 && "_enable".equals(path.getLast()) && "physics".equals(path.get(n - 2))
                     && entry.get("value").result().isPresent()) {
                 var cfgKey = target + "|" + String.join("/", path.subList(0, n - 2));
@@ -222,7 +249,11 @@ public final class V6ToV7Phase1Fix extends DataFix {
             int n = path.size();
             boolean dropEntry = false;
 
-            if (n >= 2 && "emission".equals(path.getLast())) {
+            if (n >= 2 && "noise".equals(path.getLast())) {
+                next = entry.update("value", V6ToV7Phase1Fix::fixNoise);
+            } else if (n >= 1 && "config".equals(path.getLast()) && val.get("noise").result().isPresent()) {
+                next = entry.update("value", cfg -> cfg.update("noise", V6ToV7Phase1Fix::fixNoise));
+            } else if (n >= 2 && "emission".equals(path.getLast())) {
                 next = entry.update("value", e -> fixEmission(e, false));
             } else if (n >= 3 && "distanceRate".equals(path.getLast()) && "emission".equals(path.get(n - 2))) {
                 if (hasNonZeroNumberFunction(val)) {
@@ -273,10 +304,14 @@ public final class V6ToV7Phase1Fix extends DataFix {
                 appendModeOverrideIfAbsent(entry, target, path.subList(0, n - 3), "mode", "AbsoluteAngle",
                         existingRbsModes, appended);
             } else if (n >= 2 && "physics".equals(path.getLast())) {
+                boolean enabled = val.get("_enable").asBoolean(false);
+                var cfgPrefix = path.subList(0, n - 1);
+                if (enabled) {
+                    appendModeOverrideIfAbsent(entry, target, cfgPrefix, "gravityMode", "Legacy",
+                            existingGravityModes, appended);
+                }
                 var gravOpt = val.get("gravity").result();
                 if (gravOpt.isPresent()) {
-                    boolean enabled = val.get("_enable").asBoolean(false);
-                    var cfgPrefix = path.subList(0, n - 1);
                     var cfgKey = target + "|" + String.join("/", cfgPrefix);
                     if (enabled && existingGravityModifiers.add(cfgKey)) {
                         var gmPath = new ArrayList<>(cfgPrefix);
@@ -288,12 +323,19 @@ public final class V6ToV7Phase1Fix extends DataFix {
                     }
                     next = entry.set("value", val.remove("gravity"));
                 }
+            } else if (n >= 3 && "_enable".equals(path.getLast()) && "physics".equals(path.get(n - 2))) {
+                if (val.asBoolean(false)) {
+                    appendModeOverrideIfAbsent(entry, target, path.subList(0, n - 2), "gravityMode", "Legacy",
+                            existingGravityModes, appended);
+                }
             } else if (n >= 3 && "gravity".equals(path.getLast()) && "physics".equals(path.get(n - 2))) {
                 var cfgPrefix = path.subList(0, n - 2);
                 var cfgKey = target + "|" + String.join("/", cfgPrefix);
                 if (Boolean.FALSE.equals(physicsEnableOverrides.get(cfgKey))) {
                     dropEntry = true;
                 } else {
+                    appendModeOverrideIfAbsent(entry, target, cfgPrefix, "gravityMode", "Legacy",
+                            existingGravityModes, appended);
                     var gmPath = new ArrayList<>(cfgPrefix);
                     gmPath.add("gravityModifier");
                     next = entry.set("path", entry.createList(gmPath.stream().map(entry::createString)))
@@ -307,6 +349,8 @@ public final class V6ToV7Phase1Fix extends DataFix {
                 if (Boolean.FALSE.equals(physicsEnableOverrides.get(cfgKey))) {
                     dropEntry = true;
                 } else {
+                    appendModeOverrideIfAbsent(entry, target, cfgPrefix, "gravityMode", "Legacy",
+                            existingGravityModes, appended);
                     var gmPath = new ArrayList<>(cfgPrefix);
                     gmPath.add("gravityModifier");
                     gmPath.add("data");
@@ -372,30 +416,35 @@ public final class V6ToV7Phase1Fix extends DataFix {
                 case "rotationBySpeed.enable", "rotationBySpeed.roll",
                      "rotationBySpeed.pitch", "rotationBySpeed.yaw" -> flags.rotationBySpeed.add(targetId);
                 case "physics.enable" -> flags.physicsEnable.add(targetId);
+                case "physics.gravity" -> flags.physicsGravity.add(targetId);
             }
         });
     }
 
-    private static Dynamic<?> fixTimeline(Dynamic<?> timeline, Set<UUID> physicsEnabledTargets, Set<UUID> physicsEnableAnimated) {
+    private static Dynamic<?> fixTimeline(Dynamic<?> timeline, Set<UUID> knownTargets, Set<UUID> physicsEnabledTargets,
+                                          Set<UUID> physicsEnableAnimated) {
         if (timeline.get("tracks").result().isEmpty()) return timeline;
         return timeline.update("tracks", tracks ->
                 tracks.createList(tracks.asStream().map(entry ->
-                        fixTrack(entry, physicsEnabledTargets, physicsEnableAnimated))));
+                        fixTrack(entry, knownTargets, physicsEnabledTargets, physicsEnableAnimated))));
     }
 
-    private static Dynamic<?> fixTrack(Dynamic<?> entry, Set<UUID> physicsEnabledTargets, Set<UUID> physicsEnableAnimated) {
+    private static Dynamic<?> fixTrack(Dynamic<?> entry, Set<UUID> knownTargets, Set<UUID> physicsEnabledTargets,
+                                       Set<UUID> physicsEnableAnimated) {
         if (entry.get("data").result().isEmpty()) return entry;
         return entry.update("data", data -> {
             var next = data;
             if (next.get("children").result().isPresent()) {
                 next = next.update("children", children ->
                         children.createList(children.asStream().map(child ->
-                                fixTrack(child, physicsEnabledTargets, physicsEnableAnimated))));
+                                fixTrack(child, knownTargets, physicsEnabledTargets, physicsEnableAnimated))));
             }
             var propsOpt = next.get("properties").result();
             if (propsOpt.isEmpty()) return next;
             var targetId = readUuid(next.get("target").result().orElse(null));
+            // an object an FX instance places lives in another file: keep its track; PlacedStamps stamps its mode
             boolean physicsActive = targetId == null
+                    || !knownTargets.contains(targetId)
                     || physicsEnabledTargets.contains(targetId)
                     || physicsEnableAnimated.contains(targetId);
             var props = propsOpt.get().asStream().toList();
@@ -407,7 +456,7 @@ public final class V6ToV7Phase1Fix extends DataFix {
                     if (physicsActive && !hasGravityModifierAlready) {
                         migrated.add(migrateTimelineGravityProperty(prop));
                     }
-                    // else drop dead physics.gravity track when physics was disabled or gravityModifier already exists
+                    // otherwise dropped: physics was off, or the track already drives gravityModifier
                 } else {
                     migrated.add(prop);
                 }
@@ -453,7 +502,7 @@ public final class V6ToV7Phase1Fix extends DataFix {
         return next;
     }
 
-    /** Scales Y components (odd indices 1, 3, 5, 7) of every 8-float bezier segment in a timeline channel. */
+    /** The y values (odd indices) of every segment of a timeline channel. */
     private static Dynamic<?> scaleEcbCurvesY(Dynamic<?> segments) {
         return segments.createList(segments.asStream().map(seg -> {
             var elems = seg.asStream().toList();
@@ -462,13 +511,30 @@ public final class V6ToV7Phase1Fix extends DataFix {
             for (int i = 0; i < 8; i++) {
                 scaled.add((i & 1) == 1 ? scaleNumericDynamic(elems.get(i), LEGACY_GRAVITY_TO_UNITY) : elems.get(i));
             }
+            // a handle one step off its end point's y makes a step (LegacyCurves); scaled, the two can round together
+            keepApart(elems, scaled, 3, 1);
+            keepApart(elems, scaled, 5, 7);
             return seg.createList(scaled.stream());
         }));
     }
 
+    private static void keepApart(List<? extends Dynamic<?>> before, List<Dynamic<?>> after, int handle, int key) {
+        var handleBefore = before.get(handle).asNumber().result();
+        var keyBefore = before.get(key).asNumber().result();
+        var handleAfter = after.get(handle).asNumber().result();
+        var keyAfter = after.get(key).asNumber().result();
+        if (handleBefore.isEmpty() || keyBefore.isEmpty() || handleAfter.isEmpty() || keyAfter.isEmpty()) return;
+        float h = handleBefore.get().floatValue(), k = keyBefore.get().floatValue();
+        float scaledKey = keyAfter.get().floatValue();
+        if (h != k && handleAfter.get().floatValue() == scaledKey) {
+            // the factor is positive, so the handle stays on the side it was on
+            after.set(handle, after.get(handle).createFloat(LegacyCurves.beside(scaledKey, h > k)));
+        }
+    }
+
     // ---- NumberFunction scaling & helpers --------------------------------------------------------
 
-    static Dynamic<?> scaleNumberFunction(Dynamic<?> nf, float factor) {
+    public static Dynamic<?> scaleNumberFunction(Dynamic<?> nf, float factor) {
         var type = nf.get("type").asString("");
         if (nf.get("data").result().isEmpty()) return nf;
         return nf.update("data", data -> switch (type) {
@@ -541,7 +607,7 @@ public final class V6ToV7Phase1Fix extends DataFix {
     }
 
     @Nullable
-    private static UUID readUuid(@Nullable Dynamic<?> raw) {
+    static UUID readUuid(@Nullable Dynamic<?> raw) {
         if (raw == null) return null;
         var intsOpt = raw.asIntStreamOpt().result();
         if (intsOpt.isPresent()) {

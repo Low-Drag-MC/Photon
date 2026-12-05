@@ -463,8 +463,17 @@ public class NativeBugFixesScenario implements UIScenario {
                 float newV6Y = loadedSeg.getPoint(t).y;
                 ctx.check(label + " Bezier curve matches V5 bit-for-bit at t=0.35",
                         Math.abs(newV6Y - oldV5Y) < 1e-5f, oldV5Y, newV6Y);
-                ctx.check(label + " running applyVersionFixes a second time is a no-op",
-                        FXHelper.applyVersionFixes(fixed).equals(fixed));
+                // re-exported the way FXFileActions writes a .fx: the stamp keeps the fixes from running twice
+                var exported = loaded.serializeNBT(Platform.getFrozenRegistry());
+                exported.putInt("version", FXProject.VERSION);
+                var reloaded = new FX();
+                reloaded.deserializeNBT(Platform.getFrozenRegistry(), FXHelper.applyVersionFixes(exported));
+                var reloadedEmitter = (ParticleEmitter) reloaded.getFxData().objects().getFirst();
+                float reloadedRadial = ((Constant) reloadedEmitter.config.velocityOverLifetime.getRadial()).getNumber().floatValue();
+                ctx.check(label + " re-exported effect reloads without scaling radial again",
+                        Math.abs(reloadedRadial - 1f) < 1e-5f, 1f, reloadedRadial);
+                float reloadedY = ((Curve) reloadedEmitter.config.getStartSpeed()).getCurves().getSegments().getFirst().getPoint(t).y;
+                ctx.check(label + " re-exported curve still matches V5", Math.abs(reloadedY - oldV5Y) < 1e-5f, oldV5Y, reloadedY);
             }
         });
     }

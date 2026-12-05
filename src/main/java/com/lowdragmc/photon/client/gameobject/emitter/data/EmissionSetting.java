@@ -84,13 +84,13 @@ public class EmissionSetting extends ToggleGroup {
 
     @Override
     public boolean skipDisableSerialize() {
-        // Keep rates and bursts persisted even when temporarily toggled off in the inspector.
+        // a switched-off module still saves its rates and bursts
         return false;
     }
 
     @Override
     public void deserializeNBT(HolderLookup.@NotNull Provider provider, @NotNull CompoundTag tag) {
-        // Legacy saves predating EmissionSetting extends ToggleGroup lack "_enable" and must stay enabled.
+        // saves from before the toggle have no "_enable" and stay enabled
         setEnable(!tag.contains("_enable") || tag.getBoolean("_enable"));
         PersistedParser.deserializeNBT(tag, this, provider);
     }

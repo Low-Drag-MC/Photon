@@ -175,10 +175,16 @@ public class FXHelper {
 
     @Nullable
     public static CompoundTag readTag(ResourceLocation fxLocation) {
+        return readTag(fxLocation, true);
+    }
+
+    /** {@code fix = false}: the file as stored, e.g. to pack it for a recipient that fixes it itself. */
+    @Nullable
+    public static CompoundTag readTag(ResourceLocation fxLocation, boolean fix) {
         var resourceLocation = fileLocation(fxLocation);
         try (var inputStream = Minecraft.getInstance().getResourceManager().open(resourceLocation)) {
             var tag = NbtIo.readCompressed(inputStream, NbtAccounter.unlimitedHeap());
-            tag = applyVersionFixes(tag);
+            if (fix) tag = applyVersionFixes(tag);
             if (tag.contains("resources", Tag.TAG_COMPOUND)) {
                 // short-lived dev format that embedded assets in the .fx — superseded by .fxpack
                 Photon.LOGGER.warn("fx {} carries an embedded 'resources' section, which is no longer "
@@ -216,14 +222,8 @@ public class FXHelper {
     }
 
     /**
-     * Run the project datafixer on a {@code .fx} root tag.
-     * <ul>
-     *   <li>Versioned files run {@code version -> FXProject.VERSION}.</li>
-     *   <li>Unversioned files (exported before versioning, V1–V5) skip V1→V5 structural fixers — their
-     *       deserializers already carry inline legacy fallbacks and running V1→V5 on unknown historical
-     *       versions would risk double-migration — and run {@code 5 -> FXProject.VERSION} so V6+
-     *       behavioral compatibility migrations still apply cleanly once.</li>
-     * </ul>
+     * Run the project datafixer on a {@code .fx} root tag. Unversioned files (V1–V5) run only
+     * {@code 5 -> FXProject.VERSION}: their deserializers already carry the V1–V5 fallbacks.
      */
     public static CompoundTag applyVersionFixes(CompoundTag tag) {
         int version = tag.contains("version", Tag.TAG_INT) ? tag.getInt("version") : 5;

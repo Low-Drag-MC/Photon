@@ -20,6 +20,11 @@ public final class FacingOrientationHelper {
             float partialTick
     ) {
         return switch (mode) {
+            case FACING_CAMERA -> computeFacingCamera(particle, camera, partialTick);
+            case WORLD -> new Quaternionf();
+            // the emitter's own world rotation: the simulation space's is identity in World space
+            case LOCAL -> new Quaternionf(particle.getEmitter().transform().rotation());
+            case VELOCITY -> computeVelocity(particle);
             case ROTATE_Y -> computeRotateY(camera);
             case LOOKAT_XYZ -> computeLookAtXYZ(particle, camera, partialTick);
             case LOOKAT_Y -> computeLookAtY(particle, camera, partialTick);
@@ -32,6 +37,17 @@ public final class FacingOrientationHelper {
             case EMITTER_TRANSFORM_YZ -> computeEmitterYZ(particle);
             default -> new Quaternionf();
         };
+    }
+
+    private static Quaternionf computeFacingCamera(TileParticle particle, Camera camera, float partialTick) {
+        Vector3f particlePos = particle.getWorldPos(partialTick);
+        Vector3f cameraPos = camera.getPosition().toVector3f();
+        Vector3f camUp = new Vector3f(camera.getUpVector());
+        return FacingOrientationMath.computeLookAtWithUp(particlePos, cameraPos, camUp);
+    }
+
+    private static Quaternionf computeVelocity(TileParticle particle) {
+        return FacingOrientationMath.computeVelocity(particle.getRealVelocity());
     }
 
     private static Quaternionf computeRotateY(Camera camera) {

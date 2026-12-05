@@ -350,6 +350,7 @@ class V6ToV7Phase1FixTest {
         assertFalse(fixed.getCompound("physics").contains("gravity"), "physics.gravity must be removed");
         assertTrue(fixed.contains("gravityModifier"), "gravityModifier must be created when physics enabled");
         assertEquals(factor, fixed.getCompound("gravityModifier").getCompound("data").getFloat("number"), 1e-5f);
+        assertEquals("Legacy", fixed.getString("gravityMode"));
 
         // RandomConstant
         var phys2 = new CompoundTag();
@@ -384,6 +385,153 @@ class V6ToV7Phase1FixTest {
         var fixed = configOf(apply(projectWithConfig(config, id), 6));
         assertFalse(fixed.getCompound("physics").contains("gravity"), "stale physics.gravity removed");
         assertFalse(fixed.contains("gravityModifier"), "disabled physics must NOT activate gravityModifier");
+        assertFalse(fixed.contains("gravityMode"));
+    }
+
+    @Test
+    void physicsEnabledByTimelineStampsLegacyGravityMode() {
+        var id = UUID.randomUUID();
+        var phys = new CompoundTag();
+        phys.putBoolean("_enable", false);
+        var config = new CompoundTag();
+        config.put("physics", phys);
+        var project = projectWithConfig(config, id);
+        project.getCompound("fx").getCompound("fxData").put("timeline", timelineAnimating(id, "physics.enable"));
+        assertEquals("Legacy", configOf(apply(project, 6)).getString("gravityMode"));
+    }
+
+    @Test
+    void gravityTrackOnObjectPlacedByAnInstanceIsMigratedNotDropped() {
+        var local = UUID.randomUUID();
+        var placed = UUID.randomUUID();
+        var project = projectWithConfig(new CompoundTag(), local);
+        project.getCompound("fx").getCompound("fxData").put("timeline", timelineAnimating(placed, "physics.gravity"));
+        var props = apply(project, 6).getCompound("fx").getCompound("fxData").getCompound("timeline")
+                .getList("tracks", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").getList("properties", Tag.TAG_COMPOUND);
+        assertEquals(1, props.size());
+        assertEquals("gravityModifier", props.getCompound(0).getString("path"));
+    }
+
+    @Test
+    void instanceOverrideEnablingPhysicsStampsLegacyGravityMode() {
+        var id = UUID.randomUUID();
+        var modified = new ListTag();
+        var enable = new CompoundTag();
+        enable.putString("target", id.toString());
+        enable.put("path", pathTag("config", "physics", "_enable"));
+        enable.putBoolean("value", true);
+        modified.add(enable);
+        var disable = new CompoundTag();
+        var other = UUID.randomUUID();
+        disable.putString("target", other.toString());
+        disable.put("path", pathTag("config", "physics", "_enable"));
+        disable.putBoolean("value", false);
+        modified.add(disable);
+        var overrides = new CompoundTag();
+        overrides.put("modified", modified);
+        var project = projectWithConfig(new CompoundTag(), UUID.randomUUID());
+        project.getCompound("fx").getCompound("fxData")
+                .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").put("overrides", overrides);
+
+        var fixedMod = apply(project, 6).getCompound("fx").getCompound("fxData")
+                .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").getCompound("overrides").getList("modified", Tag.TAG_COMPOUND);
+        assertEquals(3, fixedMod.size());
+        var stamp = fixedMod.getCompound(2);
+        assertEquals(id.toString(), stamp.getString("target"));
+        assertEquals("gravityMode", stamp.getList("path", Tag.TAG_STRING).getString(1));
+        assertEquals("Legacy", stamp.getString("value"));
+    }
+
+    private static ListTag segment(float... values) {
+        var list = new ListTag();
+        for (float value : values) list.add(FloatTag.valueOf(value));
+        return list;
+    }
+
+    /** A project whose physics-enabled emitter has a gravity track with {@code segments} as its one channel. */
+    private static CompoundTag gravityTrack(ListTag segments) {
+        var id = UUID.randomUUID();
+        var prop = new CompoundTag();
+        prop.putString("type", "config");
+        prop.putString("path", "physics.gravity");
+        var channels = new ListTag();
+        channels.add(segments);
+        prop.put("channels", channels);
+        var props = new ListTag();
+        props.add(prop);
+        var trackData = new CompoundTag();
+        trackData.putUUID("target", id);
+        trackData.put("properties", props);
+        var track = new CompoundTag();
+        track.putString("type", "animation");
+        track.put("data", trackData);
+        var tracks = new ListTag();
+        tracks.add(track);
+        var timeline = new CompoundTag();
+        timeline.put("tracks", tracks);
+        var physics = new CompoundTag();
+        physics.putBoolean("_enable", true);
+        var config = new CompoundTag();
+        config.put("physics", physics);
+        var project = projectWithConfig(config, id);
+        project.getCompound("fx").getCompound("fxData").put("timeline", timeline);
+        return project;
+    }
+
+    private static ListTag gravitySegments(CompoundTag fixedProject) {
+        var prop = fixedProject.getCompound("fx").getCompound("fxData").getCompound("timeline")
+                .getList("tracks", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").getList("properties", Tag.TAG_COMPOUND).getCompound(0);
+        assertEquals("gravityModifier", prop.getString("path"));
+        return prop.getList("channels", Tag.TAG_LIST).getList(0);
+    }
+
+    // keys picked so that, scaled by 16 / 9.81, some land on the same float as their nudged handle and some do not
+    private static final float[] STEP_KEYS = {0.0225f, 0.045f, 0.0875f, 0.09f, 0.1025f, 0.175f, 0.75f, 1f, 2.5f, -0.3f};
+
+    /** A V5 hold, made a step by the V5 fix's one-step nudge, is still a step once its gravity track is scaled. */
+    @Test
+    void aGravityTrackStepStaysAStepWhenScaled() {
+        var segments = new ListTag();
+        for (float y : STEP_KEYS) {
+            // holds the right key's value: the left handle sits on the left key
+            segments.add(segment(0f, y, 0f, y, 20f, y + 1f, 30f, y + 1f));
+            // holds the left key's value: the right handle sits on the right key
+            segments.add(segment(30f, y + 1f, 40f, y + 1f, 60f, y, 60f, y));
+        }
+        var fixed = gravitySegments(apply(gravityTrack(segments), 5));
+        int collapsedWithoutTheFix = 0;
+        for (int i = 0; i < STEP_KEYS.length; i++) {
+            float y = STEP_KEYS[i];
+            var left = fixed.getList(2 * i);
+            assertTrue(left.getFloat(3) < left.getFloat(1), y + ": the left handle stays below its key");
+            var right = fixed.getList(2 * i + 1);
+            assertTrue(right.getFloat(5) < right.getFloat(7), y + ": the right handle stays below its key");
+            float scaledKey = (float) (y * (double) V6ToV7Phase1Fix.LEGACY_GRAVITY_TO_UNITY);
+            float nudged = LegacyCurves.beside(y, false);
+            if ((float) (nudged * (double) V6ToV7Phase1Fix.LEGACY_GRAVITY_TO_UNITY) == scaledKey) collapsedWithoutTheFix++;
+        }
+        assertTrue(collapsedWithoutTheFix >= 3, "the keys exercise the rounding: " + collapsedWithoutTheFix);
+    }
+
+    @Test
+    void aHandleAboveItsKeyStaysAboveAndOneOnItsKeyStaysOnIt() {
+        var segments = new ListTag();
+        for (float y : new float[]{0.0525f, 0.0775f, 0.0925f, 0.105f, 0.155f, 0.5f}) {
+            segments.add(segment(0f, y, 0f, LegacyCurves.beside(y, true), 20f, y - 1f, 30f, y - 1f));
+        }
+        segments.add(segment(0f, 0.09f, 10f, 0.09f, 20f, 0.09f, 30f, 0.09f));
+        var fixed = gravitySegments(apply(gravityTrack(segments), 6));
+        for (int i = 0; i < segments.size() - 1; i++) {
+            var seg = fixed.getList(i);
+            assertTrue(seg.getFloat(3) > seg.getFloat(1), segments.getList(i).getFloat(1) + ": above its key");
+        }
+        var flat = fixed.getList(segments.size() - 1);
+        assertEquals(flat.getFloat(1), flat.getFloat(3), "a handle on its key is no step and is not nudged");
+        assertEquals(flat.getFloat(7), flat.getFloat(5));
     }
 
     @Test
@@ -512,7 +660,7 @@ class V6ToV7Phase1FixTest {
                 .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
                 .getCompound("data").getCompound("overrides").getList("modified", Tag.TAG_COMPOUND);
 
-        assertEquals(3, fixedMod.size());
+        assertEquals(4, fixedMod.size());
         // Entry 1 rewritten from config/physics/gravity -> config/gravityModifier scaled by factor
         var migratedGrav = fixedMod.getCompound(1);
         assertEquals("gravityModifier", migratedGrav.getList("path", Tag.TAG_STRING).getString(1));
@@ -521,6 +669,9 @@ class V6ToV7Phase1FixTest {
         var appendedRolMode = fixedMod.getCompound(2);
         assertEquals("mode", appendedRolMode.getList("path", Tag.TAG_STRING).getString(2));
         assertEquals("AbsoluteAngle", appendedRolMode.getString("value"));
+        var appendedGravityMode = fixedMod.getCompound(3);
+        assertEquals("gravityMode", appendedGravityMode.getList("path", Tag.TAG_STRING).getString(1));
+        assertEquals("Legacy", appendedGravityMode.getString("value"));
     }
 
     @Test
@@ -565,5 +716,103 @@ class V6ToV7Phase1FixTest {
         assertEquals("AbsoluteAngle", fixedMod.getCompound(2).getString("value"));
         assertEquals("rotationBySpeed", fixedMod.getCompound(3).getList("path", Tag.TAG_STRING).getString(1));
         assertEquals("AbsoluteAngle", fixedMod.getCompound(3).getString("value"));
+    }
+
+    private static CompoundTag particleProject(CompoundTag config) {
+        var project = projectWithConfig(config, UUID.randomUUID());
+        project.getCompound("fx").getCompound("fxData").getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .putString("type", "particle_emitter");
+        return project;
+    }
+
+    private static CompoundTag switchedOff() {
+        var tag = new CompoundTag();
+        tag.putBoolean("_enable", false);
+        return tag;
+    }
+
+    private static void assertOldNoise(CompoundTag noise) {
+        assertTrue(noise.getBoolean("legacy"));
+        assertEquals("Noise2D", noise.getString("quality"));
+        var position = noise.getList("position", Tag.TAG_COMPOUND);
+        assertEquals(3, position.size());
+        for (int i = 0; i < 3; i++) {
+            assertEquals("constant", position.getCompound(i).getString("type"));
+            assertEquals(0.1f, position.getCompound(i).getCompound("data").getFloat("number"), 1e-6f);
+        }
+    }
+
+    @Test
+    void everyParticleNoiseKeepsTheOldNoiseAndItsOldDefaultsEvenSwitchedOff() {
+        var config = new CompoundTag();
+        config.put("noise", switchedOff());
+        var noise = configOf(apply(particleProject(config), 6)).getCompound("noise");
+        assertFalse(noise.getBoolean("_enable"));
+        assertOldNoise(noise);
+
+        var missing = configOf(apply(particleProject(new CompoundTag()), 5)).getCompound("noise");
+        assertOldNoise(missing);
+        assertFalse(missing.contains("_enable"), "the module's own default stays in charge");
+    }
+
+    @Test
+    void savedNoiseValuesSurviveTheStampAndOtherObjectsGetNone() {
+        var noise = new CompoundTag();
+        noise.putBoolean("_enable", true);
+        noise.putString("quality", "Noise3D");
+        var position = new ListTag();
+        for (int i = 0; i < 3; i++) position.add(constantFn(2f));
+        noise.put("position", position);
+        var config = new CompoundTag();
+        config.put("noise", noise);
+        var fixed = configOf(apply(particleProject(config), 6)).getCompound("noise");
+        assertTrue(fixed.getBoolean("legacy"));
+        assertEquals("Noise3D", fixed.getString("quality"));
+        assertEquals(2f, fixed.getList("position", Tag.TAG_COMPOUND).getCompound(0).getCompound("data").getFloat("number"));
+
+        var explicit = new CompoundTag();
+        explicit.putBoolean("legacy", false);
+        var explicitConfig = new CompoundTag();
+        explicitConfig.put("noise", explicit);
+        assertFalse(configOf(apply(particleProject(explicitConfig), 6)).getCompound("noise").getBoolean("legacy"));
+
+        var untyped = new CompoundTag();
+        untyped.put("noise", noise.copy());
+        assertFalse(configOf(apply(projectWithConfig(untyped, UUID.randomUUID()), 6)).getCompound("noise").contains("legacy"));
+    }
+
+    @Test
+    void instanceOverridesCarryingAWholeNoiseOrConfigAreStamped() {
+        var id = UUID.randomUUID().toString();
+        var modified = new ListTag();
+        var wholeNoise = new CompoundTag();
+        wholeNoise.putString("target", id);
+        wholeNoise.put("path", pathTag("config", "noise"));
+        wholeNoise.put("value", switchedOff());
+        modified.add(wholeNoise);
+        var wholeConfig = new CompoundTag();
+        wholeConfig.putString("target", id);
+        wholeConfig.put("path", pathTag("config"));
+        var configValue = new CompoundTag();
+        configValue.put("noise", switchedOff());
+        wholeConfig.put("value", configValue);
+        modified.add(wholeConfig);
+        var leaf = new CompoundTag();
+        leaf.putString("target", id);
+        leaf.put("path", pathTag("config", "noise", "_enable"));
+        leaf.putBoolean("value", true);
+        modified.add(leaf);
+        var overrides = new CompoundTag();
+        overrides.put("modified", modified);
+        var project = projectWithConfig(new CompoundTag(), UUID.randomUUID());
+        project.getCompound("fx").getCompound("fxData").getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").put("overrides", overrides);
+
+        var fixed = apply(project, 6).getCompound("fx").getCompound("fxData").getList("fxObjects", Tag.TAG_COMPOUND)
+                .getCompound(0).getCompound("data").getCompound("overrides").getList("modified", Tag.TAG_COMPOUND);
+        assertEquals(3, fixed.size());
+        assertOldNoise(fixed.getCompound(0).getCompound("value"));
+        assertOldNoise(fixed.getCompound(1).getCompound("value").getCompound("noise"));
+        assertTrue(fixed.getCompound(2).getBoolean("value"), "a single value is left to the source's stamp");
     }
 }

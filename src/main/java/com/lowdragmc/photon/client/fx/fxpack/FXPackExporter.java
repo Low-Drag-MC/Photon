@@ -189,12 +189,16 @@ public final class FXPackExporter {
                 continue;
             }
             if (shipsWithTheGame(resource)) continue;
-            var tag = FXHelper.readTag(id);
+            var tag = FXHelper.readTag(id, false);
             if (tag == null) {
                 warnings.add("FX instance source %s could not be read, so it is not packed".formatted(id));
                 continue;
             }
-            // as read: its version says what shape it has, so it is not stamped like a fresh serialization
+            // a versioned source is packed fixed; an unversioned one as it is, since the recipient reads
+            // it as a pre-versioning file and fixes it the same way
+            if (tag.contains("version", Tag.TAG_INT)) {
+                tag = FXHelper.applyVersionFixes(tag);
+            }
             tag = tag.copy();
             walk(tag);
             var bytes = new ByteArrayOutputStream();

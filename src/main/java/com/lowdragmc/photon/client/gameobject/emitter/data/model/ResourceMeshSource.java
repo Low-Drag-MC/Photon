@@ -58,30 +58,57 @@ public final class ResourceMeshSource implements IModelSource {
         return source instanceof ResourceMeshSource ? null : source;
     }
 
+    /** How deep references may nest through multi-meshes on this thread; past it a cycle is assumed. */
+    private static final ThreadLocal<int[]> DEPTH = ThreadLocal.withInitial(() -> new int[1]);
+    private static final int MAX_DEPTH = 8;
+
+    /**
+     * {@code op} applied to the referenced source, or {@code fallback}. ⚠️ Every capability must forward through
+     * here: a library multi-mesh can list a reference back to itself, and the depth guard cuts that loop.
+     */
+    @Nullable
+    private <T> T forward(java.util.function.Function<IModelSource, T> op, @Nullable T fallback) {
+        var depth = DEPTH.get();
+        if (depth[0] >= MAX_DEPTH) return fallback;
+        var source = resolveRaw();
+        if (source == null) return fallback;
+        depth[0]++;
+        try {
+            return op.apply(source);
+        } finally {
+            depth[0]--;
+        }
+    }
+
     @Override
     public PhotonMesh getMesh() {
-        var source = resolveRaw();
-        return source == null ? PhotonMesh.EMPTY : source.getMesh();
+        return forward(IModelSource::getMesh, PhotonMesh.EMPTY);
     }
 
     @Override
     public void invalidate() {
-        var source = resolveRaw();
-        if (source != null) source.invalidate();
+        forward(source -> {
+            source.invalidate();
+            return null;
+        }, null);
     }
 
     @Override
     public boolean hasAtlasUV() {
-        var source = resolveRaw();
-        return source != null && source.hasAtlasUV();
+        return Boolean.TRUE.equals(forward(IModelSource::hasAtlasUV, false));
     }
 
     /** A reference to an animated mesh is animated; the reference itself adds nothing either way. */
     @Override
     @Nullable
     public IDynamicMesh asDynamic() {
-        var source = resolveRaw();
-        return source == null ? null : source.asDynamic();
+        return forward(IModelSource::asDynamic, null);
+    }
+
+    @Override
+    @Nullable
+    public MultiMeshModelSource asMultiMesh() {
+        return forward(IModelSource::asMultiMesh, null);
     }
 
     /**
@@ -93,8 +120,7 @@ public final class ResourceMeshSource implements IModelSource {
     @Override
     @Nullable
     public VertexAnimation vertexAnimation() {
-        var source = resolveRaw();
-        return source == null ? null : source.vertexAnimation();
+        return forward(IModelSource::vertexAnimation, null);
     }
 
     @Override

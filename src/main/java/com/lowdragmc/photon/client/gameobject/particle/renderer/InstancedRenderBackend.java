@@ -46,6 +46,8 @@ abstract class InstancedRenderBackend {
         // optional per-instance custom-data buffer texture (shadergraph CustomDataNode), see customTexelsPerInstance()
         protected int customTbo = -1;
         protected int customTex = -1;
+        protected int meshAttrTbo = -1;
+        protected int meshAttrTex = -1;
 
         /** Delete just the base-mesh buffers, for a static rebuild that keeps the instance data. */
         void closeStatic() {
@@ -67,6 +69,16 @@ abstract class InstancedRenderBackend {
             if (modelEbo != -1) {
                 glDeleteBuffers(modelEbo);
                 modelEbo = -1;
+            }
+
+            if (meshAttrTex != -1) {
+                glDeleteTextures(meshAttrTex);
+                meshAttrTex = -1;
+            }
+
+            if (meshAttrTbo != -1) {
+                glDeleteBuffers(meshAttrTbo);
+                meshAttrTbo = -1;
             }
 
             staticCreated = false;
@@ -126,6 +138,7 @@ abstract class InstancedRenderBackend {
     public static final String CUSTOM_SAMPLER = "PhotonCustomData";
     /** Vertex-shader sampler name of the baked pose table. */
     public static final String VAT_SAMPLER = "PhotonVat";
+    public static final String MESH_ATTR_SAMPLER = "PhotonMeshAttr";
     /**
      * Texture units the buffer textures bind to, resolved once against the driver limit instead of
      * hardcoded.
@@ -153,6 +166,31 @@ abstract class InstancedRenderBackend {
         dataSamplerUnit = top - 1;
         customSamplerUnit = top - 2;
         vatSamplerUnit = top - 3;
+    }
+
+    private static int dummyBufferTexture = -1;
+
+    /**
+     * A one-texel zero buffer texture for a declared sampler with nothing to read this draw.
+     *
+     * <p>⚠️ Not optional: an active {@code samplerBuffer} left unbound stays on unit 0 next to the
+     * {@code sampler2D Sampler0}, and strict drivers fail the draw with GL_INVALID_OPERATION.</p>
+     */
+    static int dummyBufferTexture() {
+        if (dummyBufferTexture == -1) {
+            RenderSystem.assertOnRenderThread();
+            int tbo = glGenBuffers();
+            glBindBuffer(GL_TEXTURE_BUFFER, tbo);
+            glBufferData(GL_TEXTURE_BUFFER, new float[4], GL_STATIC_DRAW);
+            glBindBuffer(GL_TEXTURE_BUFFER, 0);
+            int tex = glGenTextures();
+            int previous = glGetInteger(GL_TEXTURE_BINDING_BUFFER);
+            glBindTexture(GL_TEXTURE_BUFFER, tex);
+            glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, tbo);
+            glBindTexture(GL_TEXTURE_BUFFER, previous);
+            dummyBufferTexture = tex;
+        }
+        return dummyBufferTexture;
     }
 
     /** Logged once: a stride mismatch repeats every frame, and one line is enough to name it. */
@@ -184,6 +222,12 @@ abstract class InstancedRenderBackend {
         return vatSamplerUnit;
     }
 
+    /** Model passes never use PhotonPoints, so PhotonMeshAttr shares unit 15 cleanly within the GL 3.3 16-unit budget. */
+    protected static int meshAttrSamplerUnit() {
+        resolveSamplerUnits();
+        return pointSamplerUnit;
+    }
+
     static int dataUnit() {
         resolveSamplerUnits();
         return dataSamplerUnit;
@@ -206,9 +250,13 @@ abstract class InstancedRenderBackend {
     protected int instanceDataSize = 0; // number of floats per instance
     private int maxInstancesSize = 0;
     private int maxPointsSize = 0;
-    private int maxDataSize = 0;
+    /** In floats: the record stride varies with the channels a pass reads. */
+    private long maxDataFloats = 0;
+    private int dataTexels = 1;
     private int maxCustomSize = 0;
     private int instanceCount = 0;
+    /** The instance the attribute pointers currently start at; see {@link #drawRange}. */
+    private int pointedBase = 0;
     @Nullable
     private static FloatBuffer instanceDataBuffer = null;
     @Nullable
@@ -388,9 +436,12 @@ abstract class InstancedRenderBackend {
         modelEboSize = 0;
         maxInstancesSize = 0;
         maxPointsSize = 0;
-        maxDataSize = 0;
+        maxDataFloats = 0;
+        dataTexels = 1;
         maxCustomSize = 0;
         instanceCount = 0;
+        pointedBase = 0;
+        memoUniformShader = null;
         lastPointSamplerShader = null;
         lastPointSamplerLocation = -1;
         lastDataSamplerShader = null;
@@ -502,12 +553,14 @@ abstract class InstancedRenderBackend {
         if (newTbo) {
             resource.dataTbo = glGenBuffers();
         }
-        if (newTbo || instanceCapacity > maxDataSize) {
-            maxDataSize = Math.max(instanceCapacity, maxDataSize + (maxDataSize >> 1));
+        long floats = (long) instanceCapacity * texels * 4;
+        if (newTbo || floats > maxDataFloats) {
+            maxDataFloats = Math.max(floats, maxDataFloats + (maxDataFloats >> 1));
             glBindBuffer(GL_TEXTURE_BUFFER, resource.dataTbo);
-            glBufferData(GL_TEXTURE_BUFFER, ((long) maxDataSize) * texels * 4 * Float.BYTES, GL_STREAM_DRAW);
+            glBufferData(GL_TEXTURE_BUFFER, maxDataFloats * Float.BYTES, GL_STREAM_DRAW);
             glBindBuffer(GL_TEXTURE_BUFFER, 0);
         }
+        dataTexels = texels;
         if (resource.dataTex == -1) {
             resource.dataTex = glGenTextures();
             glBindTexture(GL_TEXTURE_BUFFER, resource.dataTex);
@@ -605,10 +658,35 @@ abstract class InstancedRenderBackend {
         this.instanceCount = instanceCount;
         buffer.flip();
         glBufferSubData(GL_ARRAY_BUFFER, 0, buffer);
+        if (pointedBase != 0 && resource != null) {
+            redefineInstanceAttributes(instanceDataSize * Float.BYTES, 0);
+            pointedBase = 0;
+        }
     }
 
     public void drawWithShader(ShaderInstance shader) {
-        // bind shader
+        drawRange(shader, 0, instanceCount);
+    }
+
+    public int instanceCount() {
+        return instanceCount;
+    }
+
+    /**
+     * Draw instances {@code [first, first + count)} of the last upload. Without base-instance draws
+     * (GL 4.2) the instance attribute pointers are re-pointed at {@code first} and the shader adds
+     * {@code PhotonInstanceBase} to {@code gl_InstanceID} for the record buffers.
+     */
+    public void drawRange(ShaderInstance shader, int first, int count) {
+        if (count <= 0) return;
+        if (resource != null) glBindVertexArray(resource.vao);
+        if (first != pointedBase && resource != null) {
+            if (!supportsRangeDraw()) return;
+            glBindBuffer(GL_ARRAY_BUFFER, resource.instanceVbo);
+            redefineInstanceAttributes(instanceDataSize * Float.BYTES, first * instanceDataSize * Float.BYTES);
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+            pointedBase = first;
+        }
         shader.setDefaultUniforms(
                 VertexFormat.Mode.QUADS,
                 RenderSystem.getModelViewMatrix(),
@@ -629,14 +707,45 @@ abstract class InstancedRenderBackend {
             bindExtraBuffers(shader);
             GlStateManager._activeTexture(previousUnit);
         }
+        memoUniforms(shader);
+        if (dataTexelsLocation >= 0) glUniform1i(dataTexelsLocation, Math.max(1, dataTexels));
+        if (instanceBaseLocation >= 0) glUniform1i(instanceBaseLocation, first);
 
-        // draw instance
-        glDrawElementsInstanced(GL_TRIANGLES, modelEboSize, GL_UNSIGNED_INT, 0, instanceCount);
+        glDrawElementsInstanced(GL_TRIANGLES, modelEboSize, GL_UNSIGNED_INT, 0, count);
+        drawCalls++;
     }
 
-    // per-shader memo of each buffer sampler's uniform location (the per-draw glGetUniformLocation
-    // string lookup is measurable at small batch sizes); keyed by shader identity — a recompiled
-    // shader is a new object
+    /** Diagnostic: instanced draw calls issued since start-up. */
+    private static long drawCalls;
+
+    public static long drawCalls() {
+        return drawCalls;
+    }
+
+    /** Whether {@link #redefineInstanceAttributes} is implemented, i.e. {@link #drawRange} can start past 0. */
+    protected boolean supportsRangeDraw() {
+        return false;
+    }
+
+    /** Re-point the divisor-1 attributes at {@code baseOffset} bytes into the instance VBO (bound). */
+    protected void redefineInstanceAttributes(int stride, int baseOffset) {
+    }
+
+    @Nullable
+    private ShaderInstance memoUniformShader;
+    private int dataTexelsLocation = -1;
+    private int instanceBaseLocation = -1;
+
+    private void memoUniforms(ShaderInstance shader) {
+        if (shader == memoUniformShader) return;
+        memoUniformShader = shader;
+        dataTexelsLocation = glGetUniformLocation(shader.getId(), DATA_TEXELS_UNIFORM);
+        instanceBaseLocation = glGetUniformLocation(shader.getId(), "PhotonInstanceBase");
+    }
+
+    /** The record stride uniform of the tile variants; trail and beam strides are constants in GLSL. */
+    public static final String DATA_TEXELS_UNIFORM = "PhotonDataTexels";
+
     /** Bind whatever else this backend samples, inside the one active-unit save/restore. */
     protected void bindExtraBuffers(ShaderInstance shader) {
     }
@@ -645,6 +754,7 @@ abstract class InstancedRenderBackend {
     private static final int DATA_MEMO = 1;
     private static final int CUSTOM_MEMO = 2;
     protected static final int VAT_MEMO = 3;
+    protected static final int MESH_ATTR_MEMO = 4;
     @Nullable
     private ShaderInstance lastPointSamplerShader;
     private int lastPointSamplerLocation = -1;
@@ -657,6 +767,9 @@ abstract class InstancedRenderBackend {
     @Nullable
     private ShaderInstance lastVatSamplerShader;
     private int lastVatSamplerLocation = -1;
+    @Nullable
+    private ShaderInstance lastMeshAttrSamplerShader;
+    private int lastMeshAttrSamplerLocation = -1;
 
     /**
      * Binds a buffer texture to {@code samplerName} via raw GL (after apply(), the program is bound).
@@ -671,7 +784,6 @@ abstract class InstancedRenderBackend {
      * method's GL traffic on every instanced draw.
      */
     protected void bindBufferSampler(ShaderInstance shader, String samplerName, int unit, int tex, int memo) {
-        if (tex == -1) return;
         int location;
         if (memo == POINT_MEMO) {
             if (shader != lastPointSamplerShader) {
@@ -691,16 +803,22 @@ abstract class InstancedRenderBackend {
                 lastCustomSamplerLocation = glGetUniformLocation(shader.getId(), samplerName);
             }
             location = lastCustomSamplerLocation;
-        } else {
+        } else if (memo == VAT_MEMO) {
             if (shader != lastVatSamplerShader) {
                 lastVatSamplerShader = shader;
                 lastVatSamplerLocation = glGetUniformLocation(shader.getId(), samplerName);
             }
             location = lastVatSamplerLocation;
+        } else {
+            if (shader != lastMeshAttrSamplerShader) {
+                lastMeshAttrSamplerShader = shader;
+                lastMeshAttrSamplerLocation = glGetUniformLocation(shader.getId(), samplerName);
+            }
+            location = lastMeshAttrSamplerLocation;
         }
         if (location < 0) return;
         glUniform1i(location, unit);
         GlStateManager._activeTexture(GL_TEXTURE0 + unit);
-        glBindTexture(GL_TEXTURE_BUFFER, tex);
+        glBindTexture(GL_TEXTURE_BUFFER, tex == -1 ? dummyBufferTexture() : tex);
     }
 }

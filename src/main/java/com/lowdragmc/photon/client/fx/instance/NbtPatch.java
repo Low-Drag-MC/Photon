@@ -285,7 +285,11 @@ public final class NbtPatch {
         return get(data, path.subList(0, path.size() - 1)) instanceof ListTag;
     }
 
-    /** Whether {@code data} already says what {@code change} says, i.e. applying it would change nothing. */
+    /**
+     * Whether {@code data} still says everything {@code change} says. A compound value holds when {@code data}'s
+     * has at least its keys, with values that hold in turn: an object saves keys a value written by an older
+     * version did not have.
+     */
     public static boolean holds(CompoundTag data, Change change) {
         var path = change.path();
         if (path.isEmpty()) {
@@ -299,6 +303,22 @@ public final class NbtPatch {
         if (at instanceof ListTag list && SIZE.equals(last)) {
             return change.value() instanceof NumericTag number && list.size() <= Math.max(0, number.getAsInt());
         }
-        return at != null && change.value().equals(child(at, last));
+        return at != null && covers(change.value(), child(at, last));
+    }
+
+    private static boolean covers(Tag value, @Nullable Tag current) {
+        if (value instanceof CompoundTag wanted && current instanceof CompoundTag now) {
+            for (var key : wanted.getAllKeys()) {
+                if (!covers(wanted.get(key), now.get(key))) return false;
+            }
+            return true;
+        }
+        if (value instanceof ListTag wanted && current instanceof ListTag now && wanted.size() == now.size()) {
+            for (int i = 0; i < wanted.size(); i++) {
+                if (!covers(wanted.get(i), now.get(i))) return false;
+            }
+            return true;
+        }
+        return value.equals(current);
     }
 }

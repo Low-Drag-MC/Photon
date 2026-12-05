@@ -80,7 +80,8 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
             tickStartPosition.set(currentPos);
             tickEndPosition.set(currentPos);
         }
-        tickTotalDt = simulationTimeScale();
+        // what tick() actually steps: the substeps stop at MAX_SUBSTEPS
+        tickTotalDt = Math.min(simulationTimeScale(), MAX_SUBSTEPS);
         tickSubstepElapsed = 0f;
         previousPosition = new Vector3f(currentPos);
 
@@ -203,8 +204,8 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
     }
 
     /**
-     * Whether the particle engine must retain this emitter on its own (may exceed {@link #isEmitting()}
-     * for dormant {@code playOnAwake = false} or manually stopped emitters awaiting script replay).
+     * Whether the particle engine must retain this emitter on its own. A stopped or dormant
+     * ({@code playOnAwake = false}) emitter is not: only the runtime's keep-alive holds it.
      */
     protected boolean isRetained() {
         return isEmitting();

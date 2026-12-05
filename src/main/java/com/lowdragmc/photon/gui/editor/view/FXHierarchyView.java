@@ -300,8 +300,7 @@ public class FXHierarchyView extends View {
             // add fx objects
             menu.branch(Icons.ADD_FILE, "ldlib.gui.editor.menu.new", m -> {
                 for (var fx : PhotonRegistries.FX_OBJECTS) {
-                    // an instance is nothing without the effect it places: added below, picking one
-                    if (fx == FXInstanceObject.TYPE) continue;
+                    if (!fx.showInAddMenu()) continue;
                     m.leaf(fx.icon(), fx.name(), thenFocus(() -> {
                         var fxObject = fx.create();
                         var father = treeList.getSelected().stream().findFirst()

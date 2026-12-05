@@ -40,7 +40,12 @@ public class RendererSetting {
 
     public enum SortMode {
         NONE(() -> null),
-        DISTANCE(RenderSystem::getVertexSorting);
+        DISTANCE(RenderSystem::getVertexSorting),
+        DISTANCE_REVERSE(() -> null),
+        DEPTH(() -> null),
+        DEPTH_REVERSE(() -> null),
+        OLDEST_IN_FRONT(() -> null),
+        YOUNGEST_IN_FRONT(() -> null);
         public final Supplier<VertexSorting> vertexSorting;
 
         SortMode(Supplier<VertexSorting> vertexSorting) {
@@ -66,9 +71,22 @@ public class RendererSetting {
     @Configurable(name = "RendererSetting.cull", subConfigurable = true, tips = "photon.emitter.config.renderer.cull")
     protected final Cull cull = new Cull();
 
+    @Configurable(name = "photon.emitter.config.renderer.sortingLayer", tips = "photon.emitter.config.renderer.sortingLayer.tips")
+    @EqualsAndHashCode.Include
+    protected int sortingLayer = 0;
+
     @Configurable(name = "photon.emitter.config.renderer.orderInLayer", tips = "photon.emitter.config.renderer.orderInLayer.tips")
     @EqualsAndHashCode.Include
     protected int orderInLayer = 0;
+
+    @Configurable(name = "photon.emitter.config.renderer.sortingFudge", tips = "photon.emitter.config.renderer.sortingFudge.tips")
+    @ConfigNumber(range = {-10000, 10000}, wheel = 0.5)
+    @EqualsAndHashCode.Include
+    protected float sortingFudge = 0f;
+
+    @Configurable(name = "photon.emitter.config.renderer.sortByDistance", tips = "photon.emitter.config.renderer.sortByDistance.tips")
+    @EqualsAndHashCode.Include
+    protected boolean sortByDistance = false;
 
     @Configurable(name = "photon.emitter.config.renderer.vertexSortingMode", tips = "photon.emitter.config.renderer.vertexSortingMode.tips")
     @EqualsAndHashCode.Include
@@ -203,7 +221,10 @@ public class RendererSetting {
         public final RuntimeValue<List<MaterialSetting>> materials;
         public final RuntimeValue<Layer> layer;
         public final RuntimeValue<Cull> cull;
+        public final RuntimeValue<Integer> sortingLayer;
         public final RuntimeValue<Integer> orderInLayer;
+        public final RuntimeValue<Float> sortingFudge;
+        public final RuntimeValue<Boolean> sortByDistance;
         public final RuntimeValue<SortMode> vertexSortingMode;
         public final RuntimeValue<FXCompositeMode> compositeMode;
         public final RuntimeValue<Boolean> writeCustomMask;
@@ -215,7 +236,10 @@ public class RendererSetting {
             this.materials = new RuntimeValue<>(config::getMaterials);
             this.layer = new RuntimeValue<>(config::getLayer);
             this.cull = new RuntimeValue<>(config::getCull);
+            this.sortingLayer = new RuntimeValue<>(config::getSortingLayer);
             this.orderInLayer = new RuntimeValue<>(config::getOrderInLayer);
+            this.sortingFudge = new RuntimeValue<>(config::getSortingFudge);
+            this.sortByDistance = new RuntimeValue<>(config::isSortByDistance);
             this.vertexSortingMode = new RuntimeValue<>(config::getVertexSortingMode);
             this.compositeMode = new RuntimeValue<>(config::getCompositeMode);
             this.writeCustomMask = new RuntimeValue<>(config::isWriteCustomMask);
@@ -226,7 +250,10 @@ public class RendererSetting {
         public List<MaterialSetting> getMaterials() { return materials.get(); }
         public Layer getLayer() { return layer.get(); }
         public Cull getCull() { return cull.get(); }
+        public int getSortingLayer() { return sortingLayer.get(); }
         public int getOrderInLayer() { return orderInLayer.get(); }
+        public float getSortingFudge() { return sortingFudge.get(); }
+        public boolean isSortByDistance() { return sortByDistance.get(); }
         public SortMode getVertexSortingMode() { return vertexSortingMode.get(); }
         public FXCompositeMode getCompositeMode() { return compositeMode.get(); }
         public boolean isWriteCustomMask() { return writeCustomMask.get(); }
@@ -241,7 +268,9 @@ public class RendererSetting {
          */
         public boolean hasOverride() {
             return materials.isOverridden() || layer.isOverridden()
-                    || orderInLayer.isOverridden() || vertexSortingMode.isOverridden()
+                    || sortingLayer.isOverridden() || orderInLayer.isOverridden()
+                    || sortingFudge.isOverridden() || sortByDistance.isOverridden()
+                    || vertexSortingMode.isOverridden()
                     || compositeMode.isOverridden()
                     || writeCustomMask.isOverridden() || maskGroup.isOverridden()
                     || maskAlphaCutoff.isOverridden();
@@ -252,7 +281,10 @@ public class RendererSetting {
             materials.clear();
             layer.clear();
             cull.clear();
+            sortingLayer.clear();
             orderInLayer.clear();
+            sortingFudge.clear();
+            sortByDistance.clear();
             vertexSortingMode.clear();
             compositeMode.clear();
             writeCustomMask.clear();
@@ -268,7 +300,10 @@ public class RendererSetting {
         public boolean effectiveEquals(Runtime o) {
             return Objects.equals(getMaterials(), o.getMaterials())
                     && getLayer() == o.getLayer()
+                    && getSortingLayer() == o.getSortingLayer()
                     && getOrderInLayer() == o.getOrderInLayer()
+                    && Float.compare(getSortingFudge(), o.getSortingFudge()) == 0
+                    && isSortByDistance() == o.isSortByDistance()
                     && getVertexSortingMode() == o.getVertexSortingMode()
                     && getCompositeMode() == o.getCompositeMode()
                     && isWriteCustomMask() == o.isWriteCustomMask()
@@ -277,7 +312,8 @@ public class RendererSetting {
         }
 
         public int effectiveHashCode() {
-            return Objects.hash(getMaterials(), getLayer(), getOrderInLayer(), getVertexSortingMode(),
+            return Objects.hash(getMaterials(), getLayer(), getSortingLayer(), getOrderInLayer(),
+                    getSortingFudge(), isSortByDistance(), getVertexSortingMode(),
                     getCompositeMode(), isWriteCustomMask(), getMaskGroup(), getMaskAlphaCutoff());
         }
     }

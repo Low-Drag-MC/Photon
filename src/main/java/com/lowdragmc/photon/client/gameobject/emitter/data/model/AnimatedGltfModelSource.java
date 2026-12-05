@@ -122,13 +122,20 @@ public class AnimatedGltfModelSource implements IModelSource, IDynamicMesh {
     @Configurable(name = "AnimatedGltfModelSource.phaseSource",
             tips = "photon.model_source.animated_gltf_model.phaseSource.tips")
     private PhaseSource phaseSource = PhaseSource.Random;
+    @Getter
+    @Configurable(name = "AnimatedGltfModelSource.snapThreshold",
+            tips = "photon.model_source.animated_gltf_model.snapThreshold.tips")
+    @ConfigNumber(range = {0, 1000}, wheel = 0.05)
+    private float snapThreshold = 0f;
 
     /** Where a particle's place in the clip comes from. */
     public enum PhaseSource {
         /** A stable per-particle offset from the shared clock — a flock, each at its own point. */
         Random,
         /** The particle's own life, so the clip plays {@code speed} times from spawn to death. */
-        Lifetime
+        Lifetime,
+        /** Driven by Custom Data stream 0 component X ({@code Custom1.x}) scaled by {@code speed}. */
+        Custom
     }
 
     private final DynamicMeshCache meshCache = new DynamicMeshCache();
@@ -141,11 +148,13 @@ public class AnimatedGltfModelSource implements IModelSource, IDynamicMesh {
     private SkinnedModel bakedModel;
     private String bakedAnimation = "";
     private int bakedFrames;
+    private float bakedSnapThreshold;
     /** The inputs of the last bake that was refused, so it is not tried (and logged) again every frame. */
     @Nullable
     private SkinnedModel refusedModel;
     private String refusedAnimation = "";
     private int refusedFrames;
+    private float refusedSnapThreshold;
 
     /** Test seam: whether a deformation ran is invisible in the picture, so asserting reuse means
      *  holding the clock still and watching the revision not move. Null restores the real clock. */
@@ -213,6 +222,12 @@ public class AnimatedGltfModelSource implements IModelSource, IDynamicMesh {
         this.interpolate = interpolate;
     }
 
+    @ConfigSetter(field = "snapThreshold")
+    public void setSnapThreshold(float snapThreshold) {
+        this.snapThreshold = Math.max(0f, snapThreshold);
+        dropBake();
+    }
+
     private void dropBake() {
         if (vertexAnimation != null) {
             vertexAnimation.dispose();
@@ -234,18 +249,20 @@ public class AnimatedGltfModelSource implements IModelSource, IDynamicMesh {
         var model = model();
         if (!model.isAnimated()) return null;
         if (vertexAnimation != null && bakedModel == model
-                && bakedAnimation.equals(animation) && bakedFrames == frames) {
+                && bakedAnimation.equals(animation) && bakedFrames == frames
+                && Float.compare(bakedSnapThreshold, snapThreshold) == 0) {
             refreshPhase(model); // the clock moved even though the table did not
             return vertexAnimation;
         }
         if (isBakeRefused(model)) return null;
         dropBake();
         var clip = animation.isEmpty() ? model.clipAt(0) : model.clip(animation);
-        var table = VertexAnimationBake.bake(model, clip, frames);
+        var table = VertexAnimationBake.bake(model, clip, frames, snapThreshold);
         if (table == null) {
             refusedModel = model;
             refusedAnimation = animation;
             refusedFrames = frames;
+            refusedSnapThreshold = snapThreshold;
             long texels = ((long) frames + 1) * model.mesh().vertexCount();
             if (texels > VertexAnimationBake.MAX_TEXELS) {
                 Photon.LOGGER.warn("{}: baking {} frames of {} vertices needs {} texels, over the {} limit; posing it on the "
@@ -261,21 +278,23 @@ public class AnimatedGltfModelSource implements IModelSource, IDynamicMesh {
         bakedModel = model;
         bakedAnimation = animation;
         bakedFrames = frames;
+        bakedSnapThreshold = snapThreshold;
         refreshPhase(model);
         return vertexAnimation;
     }
 
     private void refreshPhase(SkinnedModel model) {
         if (vertexAnimation == null) return;
-        if (phaseSource == PhaseSource.Lifetime) {
+        if (phaseSource == PhaseSource.Lifetime || phaseSource == PhaseSource.Custom) {
             float rate = Float.isFinite(speed) ? speed : 0f;
             // backwards without looping starts from the end
-            vertexAnimation.setPhase(!loop && rate < 0f ? 1f : 0f, 0f, rate, interpolate, !loop);
+            vertexAnimation.setPhase(!loop && rate < 0f ? 1f : 0f, 0f, rate,
+                    interpolate, !loop, phaseSource == PhaseSource.Custom);
             return;
         }
         var clip = animation.isEmpty() ? model.clipAt(0) : model.clip(animation);
         float duration = clip == null ? 0f : clip.duration();
-        vertexAnimation.setPhase(duration <= 0f ? 0f : clipTime(clip) / duration, 1f, 0f, interpolate, !loop);
+        vertexAnimation.setPhase(duration <= 0f ? 0f : clipTime(clip) / duration, 1f, 0f, interpolate, !loop, false);
     }
 
     /** The base file's own key, shared with {@link GltfModelSource}: one parse serves both. */
@@ -392,7 +411,8 @@ public class AnimatedGltfModelSource implements IModelSource, IDynamicMesh {
     }
 
     private boolean isBakeRefused(SkinnedModel model) {
-        return refusedModel == model && refusedAnimation.equals(animation) && refusedFrames == frames;
+        return refusedModel == model && refusedAnimation.equals(animation) && refusedFrames == frames
+                && Float.compare(refusedSnapThreshold, snapThreshold) == 0;
     }
 
     // ---- IDynamicMesh ----------------------------------------------------------------------------
@@ -484,6 +504,7 @@ public class AnimatedGltfModelSource implements IModelSource, IDynamicMesh {
         copy.frames = frames;
         copy.phaseSource = phaseSource;
         copy.interpolate = interpolate;
+        copy.snapThreshold = snapThreshold;
         return copy;
     }
 
@@ -609,12 +630,13 @@ public class AnimatedGltfModelSource implements IModelSource, IDynamicMesh {
                 && Objects.equals(modelLocation, that.modelLocation)
                 && animationFiles.equals(that.animationFiles)
                 && perParticlePhase == that.perParticlePhase && frames == that.frames
-                && phaseSource == that.phaseSource && interpolate == that.interpolate;
+                && phaseSource == that.phaseSource && interpolate == that.interpolate
+                && Float.compare(snapThreshold, that.snapThreshold) == 0;
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(modelLocation, flipV, animation, speed, loop, animationFiles,
-                perParticlePhase, frames, phaseSource, interpolate);
+                perParticlePhase, frames, phaseSource, interpolate, snapThreshold);
     }
 }

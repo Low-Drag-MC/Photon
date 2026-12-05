@@ -12,6 +12,7 @@ import com.lowdragmc.photon.client.gameobject.RuntimeValue;
 import com.lowdragmc.photon.client.gameobject.emitter.aratrail.AraTrailConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.Constant;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunctionConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.RandomConstant;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.Color;
@@ -20,11 +21,13 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.RandomCo
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.RandomGradient;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfig;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.ECBCurves;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.trail.TrailConfig;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
+import com.lowdragmc.photon.client.gameobject.particle.TrailLifetimeMode;
 import com.lowdragmc.photon.client.gameobject.particle.TrailParticle;
 import com.lowdragmc.photon.client.gameobject.particle.aratrail.AraTrailParticle;
 import lombok.Getter;
@@ -35,6 +38,7 @@ import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector4f;
 
 import java.util.HashMap;
@@ -69,6 +73,9 @@ public class TrailsSetting extends ToggleGroup {
     @Configurable(name = "TrailsSetting.lifetime", tips = "photon.emitter.config.trails.lifetime")
     @NumberFunctionConfig(types = {Constant.class, RandomConstant.class, Curve.class, RandomCurve.class}, min = 0, max = 1, defaultValue = 1, curveConfig = @CurveConfig(xAxis = "lifetime", yAxis = "trail length"))
     protected NumberFunction lifetime = NumberFunction.constant(1f);
+    @Setter
+    @Configurable(name = "TrailsSetting.lifetimeMode", tips = "photon.emitter.config.trails.lifetimeMode")
+    protected TrailLifetimeMode lifetimeMode = TrailLifetimeMode.Window;
     @Setter
     @Getter
     @Configurable(name = "TrailsSetting.ribbonCount", tips = "photon.emitter.config.trails.ribbonCount")
@@ -122,6 +129,10 @@ public class TrailsSetting extends ToggleGroup {
         return mode == null ? Mode.Particles : mode;
     }
 
+    public TrailLifetimeMode getLifetimeMode() {
+        return lifetimeMode == null ? TrailLifetimeMode.Window : lifetimeMode;
+    }
+
     public Runtime createRuntime() {
         return new Runtime(this);
     }
@@ -134,6 +145,7 @@ public class TrailsSetting extends ToggleGroup {
         public final RuntimeValue<Mode> mode;
         public final RuntimeValue<Float> ratio;
         public final RuntimeValue<NumberFunction> lifetime;
+        public final RuntimeValue<TrailLifetimeMode> lifetimeMode; // slot only (enum → no timeline binding)
         public final RuntimeValue<Integer> ribbonCount;
         public final RuntimeValue<Boolean> attachRibbonsToTransform;
         public final RuntimeValue<Boolean> worldSpace;
@@ -150,6 +162,7 @@ public class TrailsSetting extends ToggleGroup {
             this.mode = new RuntimeValue<>(setting::getMode);
             this.ratio = new RuntimeValue<>(setting::getRatio);
             this.lifetime = new RuntimeValue<>(setting::getLifetime);
+            this.lifetimeMode = new RuntimeValue<>(setting::getLifetimeMode);
             this.ribbonCount = new RuntimeValue<>(setting::getRibbonCount);
             this.attachRibbonsToTransform = new RuntimeValue<>(setting::isAttachRibbonsToTransform);
             this.worldSpace = new RuntimeValue<>(setting::isWorldSpace);
@@ -184,6 +197,8 @@ public class TrailsSetting extends ToggleGroup {
 
         public void setup(ParticleEmitter emitter, TileParticle particle) {
             if (trailType.get() == TrailType.TRAIL && getMode() == Mode.Ribbon) {
+                // drawn now, on the tick, rather than by the first ribbon frame (the Particles-mode key)
+                particle.getMemRandom("trails-color");
                 return;
             }
             var random = emitter.getRandomSource();
@@ -200,36 +215,32 @@ public class TrailsSetting extends ToggleGroup {
                         trail.setLocalSpace(true, particle::getSimPos, particle::getSpaceTransform);
                     }
                     trail.setDieWhenAllTailsRemoved(!dieWithParticles);
+                    trail.setLifetimeModeSupplier(lifetimeMode::get);
                     trail.setOnUpdate(() -> {
                         if (particle.isRemoved()) {
                             trail.setRemoved(true);
                         }
                     });
-                    NumberFunction[] cachedFn = {null};
-                    float[] cachedMaxFactor = {1f};
-                    float[] maxSizeSeen = {1f};
                     trail.setLifetimeSupplier(() -> {
                         var time = lifetime.get().get(particle.getT(), () -> particle.getMemRandom("trails-lifetime")).floatValue() * particle.getLifetime();
                         if (sizeAffectsLifetime) {
-                            float s = Vector3fHelper.max(particle.getRealSize(0));
-                            if (s > maxSizeSeen[0]) maxSizeSeen[0] = s;
-                            time *= s;
+                            time *= Vector3fHelper.max(particle.getRealSize(0));
                         }
                         return time;
                     });
+                    var boundKey = new RetentionKey();
+                    float[] retention = {0f};
                     trail.setMaxRetentionSupplier(() -> {
                         var fn = lifetime.get();
-                        if (fn != cachedFn[0]) {
-                            cachedFn[0] = fn;
-                            cachedMaxFactor[0] = estimateCurveMax(fn, particle);
+                        if (boundKey.changed(fn, sizeAffectsLifetime ? particle : null)) {
+                            float bound = upperBound(fn) * particle.getLifetime();
+                            if (sizeAffectsLifetime) {
+                                bound *= sizeUpperBound(particle);
+                            }
+                            // never shrinks: a timeline writes a new function every tick
+                            retention[0] = Math.max(retention[0], bound);
                         }
-                        float maxTicks = cachedMaxFactor[0] * particle.getLifetime();
-                        if (sizeAffectsLifetime) {
-                            float s = Vector3fHelper.max(particle.getRealSize(0));
-                            if (s > maxSizeSeen[0]) maxSizeSeen[0] = s;
-                            maxTicks *= maxSizeSeen[0];
-                        }
-                        return Math.max(0f, maxTicks);
+                        return retention[0];
                     });
                     trail.setWidthMultiplier(() -> {
                         if (sizeAffectsWidth) {
@@ -295,16 +306,133 @@ public class TrailsSetting extends ToggleGroup {
             }
         }
 
-        private static float estimateCurveMax(NumberFunction fn, TileParticle particle) {
-            if (fn == null) return 1f;
-            float max = 0f;
-            for (int i = 0; i <= 16; i++) {
-                float v = fn.get(i / 16f, () -> particle.getMemRandom("trails-lifetime")).floatValue();
-                if (Float.isFinite(v) && v > max) {
-                    max = v;
-                }
+        /** A value {@code fn} never exceeds, for any t and random (a curve stays inside its control points). */
+        public static float upperBound(@Nullable NumberFunction fn) {
+            float bound;
+            if (fn == null) {
+                bound = 1f;
+            } else if (fn instanceof Constant c) {
+                bound = c.getNumber().floatValue();
+            } else if (fn instanceof RandomConstant rc) {
+                bound = Math.max(rc.getA().floatValue(), rc.getB().floatValue());
+            } else if (fn instanceof Curve curve) {
+                bound = curveBound(curve.getLower(), curve.getUpper(), curve.getCurves(), Float.NEGATIVE_INFINITY);
+            } else if (fn instanceof RandomCurve rc) {
+                bound = curveBound(rc.getLower(), rc.getUpper(), rc.getCurves1(),
+                        curveBound(rc.getLower(), rc.getUpper(), rc.getCurves0(), Float.NEGATIVE_INFINITY));
+            } else {
+                bound = fn.get(0f, () -> 1f).floatValue();
+            }
+            return Float.isFinite(bound) ? Math.max(0f, bound) : 0f;
+        }
+
+        private static float curveBound(float lower, float upper, ECBCurves curves, float max) {
+            float range = upper - lower;
+            for (var segment : curves.getSegments()) {
+                max = Math.max(max, lower + range * segment.p0.y);
+                max = Math.max(max, lower + range * segment.c0.y);
+                max = Math.max(max, lower + range * segment.c1.y);
+                max = Math.max(max, lower + range * segment.p1.y);
             }
             return max;
+        }
+
+        // |f| over t and random; a curve's minimum is its maximum with lower/upper negated
+        private static float absUpperBound(@Nullable NumberFunction fn) {
+            if (fn instanceof Constant c) return Math.abs(c.getNumber().floatValue());
+            if (fn instanceof RandomConstant rc) return Math.max(Math.abs(rc.getA().floatValue()), Math.abs(rc.getB().floatValue()));
+            if (fn instanceof Curve curve) {
+                return Math.max(curveBound(curve.getLower(), curve.getUpper(), curve.getCurves(), 0f),
+                        curveBound(-curve.getLower(), -curve.getUpper(), curve.getCurves(), 0f));
+            }
+            if (fn instanceof RandomCurve rc) {
+                float max = curveBound(rc.getLower(), rc.getUpper(), rc.getCurves0(), 0f);
+                max = curveBound(rc.getLower(), rc.getUpper(), rc.getCurves1(), max);
+                max = curveBound(-rc.getLower(), -rc.getUpper(), rc.getCurves0(), max);
+                return curveBound(-rc.getLower(), -rc.getUpper(), rc.getCurves1(), max);
+            }
+            return fn == null ? 1f : Math.abs(fn.get(0f, () -> 1f).floatValue());
+        }
+
+        private static float absUpperBound(NumberFunction3 fn) {
+            return Math.max(absUpperBound(fn.x), Math.max(absUpperBound(fn.y), absUpperBound(fn.z)));
+        }
+
+        /**
+         * The largest component {@code particle.getRealSize} can reach over its life: the start size times the
+         * size modules' bounds. Noise is not bounded analytically, so the current size stays a floor.
+         */
+        public static float sizeUpperBound(TileParticle particle) {
+            var runtime = particle.getRuntime();
+            var start = particle.getInitialSize();
+            float bound = start == null ? 1f : Math.max(Math.abs(start.x), Math.max(Math.abs(start.y), Math.abs(start.z)));
+            if (runtime.noise.isLegacy()) {
+                // added before the size modules; the old noise sums octaves reaching about twice its amount
+                var remap = runtime.noise.activeRemapCurve();
+                bound += (remap != null ? absUpperBound(remap) : 2f) * absUpperBound(runtime.noise.size.get());
+            }
+            if (runtime.sizeOverLifetime.isEnable()) {
+                bound *= absUpperBound(runtime.sizeOverLifetime.size.get());
+            }
+            if (runtime.sizeBySpeed.isEnable()) {
+                bound *= absUpperBound(runtime.sizeBySpeed.size.get());
+            }
+            if (runtime.noise.isField()) {
+                var noise = runtime.noise;
+                bound *= noiseSizeFactor(noise.size.get(), noise.damping.get(), noise.frequency.get(),
+                        noise.activeRemapCurve());
+            }
+            return Math.max(bound, Vector3fHelper.max(particle.getRealSize(0)));
+        }
+
+        /** The most the noise module multiplies a size by: {@code 1 + |size amount| * |field|}. */
+        static float noiseSizeFactor(@Nullable NumberFunction size, boolean damping, float frequency,
+                                     @Nullable NumberFunction remap) {
+            float field;
+            if (remap != null) {
+                field = absUpperBound(remap);
+            } else {
+                // the raw field peaks a little past 1, and undamped it is scaled by the frequency (see CurlNoise3D)
+                float gain = damping ? 1f : Math.max(1e-4f, Float.isFinite(frequency) ? Math.abs(frequency) : 1f);
+                field = 2f * gain;
+            }
+            return 1f + field * absUpperBound(size);
+        }
+
+        /**
+         * What a trail's retention bound was computed from. A timeline replaces a function rather than editing it,
+         * so comparing identities catches every change without evaluating anything.
+         */
+        private static final class RetentionKey {
+            @Nullable
+            private Object lifetime, size, speed, noise, remap;
+            private float noiseGain = Float.NaN;
+
+            boolean changed(NumberFunction lifetime, @Nullable TileParticle particle) {
+                Object size = null, speed = null, noise = null, remap = null;
+                float noiseGain = 0f;
+                if (particle != null) {
+                    var runtime = particle.getRuntime();
+                    if (runtime.sizeOverLifetime.isEnable()) size = runtime.sizeOverLifetime.size.get();
+                    if (runtime.sizeBySpeed.isEnable()) speed = runtime.sizeBySpeed.size.get();
+                    if (runtime.noise.isEnable()) {
+                        noise = runtime.noise.size.get();
+                        remap = runtime.noise.activeRemapCurve();
+                        noiseGain = runtime.noise.isLegacy() ? -1f : runtime.noise.damping.get() ? 1f : runtime.noise.frequency.get();
+                    }
+                }
+                if (lifetime == this.lifetime && size == this.size && speed == this.speed && noise == this.noise
+                        && remap == this.remap && Float.compare(noiseGain, this.noiseGain) == 0) {
+                    return false;
+                }
+                this.lifetime = lifetime;
+                this.size = size;
+                this.speed = speed;
+                this.noise = noise;
+                this.remap = remap;
+                this.noiseGain = noiseGain;
+                return true;
+            }
         }
 
         public void clear() {
@@ -312,6 +440,7 @@ public class TrailsSetting extends ToggleGroup {
             mode.clear();
             ratio.clear();
             lifetime.clear();
+            lifetimeMode.clear();
             ribbonCount.clear();
             attachRibbonsToTransform.clear();
             worldSpace.clear();
@@ -332,6 +461,7 @@ public class TrailsSetting extends ToggleGroup {
         Configurator modeRow = null;
         Configurator ratioRow = null;
         Configurator lifetimeRow = null;
+        Configurator lifetimeModeRow = null;
         Configurator ribbonCountRow = null;
         Configurator attachRow = null;
         Configurator worldSpaceRow = null;
@@ -346,6 +476,7 @@ public class TrailsSetting extends ToggleGroup {
                 case "mode" -> modeRow = row;
                 case "ratio" -> ratioRow = row;
                 case "lifetime" -> lifetimeRow = row;
+                case "lifetimeMode" -> lifetimeModeRow = row;
                 case "ribbonCount" -> ribbonCountRow = row;
                 case "attachRibbonsToTransform" -> attachRow = row;
                 case "worldSpace" -> worldSpaceRow = row;
@@ -357,6 +488,7 @@ public class TrailsSetting extends ToggleGroup {
         var fMode = modeRow;
         var fRatio = ratioRow;
         var fLife = lifetimeRow;
+        var fLifeMode = lifetimeModeRow;
         var fRibbon = ribbonCountRow;
         var fAttach = attachRow;
         var fWorld = worldSpaceRow;
@@ -371,6 +503,7 @@ public class TrailsSetting extends ToggleGroup {
             if (fWorld != null) fWorld.setDisplay(isTrail && !isRibbon);
             if (fRatio != null) fRatio.setDisplay(!isRibbon);
             if (fLife != null) fLife.setDisplay(!isRibbon);
+            if (fLifeMode != null) fLifeMode.setDisplay(isTrail && !isRibbon);
             if (fDie != null) fDie.setDisplay(!isRibbon);
             if (fSizeLife != null) fSizeLife.setDisplay(!isRibbon);
         };
@@ -387,12 +520,15 @@ public class TrailsSetting extends ToggleGroup {
         });
     }
 
+    // a disabled module keeps its fields: a timeline can enable it, and the datafixer stamps keys into it
+    @Override
+    public boolean skipDisableSerialize() {
+        return false;
+    }
+
     @Override
     public CompoundTag serializeNBT(HolderLookup.@NotNull Provider provider) {
         var data = super.serializeNBT(provider);
-        if (!isEnable() && worldSpace) {
-            data.putBoolean("worldSpace", true);
-        }
         data.put("config", config.serializeNBT(provider));
         data.put("araConfig", araConfig.serializeNBT(provider));
         return data;
@@ -401,9 +537,9 @@ public class TrailsSetting extends ToggleGroup {
     @Override
     public void deserializeNBT(HolderLookup.@NotNull Provider provider, @NotNull CompoundTag tag) {
         super.deserializeNBT(provider, tag);
-        if (!isEnable()) {
-            this.worldSpace = tag.contains("worldSpace") && tag.getBoolean("worldSpace");
-        }
+        // older files wrote nothing but _enable for a disabled module; a missing key means the default
+        if (!tag.contains("worldSpace")) this.worldSpace = false;
+        if (!tag.contains("lifetimeMode")) this.lifetimeMode = TrailLifetimeMode.Window;
         config.deserializeNBT(provider, tag.getCompound("config"));
         araConfig.deserializeNBT(provider, tag.getCompound("araConfig"));
     }
@@ -412,11 +548,13 @@ public class TrailsSetting extends ToggleGroup {
         switch (value) {
             case TRAIL -> {
                 config.buildConfigurator(group);
-                // remove time configurator from trail config
-                for (var configurator : group.getConfigurators()) {
-                    if (configurator.label.getText().equals(Component.translatable("TrailConfig.time"))) {
-                        group.removeConfigurator(configurator);
-                        break;
+                // time and lifetimeMode come from this module, not from the trail config
+                for (var key : new String[]{"TrailConfig.time", "TrailConfig.lifetimeMode"}) {
+                    for (var configurator : group.getConfigurators()) {
+                        if (configurator.label.getText().equals(Component.translatable(key))) {
+                            group.removeConfigurator(configurator);
+                            break;
+                        }
                     }
                 }
                 MaterialRequirements.addRow(group, config.renderer::getMaterials, config.additionalGPUDataSetting, false,

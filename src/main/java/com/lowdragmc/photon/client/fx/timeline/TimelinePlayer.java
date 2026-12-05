@@ -4,7 +4,9 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.fx.FXRuntime;
 import com.lowdragmc.photon.client.fx.IEffectExecutor;
 import com.lowdragmc.photon.client.fx.IFXEffectExecutor;
+import com.lowdragmc.photon.client.fx.timeline.property.TransformPropertyType;
 import com.lowdragmc.photon.client.gameobject.FXObject;
+import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
 import org.joml.Vector3f;
@@ -518,6 +520,7 @@ public class TimelinePlayer {
         // only FX instances' players ask; cleared in place, as the same objects are animated frame after frame
         var tracked = runtime.hasInstances();
         if (tracked) lastAnimated.values().forEach(Set::clear);
+        List<FXRuntime> copies = null;
         for (var track : timeline.leafTracks(false)) {
             // SpeedTrack is an AnimationTrack subclass but drives timeScale (see applySpeed), not transform
             if (track.mute() || !(track instanceof AnimationTrack animation) || track instanceof SpeedTrack) {
@@ -525,13 +528,27 @@ public class TimelinePlayer {
             }
             var id = animation.targetId();
             if (id != null && runtime.objects.get(id) instanceof FXObject target) {
+                boolean template = runtime.isSubEmitterTemplate(id);
+                if (template && copies == null) copies = runtime.liveHierarchyCopies();
                 for (var property : animation.properties()) {
                     var key = property.type().key();
                     if (drivesProperty(id, key)) {
                         property.apply(target, time);
+                        if (template) applyToCopies(copies, id, property, time);
                         if (tracked) lastAnimated.computeIfAbsent(id, k -> new HashSet<>()).add(key);
                     }
                 }
+            }
+        }
+    }
+
+    /** Copies of a sub-emitter template follow its animation, all but where each copy was placed. */
+    private static void applyToCopies(List<FXRuntime> copies, UUID id, AnimatedProperty property, double time) {
+        boolean placement = property.type() instanceof TransformPropertyType;
+        for (var copy : copies) {
+            if (copy.objects.get(id) instanceof FXObject placed
+                    && !(placement && placed.transform().parent() == copy.root.transform())) {
+                property.apply(placed, time);
             }
         }
     }
@@ -550,6 +567,10 @@ public class TimelinePlayer {
             return;
         }
         object.reset();
+        // a control clip plays what it controls, even an emitter that does not play on awake
+        if (object instanceof ParticleEmitter emitter && emitter.isPlaybackStopped()) {
+            emitter.play();
+        }
         if (effect != null) {
             object.setRandomSeed(seed);
         }

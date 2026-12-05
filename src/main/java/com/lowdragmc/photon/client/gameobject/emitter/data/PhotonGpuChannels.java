@@ -112,6 +112,9 @@ public final class PhotonGpuChannels {
         channels.add(new Channel(channels.size(), "addition_gpu_data.point_life", "float", 2, true, true, trail));
         channels.add(new Channel(channels.size(), "addition_gpu_data.beam_direction", "vec3", 0, false, true, beam));
         channels.add(new Channel(channels.size(), "addition_gpu_data.beam_length", "float", 0, false, true, beam));
+        channels.add(new Channel(channels.size(), "addition_gpu_data.uv_blend", "float", 1, false, true, tile));
+        channels.add(new Channel(channels.size(), "addition_gpu_data.uv_frame", "vec4", 4, false, true, tile));
+        channels.add(new Channel(channels.size(), "addition_gpu_data.uv_frame_next", "vec4", 4, false, true, tile));
         CHANNELS = List.copyOf(channels);
 
         if (CHANNELS.size() > 64) {
@@ -181,6 +184,18 @@ public final class PhotonGpuChannels {
     /** Number of vec4 slots the kind DECLARES in GLSL (all of them, active or not). */
     public static int declaredSlotCount(Kind kind) {
         return SLOT_COUNTS.get(kind);
+    }
+
+    /** One past the highest slot holding a channel of {@code mask}, at least 1. */
+    public static int usedSlotCount(Kind kind, long mask) {
+        mask &= supportedMask(kind);
+        int count = 1;
+        for (var entry : PACKING.get(kind).entrySet()) {
+            if ((mask & entry.getKey().bit()) != 0) {
+                count = Math.max(count, entry.getValue().slot() + 1);
+            }
+        }
+        return count;
     }
 
     public static SlotRef slotOf(Kind kind, Channel channel) {

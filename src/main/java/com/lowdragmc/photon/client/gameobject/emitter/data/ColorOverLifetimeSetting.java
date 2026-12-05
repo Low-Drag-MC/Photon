@@ -49,7 +49,7 @@ public class ColorOverLifetimeSetting extends ToggleGroup {
         }
 
         public Vector4f getColor(IParticle particle, float partialTicks) {
-            var c = color.get().get(particle.getT(partialTicks), () -> particle.getMemRandom(this)).intValue();
+            var c = color.get().get(particle.getT(partialTicks), () -> particle.getMemRandom("colorOverLifetime")).intValue();
             return new Vector4f((c >> 16 & 0xff) / 255f, (c >> 8 & 0xff) / 255f, (c & 0xff) / 255f, (c >> 24 & 0xff) / 255f);
         }
 

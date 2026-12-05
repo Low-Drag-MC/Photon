@@ -73,6 +73,8 @@ public final class SpawnFrame {
         if (c0.lengthSquared() > 1e-12f) c0.normalize(); else c0.set(1, 0, 0);
         if (c1.lengthSquared() > 1e-12f) c1.normalize(); else c1.set(0, 1, 0);
         if (c2.lengthSquared() > 1e-12f) c2.normalize(); else c2.set(0, 0, 1);
+        // a mirrored frame is no rotation: flip an axis back, the axes still line up
+        if (c0.dot(new Vector3f(c1).cross(c2)) < 0f) c0.negate();
         basis.set(c0.x, c0.y, c0.z, c1.x, c1.y, c1.z, c2.x, c2.y, c2.z);
         return new Quaternionf().setFromUnnormalized(basis).normalize();
     }

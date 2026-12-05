@@ -1,10 +1,14 @@
 package com.lowdragmc.photon.client.fx.instance;
 
+import com.lowdragmc.photon.client.gameobject.emitter.data.fixer.LegacyCurves;
+import net.minecraft.nbt.ByteTag;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.FloatTag;
 import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
@@ -104,6 +108,164 @@ class InstanceBakerTest {
         var placement = result.placements().get(P);
         assertTrue(placement.unused().isPristine());
         assertEquals(3, placement.applied().values().stream().mapToInt(List::size).sum());
+    }
+
+    /**
+     * A source whose a2 has a startSpeed curve: segment 0 at thirds (the form an upgrade gives a V5 segment), and
+     * segment 1 with its handles where an author dragged them since.
+     */
+    static CompoundTag sourceWithCurve() {
+        var segments = new ListTag();
+        segments.add(floats(0f, 0f, 1f / 3f, 0f, 2f / 3f, 1f, 1f, 1f));
+        segments.add(floats(1f, 1f, 1.1f, 0.5f, 1.9f, 0.2f, 2f, 0f));
+        var curveData = new CompoundTag();
+        curveData.put("curves", segments);
+        curveData.putFloat("lower", 0f);
+        curveData.putFloat("upper", 1f);
+        var speed = new CompoundTag();
+        speed.putString("type", "curve");
+        speed.put("data", curveData);
+        var source = sourceA();
+        config(byId(source).get(id("a2"))).put("startSpeed", speed);
+        return source;
+    }
+
+    /** A V5 instance that dragged the end of segment 0 and one of its handles, value by value, as V5 saved it. */
+    static InstanceRecord draggedSegment() {
+        return new InstanceRecord(List.of(
+                set(id("a2"), FloatTag.valueOf(0.5f), "config", "startSpeed", "data", "curves", "0", "6"),
+                set(id("a2"), FloatTag.valueOf(0.05f), "config", "startSpeed", "data", "curves", "0", "2"),
+                set(id("a2"), ByteTag.valueOf(true), "config", "startSpeed", "data", LegacyCurves.PATCHED_KEY)),
+                List.of(), List.of());
+    }
+
+    /** Baked, the handles of the segment it changed are at thirds again; the segment it left alone is the source's. */
+    @Test
+    void aSegmentAnOldInstancePatchedValueByValueIsNormalized() {
+        var source = sourceWithCurve();
+        var result = bake(templates(new Sources().put(A, source), new Problems()),
+                fxData(instance("P", null, A, draggedSegment().write())));
+        var baked = config(byId(result.fxData()).get(placed(P, "a2"))).getCompound("startSpeed").getCompound("data");
+        var fixed = baked.getList("curves", Tag.TAG_LIST).getList(0);
+        assertEquals(0.5f, fixed.getFloat(6), "the instance's end point");
+        assertEquals(0.5f / 3f, fixed.getFloat(2), 1e-6f, "the handles at thirds of the instance's segment");
+        assertEquals(1f / 3f, fixed.getFloat(4), 1e-6f);
+        var sourceSegment = config(byId(source).get(id("a2"))).getCompound("startSpeed").getCompound("data")
+                .getList("curves", Tag.TAG_LIST).getList(1);
+        assertEquals(sourceSegment, baked.getList("curves", Tag.TAG_LIST).getList(1), "an untouched segment is left as it is");
+        assertFalse(baked.contains(LegacyCurves.PATCHED_KEY), "the mark is never applied");
+
+        var placement = result.placements().get(P);
+        assertTrue(placement.unused().isPristine(), "the mark is consumed, not kept as unused");
+        var applied = placement.applied().get(id("a2"));
+        assertEquals(2, applied.size(), "the mark is not among what applied: " + applied);
+        var objectData = InstanceTags.data(byId(result.fxData()).get(placed(P, "a2")));
+        for (var change : applied) {
+            assertTrue(NbtPatch.holds(objectData, change), "the object holds " + change.describePath());
+        }
+        assertEquals(NbtPatch.Change.set(List.of("config", "startSpeed", "data", "curves", "0", "2"), fixed.get(2)),
+                applied.get(1), "a value the normalizing moved applied as the value the object got");
+    }
+
+    @Test
+    void theMarkOfAnObjectTheInstanceDoesNotPlaceStaysWithItsValues() {
+        var record = new InstanceRecord(draggedSegment().modified(), List.of(id("a1")), List.of());
+        var result = bake(templates(new Sources().put(A, sourceWithCurve()), new Problems()),
+                fxData(instance("P", null, A, record.write())));
+        assertEquals(record.modified(), result.placements().get(P).unused().modified(),
+                "removed, a2 takes none of them; kept, they apply together again once it is back");
+    }
+
+    /** Two instances of A: a datafix could not tell whose a2 its stamp is for; baked, only Q's gets it. */
+    @Test
+    void aPendingStampLandsOnTheObjectWithItsPlacedIdUnlessTheInstanceSetItItself() {
+        var q = id("Q");
+        var stamped = new CompoundTag();
+        stamped.putString("target", placed(q, "a2").toString());
+        stamped.put("path", pathOf("config", "trails", "worldSpace"));
+        stamped.putBoolean("value", true);
+        var underOverride = new CompoundTag();
+        underOverride.putString("target", placed(q, "a2").toString());
+        underOverride.put("path", pathOf("config", "duration"));
+        underOverride.putInt("value", 1);
+        var pending = new ListTag();
+        pending.add(stamped);
+        pending.add(underOverride);
+
+        var trails = new CompoundTag();
+        trails.putBoolean("_enable", false);
+        var source = sourceA();
+        config(byId(source).get(id("a2"))).put("trails", trails);
+        var record = new InstanceRecord(List.of(set(id("a2"), IntTag.valueOf(7), "config", "duration")), List.of(), List.of());
+        var fxData = fxData(instance("P", null, A, null), instance("Q", null, A, record.write()));
+        fxData.put(InstanceTags.PENDING_STAMPS, pending);
+
+        var objects = byId(bake(templates(new Sources().put(A, source), new Problems()), fxData).fxData());
+        var q2 = config(objects.get(placed(q, "a2")));
+        assertTrue(q2.getCompound("trails").getBoolean("worldSpace"), "Q's a2 gets the stamp");
+        assertEquals(7, q2.getInt("duration"), "what the instance overrides wins over a stamp");
+        assertFalse(config(objects.get(placed(P, "a2"))).getCompound("trails").contains("worldSpace"), "P's a2 is left alone");
+    }
+
+    /** Q switched the whole module off, as V5 saved it; the timeline switches it on, so the stamped mode must stay. */
+    @Test
+    void aPendingStampGoesOnTopOfTheWholeModuleTheInstanceReplaced() {
+        var q = id("Q");
+        var force = new CompoundTag();
+        force.putBoolean("_enable", true);
+        force.putString("mode", "Velocity");
+        force.put("force", constant(2));
+        var source = sourceA();
+        config(byId(source).get(id("a2"))).put("forceOverLifetime", force);
+        var off = new CompoundTag();
+        off.putBoolean("_enable", false);
+        var record = new InstanceRecord(List.of(set(id("a2"), off, "config", "forceOverLifetime")), List.of(), List.of());
+        var stamp = new CompoundTag();
+        stamp.putString("target", placed(q, "a2").toString());
+        stamp.put("path", pathOf("config", "forceOverLifetime", "mode"));
+        stamp.putString("value", "Velocity");
+        var pending = new ListTag();
+        pending.add(stamp);
+        var fxData = fxData(instance("P", null, A, null), instance("Q", null, A, record.write()));
+        fxData.put(InstanceTags.PENDING_STAMPS, pending);
+
+        var result = bake(templates(new Sources().put(A, source), new Problems()), fxData);
+        var expected = off.copy();
+        expected.putString("mode", "Velocity");
+        assertEquals(expected, config(byId(result.fxData()).get(placed(q, "a2"))).getCompound("forceOverLifetime"));
+        var placement = result.placements().get(q);
+        assertTrue(placement.unused().isPristine(), placement.unused().toString());
+        assertEquals(List.of(NbtPatch.Change.set(List.of("config", "forceOverLifetime"), off), NbtPatch.Change.read(stamp)),
+                placement.applied().get(id("a2")), "the stamp applied after the instance's own change");
+        assertEquals(List.of(), placement.pendingStamps(), "a placed instance waits for nothing");
+    }
+
+    /** M's source is missing: its stamps wait with it, while what P placed took its own. */
+    @Test
+    void aPendingStampNoPlacedInstanceTakesWaitsWithTheInstancesThatCouldNotBePlaced() {
+        var m = id("M");
+        var forP = NbtPatch.Change.set(List.of("config", "delayMode"), StringTag.valueOf("Particle"));
+        var forM = NbtPatch.Change.set(List.of("config", "trails", "worldSpace"), ByteTag.valueOf(true));
+        var pending = new ListTag();
+        for (var stamp : List.of(new InstanceRecord.Modification(placed(P, "a2"), forP),
+                new InstanceRecord.Modification(placed(m, "m1"), forM))) {
+            var entry = stamp.change().write();
+            entry.putString("target", stamp.target().toString());
+            pending.add(entry);
+        }
+        var fxData = fxData(instance("P", null, A, null), instance("M", null, fx("absent"), null));
+        fxData.put(InstanceTags.PENDING_STAMPS, pending);
+
+        var result = bake(templates(sourcesWithA(), new Problems()), fxData);
+        assertEquals(List.of(), result.placements().get(P).pendingStamps());
+        assertEquals(List.of(new InstanceRecord.Modification(placed(m, "m1"), forM)), result.placements().get(m).pendingStamps());
+        assertEquals(List.of(forP), result.placements().get(P).applied().get(id("a2")));
+    }
+
+    private static ListTag pathOf(String... path) {
+        var list = new ListTag();
+        for (var segment : path) list.add(StringTag.valueOf(segment));
+        return list;
     }
 
     @Test

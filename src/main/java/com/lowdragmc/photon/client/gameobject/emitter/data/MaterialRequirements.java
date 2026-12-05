@@ -75,6 +75,7 @@ public final class MaterialRequirements {
     }
 
     public static boolean needsInstancing(List<MaterialSetting> materials, boolean cpuCarriesData, boolean instanced) {
+        // mesh attributes are not on this list: without instancing they read their defaults instead
         if (cpuCarriesData || instanced) return false;
         for (var setting : materials) {
             var material = setting.getMaterial();

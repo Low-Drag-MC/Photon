@@ -22,6 +22,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMeshCache;
+import com.lowdragmc.photon.client.gameobject.particle.renderer.CameraMotion;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
@@ -48,6 +49,7 @@ public class PhotonClientListeners {
     @SubscribeEvent
     public static void onRenderFrameStart(RenderFrameEvent.Pre event) {
         FXPreloader.onFrameStart();
+        CameraMotion.beginFrame();
     }
 
     /** Fires once per render frame (in-world and in the editor screen alike) — the post-effect

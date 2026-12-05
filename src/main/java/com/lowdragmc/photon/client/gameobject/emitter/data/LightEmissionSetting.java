@@ -136,12 +136,11 @@ public class LightEmissionSetting extends ToggleGroup {
 
     public static class Runtime {
         private final LightEmissionSetting config;
-        // per-module keys for the particle's memoized randoms
-        private final Object pickKey = new Object();
-        private final Object colorKey = new Object();
-        private final Object intensityKey = new Object();
-        private final Object rangeKey = new Object();
-        private final Object volumetricKey = new Object();
+        private final String pickKey = "light-pick";
+        private final String colorKey = "light-color";
+        private final String intensityKey = "light-intensity";
+        private final String rangeKey = "light-range";
+        private final String volumetricKey = "light-volumetric";
         private final Vector4f sample = new Vector4f();
         public final RuntimeValue<Boolean> enable;
         public final RuntimeValue<NumberFunction> color;

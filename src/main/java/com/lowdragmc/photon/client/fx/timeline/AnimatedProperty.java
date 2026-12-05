@@ -391,7 +391,7 @@ public class AnimatedProperty {
             segs.removeFirst();
         } else if (k < segs.size()) {
             segs.get(k - 1).p1.set(segs.get(k).p1);
-            segs.get(k - 1).c1.set(segs.get(k).c0);
+            segs.get(k - 1).c1.set(segs.get(k).c1); // the handle that belongs to the far key
             segs.remove(k);
         } else {
             segs.removeLast();

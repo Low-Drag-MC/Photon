@@ -147,7 +147,8 @@ public class ShapeSetting extends ToggleGroup {
         public void setupParticle(TileParticle particle, IParticleEmitter emitter) {
             if (!isEnable()) {
                 particle.setSimPos(0f, 0f, 0f, true);
-                particle.setInternalVelocity(new Vector3f(0f, 0f, 0.05f));
+                // along the axis Photon's cone points, as Unity's disabled shape follows its cone's +Z
+                particle.setInternalVelocity(new Vector3f(0f, 0.05f, 0f));
                 return;
             }
             var t = emitter.getT();
@@ -194,7 +195,8 @@ public class ShapeSetting extends ToggleGroup {
                 var vel = particle.getStoredVelocity();
                 float speed = vel.length();
                 var dir = speed > 1e-6f ? vel.div(speed) : new Vector3f();
-                float outSpeed = speed > 1e-6f ? speed : 0.05f;
+                // a shape that gives no speed (Dot) gets unit speed in step with the amount, not all at once
+                float outSpeed = speed > 1e-6f ? speed : 0.05f * Math.max(randDir, sphDir);
                 if (randDir > 0f) {
                     var randUnit = randomUnitSphere(random);
                     blendDirection(dir, randUnit.x, randUnit.y, randUnit.z, randDir);
@@ -239,6 +241,13 @@ public class ShapeSetting extends ToggleGroup {
         public void snapToGround(TileParticle particle, IParticleEmitter emitter) {
             if (isEnable() && config.groundSnap.isEnable()) {
                 config.groundSnap.snap(particle, emitter);
+            }
+        }
+
+        /** Snaps a particle already snapped once to the ground under where it now is, keeping its velocity. */
+        public void resnapToGround(TileParticle particle, IParticleEmitter emitter) {
+            if (isEnable() && config.groundSnap.isEnable()) {
+                config.groundSnap.snap(particle, emitter, false);
             }
         }
 

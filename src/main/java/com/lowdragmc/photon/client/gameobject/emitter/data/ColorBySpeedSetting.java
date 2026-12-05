@@ -62,7 +62,7 @@ public class ColorBySpeedSetting extends ToggleGroup {
             var b = range.getB().floatValue();
             // zero-width range would divide by zero; clamp so curves/gradients sample inside [0, 1]
             var t = b > a ? Math.clamp((value - a) / (b - a), 0f, 1f) : (value >= a ? 1f : 0f);
-            var c = color.get().get(t, () -> particle.getMemRandom(this)).intValue();
+            var c = color.get().get(t, () -> particle.getMemRandom("colorBySpeed")).intValue();
             return new Vector4f((c >> 16 & 0xff) / 255f, (c >> 8 & 0xff) / 255f, (c & 0xff) / 255f, (c >> 24 & 0xff) / 255f);
         }
 

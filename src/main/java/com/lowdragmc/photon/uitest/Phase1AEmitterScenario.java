@@ -419,14 +419,14 @@ public class Phase1AEmitterScenario implements UIScenario {
         })
 
         .step("1A-8: playOnAwake, stopAction, play/pause/stop/simulate, and EmitParams", ctx -> {
-            // playOnAwake = false stays dormant & alive until play()
+            // playOnAwake = false stays dormant until play(), and alone does not hold the engine
             var dormant = new ParticleEmitter();
             dormant.config.setPlayOnAwake(false);
             dormant.config.emission.setEmissionRate(NumberFunction.constant(2f));
             dormant.reset();
             for (int i = 0; i < 4; i++) dormant.tick();
             ctx.check("playOnAwake=false emits 0 particles while dormant", dormant.getParticleAmount() == 0, 0, dormant.getParticleAmount());
-            ctx.check("dormant emitter stays alive for script trigger", dormant.isAlive(), true, dormant.isAlive());
+            ctx.check("dormant emitter is not retained on its own", !dormant.isAlive(), false, dormant.isAlive());
             ctx.check("dormant emitter is not playing", !dormant.isPlaying(), false, dormant.isPlaying());
             dormant.play();
             dormant.tick();

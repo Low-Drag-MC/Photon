@@ -29,6 +29,12 @@ import net.neoforged.api.distmarker.OnlyIn;
 @Getter
 public class ForceOverLifetimeSetting extends ToggleGroup {
 
+    @Override
+    public boolean skipDisableSerialize() {
+        // keeps settings (and the mode an upgrade stamped) while the module is off
+        return false;
+    }
+
     /** Acceleration integrates into velocity per step (units/s²); Velocity adds directly per tick (legacy V1–V5). */
     public enum Mode {
         Acceleration,
@@ -109,9 +115,9 @@ public class ForceOverLifetimeSetting extends ToggleGroup {
             var fn = force.get();
             var t = particle.getT();
             if (!isRandomized()) {
-                return fn.get(t, () -> particle.getMemRandom(this)).mul(0.05f);
+                return fn.get(t, () -> particle.getMemRandom("forceOverLifetime")).mul(0.05f);
             }
-            long seed = Integer.toUnsignedLong(Float.floatToRawIntBits(particle.getMemRandom(this)));
+            long seed = Integer.toUnsignedLong(Float.floatToRawIntBits(particle.getMemRandom("forceOverLifetime")));
             long step = particle instanceof TileParticle tile
                     ? tile.getSimStepCount()
                     : Integer.toUnsignedLong(Float.floatToRawIntBits(t));

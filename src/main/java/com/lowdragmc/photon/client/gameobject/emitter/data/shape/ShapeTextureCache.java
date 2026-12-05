@@ -8,14 +8,23 @@ import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.function.LongSupplier;
 
 public final class ShapeTextureCache {
     private static final int MAX_ENTRIES = 32;
     private static final int MAX_PIXELS = 8 * 1024 * 1024;
     private static final LinkedHashMap<ResourceLocation, Optional<ImageData>> CACHE =
             new LinkedHashMap<>(16, 0.75f, true);
+    /** A texture that failed to load is tried again after this long: it may be a pack that is still loading. */
+    static final long RETRY_NANOS = 2_000_000_000L;
+    /** A texture that is there but can't be used: not tried again until the resources reload. */
+    static final ImageData UNREADABLE = new ImageData(1, 1, new int[1]);
+    private static final Map<ResourceLocation, Long> FAILED_AT = new HashMap<>();
     private static long cachedPixels = 0;
 
     private ShapeTextureCache() {
@@ -97,15 +106,42 @@ public final class ShapeTextureCache {
     }
 
     @Nullable
-    public static synchronized ImageData get(@Nullable ResourceLocation location) {
+    public static ImageData get(@Nullable ResourceLocation location) {
         if (location == null) return null;
-        var cached = CACHE.get(location);
-        if (cached != null) return cached.orElse(null);
-        var mc = Minecraft.getInstance();
-        if (mc == null || mc.getResourceManager() == null) return null;
-        var decoded = decode(mc, location);
-        putInternal(location, decoded);
+        return get(location, ShapeTextureCache::decode, System::nanoTime);
+    }
+
+    @Nullable
+    static ImageData get(ResourceLocation location, Function<ResourceLocation, ImageData> decoder, LongSupplier clock) {
+        synchronized (ShapeTextureCache.class) {
+            var cached = CACHE.get(location);
+            if (cached != null && (cached.isPresent() || !retryDue(location, clock.getAsLong()))) return cached.orElse(null);
+        }
+        // decoded outside the lock, so a preload decoding on a worker never stalls a spawn
+        var decoded = decoder.apply(location);
+        boolean unreadable = decoded == UNREADABLE;
+        if (unreadable) decoded = null;
+        synchronized (ShapeTextureCache.class) {
+            var cached = CACHE.get(location);
+            if (cached != null && cached.isPresent()) return cached.get();
+            putInternal(location, decoded);
+            if (decoded == null && !unreadable) {
+                FAILED_AT.put(location, clock.getAsLong());
+            } else {
+                FAILED_AT.remove(location);
+            }
+        }
         return decoded;
+    }
+
+    /** Decodes {@code location} now unless it is cached, so the first spawn does not. */
+    public static void preload(@Nullable ResourceLocation location) {
+        get(location);
+    }
+
+    private static boolean retryDue(ResourceLocation location, long now) {
+        var failedAt = FAILED_AT.get(location);
+        return failedAt != null && now - failedAt >= RETRY_NANOS;
     }
 
     public static synchronized void putSynthetic(ResourceLocation location, ImageData data) {
@@ -114,6 +150,7 @@ public final class ShapeTextureCache {
 
     public static synchronized void clear() {
         CACHE.clear();
+        FAILED_AT.clear();
         cachedPixels = 0;
     }
 
@@ -134,7 +171,9 @@ public final class ShapeTextureCache {
     }
 
     @Nullable
-    private static ImageData decode(Minecraft mc, ResourceLocation location) {
+    private static ImageData decode(ResourceLocation location) {
+        var mc = Minecraft.getInstance();
+        if (mc == null || mc.getResourceManager() == null) return null;
         var res = mc.getResourceManager().getResource(location);
         if (res.isEmpty()) return null;
         try (var stream = res.get().open(); var img = NativeImage.read(stream)) {
@@ -142,7 +181,7 @@ public final class ShapeTextureCache {
             int h = img.getHeight();
             if ((long) w * h > MAX_PIXELS) {
                 Photon.LOGGER.warn("Shape texture {} ({}x{}) exceeds CPU cache pixel limit", location, w, h);
-                return null;
+                return UNREADABLE;
             }
             int[] raw = img.getPixelsRGBA();
             int[] argb = new int[raw.length];
@@ -153,7 +192,7 @@ public final class ShapeTextureCache {
             return new ImageData(w, h, argb);
         } catch (IOException | RuntimeException e) {
             Photon.LOGGER.warn("Failed to decode shape texture {}", location, e);
-            return null;
+            return UNREADABLE;
         }
     }
 }

@@ -1,6 +1,5 @@
 package com.lowdragmc.photon.client.gameobject.emitter.renderpipeline;
 
-import com.google.common.collect.Maps;
 import com.lowdragmc.lowdraglib2.client.shader.HDRTarget;
 import com.lowdragmc.lowdraglib2.math.PositionedRect;
 import com.lowdragmc.photon.PhotonConfig;
@@ -8,7 +7,10 @@ import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
 import com.lowdragmc.photon.client.compat.iris.IrisFrameTarget;
+import com.lowdragmc.photon.client.gameobject.SortingGroupObject;
+import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
+import com.lowdragmc.photon.client.gameobject.particle.renderer.ParticleSorter;
 import com.lowdragmc.photon.client.postfx.graph.TargetFormat;
 import com.lowdragmc.photon.client.postfx.runtime.FormatTarget;
 import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
@@ -24,6 +26,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL30;
@@ -78,13 +81,30 @@ public class RenderPassPipeline extends BufferBuilder {
     private static RenderTarget pendingLateLayer = null;
     private static boolean pendingLateBloom = false;
     private static boolean lateLayerStarted = false;
-    private final Map<PhotonFXRenderPass, Queue<IParticle>> particles = Maps.newTreeMap(makeRenderPassComparator());
-    /** The subset of {@link #particles} the current sub-pass draws. Equal to {@code particles} unless
-     *  the plain path split this build into an in-place group and a late-composited one. */
-    private Map<PhotonFXRenderPass, Queue<IParticle>> activeGroup = particles;
-    /** The passes routed to {@link FXCompositeMode#LATE} this build, {@code null} when none are. */
+    public record DrawKey(PhotonFXRenderPass pass, List<SortingGroupObject> groups, @Nullable Emitter unbatchedOwner) {
+    }
+
+    public static final class DrawBucket {
+        public final DrawKey key;
+        public final Queue<IParticle> particles;
+        public final int submissionOrder;
+        @Nullable
+        public final Vector3f representativePos;
+
+        public DrawBucket(DrawKey key, Queue<IParticle> particles, int submissionOrder, @Nullable Vector3f representativePos) {
+            this.key = key;
+            this.particles = particles;
+            this.submissionOrder = submissionOrder;
+            this.representativePos = representativePos;
+        }
+    }
+
+    private final Map<DrawKey, DrawBucket> buckets = new LinkedHashMap<>();
+    private int nextSubmissionOrder = 0;
+    private List<DrawBucket> sortedAll = List.of();
+    private List<DrawBucket> activeGroup = List.of();
     @Nullable
-    private Map<PhotonFXRenderPass, Queue<IParticle>> lateGroup;
+    private List<DrawBucket> lateGroup;
     /** True while the group being drawn accumulates into the standalone late layer. */
     private boolean lateLayer = false;
     @Getter
@@ -122,17 +142,81 @@ public class RenderPassPipeline extends BufferBuilder {
      *  takes none. */
     private static int sceneSamplerCopies;
 
-    public static Comparator<PhotonFXRenderPass> makeRenderPassComparator() {
-        return (passOne, passTwo) -> {
-            var comparedResult = passOne.layerOrder() - passTwo.layerOrder();
-            if (comparedResult == 0) {
-                if (passOne.equals(passTwo)) {
-                    return 0;
+    /**
+     * What the bucket order needs besides the buckets: the eye, the view direction under an orthographic
+     * projection (where distance means depth), and each sorting group's rank, the earliest submission of
+     * any bucket inside it.
+     */
+    public record SortFrame(@Nullable Vector3f eye, @Nullable Vector3f orthographicForward,
+                            Map<SortingGroupObject, Integer> groupRank) {
+        public static SortFrame of(Collection<DrawBucket> buckets, @Nullable Vector3f eye,
+                                   @Nullable Vector3f orthographicForward) {
+            var rank = new IdentityHashMap<SortingGroupObject, Integer>();
+            for (var bucket : buckets) {
+                for (var group : bucket.key.groups) {
+                    rank.merge(group, bucket.submissionOrder, Math::min);
                 }
-                return Integer.compare(passOne.hashCode(), passTwo.hashCode());
             }
-            return comparedResult;
-        };
+            return new SortFrame(eye, orthographicForward, rank);
+        }
+
+        float distance(@Nullable Vector3f pos) {
+            if (eye == null || pos == null) return 0f;
+            float distance = orthographicForward != null
+                    ? (pos.x - eye.x) * orthographicForward.x + (pos.y - eye.y) * orthographicForward.y
+                            + (pos.z - eye.z) * orthographicForward.z
+                    : pos.distance(eye);
+            return Float.isFinite(distance) ? distance : 0f;
+        }
+    }
+
+    /**
+     * The draw order, a tree walk: two buckets compare by their two ancestors (sorting groups, or the
+     * buckets themselves) just below the deepest group they share. Siblings order by sorting layer, then
+     * order in layer, then unsorted before sorted, the sorted ones (sort-by-distance buckets and every
+     * sorting group) farthest first, and finally by submission.
+     *
+     * <p>⚠️ Every key is a property of one sibling alone, never of the pair, which keeps this transitive.
+     * Unsorted buckets never look at a distance, so one emitter opting into distance sorting cannot
+     * reorder anything else.</p>
+     */
+    public static int compareBuckets(DrawBucket a, DrawBucket b, SortFrame frame) {
+        if (a == b) return 0;
+        var ga = a.key.groups;
+        var gb = b.key.groups;
+        int minDepth = Math.min(ga.size(), gb.size());
+        int d = 0;
+        while (d < minDepth && ga.get(d) == gb.get(d)) {
+            d++;
+        }
+        var groupA = d < ga.size() ? ga.get(d) : null;
+        var groupB = d < gb.size() ? gb.get(d) : null;
+
+        int cmp = Integer.compare(groupA != null ? groupA.getSortingLayer() : a.key.pass.sortingLayer(),
+                groupB != null ? groupB.getSortingLayer() : b.key.pass.sortingLayer());
+        if (cmp != 0) return cmp;
+        cmp = Integer.compare(groupA != null ? groupA.getOrderInLayer() : a.key.pass.layerOrder(),
+                groupB != null ? groupB.getOrderInLayer() : b.key.pass.layerOrder());
+        if (cmp != 0) return cmp;
+
+        boolean sortedA = groupA != null || a.key.pass.isSortByDistance();
+        boolean sortedB = groupB != null || b.key.pass.isSortByDistance();
+        if (sortedA != sortedB) return sortedA ? 1 : -1;
+        if (sortedA) {
+            cmp = Float.compare(sortDistance(b, groupB, frame), sortDistance(a, groupA, frame));
+            if (cmp != 0) return cmp;
+        }
+        return Integer.compare(rank(a, groupA, frame), rank(b, groupB, frame));
+    }
+
+    private static float sortDistance(DrawBucket bucket, @Nullable SortingGroupObject group, SortFrame frame) {
+        if (group != null) return frame.distance(group.transform().position());
+        float fudge = bucket.key.pass.sortingFudge();
+        return frame.distance(bucket.representativePos) + (Float.isFinite(fudge) ? fudge : 0f);
+    }
+
+    private static int rank(DrawBucket bucket, @Nullable SortingGroupObject group, SortFrame frame) {
+        return group != null ? frame.groupRank.getOrDefault(group, Integer.MAX_VALUE) : bucket.submissionOrder;
     }
 
     public RenderPassPipeline(ByteBufferBuilder sortingBuffer) {
@@ -154,7 +238,7 @@ public class RenderPassPipeline extends BufferBuilder {
 
     @Override
     public @Nullable MeshData build() {
-        if (particles.isEmpty()) return null;
+        if (buckets.isEmpty()) return null;
         // The shadow pass re-runs world geometry into a different framebuffer, at a different
         // resolution, with a different projection. Nothing we resolve or draw would be valid there,
         // and writing into the pack's shadow map is actively harmful.
@@ -175,6 +259,7 @@ public class RenderPassPipeline extends BufferBuilder {
         var mode = PhotonParticleManager.getDrawMode();
         drawMode = mode == null ? SceneView.DrawMode.DRAW : mode;
 
+        sortedAll = buildSortedEntries();
         var inlineGroup = routePasses();
         if (irisTarget != null || lateGroup != null) {
             // Only the deferring paths hand the framebuffer back; capturing this when the write-back
@@ -211,45 +296,56 @@ public class RenderPassPipeline extends BufferBuilder {
         return null;
     }
 
+    private List<DrawBucket> buildSortedEntries() {
+        var list = new ArrayList<>(buckets.values());
+        if (list.size() <= 1) return list;
+        var eye = camera != null ? camera.getPosition().toVector3f() : null;
+        var orthographicForward = camera != null && ParticleSorter.isOrthographic(RenderSystem.getProjectionMatrix())
+                ? new Vector3f(camera.getLookVector()) : null;
+        var frame = SortFrame.of(list, eye, orthographicForward);
+        list.sort((a, b) -> compareBuckets(a, b, frame));
+        return list;
+    }
+
     /**
      * Split this build's passes between the in-place path and the late-composited layer, returning
      * the in-place group and stashing the other in {@link #lateGroup}.
      *
-     * <p>Both maps are views onto {@link #particles}, which stays the union — the mask sub-pass is a
+     * <p>Both lists are views onto {@link #sortedAll}, which stays the union — the mask sub-pass is a
      * per-emitter concept and has to see every pass at once. The common cases (all late, or all
-     * in-place) reuse {@code particles} directly rather than allocating.
+     * in-place) reuse {@code sortedAll} directly rather than allocating.
      */
-    private Map<PhotonFXRenderPass, Queue<IParticle>> routePasses() {
+    private List<DrawBucket> routePasses() {
         lateGroup = null;
         // Under a shader pack there is nothing to split TO: every pass already accumulates into one
         // layer, and unreproducible blends are approximated rather than rerouted.
-        if (irisTarget != null || !isLateCapablePipeline()) return particles;
+        if (irisTarget != null || !isLateCapablePipeline()) return sortedAll;
 
         boolean anyInline = false;
         boolean anyLate = false;
-        for (var entry : particles.entrySet()) {
+        for (var bucket : sortedAll) {
             // an empty queue draws nothing; letting it vote would allocate and composite a blank
             // layer, and would keep the depth snapshot armed, for a pass with no particles in it
-            if (entry.getValue().isEmpty()) continue;
-            if (isLatePass(entry.getKey())) anyLate = true; else anyInline = true;
+            if (bucket.particles.isEmpty()) continue;
+            if (isLatePass(bucket.key.pass)) anyLate = true; else anyInline = true;
             if (anyInline && anyLate) break;
         }
-        if (!anyLate) return particles;
+        if (!anyLate) return sortedAll;
         // Something wants the layer, so keep the snapshot coming even when the global default is
         // VANILLA. Recorded BEFORE the availability check on purpose: that is what arms the capture
         // for an emitter-level override, which would otherwise never get a snapshot to route into.
         OpaqueDepthCapture.demand();
         // No snapshot this frame means no depth to test against — anything drawn into the layer
         // would float in front of the terrain. Fall back rather than render something visibly broken.
-        if (!OpaqueDepthCapture.hasCaptureThisFrame()) return particles;
+        if (!OpaqueDepthCapture.hasCaptureThisFrame()) return sortedAll;
         if (!anyInline) {
-            lateGroup = particles;
-            return Map.of();
+            lateGroup = sortedAll;
+            return List.of();
         }
-        var inline = new TreeMap<PhotonFXRenderPass, Queue<IParticle>>(makeRenderPassComparator());
-        var late = new TreeMap<PhotonFXRenderPass, Queue<IParticle>>(makeRenderPassComparator());
-        for (var entry : particles.entrySet()) {
-            (isLatePass(entry.getKey()) ? late : inline).put(entry.getKey(), entry.getValue());
+        var inline = new ArrayList<DrawBucket>(sortedAll.size());
+        var late = new ArrayList<DrawBucket>(sortedAll.size());
+        for (var bucket : sortedAll) {
+            (isLatePass(bucket.key.pass) ? late : inline).add(bucket);
         }
         lateGroup = late;
         return inline;
@@ -296,7 +392,7 @@ public class RenderPassPipeline extends BufferBuilder {
      *                  consumes the draw target, and under a shader pack before the composite
      *                  releases Iris' depth/colour lock.
      */
-    private void renderGroup(Map<PhotonFXRenderPass, Queue<IParticle>> group, boolean late, boolean lastGroup) {
+    private void renderGroup(List<DrawBucket> group, boolean late, boolean lastGroup) {
         activeGroup = group;
         lateLayer = late;
         beforeRendering();
@@ -333,7 +429,7 @@ public class RenderPassPipeline extends BufferBuilder {
         }
 
         if (lastGroup) {
-            activeGroup = particles;
+            activeGroup = sortedAll;
             renderMaskSubPass();
             activeGroup = group;
         }
@@ -350,8 +446,8 @@ public class RenderPassPipeline extends BufferBuilder {
      */
     private void renderMaskSubPass() {
         boolean anyMask = false;
-        for (var entry : particles.entrySet()) {
-            if (!entry.getValue().isEmpty() && entry.getKey().renderer.isWriteCustomMask()) {
+        for (var bucket : sortedAll) {
+            if (!bucket.particles.isEmpty() && bucket.key.pass.renderer.isWriteCustomMask()) {
                 anyMask = true;
                 break;
             }
@@ -425,9 +521,9 @@ public class RenderPassPipeline extends BufferBuilder {
     /** Draw the active group's render passes once for the current sub-pass. The queues are iterated
      * (not drained), so this can safely run twice for {@link SceneView.DrawMode#BOTH}. */
     private void renderQueuedPasses() {
-        for (var entry : activeGroup.entrySet()) {
-            var renderPass = entry.getKey();
-            var particleQueue = entry.getValue();
+        for (var bucket : activeGroup) {
+            var renderPass = bucket.key.pass;
+            var particleQueue = bucket.particles;
             if (!particleQueue.isEmpty()) {
                 renderPass.prepareStatus(this);
                 var drewSomething = renderPass.drawParticles(this, particleQueue, camera, partialTicks);
@@ -850,8 +946,10 @@ public class RenderPassPipeline extends BufferBuilder {
     }
 
     private void clearRenderingState() {
-        particles.clear();
-        activeGroup = particles;
+        buckets.clear();
+        nextSubmissionOrder = 0;
+        sortedAll = List.of();
+        activeGroup = List.of();
         lateGroup = null;
         lateLayer = false;
         camera = null;
@@ -863,7 +961,19 @@ public class RenderPassPipeline extends BufferBuilder {
     }
 
     public void pipeQueue(@Nonnull PhotonFXRenderPass renderPass, @Nonnull Collection<IParticle> queue) {
-        particles.computeIfAbsent(renderPass, t -> new ArrayDeque<>()).addAll(queue);
+        pipeQueue(renderPass, queue, null);
+    }
+
+    public void pipeQueue(@Nonnull PhotonFXRenderPass renderPass, @Nonnull Collection<IParticle> queue,
+                          @Nullable Emitter owner) {
+        var groups = SortingGroupObject.ancestorsOf(owner);
+        // a distance-sorted emitter gets its own bucket, placed by its own position
+        boolean perEmitterSort = owner != null && renderPass.isSortByDistance();
+        var key = new DrawKey(renderPass, groups, perEmitterSort ? owner : null);
+        var bucket = buckets.computeIfAbsent(key, k -> new DrawBucket(
+                k, new ArrayDeque<>(), nextSubmissionOrder++,
+                owner != null ? owner.transform().position() : null));
+        bucket.particles.addAll(queue);
     }
 
     ///  Scene Sampler

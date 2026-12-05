@@ -235,7 +235,7 @@ public class AraTrailEmitter extends Emitter {
 
     public void prepareRenderPass(RenderPassPipeline buffer) {
         if (isVisible()) {
-            buffer.pipeQueue(effectiveRenderPass(), Collections.singleton(trailParticle));
+            buffer.pipeQueue(effectiveRenderPass(), Collections.singleton(trailParticle), this);
         }
     }
 

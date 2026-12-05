@@ -58,8 +58,6 @@ import static org.lwjgl.opengl.GL30.glBindVertexArray;
 public class ParticleConfig implements IConfigurable, IPersistedSerializable {
     /** Unity gravity acceleration in blocks/tick² ({@code 9.81 m/s² / 20²}). */
     public static final float GRAVITY_PER_TICK_SQ = 9.81f / 400f;
-    /** Conversion multiplier from legacy Photon V1–V6 {@code PhysicsSetting.gravity} ({@code 0.04 blocks/tick² = 16 m/s²}) to Unity units. */
-    public static final float LEGACY_GRAVITY_TO_UNITY = 16.0f / 9.81f;
 
     @Setter
     @Getter
@@ -122,6 +120,10 @@ public class ParticleConfig implements IConfigurable, IPersistedSerializable {
     @Configurable(name = "ParticleConfig.gravityModifier", tips = "photon.emitter.config.gravityModifier")
     @NumberFunctionConfig(types = {Constant.class, RandomConstant.class, Curve.class, RandomCurve.class}, curveConfig = @CurveConfig(bound = {0, 1}, xAxis = "duration", yAxis = "gravity"))
     protected NumberFunction gravityModifier = NumberFunction.constant(0);
+    @Setter
+    @Getter
+    @Configurable(name = "ParticleConfig.gravityMode", tips = "photon.emitter.config.gravityMode")
+    protected GravityMode gravityMode = GravityMode.Unity;
     @Setter
     @Getter
     @Configurable(name = "ParticleConfig.simulationSpace", tips = "photon.emitter.config.simulationSpace")
@@ -189,7 +191,7 @@ public class ParticleConfig implements IConfigurable, IPersistedSerializable {
     @Configurable(name = "ParticleConfig.renderer", subConfigurable = true, tips = "photon.emitter.config.renderer")
     public final ParticleRendererSetting renderer = new ParticleRendererSetting(this);
     @Configurable(name = "ParticleConfig.physics", subConfigurable = true, tips = "photon.emitter.config.physics")
-    public final PhysicsSetting physics = new PhysicsSetting();
+    public final PhysicsSetting physics = new PhysicsSetting(this);
     @Configurable(name = "ParticleConfig.triggers", subConfigurable = true, tips = "photon.emitter.config.triggers")
     public final TriggersSetting triggers = new TriggersSetting();
     @Configurable(name = "ParticleConfig.fixedLight", subConfigurable = true, tips = "photon.emitter.config.lights")
@@ -256,6 +258,11 @@ public class ParticleConfig implements IConfigurable, IPersistedSerializable {
     public enum DelayMode {
         Emitter,
         Particle
+    }
+
+    public enum GravityMode {
+        Unity,
+        Legacy
     }
 
     public enum RingBufferMode {
@@ -415,6 +422,9 @@ public class ParticleConfig implements IConfigurable, IPersistedSerializable {
     private static final long VAT_CHANNELS = com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels
             .maskOf(com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels.Kind.TILE_MODEL,
                     java.util.List.of("addition_gpu_data.random", "addition_gpu_data.t"));
+    private static final long MODEL_UV_CHANNELS = com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels
+            .maskOf(com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels.Kind.TILE_MODEL,
+                    java.util.List.of("addition_gpu_data.uv_frame"));
 
     public class RenderPass extends PhotonFXRenderPass {
         // the slot-or-config render runtime this pass draws with (typed; the base `renderer` field holds
@@ -441,6 +451,12 @@ public class ParticleConfig implements IConfigurable, IPersistedSerializable {
         @Override
         protected boolean useInstancing() {
             return renderRuntime.isUseGPUInstance() && renderRuntime.getRenderMode() != ParticleRendererSetting.Mode.None;
+        }
+
+        /** Only DISTANCE is vanilla's sort; the renderer orders the other modes before the buffer is built. */
+        @Override
+        public VertexSorting getSorting() {
+            return renderRuntime.getVertexSortingMode().getVertexSorting();
         }
 
         @Override
@@ -492,8 +508,17 @@ public class ParticleConfig implements IConfigurable, IPersistedSerializable {
             if (mode == ParticleRendererSetting.Mode.Model) {
                 context.onRenderThread(() -> {
                     var source = renderRuntime.getModelSource();
-                    source.getMesh();
-                    source.vertexAnimation();
+                    var multi = source.asMultiMesh();
+                    if (multi != null) {
+                        for (int i = 0; i < multi.meshCount(); i++) {
+                            var entrySource = multi.meshAt(i);
+                            entrySource.getMesh();
+                            entrySource.vertexAnimation();
+                        }
+                    } else {
+                        source.getMesh();
+                        source.vertexAnimation();
+                    }
                 });
             }
             super.preload(context, bothPaths, writesMask);
@@ -501,20 +526,38 @@ public class ParticleConfig implements IConfigurable, IPersistedSerializable {
 
         @Override
         protected boolean drawInstanced(List<MaterialSetting> materials, RenderPassPipeline pipeline, Collection<IParticle> particles, Camera camera, float partialTicks) {
+            var baseChannelMask = materialChannelMask(materials);
+            var baseCustomUsed = materialsUseCustomData(materials);
+            boolean isModel = renderRuntime.getRenderMode() == ParticleRendererSetting.Mode.Model;
+            int uvAnimMask = tileParticleRenderer.uvAnimMask(particles);
+            if (isModel && uvAnimMask != 0) {
+                baseChannelMask |= MODEL_UV_CHANNELS;
+            }
             var context = Objects.requireNonNull(instancedContext());
             // toggling tangents changes the static mesh VBO, so the backend rebuilds (see uploadInstances)
             tileParticleRenderer.setWantsTangent(context.isTangent());
-            var vat = context.isVat();
+            tileParticleRenderer.setWantsMeshAttributes(materialsUseMeshAttributes(materials));
 
+            var multi = isModel ? renderRuntime.getModelSource().asMultiMesh() : null;
+            if (multi != null && multi.meshCount() > 1) {
+                boolean drew = tileParticleRenderer.drawMultiInstanced(multi, materials, particles, camera, partialTicks,
+                        baseChannelMask, VAT_CHANNELS, baseCustomUsed, uvAnimMask);
+                glBindVertexArray(0);
+                BufferUploader.invalidate();
+                return drew;
+            }
+
+            var vat = context.isVat();
             // auto-enable whatever channels the shadergraph materials read; rebuild the layout on change.
             // ⚠️ A baked pose table reads the per-particle random and t out of the same record, so those
             // two have to be uploaded whether or not any material asked for them.
-            additionalGPUDataSetting.setMaterialMask(materialChannelMask(materials)
-                    | (vat ? VAT_CHANNELS : 0L));
-            additionalGPUDataSetting.setCustomDataMaterialUsed(materialsUseCustomData(materials));
+            additionalGPUDataSetting.setMaterialMask(baseChannelMask | (vat ? VAT_CHANNELS : 0L));
+            additionalGPUDataSetting.setCustomDataMaterialUsed(
+                    baseCustomUsed || (vat && tileParticleRenderer.usesCustomVatPhase()));
             if (additionalGPUDataSetting.attribRelayoutNeeded()) {
                 clearInstance();
             }
+            tileParticleRenderer.setUvAnimMask(uvAnimMask);
 
             var drew = false;
             // upload to vbo
@@ -542,9 +585,27 @@ public class ParticleConfig implements IConfigurable, IPersistedSerializable {
             material.end(context);
         }
 
+        private ParticleAdditionalGPUDataSetting gpuData() {
+            return additionalGPUDataSetting;
+        }
+
+        /**
+         * One PhotonUvAnimMask covers a whole draw, so sheets driving different channels can't share one. A
+         * sheet that is off uploads the identity frame and could share any; it takes the legacy mask so
+         * pre-V9 passes still merge as they did.
+         */
+        private int sheetChannels() {
+            boolean model = renderRuntime.getRenderMode() == ParticleRendererSetting.Mode.Model;
+            return uvAnimation.isEnable()
+                    ? uvAnimation.uvChannelMask(model)
+                    : UVAnimationSetting.channelMask(true, false, false, false, false, model);
+        }
+
         @Override
         public boolean equals(@Nonnull Object o) {
-            return o instanceof RenderPass && super.equals(o);
+            return o instanceof RenderPass other && super.equals(o)
+                    && additionalGPUDataSetting.sameAttribLayout(other.gpuData())
+                    && sheetChannels() == other.sheetChannels();
         }
     }
 

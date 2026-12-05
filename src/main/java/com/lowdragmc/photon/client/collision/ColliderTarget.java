@@ -339,11 +339,7 @@ public final class ColliderTarget {
         }
     }
 
-    /**
-     * Tests whether the closed world-space sweep of a sphere of radius {@code r} from {@code a} to {@code b}
-     * intersects this collider volume (exact rounded-OBB test for boxes, segment-to-segment for capsules,
-     * half-space test for planes). Zero allocations.
-     */
+    /** Whether a sphere of radius {@code r} swept from {@code a} to {@code b} (world space) touches this volume. */
     public boolean intersectsSweep(double ax, double ay, double az, double bx, double by, double bz, double r) {
         if (!Double.isFinite(ax) || !Double.isFinite(ay) || !Double.isFinite(az)
                 || !Double.isFinite(bx) || !Double.isFinite(by) || !Double.isFinite(bz)

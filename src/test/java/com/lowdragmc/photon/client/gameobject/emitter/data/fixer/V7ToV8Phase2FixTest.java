@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.fixer;
 
+import com.lowdragmc.photon.client.fx.instance.InstanceTags;
 import com.mojang.datafixers.DataFixer;
 import com.mojang.datafixers.DataFixerBuilder;
 import com.mojang.datafixers.schemas.Schema;
@@ -247,6 +248,46 @@ class V7ToV8Phase2FixTest {
 
         var fixed4 = apply(project4, 7);
         assertTrue(configOf(fixed4).getCompound("trails").getBoolean("worldSpace"));
+
+        // every legacy trail recorded per-vertex lifetimes, switched on or not
+        for (var fixed : new CompoundTag[]{fixed1, fixed2, fixed3, fixed4}) {
+            assertEquals("PerVertex", configOf(fixed).getCompound("trails").getString("lifetimeMode"));
+        }
+    }
+
+    @Test
+    void legacyTrailEmittersKeepPerVertexLifetimesAndNothingElseIsStamped() {
+        var trailConfig = new CompoundTag();
+        trailConfig.putFloat("time", 20);
+        var trailProject = projectWithConfig(trailConfig, UUID.randomUUID());
+        objectOf(trailProject).putString("type", "trail_emitter");
+        assertEquals("PerVertex", configOf(apply(trailProject, 7)).getString("lifetimeMode"));
+
+        var explicit = new CompoundTag();
+        explicit.putString("lifetimeMode", "Window");
+        var explicitProject = projectWithConfig(explicit, UUID.randomUUID());
+        objectOf(explicitProject).putString("type", "trail_emitter");
+        assertEquals("Window", configOf(apply(explicitProject, 7)).getString("lifetimeMode"));
+
+        // a particle emitter's own lifetimeMode is the particle lifetime, not the trail's
+        var particleConfig = new CompoundTag();
+        particleConfig.putString("lifetimeMode", "Once");
+        var particleProject = projectWithConfig(particleConfig, UUID.randomUUID());
+        objectOf(particleProject).putString("type", "particle_emitter");
+        var fixedParticle = configOf(apply(particleProject, 7));
+        assertEquals("Once", fixedParticle.getString("lifetimeMode"));
+        assertFalse(fixedParticle.contains("trails"));
+
+        var beamProject = projectWithConfig(new CompoundTag(), UUID.randomUUID());
+        objectOf(beamProject).putString("type", "beam_emitter");
+        assertTrue(configOf(apply(beamProject, 7)).isEmpty());
+
+        var fixedTwice = apply(apply(trailProject, 7).copy(), 7);
+        assertEquals(apply(trailProject, 7), fixedTwice);
+    }
+
+    private static CompoundTag objectOf(CompoundTag project) {
+        return project.getCompound("fx").getCompound("fxData").getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0);
     }
 
     @Test
@@ -273,7 +314,7 @@ class V7ToV8Phase2FixTest {
         // 3. Whole subEmitters override -> stamps followParent=false, inheritMode=Emitter
         var subEntry = new CompoundTag();
         subEntry.putString("event", "Birth");
-        subEntry.putBoolean("inheritLifetime", true);
+        subEntry.putBoolean("inheritColor", true);
         subEntry.put("emitProbability", constantFn(1f));
         var subOverride = new CompoundTag();
         subOverride.putString("target", "t3");
@@ -302,7 +343,7 @@ class V7ToV8Phase2FixTest {
                 .getCompound("data").getCompound("overrides")
                 .getList("modified", Tag.TAG_COMPOUND);
 
-        assertEquals(4, fixedMods.size());
+        assertEquals(5, fixedMods.size());
         var fixedMeshData = fixedMods.getCompound(1).getCompound("value").getCompound("data");
         assertFalse(fixedMeshData.getBoolean("useNormals"));
         assertFalse(fixedMeshData.getBoolean("useMeshColors"));
@@ -316,6 +357,10 @@ class V7ToV8Phase2FixTest {
         assertEquals("t1", appendedWorldSpace.getString("target"));
         assertEquals("worldSpace", appendedWorldSpace.getList("path", Tag.TAG_STRING).getString(2));
         assertTrue(appendedWorldSpace.getBoolean("value"));
+        var appendedMode = fixedMods.getCompound(4);
+        assertEquals("t1", appendedMode.getString("target"));
+        assertEquals("lifetimeMode", appendedMode.getList("path", Tag.TAG_STRING).getString(2));
+        assertEquals("PerVertex", appendedMode.getString("value"));
     }
 
     @Test
@@ -400,8 +445,10 @@ class V7ToV8Phase2FixTest {
                 .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
                 .getCompound("data").getCompound("overrides")
                 .getList("modified", Tag.TAG_COMPOUND);
-        assertEquals(2, fixedMods.size());
+        assertEquals(3, fixedMods.size());
         assertFalse(fixedMods.getCompound(1).getBoolean("value"));
+        assertEquals("PerVertex", fixedMods.getCompound(2).getString("value"));
+        assertEquals("PerVertex", configOf(fixed).getCompound("trails").getString("lifetimeMode"));
     }
 
     @Test
@@ -423,5 +470,167 @@ class V7ToV8Phase2FixTest {
         assertFalse(fixedEntry.getBoolean("followParent"));
         assertEquals("Emitter", fixedEntry.getString("inheritMode"));
         assertEquals(0f, fixedEntry.getCompound("emitProbability").getCompound("data").getFloat("number"), 1e-6f);
+    }
+
+    @Test
+    void legacyInheritLifetimeIsClearedBecauseItNeverApplied() {
+        var lifetimeOnly = new CompoundTag();
+        lifetimeOnly.putString("event", "Death");
+        lifetimeOnly.putBoolean("inheritLifetime", true);
+        var withColor = new CompoundTag();
+        withColor.putString("event", "Death");
+        withColor.putBoolean("inheritLifetime", true);
+        withColor.putBoolean("inheritColor", true);
+        var config = new CompoundTag();
+        config.put("subEmitters", subEmittersTag(lifetimeOnly, withColor));
+
+        var payload = configOf(apply(projectWithConfig(config, UUID.randomUUID()), 7))
+                .getCompound("subEmitters").getCompound("emitters").getList("payload", Tag.TAG_COMPOUND);
+        assertFalse(payload.getCompound(0).getBoolean("inheritLifetime"));
+        assertFalse(payload.getCompound(0).contains("inheritMode"), "lifetime alone never inherited anything");
+        assertFalse(payload.getCompound(1).getBoolean("inheritLifetime"));
+        assertEquals("Emitter", payload.getCompound(1).getString("inheritMode"));
+    }
+
+    @Test
+    void legacyInheritDurationKeepsSkippingParticleEmitters() {
+        var duration = new CompoundTag();
+        duration.putString("event", "Death");
+        duration.putBoolean("inheritDuration", true);
+        var plain = new CompoundTag();
+        plain.putString("event", "Death");
+        var config = new CompoundTag();
+        config.put("subEmitters", subEmittersTag(duration, plain));
+
+        var project = projectWithConfig(config, UUID.randomUUID());
+        var payload = configOf(apply(project, 7))
+                .getCompound("subEmitters").getCompound("emitters").getList("payload", Tag.TAG_COMPOUND);
+        assertTrue(payload.getCompound(0).getBoolean("inheritDuration"));
+        assertTrue(payload.getCompound(0).getBoolean("legacyDuration"));
+        assertFalse(payload.getCompound(1).contains("legacyDuration"));
+
+        var flip = new CompoundTag();
+        var target = UUID.randomUUID().toString();
+        flip.putString("target", target);
+        flip.put("path", pathTag("config", "subEmitters", "emitters", "payload", "0", "inheritDuration"));
+        flip.putBoolean("value", true);
+        var modified = new ListTag();
+        modified.add(flip);
+        var overrides = new CompoundTag();
+        overrides.put("modified", modified);
+        var instance = projectWithConfig(new CompoundTag(), UUID.randomUUID());
+        instance.getCompound("fx").getCompound("fxData").getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").put("overrides", overrides);
+        var fixedMod = apply(instance, 7).getCompound("fx").getCompound("fxData")
+                .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").getCompound("overrides").getList("modified", Tag.TAG_COMPOUND);
+        assertEquals(2, fixedMod.size());
+        var stamp = fixedMod.getCompound(1);
+        assertEquals("config/subEmitters/emitters/payload/0/legacyDuration",
+                String.join("/", stamp.getList("path", Tag.TAG_STRING).stream().map(Tag::getAsString).toList()));
+        assertTrue(stamp.getBoolean("value"));
+        assertEquals(target, stamp.getString("target"));
+    }
+
+    @Test
+    void instanceAddedSubEmitterEntriesAndInheritFlipsKeepLegacySemantics() {
+        var target = UUID.randomUUID().toString();
+        var modified = new ListTag();
+
+        var added = new CompoundTag();
+        added.putString("event", "Birth");
+        added.putBoolean("inheritSize", true);
+        var addEntry = new CompoundTag();
+        addEntry.putString("target", target);
+        addEntry.put("path", pathTag("config", "subEmitters", "emitters", "payload", "2"));
+        addEntry.put("value", added);
+        modified.add(addEntry);
+
+        var flip = new CompoundTag();
+        flip.putString("target", target);
+        flip.put("path", pathTag("config", "subEmitters", "emitters", "payload", "0", "inheritRotation"));
+        flip.putBoolean("value", true);
+        modified.add(flip);
+
+        var lifetime = new CompoundTag();
+        lifetime.putString("target", target);
+        lifetime.put("path", pathTag("config", "subEmitters", "emitters", "payload", "1", "inheritLifetime"));
+        lifetime.putBoolean("value", true);
+        modified.add(lifetime);
+
+        var overrides = new CompoundTag();
+        overrides.put("modified", modified);
+        var project = projectWithConfig(new CompoundTag(), UUID.randomUUID());
+        project.getCompound("fx").getCompound("fxData").getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").put("overrides", overrides);
+
+        var fixedMod = apply(project, 7).getCompound("fx").getCompound("fxData")
+                .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").getCompound("overrides").getList("modified", Tag.TAG_COMPOUND);
+        assertEquals(4, fixedMod.size());
+        var addedValue = fixedMod.getCompound(0).getCompound("value");
+        assertEquals("Emitter", addedValue.getString("inheritMode"));
+        assertFalse(addedValue.getBoolean("followParent"));
+        assertFalse(fixedMod.getCompound(2).getBoolean("value"), "inheritLifetime flip cleared");
+        var mode = fixedMod.getCompound(3);
+        assertEquals("config/subEmitters/emitters/payload/0/inheritMode",
+                String.join("/", mode.getList("path", Tag.TAG_STRING).stream().map(Tag::getAsString).toList()));
+        assertEquals("Emitter", mode.getString("value"));
+    }
+
+    @Test
+    void timelineAnimatedTrailsOfAnObjectPlacedByTheOnlyInstanceBecomeAnOverride() {
+        var instanceId = UUID.randomUUID();
+        var source = UUID.randomUUID();
+        var placed = new UUID(instanceId.getMostSignificantBits() ^ source.getMostSignificantBits(),
+                instanceId.getLeastSignificantBits() ^ source.getLeastSignificantBits());
+        var project = projectWithConfig(new CompoundTag(), UUID.randomUUID());
+        var fxData = project.getCompound("fx").getCompound("fxData");
+        var transform = new CompoundTag();
+        transform.putUUID("id", instanceId);
+        var instanceData = new CompoundTag();
+        instanceData.put("transform", transform);
+        var instance = new CompoundTag();
+        instance.putString("type", "fx_instance");
+        instance.put("data", instanceData);
+        fxData.getList("fxObjects", Tag.TAG_COMPOUND).add(instance);
+
+        var prop = new CompoundTag();
+        prop.putString("type", "config");
+        prop.putString("path", "trails.enable");
+        var props = new ListTag();
+        props.add(prop);
+        var trackData = new CompoundTag();
+        trackData.putUUID("target", placed);
+        trackData.put("properties", props);
+        var track = new CompoundTag();
+        track.put("data", trackData);
+        var tracks = new ListTag();
+        tracks.add(track);
+        var timeline = new CompoundTag();
+        timeline.put("tracks", tracks);
+        fxData.put("timeline", timeline);
+
+        var fixedMod = apply(project, 7).getCompound("fx").getCompound("fxData")
+                .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(1)
+                .getCompound("data").getCompound("overrides").getList("modified", Tag.TAG_COMPOUND);
+        assertEquals(1, fixedMod.size());
+        assertEquals(source.toString(), fixedMod.getCompound(0).getString("target"));
+        assertEquals("config/trails/worldSpace",
+                String.join("/", fixedMod.getCompound(0).getList("path", Tag.TAG_STRING).stream().map(Tag::getAsString).toList()));
+        assertTrue(fixedMod.getCompound(0).getBoolean("value"));
+
+        // with a second instance the owner is unknown here; the baker, which knows, gets the stamp
+        var second = instance.copy();
+        second.getCompound("data").getCompound("transform").putUUID("id", UUID.randomUUID());
+        fxData.getList("fxObjects", Tag.TAG_COMPOUND).add(second);
+        var fixedData = apply(project, 7).getCompound("fx").getCompound("fxData");
+        assertFalse(fixedData.getList("fxObjects", Tag.TAG_COMPOUND).getCompound(1).getCompound("data").contains("overrides"));
+        var pending = fixedData.getList(InstanceTags.PENDING_STAMPS, Tag.TAG_COMPOUND);
+        assertEquals(1, pending.size());
+        assertEquals(placed.toString(), pending.getCompound(0).getString("target"));
+        assertEquals("config/trails/worldSpace",
+                String.join("/", pending.getCompound(0).getList("path", Tag.TAG_STRING).stream().map(Tag::getAsString).toList()));
+        assertTrue(pending.getCompound(0).getBoolean("value"));
     }
 }

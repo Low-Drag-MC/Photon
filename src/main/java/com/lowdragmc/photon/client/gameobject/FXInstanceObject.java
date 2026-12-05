@@ -39,6 +39,11 @@ public class FXInstanceObject extends FXObject {
         public IGuiTexture icon() {
             return PhotonIcons.FX_FILE;
         }
+
+        @Override
+        public boolean showInAddMenu() {
+            return false;
+        }
     };
 
     @Getter

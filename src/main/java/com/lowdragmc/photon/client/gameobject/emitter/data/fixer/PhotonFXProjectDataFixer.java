@@ -27,6 +27,7 @@ public final class PhotonFXProjectDataFixer {
         var schema6 = builder.addSchema(6, SAME);
         var schema7 = builder.addSchema(7, SAME);
         var schema8 = builder.addSchema(8, SAME);
+        var schema9 = builder.addSchema(9, SAME);
 
         builder.addFixer(new MaterialToRendererMaterialsFix(schema2));
         builder.addFixer(new UVAnimationTilesFix(schema3));
@@ -34,6 +35,7 @@ public final class PhotonFXProjectDataFixer {
         builder.addFixer(new V5ToV6BehaviorFix(schema6));
         builder.addFixer(new V6ToV7Phase1Fix(schema7));
         builder.addFixer(new V7ToV8Phase2Fix(schema8));
+        builder.addFixer(new V8ToV9Phase3Fix(schema9));
         this.dataFixer = builder.build().fixer();
     }
     

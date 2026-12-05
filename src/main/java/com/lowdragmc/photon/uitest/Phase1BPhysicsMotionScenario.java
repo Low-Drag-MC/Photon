@@ -477,36 +477,49 @@ public class Phase1BPhysicsMotionScenario implements UIScenario {
             }
         })
 
-        .step("1B-8: Spatial 3D Curl Noise coherence, scrollSpeed, damping, and multi-octave", ctx -> {
-            var emitter = new ParticleEmitter();
-            emitter.config.setPlayOnAwake(false);
-            emitter.config.noise.setEnable(true);
-            emitter.config.noise.setQuality(NoiseSetting.Quality.Noise3D);
-            emitter.config.noise.setFrequency(1.0f);
-            emitter.config.noise.setScrollSpeed(NumberFunction.constant(4.0f));
-            emitter.config.noise.setOctaves(3);
-            emitter.config.noise.setPosition(new NumberFunction3(1f, 1f, 1f));
-            emitter.reset();
-
+        .step("1B-8: Curl noise moves particles like a velocity: coherent, scrolling, never stored", ctx -> {
+            var emitter = noiseEmitter(0f, 1f, 0f);
             emitter.emit(EmitParams.create().position(1.0f, 0.5f, 0.0f).velocity(0f, 0f, 0f));
             emitter.emit(EmitParams.create().position(1.02f, 0.5f, 0.0f).velocity(0f, 0f, 0f));
             emitter.emit(EmitParams.create().position(12.0f, -5.0f, 7.0f).velocity(0f, 0f, 0f));
             emitter.tick();
-
             var ps = tiles(emitter);
-            var nNear1 = emitter.runtime().noise.getPosition(ps.get(0), 1f);
-            var nNear2 = emitter.runtime().noise.getPosition(ps.get(1), 1f);
-            var nFar = emitter.runtime().noise.getPosition(ps.get(2), 1f);
-            ctx.check("nearby particles experience spatially coherent curl noise",
-                    nNear1.distance(nNear2) < 0.1f, "< 0.1", nNear1.distance(nNear2));
-            ctx.check("distant particles experience distinct curl noise",
-                    nNear1.distance(nFar) > nNear1.distance(nNear2), true, nNear1.distance(nFar));
+            var start = ps.stream().map(p -> p.getSimPos(1f)).toList();
+            for (int i = 0; i < 20; i++) emitter.tick();
+            var d0 = ps.get(0).getSimPos(1f).sub(start.get(0));
+            var d1 = ps.get(1).getSimPos(1f).sub(start.get(1));
+            var d2 = ps.get(2).getSimPos(1f).sub(start.get(2));
+            ctx.check("a particle at rest drifts along the field with no scrolling (1 s at 1 block/s)",
+                    d0.length() > 0.05f && d0.length() < 1.8f, "0.05 .. 1.8", d0.length());
+            ctx.check("nearby particles drift together", d0.distance(d1) < 0.05f, "< 0.05", d0.distance(d1));
+            ctx.check("distant particles drift differently", d0.distance(d2) > d0.distance(d1) + 0.02f,
+                    "> " + d0.distance(d1), d0.distance(d2));
+            ctx.check("noise never ends up in the stored velocity", ps.get(0).getStoredVelocity().length() < 1e-6f,
+                    0, ps.get(0).getStoredVelocity().length());
 
-            // Advance 5 ticks: scrollSpeed = 4 units/s advances scrollOffset by 1.0 -> field shifts smoothly
-            for (int i = 0; i < 5; i++) emitter.tick();
-            var nScrolled = emitter.runtime().noise.getPosition(ps.get(0), 1f);
-            ctx.check("scrollSpeed animates spatial curl noise over time",
-                    nNear1.distance(nScrolled) > 1e-3f, "> 1e-3", nNear1.distance(nScrolled));
+            var still = noiseEmitter(0f, 1f, 0f);
+            var scrolled = noiseEmitter(4f, 1f, 0f);
+            still.emit(EmitParams.create().position(3f, 1f, -2f).velocity(0f, 0f, 0f));
+            scrolled.emit(EmitParams.create().position(3f, 1f, -2f).velocity(0f, 0f, 0f));
+            for (int i = 0; i < 10; i++) {
+                still.tick();
+                scrolled.tick();
+            }
+            float apart = tiles(still).getFirst().getSimPos(1f).distance(tiles(scrolled).getFirst().getSimPos(1f));
+            ctx.check("scrollSpeed moves the field under the particle", apart > 1e-3f, "> 1e-3", apart);
+
+            var spinner = noiseEmitter(0f, 0f, 360f);
+            spinner.emit(EmitParams.create().position(0.3f, 0.7f, 0.1f).velocity(0f, 0f, 0f));
+            spinner.tick();
+            var spinning = tiles(spinner).getFirst();
+            float roll0 = spinning.getRealRotation(1f).z;
+            for (int i = 0; i < 10; i++) spinner.tick();
+            float roll10 = spinning.getRealRotation(1f).z - roll0;
+            for (int i = 0; i < 10; i++) spinner.tick();
+            float roll20 = spinning.getRealRotation(1f).z - roll0;
+            ctx.check("rotation amount is an angular velocity: the roll keeps growing at a steady rate",
+                    Math.abs(roll10) > 1e-3f && Math.abs(roll20 - 2 * roll10) < 1e-3f + Math.abs(roll10) * 0.01f,
+                    "roll(20) = 2 roll(10)", roll10 + " / " + roll20);
 
             // Prewarm syncs scrollOffsetO so first frame has no interpolation jump; RandomConstant scrollSpeed randomizes
             var prewarmNoise = new ParticleEmitter();
@@ -785,6 +798,21 @@ public class Phase1BPhysicsMotionScenario implements UIScenario {
         if (el != null && groupOf(el) != null) {
             groupOf(el).setCollapse(true);
         }
+    }
+
+    private static ParticleEmitter noiseEmitter(float scroll, float amount, float degreesPerSecond) {
+        var emitter = new ParticleEmitter();
+        emitter.config.setPlayOnAwake(false);
+        emitter.config.setStartLifetime(NumberFunction.constant(200f));
+        emitter.config.noise.setEnable(true);
+        emitter.config.noise.setQuality(NoiseSetting.Quality.Noise3D);
+        emitter.config.noise.setFrequency(1.0f);
+        emitter.config.noise.setOctaves(3);
+        emitter.config.noise.setScrollSpeed(NumberFunction.constant(scroll));
+        emitter.config.noise.setPosition(new NumberFunction3(amount, amount, amount));
+        emitter.config.noise.setRotation(NumberFunction.constant(degreesPerSecond));
+        emitter.reset();
+        return emitter;
     }
 
     private static List<TileParticle> tiles(ParticleEmitter emitter) {

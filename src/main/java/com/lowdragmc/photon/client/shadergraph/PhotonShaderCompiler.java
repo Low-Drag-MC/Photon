@@ -51,6 +51,8 @@ public class PhotonShaderCompiler extends ShaderGraphCompiler {
     /** Whether the graph reads any user custom-data stream (a {@code CustomDataNode}). */
     @Getter
     private boolean usesCustomData;
+    @Getter
+    private boolean usesMeshAttributes;
 
     public PhotonShaderCompiler(ShaderGraph graph) {
         super(graph);
@@ -67,6 +69,10 @@ public class PhotonShaderCompiler extends ShaderGraphCompiler {
 
     public void markCustomDataUsed() {
         usesCustomData = true;
+    }
+
+    public void markMeshAttributesUsed() {
+        usesMeshAttributes = true;
     }
 
     @Override

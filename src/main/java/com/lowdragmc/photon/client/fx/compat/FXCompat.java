@@ -32,7 +32,7 @@ public class FXCompat {
                 try {
                     CompoundTag photon1FX = NbtIo.readCompressed(path, NbtAccounter.unlimitedHeap());
                     CompoundTag photon2FX = mapEffect(photon1FX);
-                    // mapEffect emits V5-era behavior (legacy ForceOverLifetime, pre-V6 curves); migrate V5->current
+                    // the mappers write V5 data (old force mode, old curves), so it is fixed up from V5
                     photon2FX.putInt("version", 5);
                     photon2FX = FXHelper.applyVersionFixes(photon2FX);
                     NbtIo.writeCompressed(photon2FX, Path.of(LDLib2.getAssetsDir() + "/photon/fx/" + path.getFileName()));

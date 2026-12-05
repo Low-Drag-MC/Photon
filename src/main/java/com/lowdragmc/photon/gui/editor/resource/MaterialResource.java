@@ -16,6 +16,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Selector;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.UIElementProvider;
 import com.lowdragmc.photon.PhotonRegistries;
+import com.lowdragmc.photon.client.gameobject.emitter.data.fixer.LegacyCurves;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.*;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.export.KilaGraphExport;
@@ -71,12 +72,14 @@ public class MaterialResource extends Resource<IMaterial> {
     @Nullable
     @Override
     public Tag serializeResource(IMaterial material, HolderLookup.Provider provider) {
-        return material.serializeWrapper();
+        var tag = material.serializeWrapper();
+        return tag == null ? null : LegacyCurves.stampResource(tag);
     }
 
     @Override
     public IMaterial deserializeResource(Tag tag, HolderLookup.Provider provider) {
-        return IMaterial.deserializeWrapper(tag);
+        return IMaterial.deserializeWrapper(tag instanceof CompoundTag compound
+                ? LegacyCurves.upgradeResource(compound.copy()) : tag);
     }
 
     /**

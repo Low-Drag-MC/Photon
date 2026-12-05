@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
 import com.lowdragmc.photon.client.gameobject.emitter.trail.TrailConfig;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
+import com.lowdragmc.photon.client.gameobject.particle.TrailHistoryWindow;
 import com.lowdragmc.photon.client.gameobject.particle.TrailParticle;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Camera;
@@ -16,13 +17,14 @@ import java.util.Collection;
 
 /**
  * Renders {@link TrailParticle}s as a camera-facing ribbon. The CPU path ({@link #renderQueue})
- * emits a triangle strip with degenerate-triangle stitching between trails — kept byte-identical
- * to the historical implementation. The GPU-instanced path ({@link #uploadInstances}/
- * {@link #drawInstanced}, backed by {@link TrailInstanceRenderer}) uploads one instance per
- * segment via {@link #collectRenderPoints}, which replicates the CPU point selection quirks
- * (head push with the oldest tail's color/width, dead-prefix skipping, oldest-live-tail
- * partial-tick lerp); the ribbon expansion itself is mirrored in the TRAIL_INSTANCE branch of
- * photon:particle.glsl. Render-thread only (scratch state).
+ * emits a triangle strip with degenerate-triangle stitching between trails. The GPU-instanced path
+ * ({@link #uploadInstances}/{@link #drawInstanced}, backed by {@link TrailInstanceRenderer}) uploads
+ * one instance per segment via {@link #collectRenderPoints}, which replicates the CPU point selection
+ * (head push with the oldest tail's color/width, and for per-vertex lifetimes the dead-prefix skipping
+ * and oldest-live-tail partial-tick lerp); the ribbon expansion itself is mirrored in the
+ * TRAIL_INSTANCE branch of photon:particle.glsl. Both paths skip segments shorter than
+ * {@link TrailHistoryWindow#COINCIDENT_DISTANCE_SQ}, keeping the later point. Render-thread only
+ * (scratch state).
  */
 @OnlyIn(Dist.CLIENT)
 @ParametersAreNonnullByDefault
@@ -60,9 +62,9 @@ public class TrailParticleRenderer {
         }
     }
 
-    private void renderTrail(VertexConsumer buffer, TrailParticle particle, Vector3f cameraPos, float partialTicks) {
-        var tails = particle.getTails();
-        var rawTails = particle.getRawTails();
+    void renderTrail(VertexConsumer buffer, TrailParticle particle, Vector3f cameraPos, float partialTicks) {
+        var tails = particle.getRenderTails();
+        boolean legacyLerp = !particle.isFrameProjected();
         var color = particle.getRealColor(partialTicks);
         var light = particle.getRealLight(partialTicks);
 
@@ -70,10 +72,10 @@ public class TrailParticleRenderer {
         Vector3f lastFaceNormal = null;
         Vector3f lastUp = null;
 
-        Vector3f headPos = particle.getHeadPosition(partialTicks);
-        boolean pushHead = true;
         int tailSize = tails.size();
-        if (tailSize > 0) {
+        Vector3f headPos = legacyLerp ? particle.getHeadPosition(partialTicks) : null;
+        boolean pushHead = legacyLerp;
+        if (pushHead && tailSize > 0) {
             Vector3f lastPos = tails.getPosition(tailSize - 1);
             if (lastPos.equals(headPos)) {
                 pushHead = false;
@@ -81,8 +83,9 @@ public class TrailParticleRenderer {
         }
 
         if (pushHead) {
-            var headColor = tailSize > 0 ? tails.getColor(tailSize - 1) : new Vector4f(1, 1, 1, 1);
-            var headWidth = tailSize > 0 ? tails.getWidth(tailSize - 1) : 0f;
+            // the oldest tail's color/width, as per-vertex trails always drew their live head
+            var headColor = tailSize > 0 ? tails.getColor(0) : new Vector4f(1, 1, 1, 1);
+            var headWidth = tailSize > 0 ? tails.getWidth(0) : 0f;
             var headTail = new TrailParticle.Tail(headPos, 100, headColor, headWidth);
             tails.add(headTail);
         }
@@ -90,16 +93,19 @@ public class TrailParticleRenderer {
         try {
         var lerpDur = 0f;
         var t = 0f;
-        if (rawTails.size() > 1) {
-            lerpDur = rawTails.getLifeTime(1) - rawTails.getLifeTime(0);
-            if (lerpDur > 1e-6f) {
-                t = 1 - (rawTails.getLifeTime(0) + 1 - partialTicks) / lerpDur;
+        if (legacyLerp) {
+            var rawTails = particle.getRawTails();
+            if (rawTails.size() > 1) {
+                lerpDur = rawTails.getLifeTime(1) - rawTails.getLifeTime(0);
+                if (lerpDur > 1e-6f) {
+                    t = 1 - (rawTails.getLifeTime(0) + 1 - partialTicks) / lerpDur;
+                }
             }
         }
         int size = tails.size();
         for (int i = 0; i < size - 1; i++) {
             // skip dead tails
-            if ((tails.getLifeTime(i) - partialTicks < 0f && tails.getLifeTime(i + 1) - partialTicks < 0)) {
+            if (legacyLerp && (tails.getLifeTime(i) - partialTicks < 0f && tails.getLifeTime(i + 1) - partialTicks < 0)) {
                 continue;
             }
             var currT = 0f;
@@ -122,8 +128,16 @@ public class TrailParticleRenderer {
 
             Vector3f curr = new Vector3f(tailPos);
             Vector3f vec = new Vector3f(next).sub(curr);
+            if (!(vec.lengthSquared() > TrailHistoryWindow.COINCIDENT_DISTANCE_SQ)) {
+                continue;
+            }
             Vector3f toTail = new Vector3f(curr).sub(cameraPos);
             Vector3f normal = new Vector3f(vec).cross(toTail).normalize();
+            if (!normal.isFinite()) {
+                // the segment points straight at the camera
+                if (lastNormal == null) continue;
+                normal = lastNormal;
+            }
 
             if (lastNormal == null) lastNormal = normal;
 
@@ -131,6 +145,9 @@ public class TrailParticleRenderer {
             Vector3f up = new Vector3f(tailPos).add(new Vector3f(avgNormal).mul(tails.getWidth(i))).sub(cameraPos);
             Vector3f down = new Vector3f(tailPos).add(new Vector3f(avgNormal).mul(-tails.getWidth(i))).sub(cameraPos);
             Vector3f faceNormal = new Vector3f(avgNormal).cross(vec).normalize();
+            if (!faceNormal.isFinite()) {
+                faceNormal = lastFaceNormal != null ? lastFaceNormal : new Vector3f(0, 1, 0);
+            }
 
             var tailColor = tails.getColor(i);
             float ta = color.w() * tailColor.w();
@@ -218,8 +235,8 @@ public class TrailParticleRenderer {
         for (var p : particles) {
             if (p instanceof TrailParticle trail && trail.getDelay() <= 0) {
                 trail.prepareForRender(partialTicks);
-                instanceCapacity += trail.getTails().size();
-                pointCapacity += trail.getTails().size() + 3;
+                instanceCapacity += trail.getRenderTails().size();
+                pointCapacity += trail.getRenderTails().size() + 3;
             }
         }
         if (instanceCapacity == 0) return false;
@@ -299,19 +316,20 @@ public class TrailParticleRenderer {
     /**
      * Builds the camera-relative render-point list of one trail into the scratch arrays,
      * mirroring the CPU strip's point selection exactly: pushed head (lifeTime 100, oldest
-     * tail's color/width), dead-prefix + passed-segment skipping, and the partial-tick lerp of
-     * the oldest live point. Returns the number of points (0 or 1 = nothing to render).
+     * tail's color/width), dead-prefix + passed-segment skipping, the partial-tick lerp of
+     * the oldest live point, and coincident points merged into the later one. Returns the
+     * number of points (0 or 1 = nothing to render).
      */
-    private int collectRenderPoints(TrailParticle particle, Vector3f cameraPos, float partialTicks) {
-        var tails = particle.getTails();
-        var rawTails = particle.getRawTails();
+    public int collectRenderPoints(TrailParticle particle, Vector3f cameraPos, float partialTicks) {
+        var tails = particle.getRenderTails();
+        boolean legacyLerp = !particle.isFrameProjected();
         var color = particle.getRealColor(partialTicks);
         scratchLight = particle.getRealLight(partialTicks);
 
-        Vector3f headPos = particle.getHeadPosition(partialTicks);
         int tailSize = tails.size();
-        boolean pushHead = true;
-        if (tailSize > 0) {
+        Vector3f headPos = legacyLerp ? particle.getHeadPosition(partialTicks) : null;
+        boolean pushHead = legacyLerp;
+        if (pushHead && tailSize > 0) {
             Vector3f lastPos = tails.getPosition(tailSize - 1);
             if (lastPos.equals(headPos)) {
                 pushHead = false;
@@ -323,10 +341,17 @@ public class TrailParticleRenderer {
 
         var lerpDur = 0f;
         var t = 0f;
-        if (rawTails.size() > 1) {
-            lerpDur = rawTails.getLifeTime(1) - rawTails.getLifeTime(0);
-            if (lerpDur > 1e-6f) {
-                t = 1 - (rawTails.getLifeTime(0) + 1 - partialTicks) / lerpDur;
+        if (legacyLerp) {
+            var rawTails = particle.getRawTails();
+            // the CPU path pushes the head into the tails it draws; when those are the raw tails, the head
+            // (lifeTime 100) takes part in this lerp
+            int rawSize = rawTails.size() + (pushHead && rawTails == tails ? 1 : 0);
+            if (rawSize > 1) {
+                float life1 = rawTails.size() > 1 ? rawTails.getLifeTime(1) : 100;
+                lerpDur = life1 - rawTails.getLifeTime(0);
+                if (lerpDur > 1e-6f) {
+                    t = 1 - (rawTails.getLifeTime(0) + 1 - partialTicks) / lerpDur;
+                }
             }
         }
 
@@ -337,7 +362,7 @@ public class TrailParticleRenderer {
         for (int i = 0; i < n - 1; i++) {
             float lifeI = (pushHead && i == n - 1) ? 100 : tails.getLifeTime(i);
             float lifeI1 = (pushHead && i + 1 == n - 1) ? 100 : tails.getLifeTime(i + 1);
-            if (lifeI - partialTicks < 0f && lifeI1 - partialTicks < 0) continue;
+            if (legacyLerp && lifeI - partialTicks < 0f && lifeI1 - partialTicks < 0) continue;
             if (lerpDur > 1e-6f) {
                 var currT = lifeI / lerpDur;
                 var nextT = lifeI1 / lerpDur;
@@ -354,13 +379,13 @@ public class TrailParticleRenderer {
         }
         if (k == -1) return 0;
 
-        int count = n - k;
-        ensureScratch(count);
+        ensureScratch(n - k);
         float lifetime = Math.max(particle.getLifetimeSupplier().get(), 1.0E-5f);
         float uLast = 0;
+        int idx = -1;
+        float prevX = 0, prevY = 0, prevZ = 0;
 
         for (int j = k; j < n; j++) {
-            int idx = j - k;
             boolean isPushedHead = pushHead && j == n - 1;
 
             Vector3f pos = isPushedHead ? headPos : tails.getPosition(j);
@@ -368,20 +393,26 @@ public class TrailParticleRenderer {
                 Vector3f next = (pushHead && j + 1 == n - 1) ? headPos : tails.getPosition(j + 1);
                 pos = new Vector3f(pos).lerp(next, lerpFactor);
             }
+            if (idx < 0 || !(pos.distanceSquared(prevX, prevY, prevZ) <= TrailHistoryWindow.COINCIDENT_DISTANCE_SQ)) {
+                idx++;
+            }
+            prevX = pos.x;
+            prevY = pos.y;
+            prevZ = pos.z;
             px[idx] = pos.x - cameraPos.x;
             py[idx] = pos.y - cameraPos.y;
             pz[idx] = pos.z - cameraPos.z;
 
-            // the pushed head continues the newest tail end's color/width (matching the CPU path)
+            // the pushed head takes the OLDEST tail's color/width, matching the CPU path
             float tcr, tcg, tcb, tca, tw;
             if (isPushedHead) {
                 if (tailSize > 0) {
-                    var headColor = tails.getColor(tailSize - 1);
+                    var headColor = tails.getColor(0);
                     tcr = headColor.x();
                     tcg = headColor.y();
                     tcb = headColor.z();
                     tca = headColor.w();
-                    tw = tails.getWidth(tailSize - 1);
+                    tw = tails.getWidth(0);
                 } else {
                     tcr = tcg = tcb = tca = 1;
                     tw = 0;
@@ -420,7 +451,12 @@ public class TrailParticleRenderer {
             float life = isPushedHead ? 100 : tails.getLifeTime(j);
             pointLife[idx] = 1 - Math.min(Math.max(life / lifetime, 0f), 1f);
         }
-        return count;
+        return idx + 1;
+    }
+
+    /** Point {@code index} of the last {@link #collectRenderPoints} call, camera-relative. */
+    public Vector3f renderPoint(int index, Vector3f dest) {
+        return dest.set(px[index], py[index], pz[index]);
     }
 
     private void ensureScratch(int count) {

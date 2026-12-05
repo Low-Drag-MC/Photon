@@ -3,13 +3,8 @@ package com.lowdragmc.photon.client.gameobject.emitter.data;
 import org.joml.Vector3f;
 
 /**
- * Fast, allocation-free, thread-safe analytical Perlin curl noise in 1D, 2D, and 3D with
- * multi-octave fBM support.
- *
- * <p>Unlike finite-difference curl (which evaluates 12 scalar noise samples per octave), each
- * potential evaluation computes the value AND exact analytical gradient {@code (df/dx, df/dy, df/dz)}
- * in a single 8-corner lattice pass — 4× faster in 3D and strictly divergence-free
- * ({@code div(curl(psi)) == 0}) to floating-point precision.</p>
+ * Allocation-free, thread-safe analytical Perlin curl noise (1D/2D/3D, multi-octave fBM). Each potential
+ * is evaluated with its exact gradient, so the 3D field is divergence-free.
  */
 public final class CurlNoise3D {
 
@@ -54,6 +49,8 @@ public final class CurlNoise3D {
         }
     }
 
+    private static final ThreadLocal<double[]> SCRATCH = ThreadLocal.withInitial(() -> new double[4]);
+
     private CurlNoise3D() {
     }
 
@@ -72,6 +69,7 @@ public final class CurlNoise3D {
         double mult = Double.isFinite(octaveMultiplier) ? Math.clamp(octaveMultiplier, 0.0, 1.0) : 0.5;
         double scale = Double.isFinite(octaveScale) ? Math.clamp(octaveScale, 1.0, 4.0) : 2.0;
 
+        double[] g = SCRATCH.get();
         double sumX = 0.0, sumY = 0.0, sumZ = 0.0;
         double weight = 1.0;
         double totalWeight = 0.0;
@@ -82,9 +80,9 @@ public final class CurlNoise3D {
             double sy = y * freq;
             double sz = z * freq;
             switch (quality) {
-                case Noise1D -> sample1DOctave(sx, out);
-                case Noise2D -> sample2DOctave(sx, sy, out);
-                case Noise3D -> sample3DOctave(sx, sy, sz, out);
+                case Noise1D -> sample1DOctave(sx, out, g);
+                case Noise2D -> sample2DOctave(sx, sy, out, g);
+                case Noise3D -> sample3DOctave(sx, sy, sz, out, g);
             }
             sumX += out.x * weight;
             sumY += out.y * weight;
@@ -101,7 +99,10 @@ public final class CurlNoise3D {
     }
 
     public static void sample3DOctave(double x, double y, double z, Vector3f out) {
-        double[] g = new double[4];
+        sample3DOctave(x, y, z, out, new double[4]);
+    }
+
+    static void sample3DOctave(double x, double y, double z, Vector3f out, double[] g) {
         evalGrad3D(x, y, z, g);
         double d0y = g[1], d0z = g[2];
         evalGrad3D(x + OFF1_X, y + OFF1_Y, z + OFF1_Z, g);
@@ -117,7 +118,10 @@ public final class CurlNoise3D {
     }
 
     public static void sample2DOctave(double x, double y, Vector3f out) {
-        double[] g = new double[4];
+        sample2DOctave(x, y, out, new double[4]);
+    }
+
+    static void sample2DOctave(double x, double y, Vector3f out, double[] g) {
         evalGrad2D(x, y, g);
         double curlX = 0.5 * g[1];
         double curlY = -0.5 * g[0];
@@ -126,7 +130,10 @@ public final class CurlNoise3D {
     }
 
     public static void sample1DOctave(double x, Vector3f out) {
-        double[] g = new double[4];
+        sample1DOctave(x, out, new double[4]);
+    }
+
+    static void sample1DOctave(double x, Vector3f out, double[] g) {
         evalGrad1D(x, g);
         double vx = g[3], vy = 0.5 * g[0];
         evalGrad1D(x + OFF1_X, g);

@@ -72,10 +72,25 @@ public class TrailParticle implements IParticle {
     @Getter
     @Setter
     protected Float2ObjectFunction<Vector4f> colorMultiplier;
+    @Setter
+    @Nullable
+    protected Supplier<TrailLifetimeMode> lifetimeModeSupplier;
     //runtime
     protected final TrailHistoryWindow history = new TrailHistoryWindow();
     protected TailArray rawTails = new TailArray();
     protected TailArray tails = new TailArray();
+    @Getter
+    private TrailLifetimeMode lifetimeMode = TrailLifetimeMode.Window;
+    private float tickWindow = -1, frameStartWindow = -1, frameStartClock;
+    /** Window mode samples the head once a tick, on its first update after {@link #syncOrigin}. */
+    private boolean recordPending = true;
+    /** Window mode builds {@link #rawTails} only when asked for; the renderers project their own frame. */
+    private boolean tickViewStale;
+    private boolean windowVisible;
+    private final TailArray frameRawTails = new TailArray();
+    private TailArray frameTails = frameRawTails;
+    @Nullable
+    private Matrix4f frameSpaceTransform;
     private boolean localSpace;
     @Nullable
     private Float2ObjectFunction<Vector3f> simPositionSupplier;
@@ -110,6 +125,7 @@ public class TrailParticle implements IParticle {
         this.setDelay(runtime.startDelay.get());
         this.lifetimeSupplier = () -> (float) runtime.time.get();
         this.maxRetentionSupplier = this.lifetimeSupplier;
+        this.lifetimeMode = currentLifetimeMode();
         update(1f);
         updateOrigin();
         clearHistory();
@@ -119,8 +135,20 @@ public class TrailParticle implements IParticle {
         history.clear();
         tails.clear();
         rawTails.clear();
+        frameRawTails.clear();
+        frameTails = frameRawTails;
+        tickWindow = frameStartWindow = -1;
+        frameStartClock = 0;
+        recordPending = true;
+        tickViewStale = false;
+        windowVisible = false;
         if (worldTailsView != null) worldTailsView.clear();
         if (worldRawTailsView != null) worldRawTailsView.clear();
+    }
+
+    private TrailLifetimeMode currentLifetimeMode() {
+        var mode = lifetimeModeSupplier != null ? lifetimeModeSupplier.get() : config.getLifetimeMode();
+        return mode == null ? TrailLifetimeMode.Window : mode;
     }
 
     public void setLocalSpace(boolean localSpace,
@@ -144,14 +172,67 @@ public class TrailParticle implements IParticle {
     }
 
     public TailArray getRawTails() {
+        refreshTickView();
         return isLocalSpace() && worldRawTailsView != null ? worldRawTailsView : rawTails;
     }
 
     public TailArray getTails() {
+        refreshTickView();
         return isLocalSpace() && worldTailsView != null ? worldTailsView : tails;
     }
 
+    /** The window as the next frame starts it, with no live head. */
+    private void refreshTickView() {
+        if (!tickViewStale) return;
+        tickViewStale = false;
+        history.projectFrame(frameStartClock, tickWindow, null, rawTails);
+        updateRawTailsProperties(rawTails);
+        tails = rawTails;
+    }
+
+    /**
+     * Whether {@link #getRenderTails()} is already cut to this frame (Window mode): the renderers then skip the
+     * legacy partial-tick tail lerp and dead-vertex test, and push no head of their own.
+     */
+    public boolean isFrameProjected() {
+        return lifetimeMode == TrailLifetimeMode.Window;
+    }
+
+    /** World-space points to draw, valid after {@link #prepareForRender} for the same frame. */
+    public TailArray getRenderTails() {
+        return isFrameProjected() ? frameTails : getTails();
+    }
+
     public void prepareForRender(float partialTicks) {
+        frameSpaceTransform = isLocalSpace() ? spaceTransformSupplier.get() : null;
+        if (isFrameProjected()) {
+            projectFrame(partialTicks);
+        }
+    }
+
+    // A tick records the head's position at its start (partialTicks 0), stamped with the clock at that start,
+    // so the head drawn at partialTicks p sits at frameStartClock + p * (the whole tick's dt) at any speed.
+    private void projectFrame(float partialTicks) {
+        if (tickWindow < 0) {
+            frameRawTails.clear();
+            frameTails = frameRawTails;
+            return;
+        }
+        float pt = Mth.clamp(partialTicks, 0f, 1f);
+        float renderClock = frameStartClock + pt * Math.max(0f, history.clock() - frameStartClock);
+        float window = Mth.lerp(pt, frameStartWindow >= 0 ? frameStartWindow : tickWindow, tickWindow);
+        history.projectFrame(renderClock, window, isRemoved() ? null : historySpaceHead(partialTicks), frameRawTails);
+        updateRawTailsProperties(frameRawTails);
+        frameTails = config.isSmoothInterpolation()
+                ? generateSmoothPath(frameRawTails, frameTails == frameRawTails ? null : frameTails, runtime.minVertexDistance.get())
+                : frameRawTails;
+        if (frameSpaceTransform != null) {
+            frameTails.transformPositions(frameSpaceTransform);
+        }
+    }
+
+    private Vector3f historySpaceHead(float partialTicks) {
+        return localSpace && simPositionSupplier != null ? simPositionSupplier.get(partialTicks) : getHeadPosition(partialTicks);
     }
 
     @Override
@@ -162,7 +243,8 @@ public class TrailParticle implements IParticle {
     @Override
     public boolean isAlive() {
         if (isRemoved) {
-            return dieWhenAllTailsRemoved && !tails.isEmpty();
+            return dieWhenAllTailsRemoved
+                    && (lifetimeMode == TrailLifetimeMode.Window ? windowVisible : !tails.isEmpty());
         }
         return true;
     }
@@ -239,6 +321,9 @@ public class TrailParticle implements IParticle {
     @Override
     public void syncOrigin() {
         updateOrigin();
+        frameStartClock = history.clock();
+        frameStartWindow = tickWindow;
+        recordPending = true;
     }
 
     protected void updateOrigin() {
@@ -257,11 +342,12 @@ public class TrailParticle implements IParticle {
 
     protected void updateChanges(float dt) {
         updateTails(dt);
-        updateRawTailsProperties();
-        if (config.isSmoothInterpolation()) {
-            this.tails = generateSmoothPath(rawTails, this.tails, runtime.minVertexDistance.get());
-        } else {
-            this.tails = rawTails;
+        // Window mode smooths its per-frame projection instead (see projectFrame)
+        if (lifetimeMode == TrailLifetimeMode.PerVertex) {
+            updateRawTailsProperties();
+            this.tails = config.isSmoothInterpolation()
+                    ? generateSmoothPath(rawTails, this.tails, runtime.minVertexDistance.get())
+                    : rawTails;
         }
         // tails accumulate and their emptiness drives isAlive — only the (pure, per-tick) light
         // query is skippable during a fast seek replay
@@ -271,29 +357,72 @@ public class TrailParticle implements IParticle {
     }
 
     protected void updateTails(float dt) {
-        history.advance(dt);
+        frameSpaceTransform = null;
+        var mode = currentLifetimeMode();
+        if (mode != lifetimeMode) {
+            lifetimeMode = mode;
+            clearHistory();
+        }
+        if (mode == TrailLifetimeMode.PerVertex) {
+            updatePerVertexTails(dt);
+        } else {
+            updateWindowTails(dt);
+        }
+    }
+
+    // the pre-window algorithm, kept step for step (including when the lifetime supplier is read)
+    private void updatePerVertexTails(float dt) {
+        rawTails.decay(dt);
+        if (!isRemoved()) {
+            var headPos = sampleHistoryHead();
+            var shouldAdd = true;
+            int last = rawTails.size() - 1;
+            if (last >= 0) {
+                var minVertexDistance = runtime.minVertexDistance.get();
+                if (rawTails.distanceSquared(last, headPos) < minVertexDistance * minVertexDistance) {
+                    shouldAdd = false;
+                }
+            }
+            if (shouldAdd) {
+                rawTails.add(headPos.x, headPos.y, headPos.z, lifetimeSupplier.get());
+            } else if (rawTails.size() == 1) {
+                rawTails.setPoint(0, headPos.x, headPos.y, headPos.z, lifetimeSupplier.get());
+            }
+        }
+    }
+
+    private void updateWindowTails(float dt) {
         float rawWindow = lifetimeSupplier.get();
         float currentWindow = Float.isFinite(rawWindow) && rawWindow > 0f ? rawWindow : 0f;
+        tickWindow = currentWindow;
 
-        if (!isRemoved()) {
-            var samplePos = (localSpace && simPositionSupplier != null)
-                    ? simPositionSupplier.get(0f)
-                    : getHeadPosition();
-            history.record(samplePos, runtime.minVertexDistance.get(), currentWindow);
+        // every sub-step of a tick would sample the same tick-start head, stamped later each time
+        if (recordPending && !isRemoved()) {
+            history.record(sampleHistoryHead(), runtime.minVertexDistance.get(), currentWindow);
         }
+        recordPending = false;
+        history.advance(dt);
 
         float rawRetention = maxRetentionSupplier != null ? maxRetentionSupplier.get() : currentWindow;
         float maxRetention = Float.isFinite(rawRetention) && rawRetention > currentWindow ? rawRetention : currentWindow;
-        history.evictOlderThan(maxRetention);
-        history.projectWindow(currentWindow, rawTails);
+        // retention runs from the frame start, where the drawn window ends at partialTicks 0
+        history.evictOlderThan(maxRetention + (history.clock() - frameStartClock));
+        windowVisible = currentWindow > 0f && history.hasSampleAtOrAfter(frameStartClock - currentWindow);
+        tickViewStale = true;
     }
 
-    public TailArray generateSmoothPath(TailArray vertices, TailArray lastSmooth, float distance) {
+    private Vector3f sampleHistoryHead() {
+        return localSpace && simPositionSupplier != null ? simPositionSupplier.get(0f) : getHeadPosition();
+    }
+
+    public TailArray generateSmoothPath(TailArray vertices, @Nullable TailArray lastSmooth, float distance) {
         if (vertices.size() <= 2) {
             return vertices;
         }
 
-        TailArray smoothPath = new TailArray();
+        TailArray smoothPath = lastSmooth != null && lastSmooth != vertices && !(lastSmooth instanceof WorldTailView)
+                ? lastSmooth : new TailArray();
+        smoothPath.clear();
         float minDistanceSq = Math.max(distance, 0.05f) * Math.max(distance, 0.05f);
         Vector3f prevDir = null;
 
@@ -301,7 +430,7 @@ public class TrailParticle implements IParticle {
             var curr = vertices.getPosition(i);
             var next = vertices.getPosition(i + 1);
             var dir = new Vector3f(next).sub(curr);
-            smoothPath.add(vertices.copyAsTail(i));
+            vertices.copyTailTo(smoothPath, i);
             if (dir.lengthSquared() <= 1e-12f || !dir.isFinite()) {
                 continue;
             }
@@ -315,7 +444,10 @@ public class TrailParticle implements IParticle {
 
             float distSq = curr.distanceSquared(next);
             if (distSq > minDistanceSq) {
-                int steps = (int) (distSq / minDistanceSq);
+                // the gap over minDistance, not its square; per-vertex trails keep the old count
+                int steps = lifetimeMode == TrailLifetimeMode.Window
+                        ? (int) Math.ceil(Math.sqrt(distSq / minDistanceSq))
+                        : (int) (distSq / minDistanceSq);
                 for (int j = 1; j < steps; j++) {
                     float t = j / (float) steps;
                     Vector3f interpPos = catmullRomInterpolate(
@@ -333,7 +465,7 @@ public class TrailParticle implements IParticle {
             }
             prevDir = dir;
         }
-        smoothPath.add(vertices.copyAsTail(vertices.size() - 1));
+        vertices.copyTailTo(smoothPath, vertices.size() - 1);
         return smoothPath;
     }
 
@@ -348,29 +480,33 @@ public class TrailParticle implements IParticle {
     }
 
     protected void updateRawTailsProperties() {
-        if (rawTails.size() > 1) {
-            for (int i = 0; i < rawTails.size(); i++) {
-                updateRawTrailProperties(i, rawTails.size());
+        updateRawTailsProperties(rawTails);
+    }
+
+    protected void updateRawTailsProperties(TailArray target) {
+        if (target.size() > 1) {
+            for (int i = 0; i < target.size(); i++) {
+                updateRawTrailProperties(target, i, target.size());
             }
-        } else if (rawTails.size() == 1) {
-            updateRawTrailProperties(0, 2);
+        } else if (target.size() == 1) {
+            updateRawTrailProperties(target, 0, 2);
         }
     }
 
-    protected void updateRawTrailProperties(int tailIndex, int tailsSize) {
+    protected void updateRawTrailProperties(TailArray target, int tailIndex, int tailsSize) {
         float t = ((float) tailIndex) / (tailsSize - 1);
 
         int colorInt = runtime.colorOverTrail.get().get(t, () -> getMemRandom("trails-colorOverTrail")).intValue();
-        rawTails.colorR[tailIndex] = ColorUtils.red(colorInt);
-        rawTails.colorG[tailIndex] = ColorUtils.green(colorInt);
-        rawTails.colorB[tailIndex] = ColorUtils.blue(colorInt);
-        rawTails.colorA[tailIndex] = ColorUtils.alpha(colorInt);
+        target.colorR[tailIndex] = ColorUtils.red(colorInt);
+        target.colorG[tailIndex] = ColorUtils.green(colorInt);
+        target.colorB[tailIndex] = ColorUtils.blue(colorInt);
+        target.colorA[tailIndex] = ColorUtils.alpha(colorInt);
 
         float widthValue = runtime.widthOverTrail.get().get(t, () -> getMemRandom("trails-widthOverTrail")).floatValue();
         if (widthMultiplier != null) {
             widthValue *= widthMultiplier.get();
         }
-        rawTails.width[tailIndex] = widthValue;
+        target.width[tailIndex] = widthValue;
     }
 
     protected void updateLight() {
@@ -420,19 +556,28 @@ public class TrailParticle implements IParticle {
 
     public static class TailArray {
         private int size = 0;
-        private int capacity = 16;
+        private int capacity;
 
-        private float[] posX = new float[capacity];
-        private float[] posY = new float[capacity];
-        private float[] posZ = new float[capacity];
+        private float[] posX, posY, posZ;
+        private float[] colorR, colorG, colorB, colorA;
+        private float[] width, lifeTime;
 
-        private float[] colorR = new float[capacity];
-        private float[] colorG = new float[capacity];
-        private float[] colorB = new float[capacity];
-        private float[] colorA = new float[capacity];
+        public TailArray() {
+            this(16);
+        }
 
-        private float[] width = new float[capacity];
-        private float[] lifeTime = new float[capacity];
+        private TailArray(int capacity) {
+            this.capacity = capacity;
+            posX = new float[capacity];
+            posY = new float[capacity];
+            posZ = new float[capacity];
+            colorR = new float[capacity];
+            colorG = new float[capacity];
+            colorB = new float[capacity];
+            colorA = new float[capacity];
+            width = new float[capacity];
+            lifeTime = new float[capacity];
+        }
 
         public void clear() {
             size = 0;
@@ -462,6 +607,70 @@ public class TrailParticle implements IParticle {
             size++;
         }
 
+        /** Appends a point with the default white color and 0.2 width. */
+        public void add(float x, float y, float z, float life) {
+            ensureCapacity();
+            posX[size] = x;
+            posY[size] = y;
+            posZ[size] = z;
+            colorR[size] = colorG[size] = colorB[size] = colorA[size] = 1;
+            width[size] = 0.2f;
+            lifeTime[size] = life;
+            size++;
+        }
+
+        public void setPoint(int index, float x, float y, float z, float life) {
+            posX[index] = x;
+            posY[index] = y;
+            posZ[index] = z;
+            lifeTime[index] = life;
+        }
+
+        public float distanceSquared(int index, float x, float y, float z) {
+            float dx = x - posX[index];
+            float dy = y - posY[index];
+            float dz = z - posZ[index];
+            return dx * dx + dy * dy + dz * dz;
+        }
+
+        /** {@code position.distanceSquared(getPosition(index))} without the copy. */
+        public float distanceSquared(int index, Vector3f position) {
+            return position.distanceSquared(posX[index], posY[index], posZ[index]);
+        }
+
+        /** Counts every lifetime down by {@code dt} and drops the points that went below zero, keeping order. */
+        public void decay(float dt) {
+            int kept = 0;
+            for (int i = 0; i < size; i++) {
+                lifeTime[i] -= dt;
+                if (lifeTime[i] >= 0) {
+                    if (kept != i) {
+                        posX[kept] = posX[i];
+                        posY[kept] = posY[i];
+                        posZ[kept] = posZ[i];
+                        colorR[kept] = colorR[i];
+                        colorG[kept] = colorG[i];
+                        colorB[kept] = colorB[i];
+                        colorA[kept] = colorA[i];
+                        width[kept] = width[i];
+                        lifeTime[kept] = lifeTime[i];
+                    }
+                    kept++;
+                }
+            }
+            size = kept;
+        }
+
+        public void transformPositions(Matrix4f matrix) {
+            var scratch = new Vector3f();
+            for (int i = 0; i < size; i++) {
+                scratch.set(posX[i], posY[i], posZ[i]).mulPosition(matrix);
+                posX[i] = scratch.x;
+                posY[i] = scratch.y;
+                posZ[i] = scratch.z;
+            }
+        }
+
         public void removeLast() {
             if (size > 0) {
                 size--;
@@ -486,7 +695,7 @@ public class TrailParticle implements IParticle {
 
         private void ensureCapacity() {
             if (size >= capacity) {
-                int newCapacity = capacity * 2;
+                int newCapacity = Math.max(16, capacity * 2);
                 posX = Arrays.copyOf(posX, newCapacity);
                 posY = Arrays.copyOf(posY, newCapacity);
                 posZ = Arrays.copyOf(posZ, newCapacity);
@@ -519,19 +728,16 @@ public class TrailParticle implements IParticle {
             dest.size++;
         }
 
-        private Tail copyAsTail(int index) {
-            Vector3f pos = getPosition(index);
-            return new Tail(pos, lifeTime[index], getColor(index), getWidth(index));
-        }
-
     }
 
+    // sim-space tails seen in world space; holds the renderer's pushed head, which is already world space
     private final class WorldTailView extends TailArray {
         private final boolean raw;
         @Nullable
         private Tail renderHead;
 
         private WorldTailView(boolean raw) {
+            super(0);
             this.raw = raw;
         }
 
@@ -557,7 +763,8 @@ public class TrailParticle implements IParticle {
         public Vector3f getPosition(int index) {
             if (isRenderHead(index)) return new Vector3f(renderHead.position);
             Vector3f pos = backing().getPosition(index);
-            var mat = spaceTransformSupplier == null ? null : spaceTransformSupplier.get();
+            var mat = frameSpaceTransform != null ? frameSpaceTransform
+                    : spaceTransformSupplier == null ? null : spaceTransformSupplier.get();
             return mat != null ? pos.mulPosition(mat) : pos;
         }
 

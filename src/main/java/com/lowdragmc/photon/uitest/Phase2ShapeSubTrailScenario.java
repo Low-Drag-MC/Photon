@@ -77,8 +77,8 @@ public class Phase2ShapeSubTrailScenario implements UIScenario {
 
     @Override
     public void define(ScenarioBuilder s) {
-        s.step("2A-1: Shape toggle (+Z default), alignToDirection, and direction/position modifiers", ctx -> {
-            // Disabled shape spawns at (0,0,0) moving along +Z at 0.05 * startSpeed
+        s.step("2A-1: Shape toggle (+Y default), alignToDirection, and direction/position modifiers", ctx -> {
+            // Disabled shape spawns at (0,0,0) moving along +Y at 0.05 * startSpeed
             var disabled = baseEmitter();
             disabled.config.shape.setEnable(false);
             disabled.config.setStartSpeed(NumberFunction.constant(4f));
@@ -87,11 +87,11 @@ public class Phase2ShapeSubTrailScenario implements UIScenario {
             disabled.tick();
             var dp = tiles(disabled);
             ctx.check("disabled shape spawned 3 particles", dp.size() == 3, 3, dp.size());
-            boolean allPlusZ = dp.stream().allMatch(p ->
+            boolean allPlusY = dp.stream().allMatch(p ->
                     Math.abs(p.getStoredVelocity().x) < 1e-5f
-                            && Math.abs(p.getStoredVelocity().y) < 1e-5f
-                            && Math.abs(p.getStoredVelocity().z - 0.2f) < 1e-5f);
-            ctx.check("disabled shape emits along +Z (0.05 * startSpeed)", allPlusZ, true, allPlusZ);
+                            && Math.abs(p.getStoredVelocity().y - 0.2f) < 1e-5f
+                            && Math.abs(p.getStoredVelocity().z) < 1e-5f);
+            ctx.check("disabled shape emits along +Y (0.05 * startSpeed)", allPlusY, true, allPlusY);
 
             // alignToDirection aligns rotation to launch direction and flips on negative startSpeed
             var alignPos = baseEmitter();
@@ -175,6 +175,25 @@ public class Phase2ShapeSubTrailScenario implements UIScenario {
             float minY = (float) cp.stream().mapToDouble(p -> p.getSimPosWithoutNoise(0).y).min().orElse(0);
             ctx.check("Cone Volume spawns across height (0..length)", minY >= -1e-4f && maxY > 2.0f && maxY <= 4.001f,
                     "0..4", minY + ".." + maxY);
+
+            var tiltedEmitter = baseEmitter();
+            var tilted = new Cone();
+            tilted.setEmitFrom(Cone.EmitFrom.Volume);
+            tilted.setLength(2f);
+            tilted.setAngle(60f);
+            tilted.setRadius(1f);
+            tiltedEmitter.config.shape.setShape(tilted);
+            tiltedEmitter.config.setStartSpeed(NumberFunction.constant(0f));
+            tiltedEmitter.reset();
+            tiltedEmitter.emit(400);
+            tiltedEmitter.tick();
+            var heights = tiles(tiltedEmitter).stream().mapToDouble(p -> p.getSimPosWithoutNoise(0).y).toArray();
+            double meanHeight = java.util.Arrays.stream(heights).average().orElse(0);
+            double top = java.util.Arrays.stream(heights).max().orElse(0);
+            // along a tilted direction too, the volume fills up to the flat top the guide draws, evenly
+            ctx.check("a wide Cone Volume fills evenly up to its flat top",
+                    heights.length == 400 && Math.abs(meanHeight - 1) < 0.1 && top <= 2.001, "mean 1, top <= 2",
+                    heights.length + " particles, mean " + meanHeight + ", top " + top);
 
             var cone90 = new Cone();
             cone90.setAngle(90f);
@@ -340,6 +359,25 @@ public class Phase2ShapeSubTrailScenario implements UIScenario {
             boolean zeroVel = vn.size() == 3 && vn.stream().allMatch(p -> p.getStoredVelocity().lengthSquared() < 1e-6f);
             ctx.check("Mesh useNormals=false gives zero shape velocity", zeroVel, true, zeroVel);
 
+            var picks = new Mesh();
+            picks.setMeshData(new MeshData(dynSource));
+            picks.setType(Mesh.Type.Vertex);
+            picks.setUseNormals(false);
+            var pickHost = baseEmitter();
+            pickHost.config.shape.setShape(picks);
+            pickHost.reset();
+            var verts = picks.getMeshData().getVertices();
+            int legacyPicks = 0;
+            for (long seed = 1; seed <= 16; seed++) {
+                var particle = new TileParticle(pickHost, pickHost.config);
+                var before = new Vector3f(particle.getSimPosWithoutNoise());
+                particle.getRandomSource().setSeed(seed);
+                picks.nextPosVel(particle, pickHost, new Vector3f(), new Vector3f(), new Vector3f(1f));
+                var old = verts.get((int) (verts.size() * net.minecraft.util.RandomSource.create(seed).nextFloat()));
+                if (new Vector3f(particle.getSimPosWithoutNoise()).sub(before).distance(old) < 1e-5f) legacyPicks++;
+            }
+            ctx.check("a random Mesh pick lands on the vertex the same seed picked before spawn modes", legacyPicks == 16, 16, legacyPicks);
+
             ShapeTextureCache.clear();
         })
 
@@ -364,7 +402,7 @@ public class Phase2ShapeSubTrailScenario implements UIScenario {
             parent.setName("parent_emitter");
             parent.config.setDuration(40);
             parent.config.setStartLifetime(NumberFunction.constant(10f)); // 10 ticks = 0.5 seconds
-            parent.config.setStartSpeed(NumberFunction.constant(20f)); // 1 block/tick along +Z (shape disabled)
+            parent.config.setStartSpeed(NumberFunction.constant(20f)); // 1 block/tick along +Y (shape disabled)
             parent.config.shape.setEnable(false);
             parent.config.setStartSize(new NumberFunction3(2f, 2f, 2f));
             parent.config.setStartColor(NumberFunction.constant(0xFFFF0000)); // red
@@ -404,14 +442,18 @@ public class Phase2ShapeSubTrailScenario implements UIScenario {
             ctx.check("Birth spawned 1 live hierarchy child copy", liveChildren.size() == 1, 1, liveChildren.size());
             if (liveChildren.size() == 1) {
                 var childCopy = liveChildren.getFirst();
-                // Tick 3..4: parent moves along +Z, followParent root tracks parent position and child spawns inherited particles
+                // Tick 3..4: parent moves along +Y, followParent root tracks parent position and child spawns inherited particles
                 pm.tick();
                 pm.tick();
                 var parentTile = tiles(parent).getFirst();
                 var childRootPos = childCopy.transform().parent().position();
                 ctx.check("followParent root tracks live parent world position",
-                        childRootPos.distance(parentTile.getWorldPos(1f)) < 1.1f && childRootPos.z > 1.5f,
+                        childRootPos.distance(parentTile.getWorldPos(1f)) < 1.1f && childRootPos.y > 1.5f,
                         parentTile.getWorldPos(1f), childRootPos);
+
+                var up = childCopy.transform().parent().rotation().transform(new Vector3f(0f, 1f, 0f));
+                ctx.check("alignToVelocity turns the copy's emitting axis along the parent's flight",
+                        up.distance(0f, 1f, 0f) < 1e-3f, "(0,1,0)", up);
 
                 var childParticles = tiles(childCopy);
                 ctx.check("hierarchy child emitted particles", !childParticles.isEmpty(), ">0", childParticles.size());

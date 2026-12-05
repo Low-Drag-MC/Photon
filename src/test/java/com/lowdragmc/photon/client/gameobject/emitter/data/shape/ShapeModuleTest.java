@@ -104,6 +104,51 @@ class ShapeModuleTest {
     }
 
     @Test
+    void aShapeTextureThatFailedIsDecodedAgainOnlyOnceTheRetryDelayPassed() {
+        var location = ResourceLocation.fromNamespaceAndPath("photon", "late_pack");
+        var image = new ShapeTextureCache.ImageData(1, 1, new int[]{0xFF654321});
+        var decodes = new int[1];
+        var available = new boolean[1];
+        java.util.function.Function<ResourceLocation, ShapeTextureCache.ImageData> decoder = loc -> {
+            decodes[0]++;
+            return available[0] ? image : null;
+        };
+        ShapeTextureCache.clear();
+        try {
+            assertNull(ShapeTextureCache.get(location, decoder, () -> 0L));
+            available[0] = true;
+            assertNull(ShapeTextureCache.get(location, decoder, () -> ShapeTextureCache.RETRY_NANOS - 1));
+            assertEquals(1, decodes[0], "a failure is not decoded again every spawn");
+            assertSame(image, ShapeTextureCache.get(location, decoder, () -> ShapeTextureCache.RETRY_NANOS));
+            assertSame(image, ShapeTextureCache.get(location, decoder, () -> 10 * ShapeTextureCache.RETRY_NANOS));
+            assertEquals(2, decodes[0], "a success stays cached");
+        } finally {
+            ShapeTextureCache.clear();
+        }
+    }
+
+    @Test
+    void aShapeTextureThatIsThereButUnreadableIsNotDecodedAgainUntilTheCacheClears() {
+        var location = ResourceLocation.fromNamespaceAndPath("photon", "huge_or_corrupt");
+        var decodes = new int[1];
+        java.util.function.Function<ResourceLocation, ShapeTextureCache.ImageData> decoder = loc -> {
+            decodes[0]++;
+            return ShapeTextureCache.UNREADABLE;
+        };
+        ShapeTextureCache.clear();
+        try {
+            assertNull(ShapeTextureCache.get(location, decoder, () -> 0L));
+            assertNull(ShapeTextureCache.get(location, decoder, () -> 100 * ShapeTextureCache.RETRY_NANOS));
+            assertEquals(1, decodes[0], "a texture that can't be used is not decoded every two seconds");
+            ShapeTextureCache.clear();
+            assertNull(ShapeTextureCache.get(location, decoder, () -> 0L));
+            assertEquals(2, decodes[0], "a resource reload tries it again");
+        } finally {
+            ShapeTextureCache.clear();
+        }
+    }
+
+    @Test
     void gltfMixedPrimitiveAttributesVec3NormalizedColorAndFlipV() throws IOException {
         byte[] glb = buildMixedAttributeGlb();
         PhotonMesh mesh = GltfMeshParser.parse(new ByteArrayInputStream(glb), true);

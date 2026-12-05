@@ -22,6 +22,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.RandomGr
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfig;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
+import com.lowdragmc.photon.client.gameobject.particle.TrailLifetimeMode;
 import com.lowdragmc.photon.client.gameobject.particle.TrailParticle;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.TrailParticleRenderer;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -61,6 +62,10 @@ public class TrailConfig implements IConfigurable, IPersistedSerializable {
     @Configurable(name = "TrailConfig.time", tips = "photon.emitter.trail.config.time")
     @ConfigNumber(range = {0f, Integer.MAX_VALUE})
     protected int time = 20;
+    @Setter
+    @Getter
+    @Configurable(name = "TrailConfig.lifetimeMode", tips = "photon.emitter.trail.config.lifetimeMode")
+    protected TrailLifetimeMode lifetimeMode = TrailLifetimeMode.Window;
     @Setter
     @Getter
     @Configurable(name = "TrailConfig.minVertexDistance", tips = "photon.emitter.trail.config.minVertexDistance")

@@ -142,9 +142,7 @@ public class VelocityOverLifetimeSetting extends ToggleGroup {
             //    origin — outside Local space getSimPos() is an absolute coordinate, which would drop it
             //    on the world origin (hundreds of blocks away, far below the effect) and inflate every radius;
             //  - the axes are `frame`'s, not the simulation space's — so "the emitter's up" keeps
-            //    meaning that even when the particles simulate in world space;
-            //  - position is sampled at the current simulation step WITHOUT visual noise, so noise does
-            //    not feed back into orbital/radial velocity.
+            //    meaning that even when the particles simulate in world space.
             if (hasOrbital || radialVec != 0) {
                 var pos = framePosition(particle, frame);
                 var toPoint = new Vector3f(pos).sub(center);
@@ -152,9 +150,7 @@ public class VelocityOverLifetimeSetting extends ToggleGroup {
                     double stepSec = 0.05 * dt;
                     if (mode == OrbitalMode.AngularVelocity) {
                         if (dt > 1e-6f) {
-                            // Composed 3D rotation (Z -> X -> Y, matching YXZ Euler) over `dt` ticks:
-                            // exact chord displacement divided by `dt` stays on a true circular orbit
-                            // regardless of dt or multi-axis orbital velocity.
+                            // chord of the Z -> X -> Y rotation over dt, divided by dt: stays on the circle for any dt
                             var rotated = new Vector3d(toPoint);
                             if (orbitalVec.z != 0) rotated.rotateZ(orbitalVec.z * stepSec);
                             if (orbitalVec.x != 0) rotated.rotateX(orbitalVec.x * stepSec);
@@ -164,7 +160,7 @@ public class VelocityOverLifetimeSetting extends ToggleGroup {
                                     (float) ((rotated.y - toPoint.y) / dt),
                                     (float) ((rotated.z - toPoint.z) / dt));
                         } else {
-                            // Instantaneous tangential velocity: (omega x r) * 0.05
+                            // dt == 0 (e.g. simulationSpeed 0): instantaneous omega x r
                             addition.add(new Vector3f(orbitalVec).cross(toPoint).mul(0.05f));
                         }
                     } else if (mode == OrbitalMode.LinearVelocity) {
@@ -265,7 +261,7 @@ public class VelocityOverLifetimeSetting extends ToggleGroup {
 
         public float getVelocityMultiplier(IParticle particle) {
             var lifetime = particle.getT();
-            return speedModifier.get().get(lifetime, () -> particle.getMemRandom(this)).floatValue();
+            return speedModifier.get().get(lifetime, () -> particle.getMemRandom("vol-speed")).floatValue();
         }
 
         public void clear() {

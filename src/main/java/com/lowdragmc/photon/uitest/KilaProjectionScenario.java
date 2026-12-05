@@ -150,6 +150,8 @@ public class KilaProjectionScenario implements UIScenario {
         config.setStartSpeed(NumberFunction.constant(0));
         // six blocks across; a decal takes its projection size of that
         config.setStartSize(new NumberFunction3(6, 6, 6));
+        // wider than half the view at this distance; Unity's default screen cap would shrink it
+        config.renderer.setMaxParticleSize(0);
         config.setMaxParticles(1);
         config.shape.setScale(new NumberFunction3(0, 0, 0));
         config.emission.setEmissionRate(NumberFunction.constant(0));

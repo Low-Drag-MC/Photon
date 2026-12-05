@@ -25,6 +25,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmittersSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.TrailsSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.TriggersSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.VelocityOverLifetimeSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.Constant;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
@@ -207,7 +208,17 @@ public class ParticleRuntime {
     }
 
     public float getGravityModifier(TileParticle particle) {
-        return gravityModifier.get().get(particle.getEmitter().getT(), () -> particle.getMemRandom("gravity")).floatValue();
+        var function = gravityModifier.get();
+        if (config.getGravityMode() == ParticleConfig.GravityMode.Legacy) {
+            if (!physics.isEnable()) return 0f;
+            return sampleGravity(function, particle.getT(), particle);
+        }
+        return sampleGravity(function, particle.getEmitter().getT(), particle);
+    }
+
+    private static float sampleGravity(NumberFunction function, float t, TileParticle particle) {
+        if (function instanceof Constant constant) return constant.getNumber().floatValue();
+        return function.get(t, () -> particle.getMemRandom("gravity")).floatValue();
     }
 
     /** Clear every timeline override (fall back to authored config). Called on emitter reset. */

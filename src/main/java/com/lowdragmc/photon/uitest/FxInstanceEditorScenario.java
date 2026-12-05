@@ -121,7 +121,7 @@ public class FxInstanceEditorScenario implements UIScenario {
                 .frames(10);
 
         s.group("the asset browser lists .fx files", g -> {
-            g.step("open the fixture folder", ctx -> browser(ctx).openDirectory(fixtureDir()));
+            g.step("open the fixture folder", ctx -> showFolder(ctx));
             g.waitUntil("the folder is shown", ctx -> fixtureDir().equals(browser(ctx).getCurrentDirectory())
                     && entry(ctx, "base") != null);
             g.step("base.fx shows without 'show all files'", ctx -> {
@@ -500,7 +500,7 @@ public class FxInstanceEditorScenario implements UIScenario {
         }));
 
         s.group("the asset browser's menu places an .fx too", g -> {
-            g.step("show the folder", ctx -> browser(ctx).openDirectory(fixtureDir()));
+            g.step("show the folder", ctx -> showFolder(ctx));
             g.waitUntil("other.fx is listed", ctx -> entry(ctx, "other") != null);
             g.step("count the instances", ctx -> ctx.put("instancesBefore", editor(ctx).instances.instances().size()));
             rightClickOn(g, "other.fx", ctx -> centreOf(entry(ctx, "other")));
@@ -591,7 +591,7 @@ public class FxInstanceEditorScenario implements UIScenario {
 
         s.group("a cycle is refused", g -> {
             g.step("the project is known as base", ctx -> ((FXProject) editor(ctx).getCurrentProject()).addKnownAs(fx("base")));
-            g.step("show the folder again", ctx -> browser(ctx).openDirectory(fixtureDir()));
+            g.step("show the folder again", ctx -> showFolder(ctx));
             g.waitUntil("base.fx is listed", ctx -> entry(ctx, "base") != null);
             g.step("tag it", ctx -> {
                 entry(ctx, "base").setId("entry-base-2");
@@ -1370,6 +1370,18 @@ public class FxInstanceEditorScenario implements UIScenario {
 
     private static FXEditor editor(TestContext ctx) {
         return ctx.query().type(FXEditor.class).one().as(FXEditor.class);
+    }
+
+    /** The fixture folder, in front: a layout an earlier run saved may have left another tab over the resources. */
+    private static void showFolder(TestContext ctx) {
+        var view = editor(ctx).resourceView;
+        for (var parent = view.getParent(); parent != null; parent = parent.getParent()) {
+            if (parent instanceof com.lowdragmc.lowdraglib2.editor.ui.ViewContainer container) {
+                container.selectView(view);
+                break;
+            }
+        }
+        browser(ctx).openDirectory(fixtureDir());
     }
 
     private static com.lowdragmc.lowdraglib2.editor.ui.browser.AssetBrowser browser(TestContext ctx) {

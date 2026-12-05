@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IDynamicMesh;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMesh;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.VertexAnimation;
 import net.minecraft.client.renderer.ShaderInstance;
@@ -10,7 +11,10 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.BufferUtils;
 
+import java.util.function.Supplier;
+
 import static org.lwjgl.opengl.GL30.*;
+import static org.lwjgl.opengl.GL31.*;
 
 /**
  * GL-resource backend of {@link TileParticleRenderer}: billboard-quad or baked-model base
@@ -26,6 +30,9 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
     /** Effective renderer runtime (slot-or-config per field); drives render-mode-dependent geometry +
      *  layout. Custom GPU data still comes from the config. */
     private final ParticleRendererSetting.Runtime renderer;
+    /** One sub-mesh of a multi-mesh source, or null for the renderer's own model. */
+    @Nullable
+    private final Supplier<IModelSource> sourceOverride;
     /** ⚠️ The topology, not the mesh: a dynamic mesh is a new instance per pose and comparing that
      *  would rebuild every frame. */
     @Nullable
@@ -44,14 +51,35 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
     /** Whether the current static geometry carries a tangent; a change against {@link #wantsTangent}
      *  forces a rebuild (the tangent stream exists or it does not). */
     private boolean builtWithTangent;
+    private boolean wantsMeshAttr;
+    private boolean builtWithMeshAttr;
+    /** How many times the static geometry was built; read by the render-pipeline uitest. */
+    private int staticBuilds;
+    private int uvAnimMask;
     /** Shade / useBlockUV as the attribute stream was baked with them; both are animatable, and
      *  before this was tracked animating either did nothing. */
     private boolean builtShade;
     private boolean builtUseBlockUV;
+    @Nullable
+    private ShaderInstance memoShader;
+    private int hasMeshAttrLocation = -1;
+    private int uvAnimMaskLocation = -1;
+    private int vatSizeLocation = -1;
+    private int vatParamsLocation = -1;
 
     public ParticleInstanceRenderer(ParticleConfig config, ParticleRendererSetting.Runtime renderer) {
+        this(config, renderer, null);
+    }
+
+    public ParticleInstanceRenderer(ParticleConfig config, ParticleRendererSetting.Runtime renderer,
+                                    @Nullable Supplier<IModelSource> sourceOverride) {
         this.config = config;
         this.renderer = renderer;
+        this.sourceOverride = sourceOverride;
+    }
+
+    IModelSource modelSource() {
+        return sourceOverride != null ? sourceOverride.get() : renderer.getModelSource();
     }
 
     boolean wasBuiltForModel() {
@@ -61,44 +89,65 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
     /** The live-geometry provider behind the current model source, or null for an ordinary model. */
     @Nullable
     private IDynamicMesh dynamic() {
-        return renderer.getModelSource().asDynamic();
+        return modelSource().asDynamic();
     }
 
     /** The baked pose table the shader samples, or null when the model is posed on this side. */
     @Nullable
     VertexAnimation vertexAnimation() {
         return renderer.getRenderMode() == ParticleRendererSetting.Mode.Model
-                ? renderer.getModelSource().vertexAnimation() : null;
+                ? modelSource().vertexAnimation() : null;
     }
 
     /**
-     * The table and the two uniforms the PHOTON_VAT variant reads. Raw GL like the sampler binds above,
-     * which is what makes it work for core-shader JSONs and KilaGraph programs alike.
+     * The mesh attributes, the uv mask, and the table plus the two uniforms the PHOTON_VAT variant reads.
+     * Raw GL like the sampler binds, which is what makes it work for core-shader JSONs and KilaGraph
+     * programs alike; a declared sampler always gets a texture (see {@link #dummyBufferTexture()}).
      */
     @Override
     protected void bindExtraBuffers(ShaderInstance shader) {
+        if (shader != memoShader) {
+            memoShader = shader;
+            hasMeshAttrLocation = glGetUniformLocation(shader.getId(), "PhotonHasMeshAttr");
+            uvAnimMaskLocation = glGetUniformLocation(shader.getId(), "PhotonUvAnimMask");
+            vatSizeLocation = glGetUniformLocation(shader.getId(), "PhotonVatSize");
+            vatParamsLocation = glGetUniformLocation(shader.getId(), "PhotonVatParams");
+        }
+        var resource = resource();
+        int meshAttrTex = resource == null ? -1 : resource.meshAttrTex;
+        if (hasMeshAttrLocation >= 0) glUniform1i(hasMeshAttrLocation, meshAttrTex != -1 ? 1 : 0);
+        bindBufferSampler(shader, MESH_ATTR_SAMPLER, meshAttrSamplerUnit(), meshAttrTex, MESH_ATTR_MEMO);
+        if (uvAnimMaskLocation >= 0) glUniform1i(uvAnimMaskLocation, uvAnimMask);
+
         var animation = vertexAnimation();
+        bindBufferSampler(shader, VAT_SAMPLER, vatSamplerUnit(), animation == null ? -1 : animation.texture(), VAT_MEMO);
         if (animation == null) return;
-        int texture = animation.texture();
-        if (texture == -1) return;
-        bindBufferSampler(shader, VAT_SAMPLER, vatSamplerUnit(), texture, VAT_MEMO);
-        int size = glGetUniformLocation(shader.getId(), "PhotonVatSize");
-        if (size >= 0) glUniform2i(size, animation.vertexCount(), animation.frames());
-        int params = glGetUniformLocation(shader.getId(), "PhotonVatParams");
-        if (params >= 0) {
+        if (vatSizeLocation >= 0) glUniform2i(vatSizeLocation, animation.vertexCount(), animation.frames());
+        if (vatParamsLocation >= 0) {
             var phase = animation.phase();
-            glUniform4f(params, phase[0], phase[1], phase[2], phase[3]);
+            glUniform4f(vatParamsLocation, phase[0], phase[1], phase[2], phase[3]);
         }
     }
 
-    /** The model was replaced, a bake input changed, or the provider moved us to another buffer.
-     *  Not true for a mesh that merely deformed — that is {@link #geometryStale()}. */
+    @Override
+    protected boolean supportsRangeDraw() {
+        return true;
+    }
+
+    @Override
+    protected void redefineInstanceAttributes(int stride, int baseOffset) {
+        defineInstanceAttributes(stride, baseOffset);
+    }
+
     boolean staticGeometryStale() {
         if (renderer.getRenderMode() != ParticleRendererSetting.Mode.Model) {
-            return false; // the billboard quad depends on nothing
+            return false;
         }
-        if (builtTopology != renderer.getModelSource().getMesh().topology()
+        // mesh attributes only ever get added: the mask and wireframe sub-passes draw the same buffers
+        // with materials that don't read them, and dropping them there would rebuild twice a frame
+        if (builtTopology != modelSource().getMesh().topology()
                 || builtWithTangent != wantsTangent
+                || (wantsMeshAttr && !builtWithMeshAttr)
                 || builtShade != renderer.isShade()
                 || builtUseBlockUV != renderer.isUseBlockUV()) {
             return true;
@@ -112,16 +161,14 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
                 || dynamic.glPackedNormals() != builtGlPackedNormals);
     }
 
-    /** Only ever true for a mesh we upload: a provider's own buffer is deformed in place by its owner. */
     boolean geometryStale() {
         return builtModelMode && builtGlBuffer == 0
-                && renderer.getModelSource().getMesh().geometryRevision() != builtRevision;
+                && modelSource().getMesh().geometryRevision() != builtRevision;
     }
 
-    /** Re-upload the geometry stream in place; the index buffer, UVs, VAO and instance data stay. */
     void updateGeometry() {
         if (!isInitialized() || builtGlBuffer != 0) return;
-        var mesh = renderer.getModelSource().getMesh();
+        var mesh = modelSource().getMesh();
         if (mesh.topology() != builtTopology) return; // a rebuild is due instead; don't write a mismatch
         RenderSystem.assertOnRenderThread();
         var resource = resource();
@@ -142,6 +189,14 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
         this.wantsTangent = wantsTangent;
     }
 
+    void setWantsMeshAttributes(boolean wantsMeshAttr) {
+        this.wantsMeshAttr = wantsMeshAttr;
+    }
+
+    void setUvAnimMask(int uvAnimMask) {
+        this.uvAnimMask = uvAnimMask;
+    }
+
     @Override
     protected int initialInstanceCapacity() {
         return config.getMaxParticles();
@@ -149,8 +204,10 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
 
     @Override
     protected void createStaticGeometry(InstanceResource resource) {
+        staticBuilds++;
         this.builtModelMode = renderer.getRenderMode() == ParticleRendererSetting.Mode.Model;
         this.builtWithTangent = wantsTangent;
+        this.builtWithMeshAttr = wantsMeshAttr;
         this.builtShade = renderer.isShade();
         this.builtUseBlockUV = renderer.isUseBlockUV();
         if (builtModelMode) {
@@ -170,7 +227,7 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
      * mesh — which is what lets a provider replace the geometry one.</p>
      */
     private void createModelGeometry(InstanceResource resource) {
-        var source = renderer.getModelSource();
+        var source = modelSource();
         var mesh = source.getMesh();
         var remapUV = source.hasAtlasUV() && !builtUseBlockUV && mesh.spriteBounds().length > 0;
         int vertexCount = mesh.vertexCount();
@@ -242,6 +299,20 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
             glEnableVertexAttribArray(3);
         }
 
+        if (wantsMeshAttr && mesh.hasExtraAttributes() && vertexCount > 0) {
+            var packed = mesh.packExtraAttributes();
+            resource.meshAttrTbo = glGenBuffers();
+            glBindBuffer(GL_TEXTURE_BUFFER, resource.meshAttrTbo);
+            glBufferData(GL_TEXTURE_BUFFER, packed, GL_STATIC_DRAW);
+            glBindBuffer(GL_TEXTURE_BUFFER, 0);
+
+            resource.meshAttrTex = glGenTextures();
+            int prevTex = glGetInteger(GL_TEXTURE_BINDING_BUFFER);
+            glBindTexture(GL_TEXTURE_BUFFER, resource.meshAttrTex);
+            glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, resource.meshAttrTbo);
+            glBindTexture(GL_TEXTURE_BUFFER, prevTex);
+        }
+
         // ---- indices ----------------------------------------------------------------------------
         var indices = mesh.indices();
         resource.modelEbo = glGenBuffers();
@@ -302,8 +373,12 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
 
     @Override
     protected void defineInstanceAttributes(int stride) {
+        defineInstanceAttributes(stride, 0);
+    }
+
+    private void defineInstanceAttributes(int stride, int baseOffset) {
         int attribIndex;
-        int offset = 0;
+        int offset = baseOffset;
 
         if (renderer.getRenderMode() == ParticleRendererSetting.Mode.Model) {
             attribIndex = 4;

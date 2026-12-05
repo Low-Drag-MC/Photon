@@ -71,9 +71,12 @@ public class Mesh implements IShape {
         var random = particle.getRandomSource();
         var data = getMeshData();
         var submesh = singleMaterial ? data.getSubmeshDomain(materialIndex) : null;
-        double rawFrac = spawnMode.sampleArcFraction(particle, emitter, random, 180.0f);
-        float fraction = Double.isFinite(rawFrac) ? (float) Math.clamp(rawFrac, 0.0, 1.0) : 0f;
         boolean ordered = spawnMode.getArcMode() != ShapeArcMode.Random;
+        boolean burst = spawnMode.getArcMode() == ShapeArcMode.BurstSpread;
+        // a random pick draws a float, as before spawn modes, so seeded effects keep their placement
+        double rawFrac = ordered ? spawnMode.sampleArcFraction(particle, emitter, random, 180.0f)
+                : ShapeArcMode.Random.sample(spawnMode.getArcSpread(), 1f, 0f, 0, 1, random.nextFloat(), false);
+        float fraction = Double.isFinite(rawFrac) ? (float) Math.clamp(rawFrac, 0.0, 1.0) : 0f;
         var emitType = type == null ? Type.Triangle : type;
 
         Vector3f pos = null;
@@ -85,13 +88,13 @@ public class Mesh implements IShape {
             if (submesh != null) {
                 int[] vIdx = submesh.vertexIndices();
                 if (vIdx.length > 0) {
-                    int slot = pickIndex(fraction, vIdx.length, ordered);
+                    int slot = pickIndex(fraction, vIdx.length, burst);
                     ia = vIdx[slot];
                     pos = new Vector3f(verts.get(ia));
                     wa = 1f;
                 }
             } else if (!verts.isEmpty()) {
-                ia = pickIndex(fraction, verts.size(), ordered);
+                ia = pickIndex(fraction, verts.size(), burst);
                 pos = new Vector3f(verts.get(ia));
                 wa = 1f;
             }
@@ -152,10 +155,7 @@ public class Mesh implements IShape {
         Vector3f normal = null;
         boolean hasOffset = Float.isFinite(normalOffset) && normalOffset != 0f;
         if (useNormals || hasOffset) {
-            normal = data.sampleNormal(ia, ib, ic, wa, wb, wc, new Vector3f());
-            if (hasOffset) {
-                pos.fma(normalOffset, normal);
-            }
+            normal = scaledNormal(data.sampleNormal(ia, ib, ic, wa, wb, wc, new Vector3f()), scale);
         }
         if (context != null) {
             if (useMeshColors) {
@@ -165,6 +165,9 @@ public class Mesh implements IShape {
         }
 
         pos.mul(scale);
+        if (hasOffset && normal != null) {
+            pos.fma(normalOffset, normal);
+        }
         particle.setSimPos(Vector3fHelper.rotateYXY(new Vector3f(pos), rotation).add(position).add(particle.getSimPosWithoutNoise()), true);
         if (useNormals && normal != null) {
             particle.setInternalVelocity(Vector3fHelper.rotateYXY(new Vector3f(normal).mul(0.05f), rotation));
@@ -173,9 +176,19 @@ public class Mesh implements IShape {
         }
     }
 
-    private static int pickIndex(float fraction, int count, boolean ordered) {
+    /** A normal of the mesh scaled by {@code scale}: the inverse transpose, which keeps it off the surface. */
+    static Vector3f scaledNormal(Vector3f normal, Vector3f scale) {
+        float det = scale.x * scale.y * scale.z;
+        // the cofactors: the inverse up to the determinant, so a zero scale does not divide
+        var scaled = new Vector3f(normal.x * scale.y * scale.z, normal.y * scale.x * scale.z, normal.z * scale.x * scale.y);
+        if (det < 0) scaled.negate();
+        return scaled.lengthSquared() > 1e-12f ? scaled.normalize() : normal;
+    }
+
+    /** {@code endpoints}: a burst spread lands on the first and last; anything else gives each the same share. */
+    static int pickIndex(float fraction, int count, boolean endpoints) {
         if (count <= 1) return 0;
-        int idx = ordered ? Math.round(fraction * (count - 1)) : (int) (fraction * count);
+        int idx = endpoints ? Math.round(fraction * (count - 1)) : (int) (fraction * count);
         return Math.clamp(idx, 0, count - 1);
     }
 

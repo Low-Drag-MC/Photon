@@ -317,7 +317,9 @@ class KilaLockstepTest {
         var tile = PhotonGpuChannels.Kind.TILE;
         assertEquals(PhotonGpuChannels.declaredSlotCount(tile), PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE_MODEL),
                 "CPU records are written with whichever tile kind the emitter is; both must pack alike");
-        assertTrue(cpuBlock.contains("#define PHOTON_DATA_TEXELS " + PhotonGpuChannels.declaredSlotCount(tile)), cpuBlock);
+        // the record stride is the emitter's used slots, set per draw (CpuParticleRecords / InstancedRenderBackend)
+        assertTrue(cpuBlock.contains("uniform int PhotonDataTexels;"), cpuBlock);
+        assertTrue(cpuBlock.contains("#define PHOTON_DATA_TEXELS PhotonDataTexels"), cpuBlock);
         assertTrue(cpuBlock.contains("#define PHOTON_CUSTOM_TEXELS " + AdditionalGPUDataSetting.MAX_CUSTOM_DATA), cpuBlock);
         assertTrue(cpuBlock.contains("uniform samplerBuffer PhotonData;"));
         assertTrue(cpuBlock.contains("uniform samplerBuffer PhotonCustomData;"));

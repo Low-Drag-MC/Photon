@@ -1,13 +1,15 @@
 package com.lowdragmc.photon.client.gameobject.particle;
 
 import net.minecraft.util.Mth;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
-import org.joml.Vector4f;
 
 import java.util.Arrays;
 
 public final class TrailHistoryWindow {
     public static final int MAX_SAMPLES = 4096;
+    /** Points closer than this are one point to the renderers: a shorter segment has no usable direction. */
+    public static final float COINCIDENT_DISTANCE_SQ = 1e-8f;
     private static final int INITIAL_CAPACITY = 16;
 
     private float[] posX = new float[INITIAL_CAPACITY];
@@ -48,6 +50,8 @@ public final class TrailHistoryWindow {
         float minDistSq = minDist * minDist;
         float window = Float.isFinite(currentWindow) && currentWindow > 0f ? currentWindow : 0f;
 
+        // an expired last sample is recorded again even when the head has not moved, so the window always holds
+        // a recent anchor; projectFrame merges the repeated point
         if (size > 0) {
             int lastIdx = head + size - 1;
             float cutoff = clock - window;
@@ -57,12 +61,6 @@ public final class TrailHistoryWindow {
                 float dy = position.y - posY[lastIdx];
                 float dz = position.z - posZ[lastIdx];
                 if (dx * dx + dy * dy + dz * dz < minDistSq) {
-                    if (size == 1) {
-                        posX[lastIdx] = position.x;
-                        posY[lastIdx] = position.y;
-                        posZ[lastIdx] = position.z;
-                        times[lastIdx] = clock;
-                    }
                     return;
                 }
             }
@@ -87,40 +85,68 @@ public final class TrailHistoryWindow {
         }
     }
 
-    public void projectWindow(float windowDuration, TrailParticle.TailArray out) {
-        out.clear();
-        if (size == 0 || windowDuration <= 0f || !Float.isFinite(windowDuration)) {
-            return;
-        }
-        float cutoff = clock - windowDuration;
-        int firstIn = lowerBound(cutoff);
-        if (firstIn >= size) {
-            return;
-        }
+    public boolean hasSampleAtOrAfter(float time) {
+        return size > 0 && times[head + size - 1] >= time;
+    }
 
-        if (firstIn > 0) {
+    public void projectWindow(float windowDuration, TrailParticle.TailArray out) {
+        projectFrame(clock, windowDuration, null, out);
+    }
+
+    /**
+     * Projects the samples newer than {@code renderClock - window} into {@code out}, oldest first, with the
+     * tail end cut in by time between the two samples that straddle the cutoff. Each vertex's lifetime is its
+     * time left in the window. A non-null {@code headPosition} is the live end at {@code renderClock}.
+     * Coincident neighbours collapse into the newer one, so the output never has a zero-length segment.
+     */
+    public void projectFrame(float renderClock, float window, @Nullable Vector3f headPosition, TrailParticle.TailArray out) {
+        out.clear();
+        if (!(window > 0f) || !Float.isFinite(window) || !Float.isFinite(renderClock)) {
+            return;
+        }
+        boolean hasHead = headPosition != null && headPosition.isFinite();
+        float cutoff = renderClock - window;
+        int firstIn = lowerBound(cutoff);
+
+        if (firstIn > 0 && (firstIn < size || hasHead)) {
             int prev = head + firstIn - 1;
-            int next = head + firstIn;
             float prevTime = times[prev];
-            float nextTime = times[next];
+            float nextTime, nx, ny, nz;
+            if (firstIn < size) {
+                int next = head + firstIn;
+                nextTime = times[next];
+                nx = posX[next];
+                ny = posY[next];
+                nz = posZ[next];
+            } else {
+                nextTime = renderClock;
+                nx = headPosition.x;
+                ny = headPosition.y;
+                nz = headPosition.z;
+            }
             float span = nextTime - prevTime;
             if (nextTime - cutoff > 1e-4f && span > 1e-6f) {
                 float alpha = Mth.clamp((cutoff - prevTime) / span, 0f, 1f);
-                float ix = Mth.lerp(alpha, posX[prev], posX[next]);
-                float iy = Mth.lerp(alpha, posY[prev], posY[next]);
-                float iz = Mth.lerp(alpha, posZ[prev], posZ[next]);
-                out.add(new TrailParticle.Tail(new Vector3f(ix, iy, iz), 0f, new Vector4f(1, 1, 1, 1), 0.2f));
+                addDistinct(out, Mth.lerp(alpha, posX[prev], nx), Mth.lerp(alpha, posY[prev], ny),
+                        Mth.lerp(alpha, posZ[prev], nz), 0f);
             }
         }
 
         for (int i = firstIn; i < size; i++) {
             int idx = head + i;
-            float remaining = Math.max(0f, times[idx] - cutoff);
-            out.add(new TrailParticle.Tail(
-                    new Vector3f(posX[idx], posY[idx], posZ[idx]),
-                    remaining,
-                    new Vector4f(1, 1, 1, 1),
-                    0.2f));
+            addDistinct(out, posX[idx], posY[idx], posZ[idx], Math.max(0f, times[idx] - cutoff));
+        }
+        if (hasHead) {
+            addDistinct(out, headPosition.x, headPosition.y, headPosition.z, window);
+        }
+    }
+
+    private static void addDistinct(TrailParticle.TailArray out, float x, float y, float z, float lifeTime) {
+        int last = out.size() - 1;
+        if (last >= 0 && out.distanceSquared(last, x, y, z) <= COINCIDENT_DISTANCE_SQ) {
+            out.setPoint(last, x, y, z, lifeTime);
+        } else {
+            out.add(x, y, z, lifeTime);
         }
     }
 

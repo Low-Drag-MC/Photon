@@ -253,6 +253,15 @@ public abstract class PhotonFXRenderPass {
         return false;
     }
 
+    protected static boolean materialsUseMeshAttributes(List<MaterialSetting> materials) {
+        for (var materialSetting : materials) {
+            if (materialSetting.getMaterial().usesMeshAttributes()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** The texture the mask alpha clip samples: the pass's first texture material's texture. */
     @Nullable
     private net.minecraft.resources.ResourceLocation findMaskClipTexture() {
@@ -337,6 +346,11 @@ public abstract class PhotonFXRenderPass {
     public void releaseStatus(@Nonnull RenderPassPipeline pipeline) {
     }
 
+    /** Drawn before {@link #layerOrder()} is consulted: a lower layer draws first, whatever its order. */
+    public int sortingLayer() {
+        return renderer.getSortingLayer();
+    }
+
     /**
      * Retrieves the rendering layer order associated with this render pass.
      * The layer order is used to determine the rendering sequence of different layers.
@@ -347,16 +361,41 @@ public abstract class PhotonFXRenderPass {
         return renderer.getOrderInLayer();
     }
 
+    public float sortingFudge() {
+        return renderer.getSortingFudge();
+    }
+
+    public boolean isSortByDistance() {
+        return renderer.isSortByDistance();
+    }
+
     /**
      * Retrieves the vertex sorting configuration for the current rendering pass.
      * The vertex sorting defines the order in which vertices are rendered,
      * which can influence visual effects and rendering performance.
      *
+     * Only tile passes order by depth or age; any other pass falls back to vanilla's distance order,
+     * nearest last, or nearest first for the reverse modes.
+     *
      * @return the VertexSorting configuration, or null if no sorting is defined.
      */
     public @Nullable VertexSorting getSorting() {
-        return renderer.getVertexSortingMode().getVertexSorting();
+        return switch (renderer.getVertexSortingMode()) {
+            case NONE -> null;
+            case DISTANCE_REVERSE, DEPTH_REVERSE -> REVERSED_DISTANCE;
+            default -> RenderSystem.getVertexSorting();
+        };
     }
+
+    private static final VertexSorting REVERSED_DISTANCE = centroids -> {
+        var order = RenderSystem.getVertexSorting().sort(centroids);
+        for (int i = 0, j = order.length - 1; i < j; i++, j--) {
+            int swap = order[i];
+            order[i] = order[j];
+            order[j] = swap;
+        }
+        return order;
+    };
 
     /**
      * The batching key: two passes merge iff same {@code mode} + {@code format} and equal <b>effective</b>

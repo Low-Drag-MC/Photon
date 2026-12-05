@@ -84,6 +84,11 @@ public final class UIResourceMaterial implements IMaterial {
     }
 
     @Override
+    public boolean usesMeshAttributes() {
+        return getInternalMaterial().usesMeshAttributes();
+    }
+
+    @Override
     public int[] requiredCustomChannels() {
         return getInternalMaterial().requiredCustomChannels();
     }

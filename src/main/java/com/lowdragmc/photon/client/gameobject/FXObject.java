@@ -66,7 +66,7 @@ public abstract class FXObject extends Particle implements IFXObject {
     @Setter
     protected float selfTimeScale = 1;
     /** Max sim sub-steps per tick (bounds cost at extreme speed; speed>this is capped per tick). */
-    private static final int MAX_SUBSTEPS = 16;
+    public static final int MAX_SUBSTEPS = 16;
     /** Timeline visibility flag (this node only; folded into hierarchical {@link #isVisible()}). */
     @Setter
     protected boolean selfTimelineVisible = true;
@@ -240,6 +240,11 @@ public abstract class FXObject extends Particle implements IFXObject {
         }
     }
 
+    /** Whether this object stopped for good: wound down, or ended on its own. */
+    public boolean hasEnded() {
+        return windingDown || removed;
+    }
+
     /** Whether nothing new should start here; an FX instance playing its own release stops the search. */
     public boolean hasWindingDownAncestor() {
         for (var parent = transform.parent(); parent != null; parent = parent.parent()) {
@@ -326,8 +331,7 @@ public abstract class FXObject extends Particle implements IFXObject {
         // snapshot the render origin (xo=x) ONCE per tick, before sub-stepping, so a frozen object holds
         // still (no xo!=x jitter) and a sped-up one interpolates the whole tick (not just the last step).
         onTickBegin();
-        // advance the simulation by this tick's scaled dt (speed track + per-emitter simulationSpeed).
-        // dt is sampled from the master clock so it stays reproducible under simulateTo; default 1 => one updateTick(1f).
+        // this tick's scaled dt, sampled from the master clock so simulateTo stays reproducible
         float owed = simulationTimeScale();
         int guard = 0;
         while (owed > 1e-6f && guard++ < MAX_SUBSTEPS) {
@@ -360,6 +364,7 @@ public abstract class FXObject extends Particle implements IFXObject {
         deltaTime = tickTime - lastTickTime;
         lastTickTime = tickTime;
         if (delay > 0) return;
+        CameraAnchorObject.syncAncestors(this, pRenderInfo);
         updateFrame(pPartialTicks);
         if (buffer instanceof RenderPassPipeline passBuffer) {
             passBuffer.setupRenderingState(pRenderInfo, pPartialTicks);

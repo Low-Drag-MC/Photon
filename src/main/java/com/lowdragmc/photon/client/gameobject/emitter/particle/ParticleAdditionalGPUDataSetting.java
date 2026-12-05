@@ -21,6 +21,31 @@ import java.util.Set;
  */
 public class ParticleAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
 
+    /** The three uv channels read one sheet evaluation; the record writers reset this per particle. */
+    private static final class UvFrameMemo {
+        final float[] frame = new float[9];
+        @Nullable
+        TileParticle particle;
+        float partialTicks;
+
+        float[] of(TileParticle particle, float partialTicks) {
+            if (this.particle != particle || this.partialTicks != partialTicks) {
+                var uvAnim = particle.getRuntime().uvAnimation;
+                if (uvAnim.isEnable()) {
+                    uvAnim.evaluateFrameInto(particle, partialTicks, frame);
+                } else {
+                    frame[0] = frame[1] = frame[4] = frame[5] = frame[8] = 0f;
+                    frame[2] = frame[3] = frame[6] = frame[7] = 1f;
+                }
+                this.particle = particle;
+                this.partialTicks = partialTicks;
+            }
+            return frame;
+        }
+    }
+
+    private static final ThreadLocal<UvFrameMemo> UV_FRAME = ThreadLocal.withInitial(UvFrameMemo::new);
+
     private static final Map<String, TriConsumer<TileParticle, FloatBuffer, Float>> UPLOADERS = Map.ofEntries(
             Map.entry("addition_gpu_data.random",
                     (particle, buffer, partialTick) -> buffer.put(particle.getMemRandom("instance_random"))),
@@ -54,6 +79,16 @@ public class ParticleAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
             Map.entry("addition_gpu_data.emitter_velocity", (particle, buffer, partialTick) -> {
                 var velocity = particle.getEmitter().getVelocity();
                 buffer.put(velocity.x).put(velocity.y).put(velocity.z);
+            }),
+            Map.entry("addition_gpu_data.uv_blend", (particle, buffer, partialTick) ->
+                    buffer.put(UV_FRAME.get().of(particle, partialTick)[8])),
+            Map.entry("addition_gpu_data.uv_frame", (particle, buffer, partialTick) -> {
+                var frame = UV_FRAME.get().of(particle, partialTick);
+                buffer.put(frame[0]).put(frame[1]).put(frame[2]).put(frame[3]);
+            }),
+            Map.entry("addition_gpu_data.uv_frame_next", (particle, buffer, partialTick) -> {
+                var frame = UV_FRAME.get().of(particle, partialTick);
+                buffer.put(frame[4]).put(frame[5]).put(frame[6]).put(frame[7]);
             })
     );
 
@@ -96,6 +131,18 @@ public class ParticleAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
         if (uploader != null) {
             uploader.accept((TileParticle) particle, target, partialTicks);
         }
+    }
+
+    @Override
+    public void uploadDataRecord(IParticle particle, FloatBuffer buffer, float partialTicks) {
+        UV_FRAME.get().particle = null;
+        super.uploadDataRecord(particle, buffer, partialTicks);
+    }
+
+    @Override
+    public void uploadAttribs(IParticle particle, FloatBuffer buffer, float partialTicks) {
+        UV_FRAME.get().particle = null;
+        super.uploadAttribs(particle, buffer, partialTicks);
     }
 
     @Override

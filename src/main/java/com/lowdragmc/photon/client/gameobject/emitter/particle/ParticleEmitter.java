@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.fx.FXRuntime;
 import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.lowdragmc.photon.client.fx.timeline.AnimatedPropertyType;
@@ -31,9 +32,11 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmitterSnapshot;
 import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmittersSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.TrailsSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.TriggersSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.shape.ShapeTextureCache;
 import com.lowdragmc.photon.client.gameobject.emitter.data.ValueSpace;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
+import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
 import com.lowdragmc.photon.client.gameobject.forcefield.ForceFieldObject;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
@@ -77,6 +80,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.RandomConstant
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
 import it.unimi.dsi.fastutil.floats.FloatArrayList;
+import it.unimi.dsi.fastutil.objects.Reference2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -339,6 +343,10 @@ public class ParticleEmitter extends Emitter {
                     o -> ((ParticleEmitter) o).runtime().uvAnimation.startFrame),
             new RuntimeBinding("uvAnimation.cycle", "UVAnimationSetting.cycle", ConfigValueType.FLOAT,
                     o -> ((ParticleEmitter) o).runtime().uvAnimation.cycle),
+            new RuntimeBinding("uvAnimation.fps", "UVAnimationSetting.fps", ConfigValueType.FLOAT,
+                    o -> ((ParticleEmitter) o).runtime().uvAnimation.fps),
+            new RuntimeBinding("uvAnimation.rowIndex", "UVAnimationSetting.rowIndex", ConfigValueType.INT,
+                    o -> ((ParticleEmitter) o).runtime().uvAnimation.rowIndex),
             new RuntimeBinding("trails.ratio", "TrailsSetting.ratio", ConfigValueType.FLOAT,
                     o -> ((ParticleEmitter) o).runtime().trails.ratio),
             new RuntimeBinding("trails.lifetime", "TrailsSetting.lifetime", ConfigValueType.NUMBER_FUNCTION,
@@ -361,14 +369,28 @@ public class ParticleEmitter extends Emitter {
                     o -> ((ParticleEmitter) o).runtime().trails.colorOverLifetime),
             // ---- render settings (pass-level: animating any of these gives the emitter its own override
             //      pass; only per-frame-read fields with no GL baking are exposed — see ParticleRendererSetting.Runtime)
+            new RuntimeBinding("renderer.sortingLayer", "photon.emitter.config.renderer.sortingLayer", ConfigValueType.INT,
+                    o -> ((ParticleEmitter) o).runtime().renderer.sortingLayer),
             new RuntimeBinding("renderer.orderInLayer", "photon.emitter.config.renderer.orderInLayer", ConfigValueType.INT,
                     o -> ((ParticleEmitter) o).runtime().renderer.orderInLayer),
+            new RuntimeBinding("renderer.sortingFudge", "photon.emitter.config.renderer.sortingFudge", ConfigValueType.FLOAT,
+                    o -> ((ParticleEmitter) o).runtime().renderer.sortingFudge),
+            new RuntimeBinding("renderer.sortByDistance", "photon.emitter.config.renderer.sortByDistance", ConfigValueType.BOOL,
+                    o -> ((ParticleEmitter) o).runtime().renderer.sortByDistance),
             new RuntimeBinding("renderer.useGPUInstance", "ParticleRendererSetting.useGPUInstance", ConfigValueType.BOOL,
                     o -> ((ParticleEmitter) o).runtime().renderer.useGPUInstance),
             new RuntimeBinding("renderer.velocityScale", "photon.emitter.config.renderer.renderMode.stretchedBillboard.velocityScale", ConfigValueType.FLOAT,
                     o -> ((ParticleEmitter) o).runtime().renderer.velocityScale),
             new RuntimeBinding("renderer.lengthScale", "photon.emitter.config.renderer.renderMode.stretchedBillboard.lengthScale", ConfigValueType.FLOAT,
                     o -> ((ParticleEmitter) o).runtime().renderer.lengthScale),
+            new RuntimeBinding("renderer.cameraVelocityScale", "ParticleRendererSetting.cameraVelocityScale", ConfigValueType.FLOAT,
+                    o -> ((ParticleEmitter) o).runtime().renderer.cameraVelocityScale),
+            new RuntimeBinding("renderer.maxParticleSize", "ParticleRendererSetting.maxParticleSize", ConfigValueType.FLOAT,
+                    o -> ((ParticleEmitter) o).runtime().renderer.maxParticleSize),
+            new RuntimeBinding("renderer.freeformStretching", "ParticleRendererSetting.freeformStretching", ConfigValueType.BOOL,
+                    o -> ((ParticleEmitter) o).runtime().renderer.freeformStretching),
+            new RuntimeBinding("renderer.rotateWithStretchDirection", "ParticleRendererSetting.rotateWithStretchDirection", ConfigValueType.BOOL,
+                    o -> ((ParticleEmitter) o).runtime().renderer.rotateWithStretchDirection),
             new RuntimeBinding("renderer.writeCustomMask", "photon.emitter.config.renderer.writeCustomMask", ConfigValueType.BOOL,
                     o -> ((ParticleEmitter) o).runtime().renderer.writeCustomMask),
             new RuntimeBinding("renderer.maskAlphaCutoff", "photon.emitter.config.renderer.maskAlphaCutoff", ConfigValueType.FLOAT,
@@ -409,8 +431,9 @@ public class ParticleEmitter extends Emitter {
     @Getter @Setter
     protected float emissionRateAccum = 0;
     // Identity-keyed: PhotonFXRenderPass.hashCode reflects mutable RendererSetting fields (e.g. customMask).
+    // Insertion-ordered, so passes that tie in sorting draw in the same order every session.
     @Getter
-    protected final Map<PhotonFXRenderPass, Queue<IParticle>> particles = new IdentityHashMap<>();
+    protected final Map<PhotonFXRenderPass, Queue<IParticle>> particles = new Reference2ObjectLinkedOpenHashMap<>();
     public final Queue<IParticle> waitToAdded = Queues.newArrayDeque();
     protected int particleBatchCount = 1;
     protected int particleBatchCursor = 0;
@@ -448,7 +471,9 @@ public class ParticleEmitter extends Emitter {
 
     private int effectiveMaxParticles(int rawMax) {
         if (rawMax <= 0 || subEmitterTemplate == null) return rawMax;
-        return Math.max(0, rawMax - SubEmitterCapacityPool.occupiedByOthers(subEmitterTemplate, this));
+        var host = getScene() instanceof FXRuntime fxRuntime ? fxRuntime.getHost() : null;
+        return Math.max(0, rawMax - SubEmitterCapacityPool.occupiedByOthers(subEmitterTemplate, this,
+                host != null ? host.tickCount() : -1));
     }
 
     public ParticleEmitter() {
@@ -491,6 +516,12 @@ public class ParticleEmitter extends Emitter {
             var trailPass = trails.getTrailType() == TrailsSetting.TrailType.ARA_TRAIL
                     ? trails.araConfig.particleRenderType : trails.config.particleRenderType;
             trailPass.preload(context, false, false);
+        }
+        var shapeTexture = config.shape.getTexture();
+        if (shapeTexture.isEnable() && shapeTexture.getTexture() != null
+                && (config.shape.isEnable() || context.isAnimated(this, "shape.enable"))) {
+            var location = shapeTexture.getTexture();
+            context.offThread(() -> ShapeTextureCache.preload(location));
         }
         if (config.subEmitters.isEnable() || context.isAnimated(this, "subEmitters.enable")) {
             for (var subEmitter : config.subEmitters.getEmitters()) {
@@ -541,14 +572,6 @@ public class ParticleEmitter extends Emitter {
         }
         if (playbackState == PlaybackState.Stopped) {
             return getParticleAmount() != 0;
-        }
-        return !removed || getParticleAmount() != 0;
-    }
-
-    @Override
-    protected boolean isRetained() {
-        if (!isActive()) {
-            return false;
         }
         return !removed || getParticleAmount() != 0;
     }
@@ -699,14 +722,23 @@ public class ParticleEmitter extends Emitter {
         return simSpace == null ? new Quaternionf() : simSpace.rotation();
     }
 
+    /** Set from code; outlives {@link #reset()} and wins over the config value and its timeline track. */
+    @Nullable
+    private Vector3f scriptEmitterVelocity;
+
     /** Programmatically override the emitter velocity used when {@code emitterVelocityMode == Custom} (blocks/second). */
     public void setCustomEmitterVelocity(Vector3f blocksPerSecond) {
-        runtime().customEmitterVelocity.set(new Vector3f(blocksPerSecond));
+        scriptEmitterVelocity = new Vector3f(blocksPerSecond);
     }
 
     /** Programmatically override the emitter velocity used when {@code emitterVelocityMode == Custom} (blocks/second). */
     public void setCustomEmitterVelocity(float vx, float vy, float vz) {
-        runtime().customEmitterVelocity.set(new Vector3f(vx, vy, vz));
+        scriptEmitterVelocity = new Vector3f(vx, vy, vz);
+    }
+
+    /** Back to the configured custom velocity. */
+    public void clearCustomEmitterVelocity() {
+        scriptEmitterVelocity = null;
     }
 
     @Override
@@ -714,7 +746,7 @@ public class ParticleEmitter extends Emitter {
         super.onTickBegin();
         var velMode = runtime().getEmitterVelocityMode();
         if (velMode == ParticleConfig.EmitterVelocityMode.Custom) {
-            var custom = runtime().customEmitterVelocity.get();
+            var custom = scriptEmitterVelocity != null ? scriptEmitterVelocity : runtime().customEmitterVelocity.get();
             if (custom != null) {
                 velocity.set(custom).mul(0.05f);
             } else {
@@ -724,13 +756,10 @@ public class ParticleEmitter extends Emitter {
             var executor = getEffectExecutor();
             var owner = executor == null ? null : executor.owner();
             if (owner != null) {
-                var dm = owner.getDeltaMovement();
-                float vx = (float) dm.x, vy = (float) dm.y, vz = (float) dm.z;
-                if (vx == 0f && vy == 0f && vz == 0f) {
-                    vx = (float) (owner.getX() - owner.xo);
-                    vy = (float) (owner.getY() - owner.yo);
-                    vz = (float) (owner.getZ() - owner.zo);
-                }
+                // how far it really moved this tick: delta movement still carries gravity for an entity standing still
+                float vx = (float) (owner.getX() - owner.xo);
+                float vy = (float) (owner.getY() - owner.yo);
+                float vz = (float) (owner.getZ() - owner.zo);
                 float ts = simulationTimeScale();
                 if (ts > 1e-6f) {
                     velocity.set(vx / ts, vy / ts, vz / ts);
@@ -785,7 +814,44 @@ public class ParticleEmitter extends Emitter {
     /** Sub-emitter spawns from particle updates (possibly on workers), drained in particle order at the end of the tick. */
     private final Queue<Deferred> pendingSubEmitterSpawns = new ConcurrentLinkedQueue<>();
 
-    private record Deferred(long order, Runnable action) {
+    private record Deferred(long order, @Nullable TileParticle birthOf, Runnable action) {
+    }
+
+    /** Sub-emitter effects this emitter started; they end with it instead of outliving it. */
+    private final List<FXRuntime> spawnedRuntimes = new ArrayList<>();
+    private int pruneSpawnedAt = 64;
+
+    public void trackSpawnedRuntime(FXRuntime runtime) {
+        if (spawnedRuntimes.size() >= pruneSpawnedAt) {
+            spawnedRuntimes.removeIf(spawned -> !spawned.isValid());
+            pruneSpawnedAt = Math.max(64, spawnedRuntimes.size() * 2);
+        }
+        spawnedRuntimes.add(runtime);
+    }
+
+    /** Runtimes this emitter's sub-emitters started and still holds, oldest first. */
+    public List<FXRuntime> getSpawnedRuntimes() {
+        return Collections.unmodifiableList(spawnedRuntimes);
+    }
+
+    /** Forced: drop them now. Otherwise only the ones that would never finish wind down; one-shots play out. */
+    private void releaseSpawnedRuntimes(boolean force) {
+        if (spawnedRuntimes.isEmpty()) return;
+        for (var spawned : spawnedRuntimes) {
+            if (force) {
+                spawned.destroy(true);
+            } else if (spawned.isValid() && loopsForever(spawned)) {
+                spawned.destroy(false);
+            }
+        }
+        spawnedRuntimes.clear();
+    }
+
+    private static boolean loopsForever(FXRuntime runtime) {
+        for (var object : runtime.objects.values()) {
+            if (object instanceof IParticleEmitter emitter && emitter.isLooping()) return true;
+        }
+        return false;
     }
 
     public void scheduleSubEmitterSpawn(Runnable spawn) {
@@ -794,10 +860,28 @@ public class ParticleEmitter extends Emitter {
 
     /** @param order a particle's {@code nextSpawnOrder()}: lower runs first */
     public void scheduleSubEmitterSpawn(long order, Runnable spawn) {
-        pendingSubEmitterSpawns.add(new Deferred(order, spawn));
+        scheduleSubEmitterSpawn(order, null, spawn);
+    }
+
+    /** @param birthOf the particle whose birth this spawn is for, kept through a prewarm while it lives */
+    public void scheduleSubEmitterSpawn(long order, @Nullable TileParticle birthOf, Runnable spawn) {
+        pendingSubEmitterSpawns.add(new Deferred(order, birthOf, spawn));
+    }
+
+    /** Spawns of the prewarm's unseen ticks: one-shot events are gone by now, births wait for their particle. */
+    private void holdPrewarmSpawns() {
+        for (Deferred deferred; (deferred = pendingSubEmitterSpawns.poll()) != null; ) {
+            if (deferred.birthOf() != null) {
+                if (prewarmBirths == null) prewarmBirths = new ArrayList<>();
+                prewarmBirths.add(deferred);
+            }
+        }
     }
 
     private boolean deferredFailed;
+    private boolean prewarmHidden;
+    @Nullable
+    private List<Deferred> prewarmBirths;
     /** Removed with force: what is still queued, even mid-drain, is dropped. */
     private boolean forceRemoved;
 
@@ -830,7 +914,7 @@ public class ParticleEmitter extends Emitter {
         }
         var setting = config.externalForces;
         List<ForceFieldObject> list = null;
-        for (var object : fxRuntime.objects.values()) {
+        for (var object : fxRuntime.reachableObjects()) {
             if (object instanceof ForceFieldObject field && field.isActive() && !field.isRemoved()
                     && setting.isInfluencedBy(field)) {
                 // warm the field's transform caches for the parallel particle updates
@@ -909,14 +993,28 @@ public class ParticleEmitter extends Emitter {
         triggerListeners.remove(listener);
     }
 
-    private ColliderTarget[] gatherTriggerColliders() {
+    /** Whether the Triggers module has anything to do: an action, or a sub-emitter listening for its events. */
+    private boolean triggersActive() {
         var triggers = runtime().triggers;
-        if (!triggers.isEnable() || !triggers.hasActiveActions()) {
+        if (!triggers.isEnable()) return false;
+        if (triggers.hasActiveActions()) return true;
+        if (!runtime().subEmitters.isEnable()) return false;
+        for (var entry : runtime().subEmitters.emitters.get()) {
+            if (entry.getEvent() != null && entry.getEvent().isTrigger()) return true;
+        }
+        return false;
+    }
+
+    /** Whether particles may carry trigger membership from an earlier evaluation. */
+    private boolean triggerStateHeld;
+
+    private ColliderTarget[] gatherTriggerColliders() {
+        if (!triggersActive()) {
             return CollisionScene.NO_COLLIDERS;
         }
         var scene = getScene();
         if (scene == null) return CollisionScene.NO_COLLIDERS;
-        var refs = triggers.getColliders();
+        var refs = runtime().triggers.getColliders();
         if (refs.isEmpty()) return CollisionScene.NO_COLLIDERS;
         List<ColliderTarget> targets = null;
         for (var ref : refs) {
@@ -945,35 +1043,45 @@ public class ParticleEmitter extends Emitter {
 
     private void evaluateTriggers() {
         var triggers = runtime().triggers;
-        if (!triggers.isEnable() || !triggers.hasActiveActions()) {
+        var primaryQueue = particles.get(config.particleRenderType);
+        if (!triggersActive()) {
+            // switched off: who was inside is forgotten, so switching back on starts with fresh enters
+            if (triggerStateHeld && primaryQueue != null) {
+                for (var p : primaryQueue) {
+                    if (p instanceof TileParticle tile) {
+                        tile.setModuleTriggers(triggerMatchScratch, 0);
+                        tile.clearTriggerPrevWorld();
+                    }
+                }
+            }
+            triggerStateHeld = false;
             return;
         }
-        var primaryQueue = particles.get(config.particleRenderType);
+        triggerStateHeld = true;
         if (primaryQueue == null || primaryQueue.isEmpty()) return;
 
         var targets = activeTriggerColliders;
         var exitAct = triggers.getExit();
         var queryMode = triggers.getColliderQuery();
-        boolean hasListeners = !triggerListeners.isEmpty();
+        // a seek replays ticks nobody sees: kills and sub-emitters still happen, callbacks do not
+        boolean hasListeners = !triggerListeners.isEmpty() && !PhotonParticleManager.isFastSimulation();
 
         if (targets.length == 0) {
-            List<TileParticle> exitParticles = null;
-            List<List<ColliderObject>> exitCols = null;
+            var outsideAct = triggers.getOutside();
+            List<TileParticle> exitParticles = null, outsideParticles = null;
+            List<List<ColliderObject>> exitCols = null, outsideCols = null;
             for (var p : primaryQueue) {
                 if (!(p instanceof TileParticle tile) || !tile.isAlive() || tile.getDelay() > 0f) continue;
                 var currWorld = tile.getWorldPos(1f);
                 tile.setTriggerPrevWorld(currWorld.x, currWorld.y, currWorld.z);
-                if (tile.getModuleTriggerCount() == 0) continue;
-                tile.setModuleTriggers(triggerMatchScratch, 0);
-                if (runtime().subEmitters.isEnable()) {
-                    runtime().subEmitters.triggerEvent(tile, SubEmittersSetting.Event.TriggerExit);
-                }
-                if (exitAct == TriggersSetting.Action.Kill) {
-                    tile.setRemoved(true);
+                boolean exited = tile.getModuleTriggerCount() > 0;
+                if (exited) {
+                    tile.setModuleTriggers(triggerMatchScratch, 0);
                     if (runtime().subEmitters.isEnable()) {
-                        runtime().subEmitters.triggerEvent(tile, SubEmittersSetting.Event.Death);
+                        runtime().subEmitters.triggerEvent(tile, SubEmittersSetting.Event.TriggerExit);
                     }
-                } else if (exitAct == TriggersSetting.Action.Callback && hasListeners) {
+                }
+                if (hasListeners && exited && exitAct == TriggersSetting.Action.Callback) {
                     if (exitParticles == null) {
                         exitParticles = new ArrayList<>();
                         exitCols = queryMode == TriggersSetting.ColliderQuery.Disabled ? List.of() : new ArrayList<>();
@@ -983,8 +1091,25 @@ public class ParticleEmitter extends Emitter {
                         exitCols.add(List.of());
                     }
                 }
+                if (hasListeners && outsideAct == TriggersSetting.Action.Callback) {
+                    if (outsideParticles == null) {
+                        outsideParticles = new ArrayList<>();
+                        outsideCols = queryMode == TriggersSetting.ColliderQuery.Disabled ? List.of() : new ArrayList<>();
+                    }
+                    outsideParticles.add(tile);
+                    if (queryMode != TriggersSetting.ColliderQuery.Disabled) {
+                        outsideCols.add(List.of());
+                    }
+                }
+                if ((exited && exitAct == TriggersSetting.Action.Kill) || outsideAct == TriggersSetting.Action.Kill) {
+                    tile.setRemoved(true);
+                    if (runtime().subEmitters.isEnable()) {
+                        runtime().subEmitters.triggerEvent(tile, SubEmittersSetting.Event.Death);
+                    }
+                }
             }
             if (hasListeners) {
+                dispatchTriggerEvent(TriggersSetting.EventType.Outside, outsideParticles, outsideCols);
                 dispatchTriggerEvent(TriggersSetting.EventType.Exit, exitParticles, exitCols);
             }
             return;
@@ -1213,7 +1338,7 @@ public class ParticleEmitter extends Emitter {
     /** Queues an event for delivery on the game thread at the end of this tick. Any thread. */
     public void reportCollision(TileParticle particle, CollisionEvent event) {
         if (wantsCollisionEvents()) {
-            pendingCollisionReports.add(new Deferred(particle.nextSpawnOrder(), () -> deliver(particle, event)));
+            pendingCollisionReports.add(new Deferred(particle.nextSpawnOrder(), null, () -> deliver(particle, event)));
         }
     }
 
@@ -1394,7 +1519,7 @@ public class ParticleEmitter extends Emitter {
         if (!(getScene() instanceof FXRuntime fxRuntime)) return CollisionScene.NO_COLLIDERS;
         var filters = collision.config().filters;
         List<ColliderTarget> list = null;
-        for (var object : fxRuntime.objects.values()) {
+        for (var object : fxRuntime.reachableObjects()) {
             if (object instanceof ColliderObject collider && collider.isActive() && !collider.isRemoved()
                     && filters.accepts(collider)) {
                 var target = collider.target();
@@ -1550,16 +1675,42 @@ public class ParticleEmitter extends Emitter {
     }
 
     private void runPrewarm(int ticks) {
-        for (int i = 0; i < ticks; i++) {
-            for (var queue : particles.values()) {
-                for (var particle : queue) {
-                    particle.syncOrigin();
+        // the history happened where the emitter is now: this tick's motion must not drive distance
+        // emission or spawn interpolation for every prewarm tick
+        var start = new Vector3f(tickStartPosition);
+        float totalDt = tickTotalDt;
+        float elapsed = tickSubstepElapsed;
+        boolean wasFast = PhotonParticleManager.isFastSimulation();
+        tickStartPosition.set(tickEndPosition);
+        tickTotalDt = 1f;
+        try {
+            for (int i = 0; i < ticks; i++) {
+                // nobody sees these ticks: only the last two recompute what is drawn
+                PhotonParticleManager.setFastSimulation(wasFast || i < ticks - 2);
+                prewarmHidden = i < ticks - 1;
+                for (var queue : particles.values()) {
+                    for (var particle : queue) {
+                        particle.syncOrigin();
+                    }
+                }
+                tickSubstepElapsed = 0f;
+                emitParticle(1f); // prewarm always simulates whole ticks
+                super.update(1f);
+                if (removed) {
+                    return;
                 }
             }
-            emitParticle(1f); // prewarm always simulates whole ticks
-            super.update(1f);
-            if (removed) {
-                return;
+        } finally {
+            PhotonParticleManager.setFastSimulation(wasFast);
+            tickStartPosition.set(start);
+            tickTotalDt = totalDt;
+            tickSubstepElapsed = elapsed;
+            prewarmHidden = false;
+            if (prewarmBirths != null) {
+                for (var birth : prewarmBirths) {
+                    if (!removed && birth.birthOf().isAlive()) pendingSubEmitterSpawns.add(birth);
+                }
+                prewarmBirths = null;
             }
         }
         for (var queue : particles.values()) {
@@ -1605,14 +1756,19 @@ public class ParticleEmitter extends Emitter {
             if (maxParticles <= 0) {
                 available = 0;
             } else if (ringEnabled) {
-                available = emissionCount;
+                // a ring holds maxParticles at most: earlier births of a larger batch would be replaced at once
+                available = Math.min(emissionCount, maxParticles);
             } else {
                 available = Math.min(emissionCount, Math.max(0, maxParticles - getParticleAmount()));
             }
+            int firstBirth = ringEnabled ? emissionCount - available : 0;
             if (available > 0) {
                 if (primaryQueue == null) {
                     primaryQueue = particles.computeIfAbsent(config.particleRenderType,
                             type -> new ArrayDeque<>(Math.min(maxParticles, 256)));
+                }
+                if (ringEnabled) {
+                    makeRingRoom(primaryQueue, available, maxParticles);
                 }
                 particleBatchCount = Math.max(1, available);
                 particleBatchCursor = 0;
@@ -1622,8 +1778,10 @@ public class ParticleEmitter extends Emitter {
                 Vector3f deltaSim = interpolatePath ? new Vector3f() : null;
                 Matrix4f worldToSim = interpolatePath ? getWorldToSim() : null;
 
+                int added = 0;
                 for (int i = 0; i < available; i++) {
-                    float birthFrac = i < birthFractionScratch.size() ? birthFractionScratch.getFloat(i) : 1f;
+                    int birth = firstBirth + i;
+                    float birthFrac = birth < birthFractionScratch.size() ? birthFractionScratch.getFloat(birth) : 1f;
                     var particle = createNewParticle();
                     if (particle.isRemoved()) continue;
                     if (interpolatePath) {
@@ -1639,9 +1797,11 @@ public class ParticleEmitter extends Emitter {
                                     (tickStartPosition.z - tickEndPosition.z) * back);
                             worldToSim.transformDirection(deltaWorld, deltaSim);
                             particle.applySubTickSpawnOffset(deltaSim.x, deltaSim.y, deltaSim.z);
+                            if (particle.isRemoved()) continue;
                         }
                     }
-                    admitPrimaryParticle(particle, maxParticles, primaryQueue);
+                    primaryQueue.add(particle);
+                    added++;
                     float remainingDt = (1f - birthFrac) * dt;
                     if (remainingDt > 1e-6f) {
                         particle.updateTick(remainingDt);
@@ -1649,7 +1809,12 @@ public class ParticleEmitter extends Emitter {
                         particle.triggerBirthIfReady();
                     }
                 }
+                SubEmitterCapacityPool.noteAdded(subEmitterTemplate, this, added);
                 drainWaitToAdded(maxParticles);
+            }
+            if (birthFractionScratch.elements().length > 4096) {
+                birthFractionScratch.clear();
+                birthFractionScratch.trim(256);
             }
         } else {
             drainWaitToAdded(maxParticles);
@@ -1668,90 +1833,106 @@ public class ParticleEmitter extends Emitter {
 
         evaluateTriggers();
 
-        drainInOrder(pendingSubEmitterSpawns);
+        if (prewarmHidden) {
+            holdPrewarmSpawns();
+        } else {
+            drainInOrder(pendingSubEmitterSpawns);
+        }
         drainCollisionReports();
         dedupeVerdicts.clear();
         // a finished emitter must not keep the entities/colliders (and their level) of its last tick
-        if (particles.values().stream().allMatch(Collection::isEmpty)) {
+        if (allQueuesEmpty()) {
             collisionScene = null;
             activeTriggerColliders = CollisionScene.NO_COLLIDERS;
         }
     }
 
+    private boolean allQueuesEmpty() {
+        for (var queue : particles.values()) {
+            if (!queue.isEmpty()) return false;
+        }
+        return true;
+    }
+
     private void drainWaitToAdded(int maxParticles) {
         if (waitToAdded.isEmpty()) return;
         int cap = Math.max(16, Math.min(maxParticles, 256));
+        boolean ring = maxParticles > 0 && runtime().getRingBufferMode() != ParticleConfig.RingBufferMode.Disabled;
+        List<TileParticle> ringAdmits = null;
         for (var p : waitToAdded) {
-            var queue = particles.computeIfAbsent(p.getRenderType(), type -> new ArrayDeque<>(cap));
-            if (p instanceof TileParticle tile && p.getRenderType() == config.particleRenderType
-                    && runtime().getRingBufferMode() != ParticleConfig.RingBufferMode.Disabled) {
-                admitPrimaryParticle(tile, maxParticles, queue);
+            if (ring && p instanceof TileParticle tile && p.getRenderType() == config.particleRenderType) {
+                if (ringAdmits == null) ringAdmits = new ArrayList<>();
+                ringAdmits.add(tile);
             } else {
-                queue.add(p);
+                particles.computeIfAbsent(p.getRenderType(), type -> new ArrayDeque<>(cap)).add(p);
             }
         }
         waitToAdded.clear();
+        if (ringAdmits == null) return;
+        var queue = particles.computeIfAbsent(config.particleRenderType, type -> new ArrayDeque<>(cap));
+        int step = Math.min(maxParticles, ringAdmits.size());
+        for (int from = 0; from < ringAdmits.size(); from += step) {
+            int to = Math.min(ringAdmits.size(), from + step);
+            makeRingRoom(queue, to - from, maxParticles);
+            for (int i = from; i < to; i++) {
+                queue.add(ringAdmits.get(i));
+            }
+        }
     }
 
-    private void admitPrimaryParticle(TileParticle particle, int maxParticles, Queue<IParticle> primaryQueue) {
+    /**
+     * Ring buffer: frees room for {@code incoming} (at most maxParticles) particles about to join the primary queue, the
+     * oldest giving way first, in one pass over the queue.
+     */
+    private void makeRingRoom(Queue<IParticle> queue, int incoming, int maxParticles) {
         var ringMode = runtime().getRingBufferMode();
-        if (ringMode == ParticleConfig.RingBufferMode.PauseUntilReplaced && maxParticles > 0) {
-            int alive = 0;
-            for (var p : primaryQueue) {
-                if (p.isAlive()) alive++;
-            }
-            if (alive >= maxParticles) {
-                var iter = primaryQueue.iterator();
-                while (iter.hasNext() && alive >= maxParticles) {
-                    var existing = iter.next();
-                    if (!existing.isAlive()) {
-                        iter.remove();
-                        continue;
-                    }
-                    if (existing instanceof TileParticle tile) {
-                        tile.markRingDisplaced(true);
-                        iter.remove();
-                        alive--;
-                    }
+        if (maxParticles <= 0 || incoming <= 0 || ringMode == ParticleConfig.RingBufferMode.Disabled) return;
+        int alive = 0;
+        int activeRing = 0;
+        for (var p : queue) {
+            if (!p.isAlive()) continue;
+            alive++;
+            if (p instanceof TileParticle tile && !tile.isRingDisplaced()) activeRing++;
+        }
+        if (ringMode == ParticleConfig.RingBufferMode.PauseUntilReplaced) {
+            int evict = alive + incoming - maxParticles;
+            var iter = queue.iterator();
+            while (evict > 0 && iter.hasNext()) {
+                var existing = iter.next();
+                if (!existing.isAlive()) {
+                    iter.remove();
+                } else if (existing instanceof TileParticle tile) {
+                    tile.markRingDisplaced(true);
+                    iter.remove();
+                    evict--;
                 }
             }
-        } else if (ringMode == ParticleConfig.RingBufferMode.LoopUntilReplaced && maxParticles > 0) {
-            int activeRing = 0;
-            int totalAlive = 0;
-            for (var p : primaryQueue) {
-                if (!p.isAlive()) continue;
-                totalAlive++;
-                if (p instanceof TileParticle tile && !tile.isRingDisplaced()) {
-                    activeRing++;
-                }
-            }
-            if (activeRing >= maxParticles) {
-                for (var p : primaryQueue) {
-                    if (activeRing < maxParticles) break;
-                    if (p instanceof TileParticle tile && tile.isAlive() && !tile.isRingDisplaced()) {
-                        tile.markRingDisplaced(false);
-                        activeRing--;
-                    }
-                }
-            }
-            int hardCap = maxParticles > Integer.MAX_VALUE / 2 ? Integer.MAX_VALUE : maxParticles * 2;
-            if (totalAlive >= hardCap) {
-                var iter = primaryQueue.iterator();
-                while (iter.hasNext() && totalAlive >= hardCap) {
-                    var existing = iter.next();
-                    if (!existing.isAlive()) {
-                        iter.remove();
-                        continue;
-                    }
-                    if (existing instanceof TileParticle tile && tile.isRingDisplaced()) {
-                        tile.markRingDisplaced(true);
-                        iter.remove();
-                        totalAlive--;
-                    }
+            return;
+        }
+        // LoopUntilReplaced: the oldest leave the loop and play out; past twice the cap they are cut
+        int displace = activeRing + incoming - maxParticles;
+        if (displace > 0) {
+            for (var p : queue) {
+                if (displace <= 0) break;
+                if (p instanceof TileParticle tile && tile.isAlive() && !tile.isRingDisplaced()) {
+                    tile.markRingDisplaced(false);
+                    displace--;
                 }
             }
         }
-        primaryQueue.add(particle);
+        int hardCap = maxParticles > Integer.MAX_VALUE / 2 ? Integer.MAX_VALUE : maxParticles * 2;
+        int evict = alive + incoming - hardCap;
+        var iter = queue.iterator();
+        while (evict > 0 && iter.hasNext()) {
+            var existing = iter.next();
+            if (!existing.isAlive()) {
+                iter.remove();
+            } else if (existing instanceof TileParticle tile && tile.isRingDisplaced()) {
+                tile.markRingDisplaced(true);
+                iter.remove();
+                evict--;
+            }
+        }
     }
 
     public void play() {
@@ -1764,6 +1945,7 @@ public class ParticleEmitter extends Emitter {
             return;
         }
         this.removed = false;
+        this.forceRemoved = false;
         this.windingDown = false;
         this.ageF = 0f;
         this.age = 0;
@@ -1802,6 +1984,7 @@ public class ParticleEmitter extends Emitter {
         authoredEmissionActive = false;
         stopPending = true;
         if (clear) {
+            releaseSpawnedRuntimes(true);
             particles.clear();
             waitToAdded.clear();
             pendingSubEmitterSpawns.clear();
@@ -1809,7 +1992,7 @@ public class ParticleEmitter extends Emitter {
             activeTriggerColliders = CollisionScene.NO_COLLIDERS;
             if (ribbonTrailManager != null) ribbonTrailManager.clear();
         } else {
-            // Let ring-buffered, cyclic, and infinite particles finish and drain naturally.
+            // ring-buffered and infinite particles must still play out
             this.windingDown = true;
         }
         checkStopAction();
@@ -1879,17 +2062,20 @@ public class ParticleEmitter extends Emitter {
         if (maxParticles <= 0) return;
         var ringMode = runtime().getRingBufferMode();
         boolean ringEnabled = ringMode != ParticleConfig.RingBufferMode.Disabled;
-        int toEmit = ringEnabled ? count : Math.min(count, Math.max(0, maxParticles - getParticleAmount()));
+        int toEmit = ringEnabled ? Math.min(count, maxParticles) : Math.min(count, Math.max(0, maxParticles - getParticleAmount()));
         if (toEmit <= 0) return;
         particleBatchCount = Math.max(1, toEmit);
         particleBatchCursor = 0;
+        int added = 0;
         for (int i = 0; i < toEmit; i++) {
             var particle = createNewParticle(params);
             if (!particle.isRemoved()) {
                 particle.triggerBirthIfReady();
                 waitToAdded.add(particle);
+                added++;
             }
         }
+        SubEmitterCapacityPool.noteAdded(subEmitterTemplate, this, added);
     }
 
     public void triggerSubEmitter(int index) {
@@ -2051,6 +2237,7 @@ public class ParticleEmitter extends Emitter {
         if (runtime != null) {
             runtime.clear(); // drop timeline overrides; fall back to authored config
         }
+        releaseSpawnedRuntimes(true);
         this.particles.clear();
         this.waitToAdded.clear();
         if (ribbonTrailManager != null) ribbonTrailManager.clear();
@@ -2099,6 +2286,12 @@ public class ParticleEmitter extends Emitter {
     }
 
     @Override
+    public void setRandomSeed(long seed) {
+        // a fixed seed outranks a control clip's seed, so every restart plays the same
+        super.setRandomSeed(config.isAutoRandomSeed() ? seed : config.getRandomSeed());
+    }
+
+    @Override
     public boolean useTranslucentPipeline() {
         // slot-or-config layer: honour a per-instance layer override for the pipeline choice too
         return runtime().renderer.getLayer() == RendererSetting.Layer.Translucent;
@@ -2116,12 +2309,14 @@ public class ParticleEmitter extends Emitter {
             // Sub-particles spawned into this emitter with a DIFFERENT render type (the Trails module's
             // trail / aratrail particles) keep their OWN pass: piping them through the tile pass would
             // silently drop them, since the tile renderer only emits TileParticles.
-            var effectivePass = effectiveRenderPass();
+            var primary = this.particles.get(config.particleRenderType);
+            if (primary != null && !primary.isEmpty()) {
+                buffer.pipeQueue(effectiveRenderPass(), primary, this);
+            }
             for (var entry : this.particles.entrySet()) {
                 var queue = entry.getValue();
-                if (queue.isEmpty()) continue;
-                var pass = entry.getKey() == config.particleRenderType ? effectivePass : entry.getKey();
-                buffer.pipeQueue(pass, queue);
+                if (queue.isEmpty() || entry.getKey() == config.particleRenderType) continue;
+                buffer.pipeQueue(entry.getKey(), queue, this);
             }
             var trails = runtime().trails;
             if (trails.isEnable() && trails.trailType.get() == TrailsSetting.TrailType.TRAIL
@@ -2200,6 +2395,7 @@ public class ParticleEmitter extends Emitter {
     @Override
     public void remove(boolean force) {
         super.remove(force);
+        releaseSpawnedRuntimes(force);
         if (force) {
             forceRemoved = true;
             registerLights(null);

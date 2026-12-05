@@ -14,6 +14,8 @@ import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.BiFunction;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -431,6 +433,127 @@ class V5ToV6BehaviorFixTest {
         assertEquals("config", addedPath.getString(0));
         assertEquals("forceOverLifetime", addedPath.getString(1));
         assertEquals("mode", addedPath.getString(2));
+    }
+
+    @Test
+    void instanceOverridesCarryingWholeCurveSegmentsAreNormalized() {
+        var target = "00000000-0000-0000-0000-000000000001";
+        var modified = new ListTag();
+
+        var wholeList = new CompoundTag();
+        wholeList.putString("target", target);
+        wholeList.put("path", pathTag("config", "startSpeed", "data", "curves"));
+        var segments = new ListTag();
+        segments.add(seg(0f, 0f, 0.05f, 1f, 0.95f, 0f, 1f, 1f));
+        wholeList.put("value", segments);
+        modified.add(wholeList);
+
+        var appendedSegment = new CompoundTag();
+        appendedSegment.putString("target", target);
+        appendedSegment.put("path", pathTag("config", "startSize", "data", "curves0", "1"));
+        appendedSegment.put("value", seg(1f, 0f, 1.1f, 1f, 1.9f, 0f, 2f, 1f));
+        modified.add(appendedSegment);
+
+        var wholeData = new CompoundTag();
+        wholeData.putString("target", target);
+        wholeData.put("path", pathTag("config", "startLifetime", "data"));
+        wholeData.put("value", curveFn(0, 1, 0, 1, seg(0f, 0f, 0.2f, 1f, 0.3f, 0f, 1f, 1f)).getCompound("data"));
+        modified.add(wholeData);
+
+        var overrides = new CompoundTag();
+        overrides.put("modified", modified);
+        var project = projectWithConfig(new CompoundTag());
+        project.getCompound("fx").getCompound("fxData")
+                .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").put("overrides", overrides);
+
+        var fixedMod = apply(project).getCompound("fx").getCompound("fxData")
+                .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").getCompound("overrides").getList("modified", Tag.TAG_COMPOUND);
+        var first = fixedMod.getCompound(0).getList("value", Tag.TAG_LIST).getList(0);
+        assertEquals(1f / 3f, first.getFloat(2), 1e-6f);
+        assertEquals(2f / 3f, first.getFloat(4), 1e-6f);
+        var second = fixedMod.getCompound(1).getList("value", Tag.TAG_FLOAT);
+        assertEquals(1f + 1f / 3f, second.getFloat(2), 1e-6f);
+        assertEquals(1f + 2f / 3f, second.getFloat(4), 1e-6f);
+        var third = fixedMod.getCompound(2).getCompound("value").getList("curves", Tag.TAG_LIST).getList(0);
+        assertEquals(1f / 3f, third.getFloat(2), 1e-6f);
+    }
+
+    @Test
+    void instanceOverridesOfSingleSegmentValuesMarkTheirCurveOnce() {
+        var target = "00000000-0000-0000-0000-000000000001";
+        var modified = new ListTag();
+        for (var leaf : List.of("4", "6")) {
+            var drag = new CompoundTag();
+            drag.putString("target", target);
+            drag.put("path", pathTag("config", "startSpeed", "data", "curves", "0", leaf));
+            drag.putFloat("value", 0.9f);
+            modified.add(drag);
+        }
+        var other = new CompoundTag();
+        other.putString("target", target);
+        other.put("path", pathTag("config", "startSize", "data", "curves1", "2", "1"));
+        other.putFloat("value", 0.5f);
+        modified.add(other);
+        var overrides = new CompoundTag();
+        overrides.put("modified", modified);
+        var project = projectWithConfig(new CompoundTag());
+        project.getCompound("fx").getCompound("fxData")
+                .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").put("overrides", overrides);
+
+        var fixedMod = apply(project).getCompound("fx").getCompound("fxData")
+                .getList("fxObjects", Tag.TAG_COMPOUND).getCompound(0)
+                .getCompound("data").getCompound("overrides").getList("modified", Tag.TAG_COMPOUND);
+        assertEquals(5, fixedMod.size(), "the values stay; one mark per curve");
+        assertEquals(0.9f, fixedMod.getCompound(0).getFloat("value"), "a single value is left for the baker");
+        var marks = new ArrayList<String>();
+        for (int i = 3; i < 5; i++) {
+            var mark = fixedMod.getCompound(i);
+            assertTrue(mark.getBoolean("value"));
+            assertEquals(target, mark.getString("target"));
+            marks.add(String.join("/", mark.getList("path", Tag.TAG_STRING).stream().map(Tag::getAsString).toList()));
+        }
+        assertEquals(List.of("config/startSpeed/data/" + LegacyCurves.PATCHED_KEY,
+                "config/startSize/data/" + LegacyCurves.PATCHED_KEY), marks);
+    }
+
+    @Test
+    void disabledForceModuleAnimatedByTheTimelineStillGetsVelocityMode() {
+        var id = java.util.UUID.randomUUID();
+        var force = new CompoundTag();
+        force.putBoolean("_enable", false);
+        var config = new CompoundTag();
+        config.put("forceOverLifetime", force);
+        var project = projectWithConfig(config);
+        var objData = project.getCompound("fx").getCompound("fxData").getList("fxObjects", Tag.TAG_COMPOUND)
+                .getCompound(0).getCompound("data");
+        var transform = new CompoundTag();
+        transform.putUUID("id", id);
+        objData.put("transform", transform);
+
+        var prop = new CompoundTag();
+        prop.putString("type", "config");
+        prop.putString("path", "forceOverLifetime.force");
+        var props = new ListTag();
+        props.add(prop);
+        var trackData = new CompoundTag();
+        trackData.putUUID("target", id);
+        trackData.put("properties", props);
+        var track = new CompoundTag();
+        track.put("data", trackData);
+        var tracks = new ListTag();
+        tracks.add(track);
+        var timeline = new CompoundTag();
+        timeline.put("tracks", tracks);
+        project.getCompound("fx").getCompound("fxData").put("timeline", timeline);
+
+        assertEquals("Velocity", configOf(apply(project)).getCompound("forceOverLifetime").getString("mode"));
+
+        var still = new CompoundTag();
+        still.put("forceOverLifetime", force.copy());
+        assertFalse(configOf(apply(projectWithConfig(still))).getCompound("forceOverLifetime").contains("mode"));
     }
 
     private static ListTag pathTag(String... segments) {

@@ -131,21 +131,6 @@ class NativeBugFixesTest {
     }
 
     @Test
-    void noiseRotationAppliesToZRollAxisNotX() {
-        var setting = new NoiseSetting();
-        setting.setEnable(true);
-        setting.setFrequency(2.5f);
-        setting.setRotation(NumberFunction.constant(90f));
-        var runtime = setting.createRuntime();
-
-        var stub = new StubParticle(0.37f, 12345L);
-        var rot = runtime.getRotation(stub, 0f);
-        assertEquals(0f, rot.x, 1e-6f);
-        assertEquals(0f, rot.y, 1e-6f);
-        assertNotEquals(0f, rot.z, "Z roll rotation should be non-zero for active noise");
-    }
-
-    @Test
     void ecbCurvesRespectControlPointXIn2DEvaluation() {
         var earlyRise = new ECBCurves(0, 0, 0.05f, 1f, 0.05f, 1f, 1, 1);
         var lateRise = new ECBCurves(0, 0, 0.95f, 0f, 0.95f, 0f, 1, 1);

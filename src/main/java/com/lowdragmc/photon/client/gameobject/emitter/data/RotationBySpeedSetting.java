@@ -29,6 +29,12 @@ import net.minecraft.util.Mth;
 @Getter
 public class RotationBySpeedSetting extends ToggleGroup {
 
+    @Override
+    public boolean skipDisableSerialize() {
+        // keeps settings (and the mode an upgrade stamped) while the module is off
+        return false;
+    }
+
     /** AngularVelocity integrates deg/s each step (Unity); AbsoluteAngle sets angle offset directly (legacy V1–V6). */
     public enum Mode {
         AngularVelocity,

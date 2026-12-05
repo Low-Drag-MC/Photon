@@ -89,6 +89,16 @@ public interface IModelSource extends IConfigurable, IPersistedSerializable, ILD
         return null;
     }
 
+    /**
+     * The weighted sub-meshes this source picks between per particle, or null for one mesh. Asked for
+     * rather than tested with {@code instanceof}: a library multi-mesh reaches a renderer through a
+     * {@link ResourceMeshSource}, which has to forward this like every other capability.
+     */
+    @Nullable
+    default MultiMeshModelSource asMultiMesh() {
+        return null;
+    }
+
     /** Drop this source's cache entry so the next {@link #getMesh()} reloads. */
     void invalidate();
 

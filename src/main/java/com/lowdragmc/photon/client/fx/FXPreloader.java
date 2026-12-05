@@ -162,6 +162,8 @@ public final class FXPreloader {
 
         void render(Runnable job);
 
+        void work(Runnable job);
+
         void fx(ResourceLocation fxLocation);
     }
 
@@ -174,6 +176,11 @@ public final class FXPreloader {
         @Override
         public void onRenderThread(Runnable job) {
             sink.render(job);
+        }
+
+        @Override
+        public void offThread(Runnable job) {
+            sink.work(job);
         }
 
         @Override
@@ -203,6 +210,11 @@ public final class FXPreloader {
             } catch (Throwable e) {
                 Photon.LOGGER.warn("Failed to preload an fx resource", e);
             }
+        }
+
+        @Override
+        public void work(Runnable job) {
+            render(job);
         }
 
         @Override
@@ -254,6 +266,18 @@ public final class FXPreloader {
                     release();
                 }
             });
+        }
+
+        @Override
+        public void work(Runnable job) {
+            pending.incrementAndGet();
+            CompletableFuture.runAsync(() -> {
+                try {
+                    if (!stale()) job.run();
+                } catch (Throwable e) {
+                    Photon.LOGGER.warn("Failed to preload an fx resource", e);
+                }
+            }, Util.backgroundExecutor()).whenComplete((ignored, error) -> RENDER_JOBS.add(this::release));
         }
 
         @Override

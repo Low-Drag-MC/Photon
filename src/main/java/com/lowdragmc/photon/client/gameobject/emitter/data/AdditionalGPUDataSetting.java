@@ -176,6 +176,14 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
         return isEnable() ? userMask() : 0L;
     }
 
+    /**
+     * Whether {@code other} lays out the same vertex attributes. The layout is the batch owner's, so passes that
+     * differ here must not merge: the extra streams of the others would be cut off.
+     */
+    public boolean sameAttribLayout(AdditionalGPUDataSetting other) {
+        return attribMask() == other.attribMask() && customDataCount() == other.customDataCount();
+    }
+
     /** Custom-data streams actually uploaded, capped at {@link #MAX_CUSTOM_DATA} (0 when disabled). */
     private int customDataCount() {
         return isEnable() ? Math.min(customDataList().size(), MAX_CUSTOM_DATA) : 0;
@@ -289,9 +297,17 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
         return materialMask != 0;
     }
 
-    /** RGBA32F texels per instance in the {@code PhotonData} record — fixed per kind (all declared slots). */
+    /**
+     * RGBA32F texels per instance in the {@code PhotonData} record. The tile kinds read their stride from
+     * a uniform, so they stop at the last slot the effective channels use; the others are GLSL constants
+     * and always carry every declared slot.
+     */
     public int dataTexels() {
-        return PhotonGpuChannels.declaredSlotCount(kind());
+        var kind = kind();
+        if (kind == PhotonGpuChannels.Kind.TILE || kind == PhotonGpuChannels.Kind.TILE_MODEL) {
+            return PhotonGpuChannels.usedSlotCount(kind, effectiveMask());
+        }
+        return PhotonGpuChannels.declaredSlotCount(kind);
     }
 
     /**
@@ -366,6 +382,17 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
                 buffer.put(0f).put(0f).put(0f).put(0f);
             }
         }
+    }
+
+    /** CPU-path helper: samples stream 0 channel 0 (e.g. for VAT Custom phase). */
+    public float sampleCustomStream0X(IParticle particle, float partialTicks) {
+        var owner = customDataOwner(particle);
+        var list = owner.customDataList();
+        if (owner.customDataCount() <= 0 || list.isEmpty()) return 0f;
+        var stream = list.getFirst();
+        float t = customSampleT(particle, stream.getTSource(), partialTicks);
+        stream.sampleInto(customScratch, t, randomFor(particle, 0), owner.customResolver(particle, 0));
+        return customScratch[0];
     }
 
     /** A stable per-particle random in [0,1) for the {@code i}-th custom-data stream (shared by its channels). */

@@ -296,7 +296,7 @@ public class LimitVelocitySetting extends ToggleGroup {
             var storedSec = particle.getStoredVelocity().mul(TICKS_PER_SECOND);
             Vector3f animatedSec;
             if (particle.getRuntime().velocityOverLifetime.isEnable()) {
-                animatedSec = particle.getRuntime().velocityOverLifetime.getVelocityAddition(particle, dt).mul(TICKS_PER_SECOND);
+                animatedSec = particle.velocityAddition(dt).mul(TICKS_PER_SECOND);
             } else {
                 animatedSec = new Vector3f();
             }

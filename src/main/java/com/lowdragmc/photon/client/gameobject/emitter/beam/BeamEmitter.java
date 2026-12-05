@@ -242,7 +242,7 @@ public class BeamEmitter extends Emitter {
 
     public void prepareRenderPass(RenderPassPipeline buffer) {
         if (isVisible()) {
-            buffer.pipeQueue(effectiveRenderPass(), Collections.singleton(beamParticle));
+            buffer.pipeQueue(effectiveRenderPass(), Collections.singleton(beamParticle), this);
         }
     }
 

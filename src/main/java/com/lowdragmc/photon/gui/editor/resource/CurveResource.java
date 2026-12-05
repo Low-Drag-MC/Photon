@@ -11,11 +11,14 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
+import com.lowdragmc.photon.client.gameobject.emitter.data.fixer.LegacyCurves;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.*;
+import com.mojang.serialization.Dynamic;
 import dev.vfyjxf.taffy.style.TaffyDimension;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.common.util.INBTSerializable;
@@ -55,16 +58,28 @@ public class CurveResource extends Resource<CurveResource.Curves> {
     @Nullable
     @Override
     public Tag serializeResource(CurveResource.Curves value, HolderLookup.Provider provider) {
-        return value.serializeNBT(provider);
+        return LegacyCurves.stampResource(value.serializeNBT(provider));
     }
 
     @Override
     public CurveResource.Curves deserializeResource(Tag nbt, HolderLookup.Provider provider) {
-        var curves = new Curves();
-        if (nbt instanceof CompoundTag tag) {
-            curves.deserializeNBT(provider, tag);
+        if (!(nbt instanceof CompoundTag tag)) {
+            return new Curves();
         }
+        var curves = tag.contains("b") ? new Curves(new ECBCurves(), new ECBCurves()) : new Curves();
+        curves.deserializeNBT(provider, upgrade(tag));
         return curves;
+    }
+
+    private static CompoundTag upgrade(CompoundTag tag) {
+        if (tag.getInt(LegacyCurves.FORMAT_KEY) >= LegacyCurves.FORMAT) return tag;
+        var copy = tag.copy();
+        for (var key : new String[]{"a", "b"}) {
+            if (copy.get(key) instanceof ListTag list) {
+                copy.put(key, LegacyCurves.normalizeSegmentList(new Dynamic<>(NbtOps.INSTANCE, list)).cast(NbtOps.INSTANCE));
+            }
+        }
+        return copy;
     }
 
     @Override

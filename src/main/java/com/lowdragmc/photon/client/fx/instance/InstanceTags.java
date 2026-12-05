@@ -28,6 +28,11 @@ public final class InstanceTags {
     public static final String INSTANCE_TYPE = "fx_instance";
     public static final String FX = "fx";
     public static final String OVERRIDES = "overrides";
+    /**
+     * Upgrade values for objects one of several instances placed, which a datafix cannot tell apart: {@code
+     * {target: placed id, path, value}}, applied by the baker to whatever it places with that id.
+     */
+    public static final String PENDING_STAMPS = "legacyPlacedStamps";
 
     private InstanceTags() {
     }

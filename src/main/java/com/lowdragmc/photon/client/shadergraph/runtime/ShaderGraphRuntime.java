@@ -72,23 +72,26 @@ public final class ShaderGraphRuntime {
         /** Whether the graph reads any user custom-data stream (a {@code CustomDataNode}). */
         @Getter
         private final boolean usesCustomData;
+        @Getter
+        private final boolean usesMeshAttributes;
         /** Whether the graph is lit by the dynamic lights (a {@code DynamicLightNode}). */
         @Getter
         private final boolean usesDynamicLights;
         private Entry(CompoundTag sourceTag, @Nullable ShaderGraph graph,
                       @Nullable CompiledShaderGraph compiled, String errorMessage) {
-            this(sourceTag, graph, compiled, errorMessage, 0, false);
+            this(sourceTag, graph, compiled, errorMessage, 0, false, false);
         }
 
         private Entry(CompoundTag sourceTag, @Nullable ShaderGraph graph,
                       @Nullable CompiledShaderGraph compiled, String errorMessage, long usedChannelMask,
-                      boolean usesCustomData) {
+                      boolean usesCustomData, boolean usesMeshAttributes) {
             this.sourceTag = sourceTag;
             this.graph = graph;
             this.compiled = compiled;
             this.errorMessage = errorMessage;
             this.usedChannelMask = usedChannelMask;
             this.usesCustomData = usesCustomData;
+            this.usesMeshAttributes = usesMeshAttributes;
             this.usesDynamicLights = compiled != null && LitParticles.includedBy(compiled.fragmentSource());
         }
 
@@ -202,7 +205,8 @@ public final class ShaderGraphRuntime {
             if (compiled.hasStageErrors()) {
                 return new Entry(tag, graph, null, compiled.stageErrors().getFirst().message());
             }
-            return new Entry(tag, graph, compiled, "", compiler.getUsedChannelMask(), compiler.isUsesCustomData());
+            return new Entry(tag, graph, compiled, "", compiler.getUsedChannelMask(),
+                    compiler.isUsesCustomData(), compiler.isUsesMeshAttributes());
         } catch (Throwable e) {
             Photon.LOGGER.error("Failed to compile shader graph", e);
             return new Entry(tag, null, null, String.valueOf(e.getMessage()));

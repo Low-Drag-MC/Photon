@@ -9,6 +9,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.client.model.IQuadTransformer;
 import org.apache.commons.lang3.tuple.Pair;
+import org.joml.Vector3f;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -80,6 +81,8 @@ public final class PhotonMesh {
     private final PhotonMesh topology;
     /** Which revision of that topology's geometry this instance holds; see {@link #withGeometry}. */
     private final long geometryRevision;
+    @Nullable
+    private volatile Vector3f boundsSize;
 
     private PhotonMesh(float[] geometry, float[] attributes, float[] spriteBounds, int[] indices,
                        boolean[] quadPaired, @Nullable float[] suppliedTangents,
@@ -184,6 +187,82 @@ public final class PhotonMesh {
     public float[] extraUv(int channel) {
         if (extraUvs == null || channel < 1 || channel > MAX_EXTRA_UV_CHANNELS) return null;
         return extraUvs[channel - 1];
+    }
+
+    public boolean hasExtraAttributes() {
+        if (vertexColors != null) return true;
+        if (extraUvs != null) {
+            for (var uv : extraUvs) {
+                if (uv != null) return true;
+            }
+        }
+        return false;
+    }
+
+    public static final int EXTRA_ATTR_TEXELS_PER_VERTEX = 3;
+
+    /** Packs (color rgba, uv1+uv2, uv3+00) as 3 RGBA32F texels per vertex for PhotonMeshAttr TBO. */
+    public float[] packExtraAttributes() {
+        int count = vertexCount();
+        var packed = new float[count * EXTRA_ATTR_TEXELS_PER_VERTEX * 4];
+        var uv1 = extraUv(1);
+        var uv2 = extraUv(2);
+        var uv3 = extraUv(3);
+        for (int v = 0; v < count; v++) {
+            int dst = v * 12;
+            if (vertexColors != null) {
+                int c = v * 4;
+                packed[dst] = vertexColors[c];
+                packed[dst + 1] = vertexColors[c + 1];
+                packed[dst + 2] = vertexColors[c + 2];
+                packed[dst + 3] = vertexColors[c + 3];
+            } else {
+                packed[dst] = 1f;
+                packed[dst + 1] = 1f;
+                packed[dst + 2] = 1f;
+                packed[dst + 3] = 1f;
+            }
+            if (uv1 != null) {
+                packed[dst + 4] = uv1[v * 2];
+                packed[dst + 5] = uv1[v * 2 + 1];
+            }
+            if (uv2 != null) {
+                packed[dst + 6] = uv2[v * 2];
+                packed[dst + 7] = uv2[v * 2 + 1];
+            }
+            if (uv3 != null) {
+                packed[dst + 8] = uv3[v * 2];
+                packed[dst + 9] = uv3[v * 2 + 1];
+            }
+        }
+        return packed;
+    }
+
+    /** The rest pose's extent, shared by every pose of the topology so a pivot does not wobble with the animation. */
+    public Vector3f boundsSize() {
+        if (topology != this) return topology.boundsSize();
+        var cached = boundsSize;
+        if (cached != null) return cached;
+        int count = vertexCount();
+        if (count == 0) {
+            cached = new Vector3f();
+        } else {
+            float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
+            float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
+            for (int v = 0; v < count; v++) {
+                int g = v * FLOATS_PER_GEOMETRY;
+                float x = geometry[g], y = geometry[g + 1], z = geometry[g + 2];
+                if (x < minX) minX = x;
+                if (y < minY) minY = y;
+                if (z < minZ) minZ = z;
+                if (x > maxX) maxX = x;
+                if (y > maxY) maxY = y;
+                if (z > maxZ) maxZ = z;
+            }
+            cached = new Vector3f(maxX - minX, maxY - minY, maxZ - minZ);
+        }
+        boundsSize = cached;
+        return cached;
     }
 
     public int submeshCount() {
@@ -462,13 +541,10 @@ public final class PhotonMesh {
             return this;
         }
 
+        /** Closes a submesh; an empty one still takes its index. */
         public Builder endSubmesh() {
-            int end = indices.size();
             if (submeshIndexEnds == null) submeshIndexEnds = new IntArrayList();
-            int prev = submeshIndexEnds.isEmpty() ? 0 : submeshIndexEnds.getInt(submeshIndexEnds.size() - 1);
-            if (end > prev) {
-                submeshIndexEnds.add(end);
-            }
+            submeshIndexEnds.add(indices.size());
             return this;
         }
 
@@ -482,7 +558,7 @@ public final class PhotonMesh {
                 return EMPTY;
             }
             int vertexCount = attributes.size() / FLOATS_PER_ATTRIBUTE;
-            boolean dropped = dropUnreferenceableFaces(vertexCount);
+            dropUnreferenceableFaces(vertexCount);
             if (quadPaired.isEmpty()) {
                 return EMPTY;
             }
@@ -496,7 +572,7 @@ public final class PhotonMesh {
                 }
             }
             int[] submeshes = null;
-            if (!dropped && submeshIndexEnds != null && !submeshIndexEnds.isEmpty()) {
+            if (submeshIndexEnds != null && !submeshIndexEnds.isEmpty()) {
                 int last = submeshIndexEnds.getInt(submeshIndexEnds.size() - 1);
                 if (last < indices.size()) {
                     submeshIndexEnds.add(indices.size());
@@ -511,7 +587,7 @@ public final class PhotonMesh {
                     colorsArr, extraUvArr, submeshes);
         }
 
-        private boolean dropUnreferenceableFaces(int vertexCount) {
+        private void dropUnreferenceableFaces(int vertexCount) {
             boolean clean = true;
             for (int i = 0; i < indices.size(); i++) {
                 int index = indices.getInt(i);
@@ -521,15 +597,18 @@ public final class PhotonMesh {
                 }
             }
             if (clean) {
-                return false;
+                return;
             }
 
             var keptIndices = new IntArrayList(indices.size());
             var keptPaired = new BooleanArrayList(quadPaired.size());
+            // kept indices before each face, so the submesh ranges shrink with what they lost
+            int[] keptBefore = new int[quadPaired.size() + 1];
             int dropped = 0;
             int face = 0;
             while (face < quadPaired.size()) {
                 int faces = quadPaired.getBoolean(face) && face + 1 < quadPaired.size() ? 2 : 1;
+                keptBefore[face] = keptIndices.size();
                 boolean ok = true;
                 for (int i = face * 3; ok && i < (face + faces) * 3 && i < indices.size(); i++) {
                     int index = indices.getInt(i);
@@ -545,7 +624,15 @@ public final class PhotonMesh {
                 } else {
                     dropped += faces;
                 }
+                if (faces == 2) keptBefore[face + 1] = keptIndices.size();
                 face += faces;
+            }
+            keptBefore[quadPaired.size()] = keptIndices.size();
+            if (submeshIndexEnds != null) {
+                for (int i = 0; i < submeshIndexEnds.size(); i++) {
+                    int endFace = Math.min(submeshIndexEnds.getInt(i) / 3, quadPaired.size());
+                    submeshIndexEnds.set(i, keptBefore[endFace]);
+                }
             }
             Photon.LOGGER.warn("dropped {} of {} faces naming a vertex outside 0..{}",
                     dropped, quadPaired.size(), vertexCount - 1);
@@ -553,7 +640,6 @@ public final class PhotonMesh {
             indices.addAll(keptIndices);
             quadPaired.clear();
             quadPaired.addAll(keptPaired);
-            return true;
         }
     }
 }

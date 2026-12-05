@@ -121,7 +121,8 @@ public class Cone implements IShape {
 
         var pos = new Vector3f(bx, 0f, bz);
         if (getEmitFrom() == EmitFrom.Volume && Float.isFinite(length) && length > 0f) {
-            float travel = length * random.nextFloat();
+            // up to the flat top the guide draws, also along a tilted direction
+            float travel = length * random.nextFloat() / Math.max(dir.y, 0.01f);
             pos.fma(travel, dir);
         }
         pos.mul(scale);

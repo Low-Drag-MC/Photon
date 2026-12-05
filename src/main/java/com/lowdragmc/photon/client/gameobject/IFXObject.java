@@ -163,9 +163,8 @@ public interface IFXObject extends ISceneObject, IPersistedSerializable, IConfig
     }
 
     /**
-     * Effective per-tick simulation speed for THIS object alone (defaults to {@link #timeScale()}).
-     * Non-hierarchical per-emitter modifiers (such as {@code ParticleConfig.simulationSpeed} and
-     * imperative pause) override this so child FX objects do not inherit them twice.
+     * Per-tick simulation speed of this object alone (default {@link #timeScale()}). Modifiers children must not
+     * inherit, such as {@code ParticleConfig.simulationSpeed} or a pause, belong here rather than in timeScale.
      */
     default float simulationTimeScale() {
         return timeScale();

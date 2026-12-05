@@ -25,6 +25,12 @@ import java.io.File;
 @Setter
 public class ShapeTextureSetting extends ToggleGroup {
 
+    @Override
+    public boolean skipDisableSerialize() {
+        // keeps its settings while the module is off
+        return false;
+    }
+
     public enum ClipChannel {
         Red,
         Green,
@@ -80,7 +86,7 @@ public class ShapeTextureSetting extends ToggleGroup {
         }
         int argb = image.sample(u, v, bilinear, wrap);
         if (Float.isFinite(clipThreshold) && clipThreshold > 0f
-                && getClipChannel().channelByte(argb) / 255f <= clipThreshold) {
+                && getClipChannel().channelByte(argb) / 255f < clipThreshold) {
             return null;
         }
         int mask = (colorAffectsParticles ? 0 : 0x00FFFFFF) | (alphaAffectsParticles ? 0 : 0xFF000000);

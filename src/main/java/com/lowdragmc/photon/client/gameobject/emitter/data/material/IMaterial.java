@@ -119,6 +119,10 @@ public interface IMaterial extends IConfigurable, IPersistedSerializable, ILDLRe
         return false;
     }
 
+    default boolean usesMeshAttributes() {
+        return false;
+    }
+
     /** Channels this material reads from each custom-data stream (index = stream, 0 = none), when it knows. */
     default int[] requiredCustomChannels() {
         return new int[0];

@@ -15,22 +15,20 @@ import java.util.UUID;
 import static com.mojang.datafixers.DSL.remainderFinder;
 
 /**
- * V7 → V8: preserves legacy V1–V7 particle emitter behavior across Phase 2 Unity-parity defaults:
- * <ol>
- *   <li><b>Mesh shape (2A):</b> V8 defaults {@code useNormals = true} and {@code useMeshColors = true}.
- *       Legacy V1–V7 mesh shapes emitted radially without normals or vertex-color tinting; unset flags
- *       are stamped {@code false}.</li>
- *   <li><b>SubEmitters (2B):</b> V8 defaults {@code followParent = true} (for Birth),
- *       {@code inheritMode = Particle}, and {@code emitProbability = 1}. Legacy V1–V7 entries without
- *       explicit values are stamped {@code followParent = false}, {@code inheritMode = "Emitter"}
- *       (when any inherit flag is set), and {@code emitProbability = constant(0)} if absent.</li>
- *   <li><b>Trails (2C):</b> V8 defaults {@code trails.worldSpace = false} (Unity parity). Legacy
- *       V1–V7 emitters with Trails enabled (or animated on the Timeline, or overridden on an
- *       {@code FXInstanceObject}) and without an explicit {@code worldSpace} are stamped
- *       {@code worldSpace = true}.</li>
- * </ol>
+ * V7 → V8: keeps V1–V7 saves behaving as before; explicit values are left alone:
+ * <ul>
+ *   <li>mesh shapes: {@code useNormals = useMeshColors = false} (they emitted radially, untinted);</li>
+ *   <li>sub-emitter entries: {@code followParent = false}, {@code inheritMode = Emitter} when an inherit flag is
+ *       set, {@code emitProbability = 0} when absent (the old default); {@code inheritLifetime}, which never
+ *       applied, is cleared, and {@code legacyDuration = true} keeps {@code inheritDuration} off particle
+ *       emitters;</li>
+ *   <li>trails, enabled or timeline-animated: {@code worldSpace = true}; every trail, of a particle or a Trail
+ *       emitter: {@code lifetimeMode = PerVertex} (each vertex kept the lifetime it was recorded with).</li>
+ * </ul>
  */
 public final class V7ToV8Phase2Fix extends DataFix {
+    private static final String TRAIL_EMITTER_TYPE = "trail_emitter";
+    private static final String PER_VERTEX = "PerVertex";
 
     public V7ToV8Phase2Fix(Schema outputSchema) {
         super(outputSchema, true);
@@ -54,16 +52,23 @@ public final class V7ToV8Phase2Fix extends DataFix {
         if (fxData.get("fxObjects").result().isEmpty()) {
             return fxData;
         }
-        return fxData.update("fxObjects", fxObjects ->
+        var result = fxData.update("fxObjects", fxObjects ->
                 fxObjects.createList(fxObjects.asStream().map(obj -> fixFXObject(obj, trailsAnimated))));
+        var placed = new PlacedStamps();
+        trailsAnimated.forEach(id -> placed.add(id, List.of("config", "trails", "worldSpace"), d -> d.createBoolean(true)));
+        return placed.apply(result);
     }
 
     private Dynamic<?> fixFXObject(Dynamic<?> fxObject, Set<UUID> trailsAnimated) {
+        boolean trailEmitter = TRAIL_EMITTER_TYPE.equals(fxObject.get("type").asString(""));
         return fxObject.update("data", data -> {
             var result = data;
             var objectId = readUuid(result.get("transform").get("id").result().orElse(null));
             if (result.get("config").result().isPresent()) {
-                result = result.update("config", cfg -> fixConfig(cfg, objectId != null && trailsAnimated.contains(objectId)));
+                result = result.update("config", cfg -> {
+                    var fixed = fixConfig(cfg, objectId != null && trailsAnimated.contains(objectId));
+                    return trailEmitter ? withPerVertex(fixed) : fixed;
+                });
             }
             if (result.get("overrides").result().isPresent()) {
                 result = result.update("overrides", this::fixOverrides);
@@ -83,7 +88,7 @@ public final class V7ToV8Phase2Fix extends DataFix {
         if (result.get("trails").result().isPresent()) {
             result = result.update("trails", trails -> fixTrails(trails, trailsAnimated));
         } else if (trailsAnimated) {
-            result = result.set("trails", result.emptyMap().set("worldSpace", result.createBoolean(true)));
+            result = result.set("trails", withPerVertex(result.emptyMap().set("worldSpace", result.createBoolean(true))));
         }
         return result;
     }
@@ -137,8 +142,17 @@ public final class V7ToV8Phase2Fix extends DataFix {
         if (next.get("followParent").result().isEmpty()) {
             next = next.set("followParent", next.createBoolean(false));
         }
-        if (next.get("inheritMode").result().isEmpty() && hasLegacyEmitterInherit(next)) {
-            next = next.set("inheritMode", next.createString("Emitter"));
+        if (next.get("inheritMode").result().isEmpty()) {
+            // the emitter's age was set before emit() reset it, so inheritLifetime never did anything
+            if (next.get("inheritLifetime").asBoolean(false)) {
+                next = next.set("inheritLifetime", next.createBoolean(false));
+            }
+            if (hasLegacyEmitterInherit(next)) {
+                next = next.set("inheritMode", next.createString("Emitter"));
+            }
+            if (next.get("inheritDuration").asBoolean(false)) {
+                next = next.set("legacyDuration", next.createBoolean(true));
+            }
         }
         if (next.get("emitProbability").result().isEmpty()) {
             next = next.set("emitProbability", zeroConstant(next));
@@ -149,8 +163,7 @@ public final class V7ToV8Phase2Fix extends DataFix {
     private static boolean hasLegacyEmitterInherit(Dynamic<?> entry) {
         return entry.get("inheritColor").asBoolean(false)
                 || entry.get("inheritSize").asBoolean(false)
-                || entry.get("inheritRotation").asBoolean(false)
-                || entry.get("inheritLifetime").asBoolean(false);
+                || entry.get("inheritRotation").asBoolean(false);
     }
 
     private static Dynamic<?> zeroConstant(Dynamic<?> ops) {
@@ -160,11 +173,17 @@ public final class V7ToV8Phase2Fix extends DataFix {
     }
 
     private Dynamic<?> fixTrails(Dynamic<?> trails, boolean trailsAnimated) {
-        if (trails.get("worldSpace").result().isEmpty()
-                && (trailsAnimated || trails.get("_enable").asBoolean(false))) {
-            return trails.set("worldSpace", trails.createBoolean(true));
+        var result = withPerVertex(trails);
+        if (result.get("worldSpace").result().isEmpty()
+                && (trailsAnimated || result.get("_enable").asBoolean(false))) {
+            return result.set("worldSpace", result.createBoolean(true));
         }
-        return trails;
+        return result;
+    }
+
+    private static Dynamic<?> withPerVertex(Dynamic<?> trails) {
+        return trails.get("lifetimeMode").result().isPresent() ? trails
+                : trails.set("lifetimeMode", trails.createString(PER_VERTEX));
     }
 
     private Dynamic<?> fixOverrides(Dynamic<?> overrides) {
@@ -174,12 +193,21 @@ public final class V7ToV8Phase2Fix extends DataFix {
         if (entries.isEmpty()) return overrides;
 
         Set<String> existingTrailWorldSpace = new HashSet<>();
+        Set<String> existingTrailLifetimeModes = new HashSet<>();
+        Set<String> existingInheritModes = new HashSet<>();
+        Set<String> existingLegacyDurations = new HashSet<>();
         for (var entry : entries) {
             var path = readStringList(entry.get("path").result().orElse(null));
             int n = path.size();
             var target = entry.get("target").asString("");
             if (n >= 3 && "worldSpace".equals(path.getLast()) && "trails".equals(path.get(n - 2))) {
                 existingTrailWorldSpace.add(target + "|" + String.join("/", path.subList(0, n - 1)));
+            } else if (n >= 3 && "lifetimeMode".equals(path.getLast()) && "trails".equals(path.get(n - 2))) {
+                existingTrailLifetimeModes.add(target + "|" + String.join("/", path.subList(0, n - 1)));
+            } else if (n >= 3 && "inheritMode".equals(path.getLast()) && isSubEmitterEntry(path.subList(0, n - 1))) {
+                existingInheritModes.add(target + "|" + String.join("/", path.subList(0, n - 1)));
+            } else if (n >= 3 && "legacyDuration".equals(path.getLast()) && isSubEmitterEntry(path.subList(0, n - 1))) {
+                existingLegacyDurations.add(target + "|" + String.join("/", path.subList(0, n - 1)));
             }
         }
 
@@ -204,12 +232,30 @@ public final class V7ToV8Phase2Fix extends DataFix {
                 next = entry.update("value", this::fixSubEmitters);
             } else if (n >= 3 && "emitters".equals(path.getLast()) && "subEmitters".equals(path.get(n - 2))) {
                 next = entry.update("value", this::fixSubEmittersContainer);
+            } else if (n >= 4 && "payload".equals(path.getLast()) && "emitters".equals(path.get(n - 2))) {
+                next = entry.update("value", list -> list.createList(list.asStream().map(this::fixSubEmitterEntry)));
+            } else if (isSubEmitterEntry(path)) {
+                next = entry.update("value", this::fixSubEmitterEntry);
+            } else if (n >= 5 && isSubEmitterEntry(path.subList(0, n - 1))) {
+                var field = path.getLast();
+                if ("inheritLifetime".equals(field) && val.asBoolean(false)) {
+                    next = entry.set("value", val.createBoolean(false));
+                } else if (("inheritColor".equals(field) || "inheritSize".equals(field) || "inheritRotation".equals(field))
+                        && val.asBoolean(false)) {
+                    appendStringOverrideIfAbsent(entry, target, path.subList(0, n - 1), "inheritMode", "Emitter",
+                            existingInheritModes, appended);
+                } else if ("inheritDuration".equals(field) && val.asBoolean(false)) {
+                    appendBooleanOverrideIfAbsent(entry, target, path.subList(0, n - 1), "legacyDuration", true,
+                            existingLegacyDurations, appended);
+                }
             } else if (n >= 2 && "trails".equals(path.getLast()) && "config".equals(path.get(n - 2))) {
                 next = entry.update("value", t -> fixTrails(t, false));
             } else if (n >= 3 && "trails".equals(path.get(n - 2)) && "_enable".equals(path.getLast())
                     && val.asBoolean(false)) {
                 appendBooleanOverrideIfAbsent(entry, target, path.subList(0, n - 1), "worldSpace", true,
                         existingTrailWorldSpace, appended);
+                appendStringOverrideIfAbsent(entry, target, path.subList(0, n - 1), "lifetimeMode", PER_VERTEX,
+                        existingTrailLifetimeModes, appended);
             }
             updated.add(next);
         }
@@ -218,6 +264,34 @@ public final class V7ToV8Phase2Fix extends DataFix {
             updated.addAll(appended);
         }
         return overrides.set("modified", overrides.createList(updated.stream()));
+    }
+
+    /** {@code .../subEmitters/emitters/payload/<i>} or the older {@code .../subEmitters/emitters/<i>}. */
+    private static boolean isSubEmitterEntry(List<String> path) {
+        int n = path.size();
+        if (n < 4 || !isIndex(path.getLast())) return false;
+        if ("payload".equals(path.get(n - 2))) {
+            return n >= 5 && "emitters".equals(path.get(n - 3)) && "subEmitters".equals(path.get(n - 4));
+        }
+        return "emitters".equals(path.get(n - 2)) && "subEmitters".equals(path.get(n - 3));
+    }
+
+    private static boolean isIndex(String segment) {
+        return !segment.isEmpty() && segment.chars().allMatch(Character::isDigit);
+    }
+
+    private static void appendStringOverrideIfAbsent(Dynamic<?> template, String target, List<String> prefix,
+                                                     String key, String value, Set<String> existing,
+                                                     List<Dynamic<?>> out) {
+        var id = target + "|" + String.join("/", prefix);
+        if (!existing.add(id)) return;
+        var fullPath = new ArrayList<String>(prefix.size() + 1);
+        fullPath.addAll(prefix);
+        fullPath.add(key);
+        out.add(template.emptyMap()
+                .set("target", template.createString(target))
+                .set("path", template.createList(fullPath.stream().map(template::createString)))
+                .set("value", template.createString(value)));
     }
 
     private static void appendBooleanOverrideIfAbsent(Dynamic<?> template, String target, List<String> prefix,

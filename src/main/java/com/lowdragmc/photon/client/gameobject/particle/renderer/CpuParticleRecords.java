@@ -51,21 +51,28 @@ public final class CpuParticleRecords {
     private boolean writeData;
     private boolean writeCustom;
     private int vertsPerParticle = 4;
+    private int dataTexels = 1;
+    private int uvAnimMask;
     @Nullable
     private ShaderInstance memoShader;
-    private int memoData = -1, memoCustom = -1, memoVerts = -1;
+    private int memoData = -1, memoCustom = -1, memoVerts = -1, memoTexels = -1, memoUvMask = -1;
 
     /** Start a frame's records; {@code setting} decides which of the two buffers are wanted. */
     public void begin(AdditionalGPUDataSetting setting, int particleCapacity) {
         this.setting = setting;
         this.writeData = setting.hasDataRecord();
         this.writeCustom = setting.hasCustomRecord();
+        this.dataTexels = Math.max(1, setting.dataTexels());
         if (writeData) dataStaging = staging(dataStaging, particleCapacity * setting.dataTexels() * 4);
         if (writeCustom) customStaging = staging(customStaging, particleCapacity * setting.customDataTexels() * 4);
     }
 
     public void setVertsPerParticle(int vertsPerParticle) {
         this.vertsPerParticle = Math.max(1, vertsPerParticle);
+    }
+
+    public void setUvAnimMask(int uvAnimMask) {
+        this.uvAnimMask = uvAnimMask;
     }
 
     /** Append one particle's records — call exactly once per particle whose vertices were written. */
@@ -94,28 +101,34 @@ public final class CpuParticleRecords {
         return uploads;
     }
 
-    /** Bind both buffers and the vertex count to {@code shader} — after {@code apply()}, the program bound. */
+    /** Bind both buffers, the stride, the uv mask and the vertex count to {@code shader} — after
+     *  {@code apply()}, the program bound. A declared sampler without a buffer gets the dummy one. */
     public void bind(ShaderInstance shader) {
-        if (resource == null) return;
         if (shader != memoShader) {
             memoShader = shader;
             memoData = glGetUniformLocation(shader.getId(), InstancedRenderBackend.DATA_SAMPLER);
             memoCustom = glGetUniformLocation(shader.getId(), InstancedRenderBackend.CUSTOM_SAMPLER);
             memoVerts = glGetUniformLocation(shader.getId(), VERTS_UNIFORM);
+            memoTexels = glGetUniformLocation(shader.getId(), InstancedRenderBackend.DATA_TEXELS_UNIFORM);
+            memoUvMask = glGetUniformLocation(shader.getId(), "PhotonUvAnimMask");
         }
         if (memoVerts >= 0) glUniform1i(memoVerts, vertsPerParticle);
+        if (memoTexels >= 0) glUniform1i(memoTexels, dataTexels);
+        if (memoUvMask >= 0) glUniform1i(memoUvMask, uvAnimMask);
         int previousUnit = GlStateManager._getActiveTexture();
-        if (memoData >= 0 && resource.dataTex != -1) {
+        if (memoData >= 0) {
             int unit = InstancedRenderBackend.dataUnit();
             glUniform1i(memoData, unit);
             GlStateManager._activeTexture(GL_TEXTURE0 + unit);
-            glBindTexture(GL_TEXTURE_BUFFER, resource.dataTex);
+            glBindTexture(GL_TEXTURE_BUFFER, resource != null && resource.dataTex != -1
+                    ? resource.dataTex : InstancedRenderBackend.dummyBufferTexture());
         }
-        if (memoCustom >= 0 && resource.customTex != -1) {
+        if (memoCustom >= 0) {
             int unit = InstancedRenderBackend.customUnit();
             glUniform1i(memoCustom, unit);
             GlStateManager._activeTexture(GL_TEXTURE0 + unit);
-            glBindTexture(GL_TEXTURE_BUFFER, resource.customTex);
+            glBindTexture(GL_TEXTURE_BUFFER, resource != null && resource.customTex != -1
+                    ? resource.customTex : InstancedRenderBackend.dummyBufferTexture());
         }
         GlStateManager._activeTexture(previousUnit);
     }
