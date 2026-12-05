@@ -158,6 +158,11 @@ public class NoiseSetting extends ToggleGroup {
             return isEnable() && config.legacy;
         }
 
+        /** The pre-V7 stamp alone, for a caller that has already read {@link #isEnable}. */
+        public boolean isLegacyStamped() {
+            return config.legacy;
+        }
+
         public void syncScrollOrigin() {
             this.scrollOffsetO = this.scrollOffset;
         }

@@ -64,7 +64,6 @@ public class TileParticle implements IParticle {
     protected float ro = 1, go = 1, bo = 1, ao = 1;
     protected float velocityX, velocityY, velocityZ; // velocity in simulation space
     protected int light = -1;
-    protected AABB boundingBox = new AABB(-0.5, -0.5, -0.5, 0.5, 0.5, 0.5);
     /**
      * Physics
      */
@@ -500,14 +499,12 @@ public class TileParticle implements IParticle {
         this.sizeX = size.x;
         this.sizeY = size.y;
         this.sizeZ = size.z;
-        boundingBox = new AABB(-sizeX / 2, -sizeY / 2, -sizeZ / 2, sizeX / 2, sizeY / 2, sizeZ / 2);
     }
 
     public void mulSize(float size) {
         this.sizeX *= size;
         this.sizeY *= size;
         this.sizeZ *= size;
-        boundingBox = new AABB(-sizeX / 2, -sizeY / 2, -sizeZ / 2, sizeX / 2, sizeY / 2, sizeZ / 2);
     }
 
     public void setColor(Vector4f color) {
@@ -695,7 +692,7 @@ public class TileParticle implements IParticle {
 
     public AABB getRealBoundingBox(float partialTicks) {
         var pos = getWorldPos(partialTicks);
-        return boundingBox.move(pos.x, pos.y, pos.z);
+        return new AABB(-sizeX / 2, -sizeY / 2, -sizeZ / 2, sizeX / 2, sizeY / 2, sizeZ / 2).move(pos.x, pos.y, pos.z);
     }
 
     public Vector4f getRealColor(float partialTicks) {
@@ -1169,21 +1166,27 @@ public class TileParticle implements IParticle {
         return velocity;
     }
 
+    // the module switches are read once per update: every read is a megamorphic config lookup
     protected void updateSize() {
-        if (runtime.sizeBySpeed.isEnable() || runtime.sizeOverLifetime.isEnable() || runtime.noise.isEnable()) {
+        boolean bySpeed = runtime.sizeBySpeed.isEnable();
+        boolean overLifetime = runtime.sizeOverLifetime.isEnable();
+        boolean noise = runtime.noise.isEnable();
+        if (bySpeed || overLifetime || noise) {
             var size = new Vector3f(initialSize);
             var mul = new Vector3f(1, 1, 1);
 
-            if (runtime.noise.isField()) {
-                mul.mul(Math.max(0f, 1f + runtime.noise.getSizeAmount(this, noiseX)));
-            } else if (runtime.noise.isLegacy()) {
-                size.add(new Vector3f(runtime.noise.getLegacySize(this, 0)));
+            if (noise) {
+                if (!runtime.noise.isLegacyStamped()) {
+                    mul.mul(Math.max(0f, 1f + runtime.noise.getSizeAmount(this, noiseX)));
+                } else {
+                    size.add(new Vector3f(runtime.noise.getLegacySize(this, 0)));
+                }
             }
 
-            if (runtime.sizeBySpeed.isEnable()) {
+            if (bySpeed) {
                 mul.mul(runtime.sizeBySpeed.getSize(this));
             }
-            if (runtime.sizeOverLifetime.isEnable()) {
+            if (overLifetime) {
                 mul.mul(runtime.sizeOverLifetime.getSize(this, 0));
             }
 
@@ -1193,21 +1196,24 @@ public class TileParticle implements IParticle {
 
     protected void updateRotation() {
         boolean hasAccum = accumRotX != 0f || accumRotY != 0f || accumRotZ != 0f;
-        if (hasAccum || runtime.rotationOverLifetime.isEnable() || runtime.rotationBySpeed.isEnable() || runtime.noise.isEnable()) {
+        boolean overLifetime = runtime.rotationOverLifetime.isEnable();
+        boolean bySpeed = runtime.rotationBySpeed.isEnable();
+        boolean noise = runtime.noise.isEnable();
+        if (hasAccum || overLifetime || bySpeed || noise) {
             var rotation = new Vector3f(initialRotation).add(accumRotX, accumRotY, accumRotZ);
 
-            if (runtime.rotationOverLifetime.isEnable()
+            if (overLifetime
                     && runtime.rotationOverLifetime.getMode() == RotationOverLifetimeSetting.Mode.AbsoluteAngle
                     && runtime.rotationOverLifetime.spinsOwnAxes(runtime.renderer.getRenderMode())) {
                 rotation.add(runtime.rotationOverLifetime.getRotation(this, 0));
             }
 
-            if (runtime.rotationBySpeed.isEnable()
+            if (bySpeed
                     && runtime.rotationBySpeed.getMode() == RotationBySpeedSetting.Mode.AbsoluteAngle) {
                 rotation.add(runtime.rotationBySpeed.getRotation(this));
             }
 
-            if (runtime.noise.isLegacy()) {
+            if (noise && runtime.noise.isLegacyStamped()) {
                 rotation.x += runtime.noise.getLegacyRotation(this, 0);
             }
 
@@ -1216,14 +1222,16 @@ public class TileParticle implements IParticle {
     }
 
     protected void updateColor() {
-        if (runtime.colorOverLifetime.isEnable() || runtime.colorBySpeed.isEnable()) {
+        boolean overLifetime = runtime.colorOverLifetime.isEnable();
+        boolean bySpeed = runtime.colorBySpeed.isEnable();
+        if (overLifetime || bySpeed) {
             var color = new Vector4f(initialColor);
 
-            if (runtime.colorOverLifetime.isEnable()) {
+            if (overLifetime) {
                 color.mul(runtime.colorOverLifetime.getColor(this, 0));
             }
 
-            if (runtime.colorBySpeed.isEnable()) {
+            if (bySpeed) {
                 color.mul(runtime.colorBySpeed.getColor(this));
             }
 
