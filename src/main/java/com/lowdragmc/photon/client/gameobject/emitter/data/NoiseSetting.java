@@ -7,7 +7,6 @@ import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
-import com.lowdragmc.lowdraglib2.math.noise.PerlinNoise;
 import com.lowdragmc.photon.client.gameobject.RuntimeValue;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.*;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
@@ -42,8 +41,6 @@ public class NoiseSetting extends ToggleGroup {
         Noise2D,
         Noise3D
     }
-
-    private static final ThreadLocal<PerlinNoise> LEGACY_NOISE = ThreadLocal.withInitial(PerlinNoise::new);
 
     /** Stamped on every pre-V7 save: each particle is offset along its own noise over time instead of the field. */
     @Configurable(name = "NoiseSetting.legacy", tips = "photon.emitter.config.noise.legacy")
@@ -127,6 +124,16 @@ public class NoiseSetting extends ToggleGroup {
 
         private float scrollOffset = 0f;
         private float scrollOffsetO = 0f;
+        /** The slots as a simulation step began, so its particles read them without a dozen lookups each. */
+        @Nullable
+        private Step step;
+
+        private record Step(boolean field, Quality quality, float frequency, int octaves, float octaveMultiplier,
+                            float octaveScale, float gain, @Nullable NumberFunction remapX,
+                            @Nullable NumberFunction remapY, @Nullable NumberFunction remapZ, NumberFunction3 position,
+                            NumberFunction3 strength, boolean unitStrength, NumberFunction rotation,
+                            NumberFunction size) {
+        }
 
         public Runtime(NoiseSetting config) {
             this.config = config;
@@ -150,7 +157,39 @@ public class NoiseSetting extends ToggleGroup {
 
         /** Enabled, moving particles through the noise field. */
         public boolean isField() {
-            return isEnable() && !config.legacy;
+            var s = step;
+            return s != null ? s.field : isEnable() && !config.legacy;
+        }
+
+        /** Holds the slots for the particles of one simulation step, until {@link #endStep}. */
+        public void beginStep() {
+            step = capture();
+        }
+
+        public void endStep() {
+            step = null;
+        }
+
+        private Step settings() {
+            var s = step;
+            return s != null ? s : capture();
+        }
+
+        private Step capture() {
+            var q = quality.get();
+            var remap = config.remap;
+            boolean remapOn = remap.isEnable() && remap.remapCurve != null;
+            var strength = this.strength.get();
+            return new Step(isEnable() && !config.legacy, q == null ? Quality.Noise3D : q, frequency.get(),
+                    octaves.get(), octaveMultiplier.get(), octaveScale.get(), gain(),
+                    remapOn ? remap.remapCurve : null, remapOn ? remap.curve(1) : null, remapOn ? remap.curve(2) : null,
+                    position.get(), strength, isUnit(strength.x) && isUnit(strength.y) && isUnit(strength.z),
+                    rotation.get(), size.get());
+        }
+
+        /** A constant 1, which multiplying by leaves every value as it was. */
+        private static boolean isUnit(NumberFunction function) {
+            return function instanceof Constant constant && constant.getNumber().floatValue() == 1f;
         }
 
         /** Enabled with the pre-V7 noise. */
@@ -201,16 +240,14 @@ public class NoiseSetting extends ToggleGroup {
 
         /** The remapped field where the particle is now, about [-1, 1] per axis, before {@link #gain} and the strength. */
         public Vector3f sampleField(TileParticle particle, Vector3f out) {
-            var q = quality.get();
-            if (q == null) q = Quality.Noise3D;
+            var s = settings();
             var pos = particle.getSimPosWithoutNoise(1f);
-            CurlNoise3D.sample(q, pos.x + scrollOffset, pos.y + scrollOffset, pos.z + scrollOffset,
-                    frequency.get(), octaves.get(), octaveMultiplier.get(), octaveScale.get(), out);
-            var remap = config.remap;
-            if (remap.isEnable() && remap.remapCurve != null) {
-                out.x = applyRemap(remap.remapCurve, out.x);
-                out.y = applyRemap(remap.curve(1), out.y);
-                out.z = applyRemap(remap.curve(2), out.z);
+            CurlNoise3D.sample(s.quality, pos.x + scrollOffset, pos.y + scrollOffset, pos.z + scrollOffset,
+                    s.frequency, s.octaves, s.octaveMultiplier, s.octaveScale, out);
+            if (s.remapX != null) {
+                out.x = applyRemap(s.remapX, out.x);
+                out.y = applyRemap(s.remapY, out.y);
+                out.z = applyRemap(s.remapZ, out.z);
             }
             return out;
         }
@@ -232,43 +269,54 @@ public class NoiseSetting extends ToggleGroup {
          * persists. Unity moves a particle at twice field × strength × position amount blocks per second.
          */
         public Vector3f getVelocity(IParticle particle, float t, float fieldX, float fieldY, float fieldZ) {
-            var amount = position.get().get(t, () -> particle.getMemRandom("noise-position"));
-            var scale = strength.get().get(t, () -> particle.getMemRandom("noise-strength"));
-            return amount.mul(scale).mul(fieldX, fieldY, fieldZ).mul(2f * gain() * 0.05f);
+            var s = settings();
+            var amount = s.position.get(t, () -> particle.getMemRandom("noise-position"));
+            if (!s.unitStrength) amount.mul(s.strength.get(t, () -> particle.getMemRandom("noise-strength")));
+            return amount.mul(fieldX, fieldY, fieldZ).mul(2f * s.gain * 0.05f);
         }
 
         /** Roll speed in radians per second at lifetime {@code t}: field × strength × rotation amount degrees per second. */
         public float getAngularVelocity(IParticle particle, float t, float fieldZ) {
-            var degree = rotation.get().get(t, () -> particle.getMemRandom("noise-rotation")).floatValue();
+            var s = settings();
+            var degree = s.rotation.get(t, () -> particle.getMemRandom("noise-rotation")).floatValue();
             if (degree == 0f || fieldZ == 0f) return 0f;
-            var scale = strength.get().z.get(t, () -> particle.getMemRandom("noise-strength")).floatValue();
-            return degree * scale * fieldZ * gain() * Mth.DEG_TO_RAD;
+            var scale = s.unitStrength ? 1f : s.strength.z.get(t, () -> particle.getMemRandom("noise-strength")).floatValue();
+            return degree * scale * fieldZ * s.gain * Mth.DEG_TO_RAD;
         }
 
         /** Added to the size multiplier: field × strength × size amount. */
         public float getSizeAmount(IParticle particle, float fieldX) {
+            var s = settings();
             var t = particle.getT();
-            var amount = size.get().get(t, () -> particle.getMemRandom("noise-size")).floatValue();
+            var amount = s.size.get(t, () -> particle.getMemRandom("noise-size")).floatValue();
             if (amount == 0f || fieldX == 0f) return 0f;
-            var scale = strength.get().x.get(t, () -> particle.getMemRandom("noise-strength")).floatValue();
-            return amount * scale * fieldX * gain();
+            var scale = s.unitStrength ? 1f : s.strength.x.get(t, () -> particle.getMemRandom("noise-strength")).floatValue();
+            return amount * scale * fieldX * s.gain;
         }
 
-        private float legacyNoise(IParticle particle, float t, String phaseKey) {
-            var generator = LEGACY_NOISE.get();
-            double seed = particle.getMemRandom("noise-seed", random -> (float) random.nextGaussian()) * 255;
-            if (generator.getSeed() != seed) generator.setSeed(seed);
-            double input = (t + 10 * particle.getMemRandom(phaseKey)) * 100 * frequency.get();
+        private static float legacyNoise(double seed, int dimensions, float frequency, @Nullable NumberFunction remap,
+                                         float t, float phase) {
+            double input = (t + 10 * phase) * 100 * frequency;
+            float value = (float) LegacyPerlinNoise.noise(dimensions, seed, input);
+            return remap == null ? value : remap.get((value + 1) / 2, () -> 0f).floatValue();
+        }
+
+        private static double legacySeed(IParticle particle) {
+            return particle.getMemRandom("noise-seed", random -> (float) random.nextGaussian()) * 255;
+        }
+
+        private int legacyDimensions() {
             var q = quality.get();
-            float value = (float) switch (q == null ? Quality.Noise2D : q) {
-                case Noise1D -> generator.noise(input);
-                case Noise2D -> generator.noise(input, input);
-                case Noise3D -> generator.noise(input, input, input);
+            return switch (q == null ? Quality.Noise2D : q) {
+                case Noise1D -> 1;
+                case Noise2D -> 2;
+                case Noise3D -> 3;
             };
-            if (config.remap.isEnable() && config.remap.remapCurve != null) {
-                value = config.remap.remapCurve.get((value + 1) / 2, () -> 0f).floatValue();
-            }
-            return value;
+        }
+
+        @Nullable
+        private NumberFunction legacyRemap() {
+            return config.remap.isEnable() ? config.remap.remapCurve : null;
         }
 
         /** Pre-V7: the offset from the stored position, in simulation space. */
@@ -276,23 +324,29 @@ public class NoiseSetting extends ToggleGroup {
             var t = particle.getT(partialTicks);
             var offset = position.get().get(t, () -> particle.getMemRandom("noise-position"));
             if (offset.x == 0 && offset.y == 0 && offset.z == 0) return offset;
-            return offset.mul(legacyNoise(particle, t, "noise-position-x"),
-                    legacyNoise(particle, t, "noise-position-y"),
-                    legacyNoise(particle, t, "noise-position-z"));
+            double seed = legacySeed(particle);
+            int dimensions = legacyDimensions();
+            float frequency = this.frequency.get();
+            var remap = legacyRemap();
+            return offset.mul(legacyNoise(seed, dimensions, frequency, remap, t, particle.getMemRandom("noise-position-x")),
+                    legacyNoise(seed, dimensions, frequency, remap, t, particle.getMemRandom("noise-position-y")),
+                    legacyNoise(seed, dimensions, frequency, remap, t, particle.getMemRandom("noise-position-z")));
         }
 
         /** Pre-V7: added to the start size, before the size modules multiply it. */
         public float getLegacySize(IParticle particle, float partialTicks) {
             var t = particle.getT(partialTicks);
             var scale = size.get().get(t, () -> particle.getMemRandom("noise-size")).floatValue();
-            return scale == 0 ? 0 : scale * legacyNoise(particle, t, "noise-size-scale");
+            return scale == 0 ? 0 : scale * legacyNoise(legacySeed(particle), legacyDimensions(), frequency.get(),
+                    legacyRemap(), t, particle.getMemRandom("noise-size-scale"));
         }
 
         /** Pre-V7: radians added to the X rotation. */
         public float getLegacyRotation(IParticle particle, float partialTicks) {
             var t = particle.getT(partialTicks);
             var degree = rotation.get().get(t, () -> particle.getMemRandom("noise-rotation")).floatValue();
-            return degree == 0 ? 0 : degree * legacyNoise(particle, t, "noise-rotation-degree") * Mth.DEG_TO_RAD;
+            return degree == 0 ? 0 : degree * legacyNoise(legacySeed(particle), legacyDimensions(), frequency.get(),
+                    legacyRemap(), t, particle.getMemRandom("noise-rotation-degree")) * Mth.DEG_TO_RAD;
         }
 
         public void clear() {

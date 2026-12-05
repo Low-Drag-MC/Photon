@@ -1728,6 +1728,16 @@ public class ParticleEmitter extends Emitter {
     }
 
     private void stepParticles(float dt, boolean allowAuthoredEmission) {
+        var noise = runtime().noise;
+        noise.beginStep();
+        try {
+            stepParticlesNow(dt, allowAuthoredEmission);
+        } finally {
+            noise.endStep();
+        }
+    }
+
+    private void stepParticlesNow(float dt, boolean allowAuthoredEmission) {
         updateLightRegistration();
         runtime().noise.advanceScroll(t, dt, getLifetime(), isLooping(), () -> getMemRandom("noise-scroll"));
         var maxParticles = effectiveMaxParticles(runtime().maxParticles.get());
