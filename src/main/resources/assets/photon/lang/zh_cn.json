@@ -381,6 +381,8 @@
   "photon.custom_data.t_source.length": "长度",
   "photon.custom_data.channels": "通道",
   "photon.custom_data.color": "颜色",
+  "photon.custom_data.independent_random": "通道独立随机",
+  "photon.custom_data.independent_random.tips": "每个通道各自抽取逐粒子随机值，两个随机通道互不相关，与 Unity 一致。关闭时同一数据流的所有通道共用一个随机值（此选项之前保存的数据流即为此行为）。",
   "kg.node.photon_depth_fade.tooltip": "软粒子：片元贴近不透明几何体时为 0，距其 Distance 格以上时为 1。乘入 alpha 可消除硬相交线。仅半透明材质有效；预览恒为 1。",
   "kg.node.photon_depth_fade.desc.1": "软粒子，即 Unreal 的 DepthFade：片元贴在其背后不透明几何体上时为 0，离开 Distance 格后升到 1。",
   "kg.node.photon_depth_fade.desc.2": "把它乘进 alpha，粒子插进地面或墙里产生的硬相交线就会化成柔和的过渡。",

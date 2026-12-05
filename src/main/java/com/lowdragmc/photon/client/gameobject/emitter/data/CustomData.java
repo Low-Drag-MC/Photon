@@ -67,6 +67,11 @@ public class CustomData {
     private final List<NumberFunction> channels = new ArrayList<>();
     /** Per-channel display names (parallel to {@link #channels}); blank = fall back to {@code [i]}. */
     private final List<String> channelNames = new ArrayList<>();
+    /**
+     * VECTOR channels draw their own per-particle random, as Unity's custom data does. Streams saved before
+     * this option load with it off, where every channel shares the stream's random.
+     */
+    private boolean independentRandom = true;
 
     public CustomData() {
         this.channels.add(NumberFunction.constant(0));
@@ -103,6 +108,14 @@ public class CustomData {
 
     public int getChannelCount() {
         return channelCount;
+    }
+
+    public boolean isIndependentRandom() {
+        return independentRandom;
+    }
+
+    public void setIndependentRandom(boolean independentRandom) {
+        this.independentRandom = independentRandom;
     }
 
     /** VECTOR only: resize the channel list, preserving existing functions/names. */
@@ -158,24 +171,19 @@ public class CustomData {
     /**
      * Sample this stream for one particle into the four floats of its vec4 slot. {@code out} must
      * have length >= 4 and is fully written (unused components zeroed).
+     * <p>
+     * Each channel's function may be swapped by {@code resolver} (a per-emitter runtime override) before
+     * sampling — it maps the channel index + config function to the effective function; returning the config
+     * function keeps the authored value. Structure (type / channelCount) always stays from this config stream,
+     * so the GPU layout / batching is unaffected.
      */
-    public void sampleInto(float[] out, float t, Supplier<Float> lerp) {
-        sampleInto(out, t, lerp, null);
-    }
-
-    /**
-     * As {@link #sampleInto(float[], float, Supplier)} but each channel's function may be swapped by
-     * {@code resolver} (a per-emitter runtime override) before sampling — it maps the channel index +
-     * config function to the effective function; returning the config function keeps the authored value.
-     * Structure (type / channelCount) always stays from this config stream, so the GPU layout / batching
-     * is unaffected.
-     */
-    public void sampleInto(float[] out, float t, Supplier<Float> lerp, @Nullable ChannelResolver resolver) {
+    public void sampleInto(float[] out, float t, ChannelRandom random, @Nullable ChannelResolver resolver) {
         out[0] = out[1] = out[2] = out[3] = 0f;
         if (type == Type.COLOR) {
             if (channels.isEmpty()) return;
             var fn = channels.getFirst();
             if (resolver != null) fn = resolver.resolve(0, fn);
+            var lerp = random.channel(0);
             if (fn instanceof HDRColorFunction hdr) {
                 var sample = new Vector4f();
                 hdr.sampleHDR(t, lerp, sample);
@@ -197,14 +205,20 @@ public class CustomData {
             for (int c = 0; c < n && c < MAX_CHANNELS; c++) {
                 var fn = channels.get(c);
                 if (resolver != null) fn = resolver.resolve(c, fn);
-                out[c] = fn.get(t, lerp).floatValue();
+                out[c] = fn.get(t, random.channel(independentRandom ? c : 0)).floatValue();
             }
         }
     }
 
+    /** The per-particle random a channel's function draws from; channel 0 is the stream's own random. */
+    @FunctionalInterface
+    public interface ChannelRandom {
+        Supplier<Float> channel(int channelIndex);
+    }
+
     /**
-     * Per-emitter override hook for {@link #sampleInto(float[], float, Supplier, ChannelResolver)}: maps
-     * a channel's config function to the effective (possibly runtime-overridden) function.
+     * Per-emitter override hook for {@link #sampleInto}: maps a channel's config function to the effective
+     * (possibly runtime-overridden) function.
      */
     @FunctionalInterface
     public interface ChannelResolver {
@@ -239,6 +253,7 @@ public class CustomData {
         }
         var copy = new CustomData(type, channelCount, copied, channelNames);
         copy.tSource = tSource;
+        copy.independentRandom = independentRandom;
         return copy;
     }
 
@@ -257,6 +272,8 @@ public class CustomData {
             names.add(StringTag.valueOf(name == null ? "" : name));
         }
         tag.put("names", names);
+        // only written when on, so a stream saved before the option re-saves unchanged
+        if (independentRandom) tag.putBoolean("independentRandom", true);
         return tag;
     }
 
@@ -279,6 +296,7 @@ public class CustomData {
             names.add(nameList.getString(i));
         }
         var result = new CustomData(type, channelCount, channels, names);
+        result.independentRandom = tag.getBoolean("independentRandom");
         // absent tSource (legacy data) → SELF, matching the original per-particle sampling
         try {
             if (tag.contains("tSource")) {

@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data;
 
 import com.lowdragmc.lowdraglib2.configurator.ui.ArrayConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.configurator.ui.BooleanConfigurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.configurator.ui.SelectorConfigurator;
@@ -99,12 +100,14 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
     // ---- custom-data path ----
     private boolean customDataMaterialUsed = false;
     private final float[] customScratch = new float[4];
-    /** Stable per-particle memoized-random keys, one per custom-data stream (avoids per-frame allocation). */
-    private static final Object[] CUSTOM_RANDOM_KEYS = new Object[MAX_CUSTOM_DATA];
+    /** Stable per-particle memoized-random keys per custom-data stream and channel; channel 0 keeps the old per-stream key. */
+    private static final Object[][] CUSTOM_RANDOM_KEYS = new Object[MAX_CUSTOM_DATA][CustomData.MAX_CHANNELS];
 
     static {
         for (int i = 0; i < MAX_CUSTOM_DATA; i++) {
-            CUSTOM_RANDOM_KEYS[i] = "photon_custom_data_" + i;
+            for (int c = 0; c < CustomData.MAX_CHANNELS; c++) {
+                CUSTOM_RANDOM_KEYS[i][c] = c == 0 ? "photon_custom_data_" + i : "photon_custom_data_" + i + "_" + c;
+            }
         }
     }
 
@@ -396,10 +399,10 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
         return customScratch[0];
     }
 
-    /** A stable per-particle random in [0,1) for the {@code i}-th custom-data stream (shared by its channels). */
-    private static Supplier<Float> randomFor(IParticle particle, int streamIndex) {
-        Object key = CUSTOM_RANDOM_KEYS[streamIndex];
-        return () -> particle.getMemRandom(key);
+    /** Stable per-particle randoms in [0,1) for the channels of the {@code i}-th custom-data stream. */
+    private static CustomData.ChannelRandom randomFor(IParticle particle, int streamIndex) {
+        var keys = CUSTOM_RANDOM_KEYS[streamIndex];
+        return channel -> () -> particle.getMemRandom(keys[channel]);
     }
 
     // ---------------------------------------------------------------------
@@ -520,12 +523,23 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
                 String::valueOf);
         countSelector.setDisplay(data.getType() == CustomData.Type.VECTOR); // COLOR has no channel count
 
+        var independentRandom = new BooleanConfigurator("photon.custom_data.independent_random",
+                data::isIndependentRandom,
+                independent -> {
+                    data.setIndependentRandom(independent);
+                    setter.accept(data);
+                },
+                true, true);
+        independentRandom.setTips("photon.custom_data.independent_random.tips");
+        independentRandom.setDisplay(data.getType() == CustomData.Type.VECTOR);
+
         itemGroup.addConfigurator(new SelectorConfigurator<>("photon.custom_data.type",
                 data::getType,
                 type -> {
                     data.setType(type);
                     setter.accept(data);
                     countSelector.setDisplay(type == CustomData.Type.VECTOR);
+                    independentRandom.setDisplay(type == CustomData.Type.VECTOR);
                     rebuildCustomDataChannels(channelsGroup, data, setter);
                 },
                 CustomData.Type.VECTOR, true,
@@ -546,6 +560,7 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
                     source -> I18n.get("photon.custom_data.t_source." + source.name().toLowerCase())));
         }
         itemGroup.addConfigurator(countSelector);
+        itemGroup.addConfigurator(independentRandom);
 
         rebuildCustomDataChannels(channelsGroup, data, setter);
         itemGroup.addConfigurator(channelsGroup);

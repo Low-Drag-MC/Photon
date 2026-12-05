@@ -378,6 +378,8 @@
   "photon.custom_data.t_source.length": "Length",
   "photon.custom_data.channels": "Channels",
   "photon.custom_data.color": "Color",
+  "photon.custom_data.independent_random": "Independent Channel Randoms",
+  "photon.custom_data.independent_random.tips": "Each channel draws its own per-particle random, so two random channels vary independently, as in Unity. Off: all channels of the stream share one random (how streams saved before this option behave).",
   "kg.node.photon_depth_fade.tooltip": "Soft particles: 0 where the fragment touches opaque geometry, 1 once it is Distance blocks in front. Multiply into alpha to hide hard intersections. Translucent materials only; previews show 1.",
   "kg.node.photon_depth_fade.desc.1": "Soft particles, Unreal's DepthFade: 0 where this fragment touches the opaque geometry behind it, rising to 1 once it is Distance blocks in front of it.",
   "kg.node.photon_depth_fade.desc.2": "Multiply it into alpha and the hard line where a particle clips the ground or a wall dissolves into a soft edge.",

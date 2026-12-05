@@ -22,6 +22,7 @@ import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.collider.ColliderConfig;
 import com.lowdragmc.photon.client.gameobject.collider.ColliderObject;
+import com.lowdragmc.photon.client.gameobject.emitter.data.AdditionalGPUDataSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.CustomData;
 import com.lowdragmc.photon.client.gameobject.emitter.data.EmissionSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.ForceOverLifetimeSetting;
@@ -31,6 +32,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmittersSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.TriggersSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.RandomConstant;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.ECBCurves;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.Sphere;
@@ -49,6 +51,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Blocks;
 import org.joml.Vector3f;
 
+import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -523,6 +526,33 @@ public class UnityParticlesFixesScenario implements UIScenario {
             ctx.check("one stream vs two do not", !one.config.particleRenderType.equals(two.config.particleRenderType));
         })
 
+        .step("custom data channels draw their own randoms; a stream saved before keeps one shared", ctx -> {
+            var fresh = new CustomData();
+            fresh.setChannelCount(2);
+            fresh.getChannels().set(0, new RandomConstant(0, 1));
+            fresh.getChannels().set(1, new RandomConstant(0, 1));
+            var oldTag = fresh.toNBT();
+            oldTag.remove("independentRandom");
+            var old = CustomData.fromNBT(oldTag);
+            ctx.check("a new stream is independent", fresh.isIndependentRandom());
+            ctx.check("a stream saved before the option loads shared", !old.isIndependentRandom());
+            ctx.check("...and re-saves without the key", !old.toNBT().contains("independentRandom"));
+            ctx.check("a copy keeps the setting", fresh.copy().isIndependentRandom() && !old.copy().isIndependentRandom());
+
+            var freshXY = customXY(fresh);
+            var oldXY = customXY(old);
+            int n = freshXY.size(), independent = 0, shared = 0, sameX = 0;
+            for (int i = 0; i < n; i++) {
+                if (freshXY.get(i)[0] != freshXY.get(i)[1]) independent++;
+                if (oldXY.get(i)[0] == oldXY.get(i)[1]) shared++;
+                if (freshXY.get(i)[0] == oldXY.get(i)[0]) sameX++;
+            }
+            ctx.check("64 particles each", n == 64 && oldXY.size() == 64, 64, n);
+            ctx.check("independent: x and y differ on every particle", independent == n, n, independent);
+            ctx.check("shared: x equals y on every particle, as before", shared == n, n, shared);
+            ctx.check("x keeps the stream's old random", sameX == n, n, sameX);
+        })
+
         .step("a shared sub-emitter budget is counted once per tick", ctx -> {
             var template = new ParticleEmitter();
             var a = new ParticleEmitter();
@@ -644,6 +674,33 @@ public class UnityParticlesFixesScenario implements UIScenario {
             emitter.tick();
         }
         return emitter.getParticleAmount();
+    }
+
+    /** Stream 0's uploaded x and y for 64 particles of a fixed-seed emitter carrying {@code stream}. */
+    private static List<float[]> customXY(CustomData stream) {
+        var emitter = new ParticleEmitter();
+        emitter.config.setAutoRandomSeed(false);
+        emitter.config.setRandomSeed(7L);
+        emitter.config.setStartLifetime(NumberFunction.constant(1000));
+        emitter.config.emission.setEmissionRate(NumberFunction.constant(0));
+        var gpu = emitter.config.additionalGPUDataSetting;
+        var streams = new ListTag();
+        streams.add(stream.toNBT());
+        var tag = new CompoundTag();
+        tag.put("custom_data", streams);
+        gpu.deserializeAdditionalNBT(tag, Platform.getFrozenRegistry());
+        gpu.setEnable(true);
+        emitter.reset();
+        emitter.emit(EmitParams.create(), 64);
+        emitter.tick();
+        var out = new ArrayList<float[]>();
+        var buffer = FloatBuffer.allocate(AdditionalGPUDataSetting.MAX_CUSTOM_DATA * 4);
+        for (var tile : tiles(emitter)) {
+            buffer.clear();
+            gpu.uploadCustomRecord(tile, buffer, 0);
+            out.add(new float[]{buffer.get(0), buffer.get(1)});
+        }
+        return out;
     }
 
     private static ParticleEmitter withCustomStreams(int count) {
