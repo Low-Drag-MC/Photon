@@ -115,7 +115,7 @@ public class PostProcessTrackEditor extends ClipTrackEditor {
                                            TimelineContext ctx) {
         var row = new Configurator("photon.gui.editor.timeline.post_process.effect_graph");
         var button = new Button();
-        button.setText(PassOptionConfigurators.graphDisplayName(post.effect()));
+        button.setText(PassOptionConfigurators.graphDisplayName(post.effect()), false);
         button.setOnClick(event -> {
             var mui = event.currentElement.getModularUI();
             if (mui == null) return;
@@ -125,7 +125,7 @@ public class PostProcessTrackEditor extends ClipTrackEditor {
                     post.params().clear(); // the old schema's overrides are meaningless here
                 }
                 rebuildParamRows(paramsGroup, post, ctx);
-                button.setText(PassOptionConfigurators.graphDisplayName(post.effect()));
+                button.setText(PassOptionConfigurators.graphDisplayName(post.effect()), false);
                 ctx.refreshPreview();
                 ctx.requestRebuild(); // clip label shows the effect name
             });

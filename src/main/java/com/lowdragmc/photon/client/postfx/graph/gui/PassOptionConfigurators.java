@@ -135,13 +135,13 @@ public final class PassOptionConfigurators {
     private static Configurator graphRow(IFieldValueConfigurable vc) {
         var row = new Configurator("photon.pass.source_graph");
         var button = new com.lowdragmc.lowdraglib2.gui.ui.elements.Button();
-        button.setText(graphDisplayName(source(vc).graph()));
+        button.setText(graphDisplayName(source(vc).graph()), false);
         button.setOnClick(event -> {
             var mui = event.currentElement.getModularUI();
             if (mui == null) return;
             FullscreenShaderGraphResource.INSTANCE.setPathSelectListener(path -> {
                 vc.setValue(source(vc).withGraph(path.getPathWithType()));
-                button.setText(graphDisplayName(path.getPathWithType()));
+                button.setText(graphDisplayName(path.getPathWithType()), false);
             });
             var dialog = FullscreenShaderGraphResource.INSTANCE.getResourceInstance()
                     .createSelectorDialog(event.x, event.y, tag -> { }, () -> { });

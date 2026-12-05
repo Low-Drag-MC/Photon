@@ -125,7 +125,7 @@ public class AudioTrackEditor extends ClipTrackEditor {
                 audio::pitch, fn -> { audio.pitch(fn); ctx.refreshPreview(); }, true, PITCH_CONFIG));
         group.addConfigurator(new SelectorConfigurator<>("photon.gui.editor.timeline.audio.category",
                 audio::category, v -> { audio.category(v); ctx.refreshPreview(); }, audio.category(), true,
-                List.of(SoundSource.values()), SoundSource::getName));
+                List.of(SoundSource.values()), source -> "soundCategory." + source.getName()));
         group.addConfigurator(new BooleanConfigurator("photon.gui.editor.timeline.audio.attenuation",
                 audio::attenuation, v -> { audio.attenuation(v); ctx.refreshPreview(); }, audio.attenuation(), true));
     }

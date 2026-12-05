@@ -22,7 +22,6 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveCon
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import lombok.Getter;
-import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -544,7 +543,7 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
                 },
                 CustomData.Type.VECTOR, true,
                 List.of(CustomData.Type.VECTOR, CustomData.Type.COLOR),
-                type -> I18n.get("photon.custom_data.type." + type.name().toLowerCase())));
+                type -> "photon.custom_data.type." + type.name().toLowerCase()));
 
         // sampling-t source selector — options depend on the kind (trail/ara add LENGTH)
         var tSources = new ArrayList<>(availableTSources());
@@ -557,7 +556,7 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
                     },
                     CustomData.TSource.SELF, true,
                     tSources,
-                    source -> I18n.get("photon.custom_data.t_source." + source.name().toLowerCase())));
+                    source -> "photon.custom_data.t_source." + source.name().toLowerCase()));
         }
         itemGroup.addConfigurator(countSelector);
         itemGroup.addConfigurator(independentRandom);

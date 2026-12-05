@@ -19,7 +19,6 @@ import org.jetbrains.annotations.Nullable;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.FlexWrap;
 import dev.vfyjxf.taffy.style.TaffyPosition;
-import net.minecraft.client.resources.language.I18n;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.NotNull;
 
@@ -143,7 +142,7 @@ public class CurveConfigurator extends ValueConfigurator<Curve> {
 
     private static SelectorConfigurator<CurveWrap> wrapSelector(String label, Supplier<CurveWrap> getter, Consumer<CurveWrap> setter) {
         var selector = new SelectorConfigurator<>(label, getter, setter, CurveWrap.Clamp, true,
-                List.of(CurveWrap.values()), wrap -> I18n.get("photon.curve.wrap." + wrap.name().toLowerCase(Locale.ROOT)));
+                List.of(CurveWrap.values()), wrap -> "photon.curve.wrap." + wrap.name().toLowerCase(Locale.ROOT));
         selector.setTips(label + ".tips");
         selector.layout(layout -> {
             layout.flex(1);
