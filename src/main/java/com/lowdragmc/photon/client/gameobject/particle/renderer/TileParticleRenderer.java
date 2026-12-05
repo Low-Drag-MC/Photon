@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
 import com.lowdragmc.lowdraglib2.utils.Vector3fHelper;
+import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.data.AdditionalGPUDataSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
@@ -15,6 +16,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.particle.FacingMode;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.FacingOrientationHelper;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleRendererSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleRuntime;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -77,6 +79,14 @@ public class TileParticleRenderer {
     private final Vector3f relative = new Vector3f();
     private final Vector3f scaledAxis = new Vector3f();
     private final float[] uvFrame = new float[9];
+    private float frameMaxParticleSize;
+    /** The simulation space of the emitter the previous particle came from: a queue holds runs of one emitter. */
+    @Nullable
+    private IParticleEmitter spaceEmitter;
+    private Matrix4f spaceTransform;
+    private final Vector3f spaceScale = new Vector3f();
+    private final Vector3f particleRotation = new Vector3f();
+    private final Vector3f particleSize = new Vector3f();
 
     public TileParticleRenderer(ParticleConfig config, ParticleRendererSetting.Runtime renderer) {
         this.config = config;
@@ -90,6 +100,23 @@ public class TileParticleRenderer {
         frameOrthographic = ParticleSorter.isOrthographic(projection);
         frameForward.set(camera.getLookVector());
         frameUp.set(camera.getUpVector());
+        frameMaxParticleSize = renderer.getMaxParticleSize();
+        spaceEmitter = null;
+    }
+
+    private void resolveSpace(TileParticle particle) {
+        var emitter = particle.getEmitter();
+        if (emitter != spaceEmitter) {
+            spaceTransform = particle.getSpaceTransform();
+            spaceScale.set(particle.getSpaceScale());
+            spaceEmitter = emitter;
+        }
+    }
+
+    /** A remembered emitter would otherwise stay reachable for as long as this renderer is not drawn again. */
+    private void releaseSpace() {
+        spaceEmitter = null;
+        spaceTransform = null;
     }
 
     // ---------------------------------------------------------------------
@@ -152,6 +179,7 @@ public class TileParticleRenderer {
                 }
             }
         }
+        releaseSpace();
         if (records != null) {
             records.setUvAnimMask(uvMask);
         }
@@ -244,7 +272,8 @@ public class TileParticleRenderer {
                                float partialTicks, @Nullable ModelPass model) {
         var vec3 = camera.getPosition();
 
-        var localPos = particle.getSimPos(partialTicks, relative).mulPosition(particle.getSpaceTransform());
+        resolveSpace(particle);
+        var localPos = particle.getSimPos(partialTicks, relative).mulPosition(spaceTransform);
         var x = (float) (localPos.x - vec3.x);
         var y = (float) (localPos.y - vec3.y);
         var z = (float) (localPos.z - vec3.z);
@@ -257,16 +286,16 @@ public class TileParticleRenderer {
 
         var light = particle.getRealLight(partialTicks);
 
-        var rotation = particle.getRealRotation(partialTicks);
+        var rotation = particle.getRealRotation(partialTicks, particleRotation);
         var renderMode = renderer.getRenderMode();
 
-        var size = particle.getRealSize(partialTicks);
+        var size = particle.getRealSize(partialTicks, particleSize);
 
         if (model != null) { // non-null exactly in Model mode; see renderQueue
             // mesh positions are already in centered model space (PhotonMesh convention)
             var transform = new Matrix4f().translate(x, y, z)
                     .rotate(computeModelQuaternion(particle, rotation, camera, partialTicks))
-                    .scale(size.mul(particle.getSpaceScale()));
+                    .scale(size.mul(spaceScale));
             var mesh = model.mesh();
             // ⚠️ A baked pose table is not only the instanced path's business: GPU instancing is off by
             // default, and without this a per-particle-phase model drew its rest pose and never moved.
@@ -303,7 +332,7 @@ public class TileParticleRenderer {
             return primitives;
         }
 
-        computeQuad(particle, renderMode, camera, partialTicks, x, y, z, size, particle.getSpaceScale(), rotation);
+        computeQuad(particle, renderMode, camera, partialTicks, x, y, z, size, spaceScale, rotation);
         var normal = quad.normal(quadNormal);
         realUVs(particle, partialTicks);
         float u0 = quad.flipU ? uvFrame[2] : uvFrame[0];
@@ -467,9 +496,13 @@ public class TileParticleRenderer {
         boolean model = renderer.getRenderMode() == ParticleRendererSetting.Mode.Model;
         int full = model ? 15 : 1;
         int mask = 0;
+        ParticleRuntime last = null;
         for (var p : particles) {
             if (p instanceof TileParticle tile) {
-                mask |= tile.getRuntime().uvAnimation.uvChannelMask(model);
+                var runtime = tile.getRuntime();
+                if (runtime == last) continue;
+                last = runtime;
+                mask |= runtime.uvAnimation.uvChannelMask(model);
                 if (mask == full) break;
             }
         }
@@ -634,6 +667,7 @@ public class TileParticleRenderer {
             return true;
         } finally {
             Arrays.fill(multiOrder, 0, count, null);
+            releaseSpace();
         }
     }
 
@@ -764,6 +798,7 @@ public class TileParticleRenderer {
                 instanceCount++;
             }
         }
+        releaseSpace();
 
         if (dataBuffer != null) {
             instanceBackend.endDataUpload(dataBuffer);
@@ -780,15 +815,16 @@ public class TileParticleRenderer {
                                Vector3f modelPivot, Camera camera, net.minecraft.world.phys.Vec3 vec3,
                                float partialTicks, FloatBuffer buffer, AdditionalGPUDataSetting setting,
                                @Nullable FloatBuffer dataBuffer, @Nullable FloatBuffer customBuffer) {
-        var localPos = particle.getSimPos(partialTicks, relative).mulPosition(particle.getSpaceTransform());
+        resolveSpace(particle);
+        var localPos = particle.getSimPos(partialTicks, relative).mulPosition(spaceTransform);
         var x = (float) (localPos.x - vec3.x);
         var y = (float) (localPos.y - vec3.y);
         var z = (float) (localPos.z - vec3.z);
 
         var color = particle.getRealColor(partialTicks);
-        var rotation = particle.getRealRotation(partialTicks);
-        var size = particle.getRealSize(partialTicks);
-        var scale = particle.getSpaceScale();
+        var rotation = particle.getRealRotation(partialTicks, particleRotation);
+        var size = particle.getRealSize(partialTicks, particleSize);
+        var scale = spaceScale;
         var light = particle.getRealLight(partialTicks);
 
         if (renderMode == ParticleRendererSetting.Mode.Model) {
@@ -915,7 +951,7 @@ public class TileParticleRenderer {
      * The width is measured along the quad's local axis {@code (ax, ay)} after the space scale.
      */
     private float widthCapRatio(BillboardQuad q, float ax, float ay, float size, float x, float y, float z) {
-        float max = renderer.getMaxParticleSize();
+        float max = frameMaxParticleSize;
         if (!(max > 0f) || !Float.isFinite(max) || !(Math.abs(frameM00) > 0f)) return 1f;
         float depth = Math.abs(frameForward.x * x + frameForward.y * y + frameForward.z * z);
         float viewportWidth = 2f * (frameOrthographic ? 1f : depth) / Math.abs(frameM00);
@@ -939,7 +975,7 @@ public class TileParticleRenderer {
         var q = quad;
         StretchedBillboardGeometry.unity(q, relative.set(q.center), frameForward, frameUp, frameM00, frameOrthographic,
                 velocity, 2 * size.x, 2 * size.y, spaceScale, rotation.z,
-                renderer.getLengthScale(), renderer.getVelocityScale(), renderer.getMaxParticleSize(),
+                renderer.getLengthScale(), renderer.getVelocityScale(), frameMaxParticleSize,
                 renderer.isFreeformStretching(), renderer.isRotateWithStretchDirection(), renderer.getPivot());
     }
 

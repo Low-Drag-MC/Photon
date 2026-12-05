@@ -971,7 +971,7 @@ public class RenderPassPipeline extends BufferBuilder {
         boolean perEmitterSort = owner != null && renderPass.isSortByDistance();
         var key = new DrawKey(renderPass, groups, perEmitterSort ? owner : null);
         var bucket = buckets.computeIfAbsent(key, k -> new DrawBucket(
-                k, new ArrayDeque<>(), nextSubmissionOrder++,
+                k, new ArrayDeque<>(queue.size()), nextSubmissionOrder++,
                 owner != null ? owner.transform().position() : null));
         bucket.particles.addAll(queue);
     }

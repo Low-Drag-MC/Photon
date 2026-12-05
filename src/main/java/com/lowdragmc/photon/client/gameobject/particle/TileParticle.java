@@ -525,11 +525,15 @@ public class TileParticle implements IParticle {
     }
 
     public Vector3f getRealRotation(float partialTicks) {
-        var rotation = new Vector3f(
+        return getRealRotation(partialTicks, new Vector3f());
+    }
+
+    /** {@link #getRealRotation(float)} written into {@code dest}, for per-frame loops over every particle. */
+    public Vector3f getRealRotation(float partialTicks, Vector3f dest) {
+        return dest.set(
                 Mth.lerp(partialTicks, rotationXo, rotationX),
                 Mth.lerp(partialTicks, rotationYo, rotationY),
                 Mth.lerp(partialTicks, rotationZo, rotationZ));
-        return rotation;
     }
 
     /** Accumulated outer (World/Custom space) angular-velocity rotation in radians, interpolated by {@code partialTicks}. */
@@ -546,7 +550,12 @@ public class TileParticle implements IParticle {
     }
 
     public Vector3f getRealSize(float partialTicks) {
-        return new Vector3f(
+        return getRealSize(partialTicks, new Vector3f());
+    }
+
+    /** {@link #getRealSize(float)} written into {@code dest}, for per-frame loops over every particle. */
+    public Vector3f getRealSize(float partialTicks, Vector3f dest) {
+        return dest.set(
                 Mth.lerp(partialTicks, sizeXo, sizeX),
                 Mth.lerp(partialTicks, sizeYo, sizeY),
                 Mth.lerp(partialTicks, sizeZo, sizeZ));

@@ -54,10 +54,11 @@ public class TrailParticleRenderer {
     // ---------------------------------------------------------------------
 
     public void renderQueue(VertexConsumer buffer, Collection<IParticle> particles, Camera camera, float partialTicks) {
+        var cameraPos = camera.getPosition().toVector3f();
         for (var particle : particles) {
             if (particle instanceof TrailParticle trailParticle && trailParticle.getDelay() <= 0) {
                 trailParticle.prepareForRender(partialTicks);
-                renderTrail(buffer, trailParticle, camera.getPosition().toVector3f(), partialTicks);
+                renderTrail(buffer, trailParticle, cameraPos, partialTicks);
             }
         }
     }
