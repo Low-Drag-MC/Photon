@@ -278,7 +278,7 @@ public class LimitVelocitySetting extends ToggleGroup {
 
             float d = dampen.get();
             float t = particle.getT();
-            float dragVal = drag.get().get(t, () -> particle.getMemRandom("lvl_drag")).floatValue();
+            float dragVal = drag.get().getFloat(t, () -> particle.getMemRandom("lvl_drag"));
             if (d <= 0f && dragVal <= 0f) return;
 
             boolean sep = isSeparateAxes();
@@ -290,7 +290,7 @@ public class LimitVelocitySetting extends ToggleGroup {
                 limY = axes.y;
                 limZ = axes.z;
             } else {
-                scalarLimit = limit.get().get(t, () -> particle.getMemRandom("lvl_limit")).floatValue();
+                scalarLimit = limit.get().getFloat(t, () -> particle.getMemRandom("lvl_limit"));
             }
 
             var storedSec = particle.getStoredVelocity().mul(TICKS_PER_SECOND);

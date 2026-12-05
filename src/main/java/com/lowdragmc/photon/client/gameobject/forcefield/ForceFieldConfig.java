@@ -145,27 +145,27 @@ public class ForceFieldConfig implements IConfigurable, IPersistedSerializable {
         }
 
         public float getDirectionX(IParticle particle, float t) {
-            return directionX.get().get(t, () -> particle.getMemRandom(directionX)).floatValue();
+            return directionX.get().getFloat(t, () -> particle.getMemRandom(directionX));
         }
 
         public float getDirectionY(IParticle particle, float t) {
-            return directionY.get().get(t, () -> particle.getMemRandom(directionY)).floatValue();
+            return directionY.get().getFloat(t, () -> particle.getMemRandom(directionY));
         }
 
         public float getDirectionZ(IParticle particle, float t) {
-            return directionZ.get().get(t, () -> particle.getMemRandom(directionZ)).floatValue();
+            return directionZ.get().getFloat(t, () -> particle.getMemRandom(directionZ));
         }
 
         public float getGravity(IParticle particle, float t) {
-            return gravity.get().get(t, () -> particle.getMemRandom(gravity)).floatValue();
+            return gravity.get().getFloat(t, () -> particle.getMemRandom(gravity));
         }
 
         public float getRotationSpeed(IParticle particle, float t) {
-            return rotationSpeed.get().get(t, () -> particle.getMemRandom(rotationSpeed)).floatValue();
+            return rotationSpeed.get().getFloat(t, () -> particle.getMemRandom(rotationSpeed));
         }
 
         public float getDrag(IParticle particle, float t) {
-            return drag.get().get(t, () -> particle.getMemRandom(drag)).floatValue();
+            return drag.get().getFloat(t, () -> particle.getMemRandom(drag));
         }
 
         public void clear() {

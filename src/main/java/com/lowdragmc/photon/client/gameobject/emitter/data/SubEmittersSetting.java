@@ -319,8 +319,8 @@ public class SubEmittersSetting extends ToggleGroup {
         public void spawnEmitter(TileParticle father, @Nullable CollisionEvent contact) {
             if (!hasTarget()) return;
             // Probability roll stays on the particle's update thread.
-            boolean spawns = father.getRandomSource().nextFloat() < emitProbability.get(father.getT(0),
-                    () -> father.getMemRandom("sub_emitter_probability")).floatValue();
+            boolean spawns = father.getRandomSource().nextFloat() < emitProbability.getFloat(father.getT(0),
+                    () -> father.getMemRandom("sub_emitter_probability"));
             if (father.getEmitter() instanceof ParticleEmitter particleEmitter) {
                 if (particleEmitter.getSubEmitterSpawnDepth() >= MAX_SUB_EMITTER_DEPTH) return;
                 boolean dedupes = contact != null && particleEmitter.dedupes(contact);
@@ -339,8 +339,8 @@ public class SubEmittersSetting extends ToggleGroup {
             if (father.getEmitter() instanceof ParticleEmitter pe && pe.getSubEmitterSpawnDepth() >= MAX_SUB_EMITTER_DEPTH) {
                 return;
             }
-            boolean spawns = father.getRandomSource().nextFloat() < emitProbability.get(father.getT(0),
-                    () -> father.getMemRandom("sub_emitter_probability")).floatValue();
+            boolean spawns = father.getRandomSource().nextFloat() < emitProbability.getFloat(father.getT(0),
+                    () -> father.getMemRandom("sub_emitter_probability"));
             if (spawns) {
                 doSpawn(father, null);
             }

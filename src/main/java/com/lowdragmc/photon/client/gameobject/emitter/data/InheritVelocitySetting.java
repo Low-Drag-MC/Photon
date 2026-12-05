@@ -65,11 +65,11 @@ public class InheritVelocitySetting extends ToggleGroup {
         }
 
         public Vector3f getVelocity(IParticle particle, IParticleEmitter emitter) {
-            return emitter.getVelocity().mul(multiply.get().get(particle.getT(), () -> particle.getMemRandom("inheritVelocity")).floatValue());
+            return emitter.getVelocity().mul(multiply.get().getFloat(particle.getT(), () -> particle.getMemRandom("inheritVelocity")));
         }
 
         public Vector3f getVelocity(IParticleEmitter emitter) {
-            return emitter.getVelocity().mul(multiply.get().get(emitter.getT(), () -> emitter.getMemRandom(this)).floatValue());
+            return emitter.getVelocity().mul(multiply.get().getFloat(emitter.getT(), () -> emitter.getMemRandom(this)));
         }
 
         public void clear() {

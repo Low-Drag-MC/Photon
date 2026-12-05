@@ -168,8 +168,8 @@ public class LightEmissionSetting extends ToggleGroup {
                     if (!(element instanceof TileParticle particle) || particle.getDelay() > 0 || !particle.isAlive()) continue;
                     if (particle.getMemRandom(pickKey) > config.ratio) continue;
                     float t = particle.getT(partialTick);
-                    float intensity = this.intensity.get().get(t, () -> particle.getMemRandom(intensityKey)).floatValue();
-                    float range = this.range.get().get(t, () -> particle.getMemRandom(rangeKey)).floatValue();
+                    float intensity = this.intensity.get().getFloat(t, () -> particle.getMemRandom(intensityKey));
+                    float range = this.range.get().getFloat(t, () -> particle.getMemRandom(rangeKey));
                     var rgba = particle.getRealColor(partialTick);
                     if (config.alphaAffectsIntensity) intensity *= rgba.w;
                     if (config.sizeAffectsRange) {
@@ -190,7 +190,7 @@ public class LightEmissionSetting extends ToggleGroup {
                     if (config.spot.isEnable()) config.spot.aim(light, particle);
                     if (config.volumetric.isEnable()) {
                         light.volumetric(Math.max(0f, config.volumetric.getStrength()
-                                .get(t, () -> particle.getMemRandom(volumetricKey)).floatValue()));
+                                .getFloat(t, () -> particle.getMemRandom(volumetricKey))));
                     }
                     budget--;
                 }

@@ -149,23 +149,23 @@ public class PhysicsSetting extends ToggleGroup {
         }
 
         public float getFriction(IParticle particle) {
-            return friction.get().get(particle.getT(), () -> particle.getMemRandom("friction")).floatValue();
+            return friction.get().getFloat(particle.getT(), () -> particle.getMemRandom("friction"));
         }
 
         public float getCollidedFriction(IParticle particle) {
-            return collidedFriction.get().get(particle.getT(), () -> particle.getMemRandom("collidedFriction")).floatValue();
+            return collidedFriction.get().getFloat(particle.getT(), () -> particle.getMemRandom("collidedFriction"));
         }
 
         public float getBounceChance(IParticle particle) {
-            return bounceChance.get().get(particle.getT(), () -> particle.getMemRandom("bounceChance")).floatValue();
+            return bounceChance.get().getFloat(particle.getT(), () -> particle.getMemRandom("bounceChance"));
         }
 
         public float getBounceRate(IParticle particle) {
-            return bounceRate.get().get(particle.getT(), () -> particle.getMemRandom("bounceRate")).floatValue();
+            return bounceRate.get().getFloat(particle.getT(), () -> particle.getMemRandom("bounceRate"));
         }
 
         public float getBounceSpreadRate(IParticle particle) {
-            return bounceSpreadRate.get().get(particle.getT(), () -> particle.getMemRandom("bounceSpreadRate")).floatValue();
+            return bounceSpreadRate.get().getFloat(particle.getT(), () -> particle.getMemRandom("bounceSpreadRate"));
         }
 
         public void clear() {

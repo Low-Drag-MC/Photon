@@ -35,10 +35,10 @@ public class NumberFunction3 {
 
     public Vector3f get(RandomSource randomSource, float t) {
         var lerp = Suppliers.memoize(randomSource::nextFloat);
-        return new Vector3f(x.get(t, lerp).floatValue(), y.get(t, lerp).floatValue(), z.get(t, lerp).floatValue());
+        return new Vector3f(x.getFloat(t, lerp), y.getFloat(t, lerp), z.getFloat(t, lerp));
     }
 
     public Vector3f get(float t, Supplier<Float> lerp) {
-        return new Vector3f(x.get(t, lerp).floatValue(), y.get(t, lerp).floatValue(), z.get(t, lerp).floatValue());
+        return new Vector3f(x.getFloat(t, lerp), y.getFloat(t, lerp), z.getFloat(t, lerp));
     }
 }

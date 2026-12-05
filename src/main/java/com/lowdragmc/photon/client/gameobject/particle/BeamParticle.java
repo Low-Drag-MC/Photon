@@ -163,11 +163,11 @@ public class BeamParticle implements IParticle {
     }
 
     public float getRealWidth(float pPartialTicks) {
-        return runtime.width.get().get(getT(pPartialTicks), () -> getMemRandom("width")).floatValue();
+        return runtime.width.get().getFloat(getT(pPartialTicks), () -> getMemRandom("width"));
     }
 
     public float getRealEmit(float pPartialTicks) {
-        return runtime.emitRate.get().get(getT(pPartialTicks), () -> getMemRandom("emit")).floatValue();
+        return runtime.emitRate.get().getFloat(getT(pPartialTicks), () -> getMemRandom("emit"));
     }
 
     public Vector3f getRealEnd(@Nonnull Camera camera, Vector3f from) {

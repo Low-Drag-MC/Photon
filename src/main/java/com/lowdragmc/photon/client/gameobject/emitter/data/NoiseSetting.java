@@ -278,9 +278,9 @@ public class NoiseSetting extends ToggleGroup {
         /** Roll speed in radians per second at lifetime {@code t}: field × strength × rotation amount degrees per second. */
         public float getAngularVelocity(IParticle particle, float t, float fieldZ) {
             var s = settings();
-            var degree = s.rotation.get(t, () -> particle.getMemRandom("noise-rotation")).floatValue();
+            var degree = s.rotation.getFloat(t, () -> particle.getMemRandom("noise-rotation"));
             if (degree == 0f || fieldZ == 0f) return 0f;
-            var scale = s.unitStrength ? 1f : s.strength.z.get(t, () -> particle.getMemRandom("noise-strength")).floatValue();
+            var scale = s.unitStrength ? 1f : s.strength.z.getFloat(t, () -> particle.getMemRandom("noise-strength"));
             return degree * scale * fieldZ * s.gain * Mth.DEG_TO_RAD;
         }
 
@@ -288,9 +288,9 @@ public class NoiseSetting extends ToggleGroup {
         public float getSizeAmount(IParticle particle, float fieldX) {
             var s = settings();
             var t = particle.getT();
-            var amount = s.size.get(t, () -> particle.getMemRandom("noise-size")).floatValue();
+            var amount = s.size.getFloat(t, () -> particle.getMemRandom("noise-size"));
             if (amount == 0f || fieldX == 0f) return 0f;
-            var scale = s.unitStrength ? 1f : s.strength.x.get(t, () -> particle.getMemRandom("noise-strength")).floatValue();
+            var scale = s.unitStrength ? 1f : s.strength.x.getFloat(t, () -> particle.getMemRandom("noise-strength"));
             return amount * scale * fieldX * s.gain;
         }
 
@@ -336,7 +336,7 @@ public class NoiseSetting extends ToggleGroup {
         /** Pre-V7: added to the start size, before the size modules multiply it. */
         public float getLegacySize(IParticle particle, float partialTicks) {
             var t = particle.getT(partialTicks);
-            var scale = size.get().get(t, () -> particle.getMemRandom("noise-size")).floatValue();
+            var scale = size.get().getFloat(t, () -> particle.getMemRandom("noise-size"));
             return scale == 0 ? 0 : scale * legacyNoise(legacySeed(particle), legacyDimensions(), frequency.get(),
                     legacyRemap(), t, particle.getMemRandom("noise-size-scale"));
         }
@@ -344,7 +344,7 @@ public class NoiseSetting extends ToggleGroup {
         /** Pre-V7: radians added to the X rotation. */
         public float getLegacyRotation(IParticle particle, float partialTicks) {
             var t = particle.getT(partialTicks);
-            var degree = rotation.get().get(t, () -> particle.getMemRandom("noise-rotation")).floatValue();
+            var degree = rotation.get().getFloat(t, () -> particle.getMemRandom("noise-rotation"));
             return degree == 0 ? 0 : degree * legacyNoise(legacySeed(particle), legacyDimensions(), frequency.get(),
                     legacyRemap(), t, particle.getMemRandom("noise-rotation-degree")) * Mth.DEG_TO_RAD;
         }

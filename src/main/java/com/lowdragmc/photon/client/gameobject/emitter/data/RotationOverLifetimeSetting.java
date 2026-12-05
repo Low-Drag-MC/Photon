@@ -134,9 +134,9 @@ public class RotationOverLifetimeSetting extends ToggleGroup {
         public Vector3f getRotation(IParticle particle, float partialTicks) {
             var t = particle.getT(partialTicks);
             return new Vector3f(
-                    yaw.get().get(t, () -> particle.getMemRandom("rol2")).floatValue(),
-                    pitch.get().get(t, () -> particle.getMemRandom("rol1")).floatValue(),
-                    roll.get().get(t, () -> particle.getMemRandom("rol0")).floatValue()).mul(Mth.TWO_PI / 360);
+                    yaw.get().getFloat(t, () -> particle.getMemRandom("rol2")),
+                    pitch.get().getFloat(t, () -> particle.getMemRandom("rol1")),
+                    roll.get().getFloat(t, () -> particle.getMemRandom("rol0"))).mul(Mth.TWO_PI / 360);
         }
 
         public void clear() {

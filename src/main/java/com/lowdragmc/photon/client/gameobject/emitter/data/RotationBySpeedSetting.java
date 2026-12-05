@@ -102,9 +102,9 @@ public class RotationBySpeedSetting extends ToggleGroup {
             // component order must match RotationOverLifetimeSetting: (yaw, pitch, roll) -> (x, y, z),
             // so "roll" lands on Z — the axis billboards actually spin around
             return new Vector3f(
-                    yaw.get().get(t, () -> particle.getMemRandom("rbs2")).floatValue(),
-                    pitch.get().get(t, () -> particle.getMemRandom("rbs1")).floatValue(),
-                    roll.get().get(t, () -> particle.getMemRandom("rbs0")).floatValue()).mul(Mth.TWO_PI / 360);
+                    yaw.get().getFloat(t, () -> particle.getMemRandom("rbs2")),
+                    pitch.get().getFloat(t, () -> particle.getMemRandom("rbs1")),
+                    roll.get().getFloat(t, () -> particle.getMemRandom("rbs0"))).mul(Mth.TWO_PI / 360);
         }
 
         public void clear() {

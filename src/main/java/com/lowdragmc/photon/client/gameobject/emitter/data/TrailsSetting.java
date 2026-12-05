@@ -223,7 +223,7 @@ public class TrailsSetting extends ToggleGroup {
                         }
                     });
                     trail.setLifetimeSupplier(() -> {
-                        var time = lifetime.get().get(particle.getT(), () -> particle.getMemRandom("trails-lifetime")).floatValue() * particle.getLifetime();
+                        var time = lifetime.get().getFloat(particle.getT(), () -> particle.getMemRandom("trails-lifetime")) * particle.getLifetime();
                         if (sizeAffectsLifetime) {
                             time *= Vector3fHelper.max(particle.getRealSize(0));
                         }
@@ -277,7 +277,7 @@ public class TrailsSetting extends ToggleGroup {
                         }
                     });
                     trail.setLifetimeSupplier(() -> {
-                        var time = lifetime.get().get(particle.getT(), () -> particle.getMemRandom("trails-lifetime")).floatValue() * particle.getLifetime();
+                        var time = lifetime.get().getFloat(particle.getT(), () -> particle.getMemRandom("trails-lifetime")) * particle.getLifetime();
                         if (sizeAffectsLifetime) {
                             time *= Vector3fHelper.max(particle.getRealSize(0));
                         }

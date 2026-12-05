@@ -271,7 +271,7 @@ public class UVAnimationSetting extends ToggleGroup {
         Mode resolvedMode = mode == null ? Mode.Grid : mode;
         TimeMode resolvedTimeMode = timeMode == null ? TimeMode.Lifetime : timeMode;
         float t = particle.getT(partialTicks);
-        float start = startFrame.get(t, () -> particle.getMemRandom("startFrame")).floatValue();
+        float start = startFrame.getFloat(t, () -> particle.getMemRandom("startFrame"));
         // Lifetime keeps the pre-V9 (int) truncation (it only differs below zero); the new modes floor
         boolean truncate = resolvedTimeMode == TimeMode.Lifetime;
 
@@ -381,7 +381,7 @@ public class UVAnimationSetting extends ToggleGroup {
                                       IParticle particle, float t, float partialTicks) {
         return switch (timeMode) {
             case Lifetime -> startFrame
-                    + cycle * frameOverTime.get(t, () -> particle.getMemRandom("frameOverTime")).floatValue();
+                    + cycle * frameOverTime.getFloat(t, () -> particle.getMemRandom("frameOverTime"));
             case Speed -> {
                 float speedBps = particle instanceof TileParticle tp ? tp.getRealVelocity().length() * 20f : 0f;
                 float a = speedRange == null ? 0f : speedRange.getA().floatValue();

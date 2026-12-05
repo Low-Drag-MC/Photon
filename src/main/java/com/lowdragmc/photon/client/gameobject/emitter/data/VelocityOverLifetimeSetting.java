@@ -132,7 +132,7 @@ public class VelocityOverLifetimeSetting extends ToggleGroup {
             var center = offset.get().get(lifetime, () -> particle.getMemRandom("vol2"));
             var mode = orbitalMode.get();
             var frame = space.get();
-            var radialVec = radial.get().get(lifetime, () -> particle.getMemRandom("vol3")).floatValue();
+            var radialVec = radial.get().getFloat(lifetime, () -> particle.getMemRandom("vol3"));
             var hasOrbital = !Vector3fHelper.isZero(orbitalVec);
             // Only orbital and radial need the particle's position, and reading it is not cheap —
             // a linear-only config (the common one) must not pay for it, so both live under this guard.
@@ -261,7 +261,7 @@ public class VelocityOverLifetimeSetting extends ToggleGroup {
 
         public float getVelocityMultiplier(IParticle particle) {
             var lifetime = particle.getT();
-            return speedModifier.get().get(lifetime, () -> particle.getMemRandom("vol-speed")).floatValue();
+            return speedModifier.get().getFloat(lifetime, () -> particle.getMemRandom("vol-speed"));
         }
 
         public void clear() {

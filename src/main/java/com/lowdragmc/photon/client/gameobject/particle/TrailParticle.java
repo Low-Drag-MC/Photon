@@ -510,7 +510,7 @@ public class TrailParticle implements IParticle {
         target.colorB[tailIndex] = ColorUtils.blue(colorInt);
         target.colorA[tailIndex] = ColorUtils.alpha(colorInt);
 
-        float widthValue = widthOverTrail.get(t, () -> getMemRandom("trails-widthOverTrail")).floatValue();
+        float widthValue = widthOverTrail.getFloat(t, () -> getMemRandom("trails-widthOverTrail"));
         if (multiplier != null) {
             widthValue *= multiplier;
         }

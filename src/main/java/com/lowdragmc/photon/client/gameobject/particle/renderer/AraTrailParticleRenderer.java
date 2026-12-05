@@ -506,7 +506,7 @@ public class AraTrailParticleRenderer {
             float timeColorG = ColorUtils.green(timeColor);
             float timeColorB = ColorUtils.blue(timeColor);
             float timeColorA = ColorUtils.alpha(timeColor);
-            float timeThickness = runtime.thicknessOverTime.get().get(normalizedLife, () -> particle.getMemRandom("trails-thicknessOverTime")).floatValue();
+            float timeThickness = runtime.thicknessOverTime.get().getFloat(normalizedLife, () -> particle.getMemRandom("trails-thicknessOverTime"));
 
             for (int i = trail.size() - 1; i >= 0; --i)
             {

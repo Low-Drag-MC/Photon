@@ -89,6 +89,11 @@ public class Curve implements NumberFunction {
 
     @Override
     public Float get(float t, Supplier<Float> lerp) {
+        return getFloat(t, lerp);
+    }
+
+    @Override
+    public float getFloat(float t, Supplier<Float> lerp) {
         return lower + (upper - lower) * sampleY(t);
     }
 

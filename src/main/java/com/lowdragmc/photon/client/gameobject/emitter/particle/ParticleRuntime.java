@@ -218,7 +218,7 @@ public class ParticleRuntime {
 
     private static float sampleGravity(NumberFunction function, float t, TileParticle particle) {
         if (function instanceof Constant constant) return constant.getNumber().floatValue();
-        return function.get(t, () -> particle.getMemRandom("gravity")).floatValue();
+        return function.getFloat(t, () -> particle.getMemRandom("gravity"));
     }
 
     /** Clear every timeline override (fall back to authored config). Called on emitter reset. */
