@@ -656,13 +656,13 @@ public class Phase4CurvePopupScenario implements UIScenario {
 
         drag(s, "the header", ctx -> {
             var header = ElementBounds.of(curveConfigurator(ctx).frame.header);
-            return new float[]{header.x() + 30, header.centerY(), -180, -20};
+            return new float[]{header.x() + 30, header.centerY(), -180, -60};
         });
         s.step("dragging the header moves the popup", ctx -> {
             var before = ctx.<float[]>get("opened");
             var after = rect(curveConfigurator(ctx).frame.popup);
-            ctx.check("moved by the drag", near(after[0] - before[0], -180) && near(after[1] - before[1], -20),
-                    "-180,-20", (after[0] - before[0]) + "," + (after[1] - before[1]));
+            ctx.check("moved by the drag", near(after[0] - before[0], -180) && near(after[1] - before[1], -60),
+                    "-180,-60", (after[0] - before[0]) + "," + (after[1] - before[1]));
             ctx.check("the size stays", near(after[2], before[2]) && near(after[3], before[3]),
                     before[2] + "x" + before[3], after[2] + "x" + after[3]);
             ctx.put("moved", after);

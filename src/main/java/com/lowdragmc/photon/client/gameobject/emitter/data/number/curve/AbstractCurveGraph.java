@@ -8,6 +8,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.BindableUIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Menu;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 import com.lowdragmc.lowdraglib2.gui.util.DrawerHelper;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.math.curve.ExplicitCubicBezierCurve2;
@@ -53,7 +54,13 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
     protected static final float RING_SIZE = 5;
     private static final IGuiTexture HOVER_RING = ColorPattern.RED.borderTexture(1);
 
-    public final UIElement graphView = new UIElement();
+    /** The plot. Its background comes from the stylesheet ({@code __photon-curve-graph_canvas__}); the grid and curves draw over it. */
+    public final UIElement graphView = new UIElement() {
+        @Override
+        public void drawBackgroundAdditional(GUIContext ctx) {
+            drawGraph(ctx.graphics, ctx.mouseX, ctx.mouseY, getPositionX(), getPositionY(), getSizeWidth(), getSizeHeight(), ctx.partialTick);
+        }
+    };
     protected boolean lockControlPoint = true;
 
     // primary selection: series index + point index (drives the tangent handles; the random graph's two
@@ -93,8 +100,10 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
             layout.heightPercent(100);
             layout.flex(1);
         }).style(style -> style
-                        .backgroundTexture(this::drawGraph)
+                        .backgroundTexture(ColorPattern.BLACK.rectTexture())
                         .overlayTexture(this::drawGraphOverlay))
+                .moveInlineAsDefault()
+                .addClass("__photon-curve-graph_canvas__")
                 .addEventListener(UIEvents.MOUSE_DOWN, this::onGraphMouseDown)
                 .addEventListener(UIEvents.DOUBLE_CLICK, this::onGraphDoubleClick)
                 .addEventListener(UIEvents.DRAG_SOURCE_UPDATE, e -> {
@@ -714,7 +723,6 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
     }
 
     protected void drawGraph(GuiGraphics graphics, float mouseX, float mouseY, float x, float y, float width, float height, float partialTick) {
-        DrawerHelper.drawSolidRect(graphics, x, y, width, height, ColorPattern.BLACK.color);
         for (int i = 0; i < 6; i++) {
             DrawerHelper.drawSolidRect(graphics, x + i * width / 6, y, 1, height, ColorPattern.T_GRAY.color);
             DrawerHelper.drawSolidRect(graphics, x, y + i * height / 6, width, 1, ColorPattern.T_GRAY.color);

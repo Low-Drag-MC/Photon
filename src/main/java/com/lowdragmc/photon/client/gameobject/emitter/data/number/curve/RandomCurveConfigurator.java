@@ -10,6 +10,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
+import com.lowdragmc.lowdraglib2.gui.ui.style.StyleOrigin;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.configurator.PopupFrame;
 import com.lowdragmc.photon.gui.editor.resource.CurveResource;
@@ -84,7 +85,12 @@ public class RandomCurveConfigurator extends ValueConfigurator<RandomCurve> {
         this.curveGraph.setPreWrap(() -> value.getPreWrap());
         this.curveGraph.setPostWrap(() -> value.getPostWrap());
 
-        this.dialog.style(style -> style.zIndex(1).backgroundTexture(Sprites.BORDER));
+        this.dialog.style(style -> {
+            style.zIndex(1);
+            style.setPipelineState(StyleOrigin.DEFAULT);
+            style.backgroundTexture(Sprites.BORDER);
+            style.setPipelineState(StyleOrigin.INLINE);
+        }).addClass("panel_bg");
         this.dialog.layout(layout -> {
             layout.positionType(TaffyPosition.ABSOLUTE);
             layout.paddingAll(4);
