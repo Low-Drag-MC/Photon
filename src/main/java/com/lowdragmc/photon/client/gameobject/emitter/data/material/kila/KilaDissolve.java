@@ -105,7 +105,8 @@ public class KilaDissolve extends KilaModule {
     @Override
     public void apply(ShaderInstance shader, MaterialContext context, float[] scratch) {
         texture.uploadUv(shader, "KilaDissolve");
-        shader.safeGetUniform("KilaDissolveOpts").set(texture.flags(), 0, direction.ordinal(), edge.ordinal());
+        shader.safeGetUniform("KilaDissolveOpts").set(texture.flags(), directionTexture.flags() & KilaTexture.FLAG_SRGB,
+                direction.ordinal(), edge.ordinal());
         texture.uploadSource(shader, "KilaDissolve", scratch);
         shader.safeGetUniform("KilaDissolveParams").set(softness, sharpen, directionWeight, directionInvert ? 1f : 0f);
         var color = edgeColor.toVector4fOpaque();

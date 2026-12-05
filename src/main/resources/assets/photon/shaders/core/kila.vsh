@@ -171,7 +171,7 @@ void main() {
 #ifdef KILA_VERTEX_NOISE
     float push = kila_noise(offsetUv, KilaVertexNoise);
 #else
-    float push = dot(textureLod(KILA_TEX_VERTEX, offsetUv, 0.0), KilaVertexChannel);
+    float push = dot(kila_texel(textureLod(KILA_TEX_VERTEX, offsetUv, 0.0), flags), KilaVertexChannel);
 #endif
     if (KilaVertexShape.x > 0.5) push = push * 2.0 - 1.0;
     if (KilaVertexShape.y > 0.0) {

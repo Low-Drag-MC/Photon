@@ -148,13 +148,14 @@ float kila_sample_scalar(sampler2D tex, vec4 st, vec4 anim, vec4 polar, ivec4 op
     vec2 uv = kila_uv(kila_base(opts.x), st, anim, polar, opts.x, offset, vec2(0.0));
 #ifdef KILA_FLOWMAP
     if (kilaFlowing) {
-        return mix(dot(texture(tex, uv - flow * kilaFlowPhase.x), channel),
-                dot(texture(tex, uv - flow * kilaFlowPhase.y), channel), kilaFlowPhase.z) * kila_clip(uv, opts.x);
+        return mix(dot(kila_texel(texture(tex, uv - flow * kilaFlowPhase.x), opts.x), channel),
+                dot(kila_texel(texture(tex, uv - flow * kilaFlowPhase.y), opts.x), channel), kilaFlowPhase.z)
+                * kila_clip(uv, opts.x);
     }
 #else
     uv += flow;
 #endif
-    return dot(texture(tex, uv), channel) * kila_clip(uv, opts.x);
+    return dot(kila_texel(texture(tex, uv), opts.x), channel) * kila_clip(uv, opts.x);
 }
 
 float kila_noise_scalar(vec4 st, vec4 anim, vec4 polar, ivec4 opts, vec4 noise, vec2 offset, vec2 flow) {
@@ -681,8 +682,8 @@ vec4 kila_dissolve(vec4 c, vec2 flow, out float noise) {
         float g = direction == 1 ? kilaMeshUv.x : direction == 2 ? kilaMeshUv.y
                 : clamp(length(kilaMeshUv - 0.5) * 2.0, 0.0, 1.0);
 #ifdef KILA_DISSOLVE_DIRTEX
-        if (direction == 4) g = dot(texture(KILA_TEX_DISSOLVE_DIR, kilaMeshUv * KilaDissolveDirST.xy + KilaDissolveDirST.zw),
-                KilaDissolveDirChannel);
+        if (direction == 4) g = dot(kila_texel(texture(KILA_TEX_DISSOLVE_DIR, kilaMeshUv * KilaDissolveDirST.xy
+                + KilaDissolveDirST.zw), KilaDissolveOpts.y), KilaDissolveDirChannel);
 #endif
         if (KilaDissolveParams.w > 0.5) g = 1.0 - g;
         n = mix(n, clamp(g, 0.0, 1.0), clamp(KilaDissolveParams.z, 0.0, 1.0));
@@ -790,7 +791,7 @@ void kila_shading_normal() {
 #ifdef KILA_BUMP_NOISE
     float h = kila_noise(uv, KilaBumpNoise);
 #else
-    float h = dot(texture(KILA_TEX_BUMP, uv), KilaBumpChannel);
+    float h = dot(kila_texel(texture(KILA_TEX_BUMP, uv), flags), KilaBumpChannel);
 #endif
     // Mikkelsen's derivative bump mapping: no tangents needed
     h *= KilaShadingParams.y * 0.1;

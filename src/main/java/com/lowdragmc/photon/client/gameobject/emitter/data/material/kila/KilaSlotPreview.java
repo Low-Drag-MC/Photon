@@ -54,7 +54,7 @@ public final class KilaSlotPreview implements IGuiTexture {
             shader.safeGetUniform("KilaPreviewAnim").set(0f, 0f, 0f, 0f);
             shader.safeGetUniform("KilaPreviewPolar").set(0.5f, 0.5f, 1f, 1f);
         }
-        int flags = uvChain ? texture.flags() & PREVIEW_FLAGS : 0;
+        int flags = (uvChain ? texture.flags() & PREVIEW_FLAGS : 0) | texture.flags() & KilaTexture.FLAG_SRGB;
         shader.safeGetUniform("KilaPreviewOpts").set(flags, kind.ordinal(), texture.colorMode.ordinal(), procedural ? 1 : 0);
         texture.channel.weights(scratch);
         shader.safeGetUniform("KilaPreviewChannel").set(scratch[0], scratch[1], scratch[2], scratch[3]);

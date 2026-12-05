@@ -205,6 +205,8 @@ public final class KilaUI {
         } else if (kind == TextureKind.SCALAR) {
             showWhen(group, choice(group, "kila.texture.channel", KilaTexture.Channel.values(), () -> texture.channel,
                     v -> texture.channel = v), () -> !texture.isProcedural());
+            showWhen(group, bool(group, "kila.texture.srgb", () -> texture.srgb, v -> texture.srgb = v),
+                    () -> !texture.isProcedural());
         }
         if (procedural) {
             showWhen(group, number(group, "kila.texture.noise_scale", () -> texture.noiseScale,

@@ -1545,6 +1545,8 @@
   "kila.texture.wrap_v.mirror": "Mirror",
   "kila.texture.wrap_v.clip": "Clip",
   "kila.texture.nearest": "Pixelated",
+  "kila.texture.srgb": "sRGB",
+  "kila.texture.srgb.tips": "Decode the texture from sRGB to linear before reading the channel, as a Unity Linear project does with a mask or noise imported as sRGB. Turn it on to match a ported effect's thresholds; leave it off for masks made for Minecraft.",
   "kila.texture.uv_source": "UV From",
   "kila.texture.uv_source.tips": "World planes tile once per block and line up across particles — ground cracks, fog sheets, lava.",
   "kila.texture.uv_source.mesh": "Mesh",

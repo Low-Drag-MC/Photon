@@ -498,7 +498,15 @@ public final class KilaGraphExport {
         }
 
         PortModel value(PortModel uv) {
-            return t.isProcedural() ? noise(uv) : channel(texel(uv), t.channel);
+            return t.isProcedural() ? noise(uv) : channel(scalarTexel(uv), t.channel);
+        }
+
+        /** A scalar slot's texel, decoded to linear when the slot is marked sRGB. */
+        PortModel scalarTexel(PortModel uv) {
+            var texel = texel(uv);
+            if (!t.srgb) return texel;
+            return expr("linear", VEC4, "linear = vec4(mix(c.rgb / 12.92, pow((c.rgb + 0.055) / 1.055, vec3(2.4)),"
+                    + " step(0.04045, c.rgb)), c.a);", in("c", VEC4, texel));
         }
 
         PortModel noise(PortModel uv) {
@@ -1049,7 +1057,7 @@ public final class KilaGraphExport {
                 w.wire(tiling, "tiling", vector("Dissolve Direction Tiling", d.directionTexture.tiling));
                 w.wire(tiling, "offset", vector("Dissolve Direction Offset", d.directionTexture.offset));
                 var source = new Source("Dissolve Direction", d.directionTexture);
-                inputs.add(in("sweep", FLOAT, channel(source.texel(out(tiling, "out")), d.directionTexture.channel)));
+                inputs.add(in("sweep", FLOAT, channel(source.scalarTexel(out(tiling, "out")), d.directionTexture.channel)));
             } else {
                 inputs.add(in("uv", VEC2, meshUv()));
             }
@@ -1172,7 +1180,14 @@ public final class KilaGraphExport {
                 var weights = new float[4];
                 t.channel.weights(weights);
                 inputs.add(in("tex", SAMPLER2D, new Source("Vertex Offset", t).sampler));
-                body.append("float push = dot(textureLod(tex, uv, 0.0), ").append(vec4(weights)).append(");\n");
+                if (t.srgb) {
+                    body.append("vec4 texel = textureLod(tex, uv, 0.0);\n")
+                            .append("texel.rgb = mix(texel.rgb / 12.92, pow((texel.rgb + 0.055) / 1.055, vec3(2.4)),"
+                                    + " step(0.04045, texel.rgb));\n")
+                            .append("float push = dot(texel, ").append(vec4(weights)).append(");\n");
+                } else {
+                    body.append("float push = dot(textureLod(tex, uv, 0.0), ").append(vec4(weights)).append(");\n");
+                }
             }
             if (v.bidirectional) body.append("push = push * 2.0 - 1.0;\n");
             if (v.edgeFade > 0) {

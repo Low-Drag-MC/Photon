@@ -49,6 +49,7 @@ import com.lowdragmc.photon.client.shadergraph.nodes.CustomDataNode;
 import org.lwjgl.opengl.GL20;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 import net.minecraft.network.chat.contents.TranslatableContents;
 
 import java.util.ArrayList;
@@ -80,7 +81,15 @@ public class KilaMaterialScenario implements UIScenario {
 
     private enum Path {CPU, INSTANCED, BEAM, TEXTURE_CPU}
 
-    private record Round(String tag, Path path, float dissolve) {
+    /** {@code srgb} set: the dissolve reads a flat 0.49 grey, which an sRGB slot decodes to 0.20, under progress 0.35. */
+    private record Round(String tag, Path path, float dissolve, @Nullable Boolean srgb) {
+        Round(String tag, Path path, float dissolve) {
+            this(tag, path, dissolve, null);
+        }
+
+        boolean shown() {
+            return srgb == null ? dissolve < 0.5f : !srgb;
+        }
     }
 
     private static final List<Round> ROUNDS = List.of(
@@ -90,7 +99,10 @@ public class KilaMaterialScenario implements UIScenario {
             new Round("inst_gone", Path.INSTANCED, 1),
             new Round("beam_shown", Path.BEAM, 0),
             new Round("beam_gone", Path.BEAM, 1),
-            new Round("texture_cpu", Path.TEXTURE_CPU, 0));
+            new Round("texture_cpu", Path.TEXTURE_CPU, 0),
+            new Round("grey_raw", Path.INSTANCED, 0.35f, false),
+            new Round("grey_srgb", Path.INSTANCED, 0.35f, true),
+            new Round("grey_srgb_cpu", Path.CPU, 0.35f, true));
 
     @Override
     public void define(ScenarioBuilder s) {
@@ -596,6 +608,18 @@ public class KilaMaterialScenario implements UIScenario {
 
     // ---- render rounds -----------------------------------------------------------------------------
 
+    private static KilaMaterial dissolvingQuadMaterial(Round round) {
+        var material = dissolvingQuadMaterial();
+        if (round.srgb() != null) {
+            var grey = material.dissolve.texture;
+            grey.noise = KilaTexture.Noise.TEXTURE;
+            grey.texture = ResourceLocation.withDefaultNamespace("textures/block/light_gray_concrete.png");
+            grey.channel = KilaTexture.Channel.R;
+            grey.srgb = round.srgb();
+        }
+        return material;
+    }
+
     private static KilaMaterial dissolvingQuadMaterial() {
         var material = new RecordingKila();
         material.main.texture.texture = KilaTextures.WHITE;
@@ -632,7 +656,7 @@ public class KilaMaterialScenario implements UIScenario {
             config.setWidth(NumberFunction.constant(1.5));
             config.renderer.setUseGPUInstance(true);
             config.renderer.getMaterials().clear();
-            config.renderer.getMaterials().add(new MaterialSetting(dissolvingQuadMaterial()));
+            config.renderer.getMaterials().add(new MaterialSetting(dissolvingQuadMaterial(round)));
             config.additionalGPUDataSetting.setEnable(true);
             config.additionalGPUDataSetting.customDataStreams().add(stream(round.dissolve()));
             object = new BeamEmitter(config);
@@ -656,7 +680,7 @@ public class KilaMaterialScenario implements UIScenario {
             config.renderer.getMaterials().clear();
             IMaterial material = round.path() == Path.TEXTURE_CPU
                     ? new RecordingTexture(ResourceLocation.parse("textures/block/white_concrete.png"))
-                    : dissolvingQuadMaterial();
+                    : dissolvingQuadMaterial(round);
             config.renderer.getMaterials().add(new MaterialSetting(material));
             config.additionalGPUDataSetting.setEnable(true);
             config.additionalGPUDataSetting.customDataStreams().add(stream(round.dissolve()));
@@ -703,7 +727,7 @@ public class KilaMaterialScenario implements UIScenario {
                 ctx.check("capture " + round.tag() + " was written", false, "an image", "missing");
                 continue;
             }
-            if (round.dissolve() < 0.5f) {
+            if (round.shown()) {
                 var diff = capture.diff(empty, 24, region);
                 ctx.check("%s is on screen".formatted(round.tag()), diff.count() > MIN_DRAWN_PIXELS,
                         "> " + MIN_DRAWN_PIXELS + " px", diff.count() + " px at " + diff.box());

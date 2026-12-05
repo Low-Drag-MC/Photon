@@ -1548,6 +1548,8 @@
   "kila.texture.wrap_v.mirror": "镜像",
   "kila.texture.wrap_v.clip": "裁切",
   "kila.texture.nearest": "像素化",
+  "kila.texture.srgb": "sRGB",
+  "kila.texture.srgb.tips": "读取通道前先把贴图从 sRGB 解码到线性，与 Unity 线性色彩空间项目对以 sRGB 导入的遮罩或噪声的处理一致。移植特效时打开以对齐阈值；为 Minecraft 制作的遮罩保持关闭。",
   "kila.texture.uv_source": "UV 来源",
   "kila.texture.uv_source.tips": "世界平面每格方块平铺一次，相邻粒子之间无缝衔接，适合地裂、雾层、岩浆。",
   "kila.texture.uv_source.mesh": "网格",
