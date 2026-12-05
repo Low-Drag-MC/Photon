@@ -35,7 +35,8 @@ public enum KilaParam {
     FLIPBOOK_SEED(6, 2),
     LAYER2_STRENGTH(6, 3),
     SCREEN_OFFSET_U(7, 0),
-    SCREEN_OFFSET_V(7, 1);
+    SCREEN_OFFSET_V(7, 1),
+    PARALLAX_DEPTH(7, 2);
 
     public static final int GROUPS = 8;
 

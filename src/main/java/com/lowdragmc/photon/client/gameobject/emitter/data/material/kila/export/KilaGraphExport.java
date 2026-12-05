@@ -44,6 +44,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.Gradient
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaScreenDistortion;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexture;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaParallax;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaUvEffects;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaVertexOffset;
 import com.lowdragmc.photon.client.shadergraph.ShaderGraph;
@@ -57,6 +58,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -94,7 +96,7 @@ public final class KilaGraphExport {
     private final boolean flowMap;
     @Nullable
     private PortModel rawTime, time, frameRate, rawUv, meshUv, screenUv, world, vertexColor, viewPos, viewNormal,
-            modelView, normal, flow, flowPhase;
+            modelView, normal, flow, flowPhase, parallaxKeep;
 
     public static Result export(KilaMaterial material) {
         var export = new KilaGraphExport(material);
@@ -138,6 +140,10 @@ public final class KilaGraphExport {
 
     private PortModel vector(String name, Vector3f value) {
         return w.variable(name, RenderTypeGraphTypes.VEC3, new Vector3f(value));
+    }
+
+    private PortModel vector(String name, Vector4f value) {
+        return w.variable(name, RenderTypeGraphTypes.VEC4, value);
     }
 
     private PortModel color(String name, HDRColor value) {
@@ -262,11 +268,116 @@ public final class KilaGraphExport {
                     in("boil", FLOAT, number("Boil", m.boil)));
         }
         if (on(m.uvEffects)) uv = uvEffects(m.uvEffects, uv);
+        if (on(m.parallax) && !m.parallax.height.isProcedural()) uv = parallax(m.parallax, uv);
         if (on(m.pixelate)) {
             uv = expr("snapped", VEC2, "snapped = (floor(uv * n) + 0.5) / n;", in("uv", VEC2, uv),
                     in("n", FLOAT, number("Pixels", Math.max(m.pixelate.pixels, 1))));
         }
         return uv;
+    }
+
+    /** {@code kila_parallax} as one expression, the height chain inlined as macros so the loop can read it. */
+    private PortModel parallax(KilaParallax p, PortModel uv) {
+        var t = p.height;
+        var source = new Source("Parallax Height", t);
+        String at = "(q)";
+        if (t.polar) {
+            at = "vec2(length(" + at + " - polar.xy) * 2.0 * polar.z, atan((" + at + " - polar.xy).x, (" + at
+                    + " - polar.xy).y) * 0.15915494 * polar.w)";
+        }
+        at = "((pr * (" + at + " - 0.5) + 0.5) * st.xy + st.zw + anim.xy * t)";
+        String texel = t.srgb ? "vec4(mix((c).rgb / 12.92, pow(((c).rgb + 0.055) / 1.055, vec3(2.4)), step(0.04045, (c).rgb)), (c).a)" : "(c)";
+        String height = "clamp(dot(" + texel + ", channel), 0.0, 1.0)";
+        var body = new StringBuilder();
+        body.append("#define KILA_PX_AT(q) ").append(at).append("\n");
+        body.append("#define KILA_PX_DEPTH(c) ").append(p.invert ? height : "(1.0 - " + height + ")").append("\n");
+        body.append("#define KILA_PX_READ(q) KILA_PX_DEPTH(textureGrad(tex, KILA_PX_AT(q), hx, hy))\n");
+        body.append("""
+                float pa = anim.z + anim.w * t;
+                mat2 pr = mat2(cos(pa), sin(pa), -sin(pa), cos(pa));
+                vec2 hx = dFdx(KILA_PX_AT(uv));
+                vec2 hy = dFdy(KILA_PX_AT(uv));
+                vec3 dpx = dFdx(pos);
+                vec3 dpy = dFdy(pos);
+                vec2 dux = dFdx(uv);
+                vec2 duy = dFdy(uv);
+                parallaxed = uv;
+                float det = dux.x * duy.y - duy.x * dux.y;
+                vec3 tt = (dpx * duy.y - dpy * dux.y) / det;
+                vec3 bb = (dpy * dux.x - dpx * duy.x) / det;
+                vec3 n = cross(tt, bb);
+                float area = length(n);
+                if (abs(det) >= 1e-12 && area >= 1e-12) {
+                    n /= area;
+                    vec3 d = normalize(pos);
+                    if (dot(d, n) > 0.0) n = -n;
+                    float facing = max(-dot(d, n), 0.05);
+                    vec3 bn = cross(bb, n);
+                    vec3 nt = cross(n, tt);
+                    vec2 reach = vec2(dot(d, bn) / dot(tt, bn), dot(d, nt) / dot(bb, nt)) * (depth * sqrt(area) / facing);
+                """);
+        if (p.mode == KilaParallax.Mode.OFFSET) {
+            body.append("    parallaxed = uv + reach * KILA_PX_READ(uv);\n");
+        } else {
+            body.append("""
+                        int count = clamp(int(ceil(mix(params.y, params.x, facing))), 1, 64);
+                        float stepSize = 1.0 / float(count);
+                        vec2 delta = reach * stepSize;
+                        float layer = 0.0;
+                        float depthAt = KILA_PX_READ(uv);
+                        vec2 cur = uv;
+                        for (int i = 0; i < 64; i++) {
+                            if (i >= count || layer >= depthAt) break;
+                            cur += delta;
+                            layer += stepSize;
+                            depthAt = KILA_PX_READ(cur);
+                        }
+                        if (layer > 0.0) {
+                            vec2 prev = cur - delta;
+                            float prevLayer = layer - stepSize;
+                            float prevDepth = KILA_PX_READ(prev);
+                            for (int i = 0; i < 8; i++) {
+                                if (i >= int(params.z)) break;
+                                vec2 mid = (prev + cur) * 0.5;
+                                float midLayer = (prevLayer + layer) * 0.5;
+                                float midDepth = KILA_PX_READ(mid);
+                                if (midLayer >= midDepth) {
+                                    cur = mid;
+                                    layer = midLayer;
+                                    depthAt = midDepth;
+                                } else {
+                                    prev = mid;
+                                    prevLayer = midLayer;
+                                    prevDepth = midDepth;
+                                }
+                            }
+                            float below = depthAt - layer;
+                            float denom = below - (prevDepth - prevLayer);
+                            cur = mix(cur, prev, abs(denom) > 1e-6 ? clamp(below / denom, 0.0, 1.0) : 0.0);
+                        }
+                        parallaxed = cur;
+                    """);
+        }
+        body.append("}\n");
+        body.append(p.clipEdges ? "keep = any(lessThan(parallaxed, vec2(0.0))) || any(greaterThan(parallaxed, vec2(1.0))) ? 0.0 : 1.0;\n"
+                : "keep = 1.0;\n");
+        body.append("#undef KILA_PX_READ\n#undef KILA_PX_DEPTH\n#undef KILA_PX_AT");
+        float[] channel = new float[4];
+        t.channel.weights(channel);
+        int fewest = Math.max(1, Math.min(p.minLayers, 64));
+        var node = w.expression(List.of(in("uv", VEC2, uv), in("pos", VEC3, viewPos()), in("tex", SAMPLER2D, source.sampler),
+                        in("st", VEC4, vector("Parallax Height ST", new Vector4f(t.tiling.x, t.tiling.y, t.offset.x, t.offset.y))),
+                        in("anim", VEC4, vector("Parallax Height Motion", new Vector4f(t.scroll.x, t.scroll.y,
+                                (float) Math.toRadians(t.rotation), (float) Math.toRadians(t.rotationSpeed)))),
+                        in("polar", VEC4, vector("Parallax Height Polar", new Vector4f(t.polarCenter.x, t.polarCenter.y,
+                                t.polarRadial, t.polarAngular))),
+                        in("channel", VEC4, vector("Parallax Height Channel", new Vector4f(channel))),
+                        in("params", VEC4, vector("Parallax Layers", new Vector4f(fewest,
+                                Math.max(fewest, Math.min(p.maxLayers, 64)), Math.max(0, Math.min(p.refine, 8)), 0))),
+                        in("depth", FLOAT, driver("Parallax Depth", p.depth)), in("t", FLOAT, time())),
+                List.of(GraphWriter.Port.out("parallaxed", VEC2), GraphWriter.Port.out("keep", FLOAT)), body.toString());
+        if (p.clipEdges) parallaxKeep = out(node, "keep");
+        return out(node, "parallaxed");
     }
 
     private PortModel uvEffects(KilaUvEffects fx, PortModel uv) {
@@ -726,6 +837,9 @@ public final class KilaGraphExport {
         var alpha = expr("shaped", FLOAT, "shaped = clamp(pow(clamp(a, 0.0, 1.0), max(power, 1e-3)) * alpha, 0.0, 1.0);",
                 in("a", FLOAT, split(c, "a")), in("power", FLOAT, number("Alpha Power", m.alphaSharpen)),
                 in("alpha", FLOAT, driver("Alpha", m.alpha)));
+        if (parallaxKeep != null) {
+            alpha = expr("kept", FLOAT, "kept = a * keep;", in("a", FLOAT, alpha), in("keep", FLOAT, parallaxKeep));
+        }
         c = expr("clipped", VEC4, "if (a < cutoff) discard;\nclipped = vec4(c.rgb, a);", in("c", VEC4, c),
                 in("a", FLOAT, alpha), in("cutoff", FLOAT, number("Alpha Clip", m.alphaClip)));
         // fades act on alpha after the fog: fogging an already faded fragment would bring the fog colour back
@@ -762,6 +876,7 @@ public final class KilaGraphExport {
     private void skipUnsupported() {
         if (on(m.projection)) skipped.add(m.projection.langKey());
         if (on(m.volume)) skipped.add(m.volume.langKey());
+        if (on(m.parallax) && m.parallax.height.isProcedural()) skipped.add("kila.export.skipped.parallax_noise");
         if (on(m.shading) && m.shading.model == KilaShading.Model.SIX_WAY) skipped.add("kila.export.skipped.six_way");
         if (on(m.depth) && (m.depth.contactWidth.isDriven() || m.depth.contactWidth.value > 0)) {
             skipped.add("kila.export.skipped.contact_glow");

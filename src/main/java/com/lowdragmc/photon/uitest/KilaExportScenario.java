@@ -38,6 +38,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaScr
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaParallax;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaUvEffects;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaVertexOffset;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.export.KilaGraphExport;
@@ -267,6 +268,24 @@ public class KilaExportScenario implements UIScenario {
                 m.uvEffects.waveAmplitude.value = 0.05f;
                 m.uvEffects.waveAxis = KilaUvEffects.WaveAxis.V;
                 m.uvEffects.rippleAmplitude = 0.02f;
+            }),
+            // the view ray decides where it reads, so each draws at one spot
+            new Case("parallax", true, m -> {
+                m.main.texture.texture = KilaTextures.NOISE_CELLS;
+                m.parallax.setEnable(true);
+                m.parallax.height.texture = KilaTextures.NOISE_CELLS;
+                m.parallax.depth.value = 0.4f;
+                m.parallax.refine = 2;
+            }),
+            new Case("parallax_offset_clip", true, m -> {
+                m.main.texture.texture = KilaTextures.RING;
+                m.parallax.setEnable(true);
+                m.parallax.mode = KilaParallax.Mode.OFFSET;
+                m.parallax.height.texture = KilaTextures.NOISE_PERLIN;
+                m.parallax.height.tiling(2, 2);
+                m.parallax.invert = true;
+                m.parallax.depth.value = -0.5f;
+                m.parallax.clipEdges = true;
             }),
             pair("pixelate_boil", m -> {
                 m.main.texture.texture = KilaTextures.NOISE_CLOUD;

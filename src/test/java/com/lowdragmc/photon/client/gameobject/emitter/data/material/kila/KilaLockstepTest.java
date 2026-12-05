@@ -137,13 +137,15 @@ class KilaLockstepTest {
         fringedStack.stacking = true;
         fringedStack.chromatic = 0.5f;
         fringedStack.vectorOnly = true;
+        var noisyParallax = new KilaParallax();
+        noisyParallax.height.noise(KilaTexture.Noise.GRADIENT, 4);
         var passed = new HashSet<String>();
         for (var module : List.of(main, new KilaLayer(), mask, new KilaMask(2), dissolve, noisyDissolve, distortion,
                 noisyDistortion, new KilaUvEffects(), new KilaProjection(), screen, new KilaScreenDistortion(), new KilaRamp(), new KilaFresnel(),
                 vertex, new KilaVertexOffset(), new KilaDepth(), depth, texturedDepth, new KilaLayer(2), heightShading,
                 texturedHeight, mappedShading, normalScreen, new KilaMatcap(), new KilaVolume(), new KilaSimpleModules.CameraFade(),
                 new KilaSimpleModules.ColorAdjust(), new KilaSimpleModules.Pixelate(), new KilaSimpleModules.Lit(),
-                emitterBox, particleBox, encodedScreen, fringedStack)) {
+                emitterBox, particleBox, encodedScreen, fringedStack, new KilaParallax(), noisyParallax)) {
             module.setEnable(true);
             for (var name : KilaLayout.surface().build(List.of(module)).defines) passed.add(name.split(" ")[0]);
         }
@@ -153,7 +155,8 @@ class KilaLockstepTest {
                 "KILA_SCREEN_DEPTH", "KILA_LAYER2", "KILA_SHADING", "KILA_BUMP", "KILA_BUMP_HEIGHT", "KILA_BUMP_NOISE",
                 "KILA_SIXWAY", "KILA_TEX_SIXWAY", "KILA_TEX_BUMP", "KILA_SCREEN_NORMAL", "KILA_SCREEN_CHROMA", "KILA_MATCAP",
                 "KILA_VOLUME", "KILA_VOLUME_CLIP", "KILA_FLIPBOOK_MOTION", "KILA_TEX_MOTION", "KILA_PROJECTION_BOX",
-                "KILA_PROJECTION_PARTICLE", "KILA_SCREEN_ENCODE", "KILA_SCREEN_UV_OFFSET", "KILA_P7", "KILA_SCREEN_STACK_CHROMA")),
+                "KILA_PROJECTION_PARTICLE", "KILA_SCREEN_ENCODE", "KILA_SCREEN_UV_OFFSET", "KILA_P7", "KILA_SCREEN_STACK_CHROMA",
+                "KILA_PARALLAX", "KILA_PARALLAX_NOISE", "KILA_TEX_PARALLAX")),
                 passed.toString());
         for (var name : defined) {
             assertFalse(tested.contains(name), name + " is #defined in the shader and also tested with #ifdef");

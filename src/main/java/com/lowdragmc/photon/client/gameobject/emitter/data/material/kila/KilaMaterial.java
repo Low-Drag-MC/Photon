@@ -168,6 +168,8 @@ public class KilaMaterial extends ShaderInstanceMaterial {
     @Persisted(subPersisted = true)
     public final KilaUvEffects uvEffects = new KilaUvEffects();
     @Persisted(subPersisted = true)
+    public final KilaParallax parallax = new KilaParallax();
+    @Persisted(subPersisted = true)
     public final KilaProjection projection = new KilaProjection();
     @Persisted(subPersisted = true)
     public final KilaScreenDistortion screenDistortion = new KilaScreenDistortion();
@@ -195,11 +197,11 @@ public class KilaMaterial extends ShaderInstanceMaterial {
     public final KilaSimpleModules.Lit lit = new KilaSimpleModules.Lit();
 
     private final List<KilaModule> modules = List.of(main, layer, layer2, mask1, mask2, dissolve, distortion, uvEffects,
-            projection, screenDistortion, ramp, fresnel, shading, matcap, vertexOffset, depth, volume, cameraFade,
+            parallax, projection, screenDistortion, ramp, fresnel, shading, matcap, vertexOffset, depth, volume, cameraFade,
             colorAdjust, pixelate, lit);
     // when the samplers do not all fit, the later ones give way first
     private final List<KilaModule> keepOrder = List.of(main, layer, mask1, mask2, dissolve, distortion, uvEffects,
-            projection, screenDistortion, ramp, fresnel, shading, vertexOffset, depth, volume, cameraFade, colorAdjust,
+            parallax, projection, screenDistortion, ramp, fresnel, shading, vertexOffset, depth, volume, cameraFade, colorAdjust,
             pixelate, lit, layer2, matcap);
 
     /** Not saved: authoring only. */

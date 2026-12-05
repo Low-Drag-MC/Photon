@@ -19,6 +19,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDep
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDissolve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMainTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMatcap;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaParallax;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaScreenDistortion;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDistortion;
@@ -84,6 +85,7 @@ public class KilaEffectsScenario implements UIScenario {
     private static final int[] ROW_COLORS = {0xFFFF0000, 0xFF0000FF, 0xFFFF00FF, 0xFFFFFF00};
 
     private static final double SUNK = 0.45;
+    private static final double FLAT = 0.1;
 
     private static final TextureMaterial SMOKE = smoke();
     // the sky changes colour with the time of day, and every picture is compared with the first
@@ -147,7 +149,13 @@ public class KilaEffectsScenario implements UIScenario {
             new Round("unstacked_double", () -> stacked(0.03f, false), 0.9, 2, false, false),
             // the same in place, where the build bends its own working copy
             new Round("unstacked_single_inline", () -> stacked(0.06f, false)),
-            new Round("stack_double_inline", () -> stacked(0.03f, true), 0.9, 2, false, false));
+            new Round("stack_double_inline", () -> stacked(0.03f, true), 0.9, 2, false, false),
+            // flat on the ground and seen at a low angle, where a parallax shows most
+            new Round("parallax_off", () -> parallax(false, 0.15f, KilaParallax.Mode.OCCLUSION, false), FLAT),
+            new Round("parallax_zero", () -> parallax(true, 0, KilaParallax.Mode.OCCLUSION, false), FLAT),
+            new Round("parallax_on", () -> parallax(true, 0.15f, KilaParallax.Mode.OCCLUSION, false), FLAT),
+            new Round("parallax_offset", () -> parallax(true, 0.15f, KilaParallax.Mode.OFFSET, false), FLAT),
+            new Round("parallax_clip", () -> parallax(true, 0.15f, KilaParallax.Mode.OCCLUSION, true), FLAT));
 
     @Override
     public void define(ScenarioBuilder s) {
@@ -392,6 +400,18 @@ public class KilaEffectsScenario implements UIScenario {
         return material;
     }
 
+    private static KilaMaterial parallax(boolean on, float depth, KilaParallax.Mode mode, boolean clip) {
+        var material = unlit();
+        material.doubleSided = true;
+        material.main.texture.texture = KilaTextures.NOISE_CELLS;
+        material.parallax.setEnable(on);
+        material.parallax.height.texture = KilaTextures.NOISE_CELLS;
+        material.parallax.depth.value = depth;
+        material.parallax.mode = mode;
+        material.parallax.clipEdges = clip;
+        return material;
+    }
+
     private static KilaMaterial plainWhite() {
         var material = unlit();
         material.main.texture.texture = KilaTextures.WHITE;
@@ -497,6 +517,10 @@ public class KilaEffectsScenario implements UIScenario {
         config.renderer.getMaterials().clear();
         config.renderer.getMaterials().add(new MaterialSetting(material));
         if (round.tag().endsWith("_inline")) config.renderer.setCompositeMode(FXCompositeMode.VANILLA);
+        if (round.tag().startsWith("parallax_")) {
+            config.renderer.setRenderMode(ParticleRendererSetting.Mode.Horizontal);
+            config.setStartSize(new NumberFunction3(2.5, 2.5, 2.5));
+        }
         var fx = new FX();
         fx.getFxData().objects().add(emitter);
         var player = ctx.requirePlayer();
@@ -648,8 +672,31 @@ public class KilaEffectsScenario implements UIScenario {
                 flowed.count() + " px at " + flowed.box());
 
         contactPictures(ctx, base, region);
+        parallaxPictures(ctx, base, region);
         rowPictures(ctx, region);
         shadingPictures(ctx, base, region, inside, insideArea);
+    }
+
+    private static void parallaxPictures(TestContext ctx, ScreenshotCompare base, ScreenshotCompare.Region region) {
+        var off = ScreenshotCompare.load(ctx, "parallax_off");
+        var zero = ScreenshotCompare.load(ctx, "parallax_zero");
+        var on = ScreenshotCompare.load(ctx, "parallax_on");
+        var offset = ScreenshotCompare.load(ctx, "parallax_offset");
+        var clip = ScreenshotCompare.load(ctx, "parallax_clip");
+        ctx.require("the parallax captures exist", off != null && zero != null && on != null && offset != null && clip != null);
+        int drawn = off.diff(base, 24, region).count();
+        ctx.check("the flat quad is on screen", drawn > MIN_DRAWN_PIXELS, "> " + MIN_DRAWN_PIXELS + " px", drawn + " px");
+        int still = zero.diff(off, 24, region).count();
+        ctx.check("a parallax of depth 0 draws what no parallax draws", still < drawn / 100, "< " + drawn / 100 + " px",
+                still + " px");
+        int carved = on.diff(off, 24, region).count();
+        ctx.check("an occlusion parallax moves the texture", carved > drawn / 5, "> " + drawn / 5 + " px", carved + " px");
+        int shifted = offset.diff(off, 24, region).count();
+        ctx.check("an offset parallax moves the texture", shifted > drawn / 10, "> " + drawn / 10 + " px", shifted + " px");
+        int clipped = clip.diff(base, 24, region).count();
+        int unclipped = on.diff(base, 24, region).count();
+        ctx.check("clipped edges clear what the parallax pushed off the texture", clipped < unclipped * 95 / 100,
+                "< " + unclipped * 95 / 100 + " px", clipped + " px");
     }
 
     private static double brightness(ScreenshotCompare capture, ScreenshotCompare.Region region) {

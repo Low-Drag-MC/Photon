@@ -84,7 +84,10 @@ class KilaOldSaveTest {
         var names = goldens().stream().map(Golden::name).toList();
         assertTrue(names.containsAll(List.of("default", "all_modules", "screen_stack_chroma", "screen_normal_stack_chroma",
                 "projection_and_screen", "projection_quad", "projection_ground_world_uv", "drivers")), names.toString());
-        assertTrue(names.stream().filter(n -> n.startsWith("preset_")).count() >= KilaPresets.ALL.size(), "every preset");
+        // presets added since have no old save
+        var newer = List.of(KilaPresets.LAVA_CRACK);
+        assertTrue(names.stream().filter(n -> n.startsWith("preset_")).count() >= KilaPresets.ALL.size() - newer.size(),
+                "every preset");
     }
 
     @ParameterizedTest

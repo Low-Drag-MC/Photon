@@ -206,7 +206,7 @@ public class KilaGalleryScenario implements UIScenario {
                     trails.config.renderer::isUseGPUInstance, trails.config.renderer::setUseGPUInstance);
         } else {
             single(emitter, preset == KilaPresets.SCORCH_MARK || preset == KilaPresets.CHARGE_ORB ? 80 : 400, switch (preset.id()) {
-                case "ground_circle", "scorch_mark", "caustics" -> 2.0f;
+                case "ground_circle", "scorch_mark", "lava_crack", "caustics" -> 2.0f;
                 case "scan_pulse" -> 3.0f;
                 default -> preset.target() == KilaPresets.Target.MESH ? 1.8f : 1.2f;
             });

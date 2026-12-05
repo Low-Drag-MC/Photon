@@ -89,6 +89,7 @@ in vec4 kilaP7;
 #define KILA_FLIPBOOK_SEED kilaP6.z
 #define KILA_LAYER2_STRENGTH kilaP6.w
 #define KILA_SCREEN_OFFSET kilaP7.xy
+#define KILA_PARALLAX_DEPTH kilaP7.z
 
 // distortion targets — ⚠️ MIRRORED FROM KilaDistortion.Target
 #define KILA_FLOW_MAIN 1
@@ -279,6 +280,109 @@ vec2 kila_uv_effects(vec2 uv) {
     d = uv - KilaTwirl.xy;
     float r = length(d);
     return uv + d / max(r, 1e-4) * sin(r * KilaRipple.y - kila_time() * KilaRipple.z) * KilaRipple.x;
+}
+#endif
+
+#ifdef KILA_PARALLAX
+uniform vec4 KilaParallaxST;
+uniform vec4 KilaParallaxAnim;
+uniform vec4 KilaParallaxPolar;
+// x = height flags, y = mode (⚠️ MIRRORED FROM KilaParallax.Mode: 0 offset, 1 occlusion), z = 1 reads white as deep,
+// w = 1 clears what leaves the unit square
+uniform ivec4 KilaParallaxOpts;
+// x = layers looking straight on, y = layers at a grazing angle, z = refine steps
+uniform vec4 KilaParallaxParams;
+#ifdef KILA_PARALLAX_NOISE
+uniform vec4 KilaParallaxNoise;
+#else
+uniform vec4 KilaParallaxChannel;
+#endif
+
+vec2 kila_parallax_uv(vec2 uv) {
+    return kila_uv(uv, KilaParallaxST, KilaParallaxAnim, KilaParallaxPolar, KilaParallaxOpts.x, vec2(0.0), vec2(0.0));
+}
+
+// how far below the surface uv lies: 0 on top, 1 at the bottom
+float kila_parallax_depth(vec2 uv, vec2 dx, vec2 dy) {
+#ifdef KILA_PARALLAX_NOISE
+    float h = kila_noise(kila_parallax_uv(uv), KilaParallaxNoise);
+#else
+    float h = dot(kila_texel(textureGrad(KILA_TEX_PARALLAX, kila_parallax_uv(uv), dx, dy), KilaParallaxOpts.x),
+            KilaParallaxChannel);
+#endif
+    h = clamp(h, 0.0, 1.0);
+    return KilaParallaxOpts.z == 1 ? h : 1.0 - h;
+}
+
+// The uv the view ray meets the height field at, entering the surface at pos (camera-relative, any space with the
+// eye at the origin). Takes derivatives: call it in uniform control flow. keep = 0 where a clipped uv left 0..1.
+vec2 kila_parallax(vec2 uv, vec3 pos, out float keep) {
+    keep = 1.0;
+    vec3 dpx = dFdx(pos);
+    vec3 dpy = dFdy(pos);
+    vec2 dux = dFdx(uv);
+    vec2 duy = dFdy(uv);
+    vec2 hx = dFdx(kila_parallax_uv(uv));
+    vec2 hy = dFdy(kila_parallax_uv(uv));
+    float det = dux.x * duy.y - duy.x * dux.y;
+    if (abs(det) < 1e-12) return uv;
+    vec3 t = (dpx * duy.y - dpy * dux.y) / det;
+    vec3 b = (dpy * dux.x - dpx * duy.x) / det;
+    vec3 n = cross(t, b);
+    float area = length(n);
+    if (area < 1e-12) return uv;
+    n /= area;
+    vec3 d = normalize(pos);
+    if (dot(d, n) > 0.0) n = -n;
+    float facing = max(-dot(d, n), 0.05);
+    vec3 bn = cross(b, n);
+    vec3 nt = cross(n, t);
+    // where the ray is in uv once it is a full depth down: the depth is a share of the quad's size
+    vec2 reach = vec2(dot(d, bn) / dot(t, bn), dot(d, nt) / dot(b, nt)) * (KILA_PARALLAX_DEPTH * sqrt(area) / facing);
+    if (KilaParallaxOpts.y == 0) {
+        uv += reach * kila_parallax_depth(uv, hx, hy);
+    } else {
+        int count = clamp(int(ceil(mix(KilaParallaxParams.y, KilaParallaxParams.x, facing))), 1, 64);
+        float step = 1.0 / float(count);
+        vec2 delta = reach * step;
+        float layer = 0.0;
+        float depth = kila_parallax_depth(uv, hx, hy);
+        vec2 cur = uv;
+        for (int i = 0; i < 64; i++) {
+            if (i >= count || layer >= depth) break;
+            cur += delta;
+            layer += step;
+            depth = kila_parallax_depth(cur, hx, hy);
+        }
+        if (layer > 0.0) {
+            vec2 prev = cur - delta;
+            float prevLayer = layer - step;
+            float prevDepth = kila_parallax_depth(prev, hx, hy);
+            int refine = int(KilaParallaxParams.z);
+            for (int i = 0; i < 8; i++) {
+                if (i >= refine) break;
+                vec2 mid = (prev + cur) * 0.5;
+                float midLayer = (prevLayer + layer) * 0.5;
+                float midDepth = kila_parallax_depth(mid, hx, hy);
+                if (midLayer >= midDepth) {
+                    cur = mid;
+                    layer = midLayer;
+                    depth = midDepth;
+                } else {
+                    prev = mid;
+                    prevLayer = midLayer;
+                    prevDepth = midDepth;
+                }
+            }
+            // between the last layer above the field and the first below it, where the two lines cross
+            float below = depth - layer;
+            float denom = below - (prevDepth - prevLayer);
+            cur = mix(cur, prev, abs(denom) > 1e-6 ? clamp(below / denom, 0.0, 1.0) : 0.0);
+        }
+        uv = cur;
+    }
+    if (KilaParallaxOpts.w == 1 && (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))))) keep = 0.0;
+    return uv;
 }
 #endif
 
@@ -1030,6 +1134,14 @@ void main() {
 #ifdef KILA_UV_EFFECTS
     kilaMeshUv = kila_uv_effects(kilaMeshUv);
 #endif
+#ifdef KILA_PARALLAX
+    float parallaxKeep;
+#ifdef KILA_PROJECTION
+    kilaMeshUv = kila_parallax(kilaMeshUv, kilaSurfaceRel, parallaxKeep);
+#else
+    kilaMeshUv = kila_parallax(kilaMeshUv, kilaViewPos, parallaxKeep);
+#endif
+#endif
 #ifdef KILA_PIXELATE
     float pixels = max(KilaPixelate.x, 1.0);
     kilaMeshUv = (floor(kilaMeshUv * pixels) + 0.5) / pixels;
@@ -1200,6 +1312,9 @@ void main() {
 #endif
 #ifdef KILA_PROJECTION
     c.a *= projectionKeep;
+#endif
+#ifdef KILA_PARALLAX
+    c.a *= parallaxKeep;
 #endif
 
     // ⚠️ views MIRRORED FROM KilaMaterial.DebugView — before the discard, so what is clipped still shows
