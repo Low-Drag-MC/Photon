@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.gameobject.particle;
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.emitter.trail.TrailConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.trail.TrailEmitter;
@@ -483,28 +484,35 @@ public class TrailParticle implements IParticle {
         updateRawTailsProperties(rawTails);
     }
 
+    // the curves and the multiplier are the same for every point of one pass, so they are resolved once per pass
     protected void updateRawTailsProperties(TailArray target) {
-        if (target.size() > 1) {
-            for (int i = 0; i < target.size(); i++) {
-                updateRawTrailProperties(target, i, target.size());
+        int size = target.size();
+        if (size == 0) return;
+        var colorOverTrail = runtime.colorOverTrail.get();
+        var widthOverTrail = runtime.widthOverTrail.get();
+        Float multiplier = widthMultiplier != null ? widthMultiplier.get() : null;
+        if (size > 1) {
+            for (int i = 0; i < size; i++) {
+                updateRawTrailProperties(target, i, size, colorOverTrail, widthOverTrail, multiplier);
             }
-        } else if (target.size() == 1) {
-            updateRawTrailProperties(target, 0, 2);
+        } else {
+            updateRawTrailProperties(target, 0, 2, colorOverTrail, widthOverTrail, multiplier);
         }
     }
 
-    protected void updateRawTrailProperties(TailArray target, int tailIndex, int tailsSize) {
+    private void updateRawTrailProperties(TailArray target, int tailIndex, int tailsSize, NumberFunction colorOverTrail,
+                                          NumberFunction widthOverTrail, @Nullable Float multiplier) {
         float t = ((float) tailIndex) / (tailsSize - 1);
 
-        int colorInt = runtime.colorOverTrail.get().get(t, () -> getMemRandom("trails-colorOverTrail")).intValue();
+        int colorInt = colorOverTrail.get(t, () -> getMemRandom("trails-colorOverTrail")).intValue();
         target.colorR[tailIndex] = ColorUtils.red(colorInt);
         target.colorG[tailIndex] = ColorUtils.green(colorInt);
         target.colorB[tailIndex] = ColorUtils.blue(colorInt);
         target.colorA[tailIndex] = ColorUtils.alpha(colorInt);
 
-        float widthValue = runtime.widthOverTrail.get().get(t, () -> getMemRandom("trails-widthOverTrail")).floatValue();
-        if (widthMultiplier != null) {
-            widthValue *= widthMultiplier.get();
+        float widthValue = widthOverTrail.get(t, () -> getMemRandom("trails-widthOverTrail")).floatValue();
+        if (multiplier != null) {
+            widthValue *= multiplier;
         }
         target.width[tailIndex] = widthValue;
     }
