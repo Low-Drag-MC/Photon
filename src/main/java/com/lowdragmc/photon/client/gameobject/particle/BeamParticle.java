@@ -22,7 +22,6 @@ import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 import javax.annotation.Nonnull;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 /**
@@ -56,7 +55,7 @@ public class BeamParticle implements IParticle {
     @Getter
     protected IParticleEmitter emitter;
     @Getter
-    protected ConcurrentHashMap<Object, Float> memRandom = new ConcurrentHashMap<>();
+    protected final MemRandom memRandom = new MemRandom();
     @Getter
     public RandomSource randomSource;
 
@@ -217,9 +216,9 @@ public class BeamParticle implements IParticle {
 
     @Override
     public float getMemRandom(Object object, Function<RandomSource, Float> randomFunc) {
-        var value = memRandom.get(object);
-        if (value == null) return memRandom.computeIfAbsent(object, o -> randomFunc.apply(randomSource));
-        return value;
+        float value = memRandom.get(object);
+        if (!Float.isNaN(value)) return value;
+        return memRandom.computeIfAbsent(object, o -> randomFunc.apply(randomSource));
     }
 
 }

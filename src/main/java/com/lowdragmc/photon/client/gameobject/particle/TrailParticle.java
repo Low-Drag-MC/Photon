@@ -23,7 +23,6 @@ import org.joml.Vector4f;
 
 import javax.annotation.Nonnull;
 import java.util.Arrays;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -109,7 +108,7 @@ public class TrailParticle implements IParticle {
     @Getter
     protected IParticleEmitter emitter;
     @Getter
-    protected ConcurrentHashMap<Object, Float> memRandom = new ConcurrentHashMap<>();
+    protected final MemRandom memRandom = new MemRandom();
     @Getter
     public RandomSource randomSource;
 
@@ -267,9 +266,9 @@ public class TrailParticle implements IParticle {
 
     @Override
     public float getMemRandom(Object object, Function<RandomSource, Float> randomFunc) {
-        var value = memRandom.get(object);
-        if (value == null) return memRandom.computeIfAbsent(object, o -> randomFunc.apply(randomSource));
-        return value;
+        float value = memRandom.get(object);
+        if (!Float.isNaN(value)) return value;
+        return memRandom.computeIfAbsent(object, o -> randomFunc.apply(randomSource));
     }
 
     public Vector4f getRealColor(float partialTicks) {

@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.emitter;
 
+import com.lowdragmc.photon.client.gameobject.particle.MemRandom;
 import com.lowdragmc.lowdraglib2.utils.virtuallevel.DummyWorld;
 import com.lowdragmc.photon.client.collision.BlockBoxSource;
 import com.lowdragmc.photon.client.collision.CollisionScene;
@@ -42,7 +43,7 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
      *  it by a fractional {@code dt}; {@link #getAge()} exposes the rounded value for display/emission. */
     protected float ageF = 0;
     @Getter
-    protected ConcurrentHashMap<Object, Float> memRandom = new ConcurrentHashMap<>();
+    protected final MemRandom memRandom = new MemRandom();
     private final ConcurrentHashMap<BlockPos, Integer> lightCache = new ConcurrentHashMap<>();
     /** True while particles update on worker threads: {@link #getLightColor} must not touch the level. */
     private volatile boolean parallelLightPhase = false;
@@ -171,9 +172,9 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
     }
 
     public float getMemRandom(Object object, Function<RandomSource, Float> randomFunc) {
-        var value = memRandom.get(object);
-        if (value == null) return memRandom.computeIfAbsent(object, o -> randomFunc.apply(getRandomSource()));
-        return value;
+        float value = memRandom.get(object);
+        if (!Float.isNaN(value)) return value;
+        return memRandom.computeIfAbsent(object, o -> randomFunc.apply(getRandomSource()));
     }
 
     public void reset() {

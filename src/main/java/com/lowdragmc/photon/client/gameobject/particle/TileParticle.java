@@ -32,7 +32,6 @@ import org.joml.*;
 import javax.annotation.Nullable;
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.lang.Math;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 /**
@@ -133,7 +132,7 @@ public class TileParticle implements IParticle {
     @Getter
     protected IParticleEmitter emitter;
     @Getter
-    protected ConcurrentHashMap<Object, Float> memRandom = new ConcurrentHashMap<>();
+    protected final MemRandom memRandom = new MemRandom();
     @Getter
     public RandomSource randomSource;
     private final long randomSeed;
@@ -434,8 +433,8 @@ public class TileParticle implements IParticle {
      */
     @Override
     public float getMemRandom(Object object) {
-        var value = memRandom.get(object);
-        if (value != null) return value;
+        float value = memRandom.get(object);
+        if (!Float.isNaN(value)) return value;
         return memRandom.computeIfAbsent(object, key -> key instanceof String name
                 ? (mixSeed(randomSeed, name) >>> 40) * 0x1.0p-24f
                 : randomSource.nextFloat());
@@ -443,8 +442,8 @@ public class TileParticle implements IParticle {
 
     @Override
     public float getMemRandom(Object object, Function<RandomSource, Float> randomFunc) {
-        var value = memRandom.get(object);
-        if (value != null) return value;
+        float value = memRandom.get(object);
+        if (!Float.isNaN(value)) return value;
         return memRandom.computeIfAbsent(object, key -> randomFunc.apply(key instanceof String name
                 ? RandomSource.create(mixSeed(randomSeed, name)) : randomSource));
     }
