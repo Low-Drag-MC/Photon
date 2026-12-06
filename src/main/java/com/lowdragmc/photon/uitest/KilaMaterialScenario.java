@@ -28,7 +28,9 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialCont
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDissolve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDistortion;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaColorLink;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDriver;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLink;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLayer;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLayout;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaModule;
@@ -205,6 +207,85 @@ public class KilaMaterialScenario implements UIScenario {
         flow.distortion.mask1 = true;
         flow.distortion.texture.texture = KilaTextures.FLOW_SWIRL;
         configs.put("flow map on every target", flow);
+        var layered = new KilaMaterial();
+        layered.layer.setEnable(true);
+        layered.dissolve.setEnable(true);
+        layered.distortion.setEnable(true);
+        layered.distortion.second.enable = true;
+        layered.distortion.second.texture.texture = KilaTextures.NOISE_CLOUD;
+        layered.distortion.third.enable = true;
+        layered.distortion.third.texture.noise(KilaTexture.Noise.VORONOI, 5);
+        layered.distortion.third.dissolve = false;
+        layered.distortion.mask = KilaDistortion.Mask.TEXTURE;
+        configs.put("three distortion noises + fade texture", layered);
+        var swapped = new KilaMaterial();
+        swapped.layer.setEnable(true);
+        swapped.distortion.setEnable(true);
+        swapped.distortion.second.enable = true;
+        swapped.distortion.second.texture.noise(KilaTexture.Noise.SIMPLE, 3);
+        swapped.distortion.third.enable = true;
+        swapped.distortion.third.texture.texture = KilaTextures.NOISE_CLOUD;
+        configs.put("procedural second distortion + textured third", swapped);
+        var layeredFlow = new KilaMaterial();
+        layeredFlow.mask1.setEnable(true);
+        layeredFlow.distortion.setEnable(true);
+        layeredFlow.distortion.mode = KilaDistortion.Mode.FLOW_MAP;
+        layeredFlow.distortion.second.enable = true;
+        layeredFlow.distortion.second.main = false;
+        layeredFlow.distortion.second.mask1 = true;
+        layeredFlow.distortion.mask = KilaDistortion.Mask.TEXTURE;
+        layeredFlow.distortion.maskTexture.noise(KilaTexture.Noise.SIMPLE, 3);
+        configs.put("two flow maps + procedural fade", layeredFlow);
+        var numbers = new KilaMaterial();
+        for (var module : numbers.modules()) {
+            if (module != numbers.screenDistortion && module != numbers.projection && module != numbers.parallax
+                    && module != numbers.vertexOffset && module != numbers.layer2) {
+                module.setEnable(true);
+            }
+        }
+        numbers.depth.contactWidth.value = 0.5f;
+        int[] next = {0};
+        java.util.function.BiConsumer<KilaLink.Slot, KilaLink> bindAll = (slot, link) -> {
+            int i = next[0]++;
+            if (i % 3 == 0) link.bindCustom(i % 4, i % 4, 0.1f);
+            else link.bind(i % 3 == 1 ? KilaLink.Source.LIFE : KilaLink.Source.VERTEX_G, 0.1f);
+        };
+        numbers.surfaceLinks(bindAll);
+        for (var module : numbers.modules()) module.links(bindAll);
+        configs.put("every number linked", numbers);
+        var colors = new KilaMaterial();
+        colors.dissolve.setEnable(true);
+        colors.fresnel.setEnable(true);
+        colors.depth.setEnable(true);
+        colors.shading.setEnable(true);
+        int[] stream = {0};
+        java.util.function.BiConsumer<KilaColorLink.Slot, KilaColorLink> linkAll = (slot, link) -> {
+            if (stream[0] % 2 == 0) link.bind(KilaColorLink.Source.VERTEX_COLOR, KilaColorLink.Mode.MULTIPLY);
+            else link.bindCustom(stream[0] % 4, KilaColorLink.Mode.REPLACE);
+            stream[0]++;
+        };
+        colors.surfaceColorLinks(linkAll);
+        for (var module : colors.modules()) module.colorLinks(linkAll);
+        configs.put("every colour linked", colors);
+        var edgeOnly = new KilaMaterial();
+        edgeOnly.dissolve.setEnable(true);
+        edgeOnly.dissolve.edgeColorLink.bindCustom(3, KilaColorLink.Mode.MULTIPLY);
+        configs.put("one colour link in group 0", edgeOnly);
+        var crowded = new KilaMaterial();
+        crowded.modules().forEach(module -> module.setEnable(true));
+        crowded.main.flipbook = true;
+        crowded.main.randomRow = true;
+        crowded.blend = BlendMode.Preset.PREMULTIPLIED;
+        crowded.dissolve.direction = KilaDissolve.Direction.U;
+        crowded.depth.soft = true;
+        int[] crowd = {0};
+        crowded.surfaceLinks(bindAll);
+        for (var module : crowded.modules()) module.links(bindAll);
+        crowded.surfaceColorLinks((slot, link) -> link.bindCustom(crowd[0]++ % 4, KilaColorLink.Mode.MULTIPLY));
+        for (var module : crowded.modules()) {
+            module.colorLinks((slot, link) -> link.bindCustom(crowd[0]++ % 4, KilaColorLink.Mode.REPLACE));
+        }
+        configs.put("everything on, every number and colour linked: the most varyings", crowded);
         var dispersion = new KilaMaterial();
         dispersion.main.dispersion = true;
         dispersion.main.dispersionAmount.bind(KilaDriver.Source.LIFE, 0.05f);

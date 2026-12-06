@@ -31,11 +31,13 @@ import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.ShaderGraphMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaColorLink;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDissolve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDistortion;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDriver;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaFresnel;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLayer;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLink;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMainTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMask;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
@@ -96,7 +98,7 @@ public final class KilaGraphExport {
     private final boolean flowMap;
     @Nullable
     private PortModel rawTime, time, frameRate, rawUv, meshUv, screenUv, world, vertexColor, viewPos, viewNormal,
-            modelView, normal, flow, flowPhase, parallaxKeep;
+            modelView, normal, flow, flow2, flow3, flowPhase, parallaxKeep;
 
     public static Result export(KilaMaterial material) {
         var export = new KilaGraphExport(material);
@@ -402,13 +404,13 @@ public final class KilaGraphExport {
                     in("frequency", FLOAT, number("Wave Frequency", fx.waveFrequency * tau)),
                     in("speed", FLOAT, number("Wave Speed", fx.waveSpeed * tau)));
         }
-        if (fx.rippleAmplitude != 0) {
+        if (fx.rippleAmplitude != 0 || fx.rippleAmplitudeLink.isDriven()) {
             uv = expr("rippled", VEC2, """
                             vec2 d = uv - center;
                             float r = length(d);
                             rippled = uv + d / max(r, 1e-4) * sin(r * frequency - t * speed) * amplitude;""",
                     in("uv", VEC2, uv), in("center", VEC2, center), in("t", FLOAT, time()),
-                    in("amplitude", FLOAT, number("Ripple", fx.rippleAmplitude)),
+                    in("amplitude", FLOAT, linked("Ripple", fx.rippleAmplitude, fx.rippleAmplitudeLink)),
                     in("frequency", FLOAT, number("Ripple Frequency", fx.rippleFrequency * tau)),
                     in("speed", FLOAT, number("Ripple Speed", fx.rippleSpeed * tau)));
         }
@@ -419,13 +421,36 @@ public final class KilaGraphExport {
 
     /** value + scale x the particle data the driver follows, or just the value. */
     private PortModel driver(String name, KilaDriver driver) {
-        var value = number(name, driver.value);
-        if (!driver.isDriven()) return value;
-        return expr("driven", FLOAT, "driven = base + scale * source;", in("base", FLOAT, value),
-                in("scale", FLOAT, number(name + " Scale", driver.scale)), in("source", FLOAT, source(driver)));
+        return linked(name, driver.value, driver);
     }
 
-    private PortModel source(KilaDriver driver) {
+    private PortModel linked(String name, float value, KilaLink link) {
+        return linked(name, value, link, 1);
+    }
+
+    /** value + scale x the particle data the link follows, the scale in {@code unit}s of the value. */
+    private PortModel linked(String name, float value, KilaLink link, float unit) {
+        var base = number(name, value);
+        if (!link.isDriven()) return base;
+        return expr("driven", FLOAT, "driven = base + scale * source;", in("base", FLOAT, base),
+                in("scale", FLOAT, number(name + " Scale", link.scale * unit)), in("source", FLOAT, source(link)));
+    }
+
+    private PortModel linkedColor(String name, HDRColor value, KilaColorLink link) {
+        if (!link.isLinked()) return color(name, value);
+        var source = link.readsCustomData() ? customData(link.stream()) : vertexColor();
+        if (link.mode == KilaColorLink.Mode.REPLACE) return source;
+        return expr("linked", VEC4, "linked = base * source;", in("base", VEC4, color(name, value)),
+                in("source", VEC4, source));
+    }
+
+    private PortModel customData(int stream) {
+        var node = w.node(CustomDataNode.class);
+        GraphWriter.option(node, "index", stream);
+        return out(node, "out");
+    }
+
+    private PortModel source(KilaLink driver) {
         return switch (driver.source) {
             case VERTEX_R -> split(vertexColor(), "r");
             case VERTEX_G -> split(vertexColor(), "g");
@@ -435,11 +460,8 @@ public final class KilaGraphExport {
             case RANDOM -> particleData("addition_gpu_data.random");
             case POINT_LIFE -> particleData("addition_gpu_data.point_life");
             case POINT_T -> particleData("addition_gpu_data.point_t");
-            case CUSTOM -> {
-                var node = w.node(CustomDataNode.class);
-                GraphWriter.option(node, "index", Math.clamp(driver.stream, 0, 3));
-                yield split(out(node, "out"), String.valueOf("rgba".charAt(Math.clamp(driver.channel, 0, 3))));
-            }
+            case CUSTOM -> split(customData(Math.clamp(driver.stream, 0, 3)),
+                    String.valueOf("rgba".charAt(Math.clamp(driver.channel, 0, 3))));
             case CONSTANT -> throw new IllegalArgumentException("a constant driver has no source");
         };
     }
@@ -723,7 +745,7 @@ public final class KilaGraphExport {
                     in("r", VEC4, r), in("g", VEC4, g), in("b", VEC4, b));
         };
         var read = throughFlow(slotUv("Main", main.texture, offset("Main Offset", main.offsetU, main.offsetV)),
-                flowFor(m.distortion.main), VEC4, fetch);
+                flowFor(KilaDistortion.Target.MAIN), VEC4, fetch);
         return clip(main.texture, read.uv(), read.value(), VEC4);
     }
 
@@ -800,20 +822,20 @@ public final class KilaGraphExport {
         PortModel c = on(m.main) ? mainTexture() : expr("white", VEC4, "white = vec4(1.0);");
         if (on(m.layer)) {
             c = layer("Second Layer", m.layer, c, offset("Second Layer Offset", m.layer.offsetU, m.layer.offsetV),
-                    flowFor(m.distortion.layer));
+                    flowFor(KilaDistortion.Target.LAYER));
         }
         if (on(m.layer2)) c = layer("Third Layer", m.layer2, c, null, null);
         if (on(m.ramp)) c = ramp(c);
 
         w.row("Surface");
-        c = expr("tinted", VEC4, "tinted = c * tint * modulator;", in("c", VEC4, c), in("tint", VEC4, color("Color", m.color)),
+        c = expr("tinted", VEC4, "tinted = c * tint * modulator;", in("c", VEC4, c), in("tint", VEC4, linkedColor("Color", m.color, m.colorLink)),
                 in("modulator", VEC4, out(w.node(DynamicTransformsUboNode.class), "ColorModulator")));
-        if (!m.backColor.equals(HDRColor.white())) {
+        if (!m.backColor.equals(HDRColor.white()) || m.backColorLink.isLinked()) {
             c = expr("faced", VEC4, "faced = front ? c : vec4(c.rgb * back.rgb, c.a);", in("c", VEC4, c),
                     in("front", GlslType.BOOL, out(w.node(FrontFacingNode.class), "out")),
-                    in("back", VEC4, color("Back Color", m.backColor)));
+                    in("back", VEC4, linkedColor("Back Color", m.backColor, m.backColorLink)));
         }
-        c = switch (m.vertexColor) {
+        c = switch (m.vertexColorApplied()) {
             case MULTIPLY -> expr("colored", VEC4, "colored = c * vc;", in("c", VEC4, c), in("vc", VEC4, vertexColor()));
             case ALPHA_ONLY -> expr("colored", VEC4, "colored = vec4(c.rgb, c.a * vc.a);", in("c", VEC4, c), in("vc", VEC4, vertexColor()));
             case RGB_ONLY -> expr("colored", VEC4, "colored = vec4(c.rgb * vc.rgb, c.a);", in("c", VEC4, c), in("vc", VEC4, vertexColor()));
@@ -824,24 +846,25 @@ public final class KilaGraphExport {
         c = sceneShown ? screen(c) : light(c);
         w.row("Intensity");
         c = expr("glowing", VEC4, "glowing = vec4(c.rgb * intensity + emission.rgb, c.a);", in("c", VEC4, c),
-                in("intensity", FLOAT, driver("Intensity", m.intensity)), in("emission", VEC4, color("Emission", m.emission)));
+                in("intensity", FLOAT, driver("Intensity", m.intensity)), in("emission", VEC4,
+                        linkedColor("Emission", m.emission, m.emissionLink)));
         if (on(m.matcap)) c = matcap(c);
 
-        if (on(m.mask1)) c = mask("Mask 1", m.mask1, c, flowFor(m.distortion.mask1));
-        if (on(m.mask2)) c = mask("Mask 2", m.mask2, c, flowFor(m.distortion.mask2));
+        if (on(m.mask1)) c = mask("Mask 1", m.mask1, c, flowFor(KilaDistortion.Target.MASK1));
+        if (on(m.mask2)) c = mask("Mask 2", m.mask2, c, flowFor(KilaDistortion.Target.MASK2));
         if (on(m.dissolve)) c = dissolve(c);
         if (on(m.fresnel)) c = fresnel(c);
         if (on(m.colorAdjust)) c = colorAdjust(c);
 
         w.row("Output");
         var alpha = expr("shaped", FLOAT, "shaped = clamp(pow(clamp(a, 0.0, 1.0), max(power, 1e-3)) * alpha, 0.0, 1.0);",
-                in("a", FLOAT, split(c, "a")), in("power", FLOAT, number("Alpha Power", m.alphaSharpen)),
+                in("a", FLOAT, split(c, "a")), in("power", FLOAT, linked("Alpha Power", m.alphaSharpen, m.alphaSharpenLink)),
                 in("alpha", FLOAT, driver("Alpha", m.alpha)));
         if (parallaxKeep != null) {
             alpha = expr("kept", FLOAT, "kept = a * keep;", in("a", FLOAT, alpha), in("keep", FLOAT, parallaxKeep));
         }
         c = expr("clipped", VEC4, "if (a < cutoff) discard;\nclipped = vec4(c.rgb, a);", in("c", VEC4, c),
-                in("a", FLOAT, alpha), in("cutoff", FLOAT, number("Alpha Clip", m.alphaClip)));
+                in("a", FLOAT, alpha), in("cutoff", FLOAT, linked("Alpha Clip", m.alphaClip, m.alphaClipLink)));
         // fades act on alpha after the fog: fogging an already faded fragment would bring the fog colour back
         if (m.fog && !sceneShown) {
             var fog = w.node(ApplyFogNode.class);
@@ -850,7 +873,7 @@ public final class KilaGraphExport {
         }
         if (on(m.depth) && m.depth.soft) {
             var fade = w.node(DepthFadeNode.class);
-            w.wire(fade, "distance", number("Soft Distance", m.depth.distance));
+            w.wire(fade, "distance", linked("Soft Distance", m.depth.distance, m.depth.distanceLink));
             c = expr("softened", VEC4, "softened = vec4(c.rgb, c.a * pow(fade, max(power, 1e-5)));", in("c", VEC4, c),
                     in("fade", FLOAT, out(fade, "fade")), in("power", FLOAT, number("Soft Power", m.depth.power)));
         }
@@ -869,8 +892,21 @@ public final class KilaGraphExport {
     }
 
     @Nullable
-    private PortModel flowFor(boolean target) {
-        return target ? flow : null;
+    private PortModel flowFor(KilaDistortion.Target target) {
+        if (flow == null) return null;
+        var d = m.distortion;
+        var parts = new ArrayList<PortModel>();
+        if ((d.targets() & target.bit) != 0) parts.add(flow);
+        if (flow2 != null && (d.second.targets() & target.bit) != 0) parts.add(flow2);
+        if (flow3 != null && (d.third.targets() & target.bit) != 0) parts.add(flow3);
+        if (parts.size() <= 1) return parts.isEmpty() ? null : parts.getFirst();
+        var inputs = new ArrayList<GraphWriter.Port>();
+        var sum = new StringBuilder("sum = ");
+        for (int i = 0; i < parts.size(); i++) {
+            inputs.add(in("f" + i, VEC2, parts.get(i)));
+            sum.append(i == 0 ? "" : " + ").append("f").append(i);
+        }
+        return expr("sum", VEC2, sum.append(";").toString(), inputs);
     }
 
     private void skipUnsupported() {
@@ -923,7 +959,7 @@ public final class KilaGraphExport {
         };
         return expr("ramped", VEC4, "vec4 r = vec4(ramp.rgb * intensity, ramp.a);\nramped = " + mode + ";",
                 in("c", VEC4, c), in("ramp", VEC4, out(sample, "color")),
-                in("intensity", FLOAT, number("Ramp Intensity", ramp.intensity)));
+                in("intensity", FLOAT, linked("Ramp Intensity", ramp.intensity, ramp.intensityLink)));
     }
 
     // ---- light -------------------------------------------------------------------------------------
@@ -972,7 +1008,7 @@ public final class KilaGraphExport {
         if (s.bump == KilaShading.Bump.HEIGHT) {
             var height = new Source("Bump", s.height);
             inputs.add(in("h", FLOAT, height.value(slotUv("Bump", s.height, null))));
-            inputs.add(in("strength", FLOAT, number("Bump Strength", s.bumpStrength)));
+            inputs.add(in("strength", FLOAT, linked("Bump Strength", s.bumpStrength, s.bumpStrengthLink)));
             // Mikkelsen's derivative bump mapping: no tangents needed
             body.append("""
                     float hh = h * strength * 0.1;
@@ -984,7 +1020,7 @@ public final class KilaGraphExport {
         } else if (s.bump == KilaShading.Bump.NORMAL_MAP) {
             var map = new Source("Normal Map", s.normalMap);
             inputs.add(in("m", VEC4, map.texel(slotUv("Normal Map", s.normalMap, null))));
-            inputs.add(in("strength", FLOAT, number("Bump Strength", s.bumpStrength)));
+            inputs.add(in("strength", FLOAT, linked("Bump Strength", s.bumpStrength, s.bumpStrengthLink)));
             body.append("vec3 mm = m.rgb * 2.0 - 1.0;\n");
             if (s.flipGreen) body.append("mm.y = -mm.y;\n");
             // green points up the texture, against v
@@ -1013,8 +1049,9 @@ public final class KilaGraphExport {
                             keyed = vec4(c.rgb * key.rgb * mix(ambient, 1.0, weight), c.a);""",
                     in("c", VEC4, c), in("n", VEC3, normal()), in("view", GlslType.MAT4, modelView()),
                     in("direction", VEC3, vector("Key Light Direction", s.lightDirection)),
-                    in("key", VEC4, color("Key Light Color", s.lightColor)), in("wrap", FLOAT, number("Light Wrap", s.wrap)),
-                    in("ambient", FLOAT, number("Ambient", s.ambient)));
+                    in("key", VEC4, linkedColor("Key Light Color", s.lightColor, s.lightColorLink)),
+                    in("wrap", FLOAT, linked("Light Wrap", s.wrap, s.wrapLink)),
+                    in("ambient", FLOAT, linked("Ambient", s.ambient, s.ambientLink)));
         }
         if (on(m.lit)) {
             var lights = w.node(DynamicLightNode.class);
@@ -1043,7 +1080,7 @@ public final class KilaGraphExport {
             case REPLACE -> "mix(c.rgb, cap.rgb, clamp(strength, 0.0, 1.0))";
         };
         return expr("capped", VEC4, "capped = vec4(" + blend + ", c.a);", in("c", VEC4, c), in("cap", VEC4, texel),
-                in("strength", FLOAT, number("Matcap Strength", cap.strength)));
+                in("strength", FLOAT, linked("Matcap Strength", cap.strength, cap.strengthLink)));
     }
 
     // ---- distortions -------------------------------------------------------------------------------
@@ -1120,22 +1157,43 @@ public final class KilaGraphExport {
     private void distortion() {
         var d = m.distortion;
         w.row("UV Distortion");
-        var n = new Source("Distortion", d.texture).pair(slotUv("Distortion", d.texture, null));
         String mask = switch (d.mask) {
             case NONE -> "1.0";
             case U -> "uv.x";
             case V -> "uv.y";
             case RADIAL -> "(1.0 - clamp(length(uv - 0.5) * 2.0, 0.0, 1.0))";
+            case TEXTURE -> "m";
         };
-        var inputs = new ArrayList<>(List.of(in("n", VEC2, n), in("amount", VEC2, vector("Distortion Amount", d.amount)),
-                in("strength", FLOAT, driver("Distortion Strength", d.strength))));
-        if (d.mask != KilaDistortion.Mask.NONE) inputs.add(in("uv", VEC2, meshUv()));
-        flow = expr("flow", VEC2, (d.bidirectional ? "vec2 m = n * 2.0 - 1.0;" : "vec2 m = n;")
-                + "\nflow = m * amount * strength * " + mask + ";", inputs);
+        var scaleInputs = new ArrayList<>(List.of(in("strength", FLOAT, driver("Distortion Strength", d.strength))));
+        if (d.mask == KilaDistortion.Mask.TEXTURE) {
+            scaleInputs.add(in("m", FLOAT, valueSlot("Distortion Mask", d.maskTexture, null, null)));
+        } else if (d.mask != KilaDistortion.Mask.NONE) {
+            scaleInputs.add(in("uv", VEC2, meshUv()));
+        }
+        var scale = expr("scale", FLOAT, "scale = strength * " + mask + ";", scaleInputs);
+        flow = push("Distortion", d.texture, d.amount, d.bidirectional, null, scale);
+        if (d.second.active()) {
+            flow2 = push("Distortion 2", d.second.texture, d.second.amount, d.second.bidirectional,
+                    number("Distortion 2 Weight", d.second.weight), scale);
+        }
+        if (d.third.active()) {
+            flow3 = push("Distortion 3", d.third.texture, d.third.amount, d.third.bidirectional,
+                    number("Distortion 3 Weight", d.third.weight), scale);
+        }
         if (flowMap) {
             flowPhase = expr("phase", VEC3, "float p = fract(t * speed);\nphase = vec3(p, fract(p + 0.5), abs(1.0 - 2.0 * p));",
                     in("t", FLOAT, time()), in("speed", FLOAT, number("Flow Speed", d.flowSpeed)));
         }
+    }
+
+    private PortModel push(String name, KilaTexture t, Vector2f amount, boolean bidirectional, @Nullable PortModel weight,
+                           PortModel scale) {
+        var n = new Source(name, t).pair(slotUv(name, t, null));
+        var inputs = new ArrayList<>(List.of(in("n", VEC2, n), in("amount", VEC2, vector(name + " Amount", amount)),
+                in("scale", FLOAT, scale)));
+        if (weight != null) inputs.add(in("weight", FLOAT, weight));
+        return expr("flow", VEC2, (bidirectional ? "vec2 m = n * 2.0 - 1.0;" : "vec2 m = n;")
+                + "\nflow = m * amount * scale" + (weight != null ? " * weight" : "") + ";", inputs);
     }
 
     private PortModel mask(String name, KilaMask mask, PortModel c, @Nullable PortModel flow) {
@@ -1145,15 +1203,15 @@ public final class KilaGraphExport {
                         + (mask.invert ? "f = 1.0 - f;\n" : "")
                         + "f = mix(1.0, f, clamp(strength, 0.0, 1.0));\n"
                         + "masked = vec4(" + (mask.affectsColor ? "c.rgb * f" : "c.rgb") + ", c.a * f);",
-                in("c", VEC4, c), in("v", FLOAT, value), in("strength", FLOAT, number(name + " Strength", mask.strength)),
-                in("power", FLOAT, number(name + " Power", mask.power)));
+                in("c", VEC4, c), in("v", FLOAT, value), in("strength", FLOAT, linked(name + " Strength", mask.strength, mask.strengthLink)),
+                in("power", FLOAT, linked(name + " Power", mask.power, mask.powerLink)));
     }
 
     private PortModel dissolve(PortModel c) {
         var d = m.dissolve;
         w.row("Dissolve");
-        var n = valueSlot("Dissolve", d.texture, offset("Dissolve Offset", d.offsetU, d.offsetV), flowFor(m.distortion.dissolve));
-        var softness = number("Dissolve Softness", d.softness);
+        var n = valueSlot("Dissolve", d.texture, offset("Dissolve Offset", d.offsetU, d.offsetV), flowFor(KilaDistortion.Target.DISSOLVE));
+        var softness = linked("Dissolve Softness", d.softness, d.softnessLink);
         var edgeWidth = driver("Dissolve Edge Width", d.edgeWidth);
         var inputs = new ArrayList<>(List.of(in("n", FLOAT, n), in("sharpen", FLOAT, number("Dissolve Sharpen", d.sharpen)),
                 in("progress", FLOAT, driver("Dissolve Progress", d.progress)), in("softness", FLOAT, softness),
@@ -1176,7 +1234,7 @@ public final class KilaGraphExport {
             } else {
                 inputs.add(in("uv", VEC2, meshUv()));
             }
-            inputs.add(in("weight", FLOAT, number("Dissolve Direction Weight", d.directionWeight)));
+            inputs.add(in("weight", FLOAT, linked("Dissolve Direction Weight", d.directionWeight, d.directionWeightLink)));
             body.append("float g = ").append(g).append(";\n");
             if (d.directionInvert) body.append("g = 1.0 - g;\n");
             body.append("value = mix(value, clamp(g, 0.0, 1.0), clamp(weight, 0.0, 1.0));\n");
@@ -1192,7 +1250,7 @@ public final class KilaGraphExport {
 
         var finish = new ArrayList<>(List.of(in("c", VEC4, c), in("v", FLOAT, out(cut, "value")), in("cut", FLOAT, out(cut, "cut")),
                 in("softness", FLOAT, softness), in("edgeWidth", FLOAT, edgeWidth),
-                in("edgeColor", VEC4, color("Dissolve Edge Color", d.edgeColor))));
+                in("edgeColor", VEC4, linkedColor("Dissolve Edge Color", d.edgeColor, d.edgeColorLink))));
         var edge = new StringBuilder("""
                 float soft = max(softness, 1e-4);
                 float width = max(edgeWidth, 0.0);
@@ -1208,7 +1266,7 @@ public final class KilaGraphExport {
             // across the band: left at the burnt side, right at the intact side; its alpha fades the band
             edge.append("    tint *= ramp.rgb;\n    edge = (v < cut + soft + width ? 1.0 : 0.0) * ramp.a;\n");
         }
-        if (d.edgeTint) {
+        if (d.edgeTinted()) {
             finish.add(in("vc", VEC4, vertexColor()));
             edge.append("    tint *= vc.rgb;\n");
         }
@@ -1226,9 +1284,9 @@ public final class KilaGraphExport {
             case FADE_CENTER -> "c.a *= mix(1.0, f, k);";
         };
         var inputs = new ArrayList<>(List.of(in("c", VEC4, c), in("n", VEC3, normal()), in("p", VEC3, viewPos()),
-                in("lean", VEC3, vector("Fresnel Offset", f.offset)), in("power", FLOAT, number("Fresnel Power", f.power)),
-                in("scale", FLOAT, number("Fresnel Scale", f.scale)), in("strength", FLOAT, driver("Fresnel Strength", f.strength))));
-        if (f.mode == KilaFresnel.Mode.RIM) inputs.add(in("rim", VEC4, color("Fresnel Color", f.color)));
+                in("lean", VEC3, vector("Fresnel Offset", f.offset)), in("power", FLOAT, linked("Fresnel Power", f.power, f.powerLink)),
+                in("scale", FLOAT, linked("Fresnel Scale", f.scale, f.scaleLink)), in("strength", FLOAT, driver("Fresnel Strength", f.strength))));
+        if (f.mode == KilaFresnel.Mode.RIM) inputs.add(in("rim", VEC4, linkedColor("Fresnel Color", f.color, f.colorLink)));
         return expr("rimmed", VEC4, """
                 vec3 v = normalize(normalize(-p) + lean);
                 float f = clamp(scale * pow(1.0 - abs(dot(n, v)), max(power, 1e-3)), 0.0, 1.0);
@@ -1250,16 +1308,17 @@ public final class KilaGraphExport {
                         rgb *= brightness;
                         if (levels >= 2.0) rgb = floor(rgb * (levels - 1.0) + 0.5) / (levels - 1.0);
                         adjusted = vec4(max(rgb, vec3(0.0)), c.a);""",
-                in("c", VEC4, c), in("hue", FLOAT, number("Hue", (float) Math.toRadians(a.hue))),
-                in("saturation", FLOAT, number("Saturation", a.saturation)), in("contrast", FLOAT, number("Contrast", a.contrast)),
-                in("brightness", FLOAT, number("Brightness", a.brightness)), in("levels", FLOAT, number("Posterize", a.posterize)));
+                in("c", VEC4, c), in("hue", FLOAT, linked("Hue", (float) Math.toRadians(a.hue), a.hueLink, (float) Math.PI / 180)),
+                in("saturation", FLOAT, linked("Saturation", a.saturation, a.saturationLink)),
+                in("contrast", FLOAT, linked("Contrast", a.contrast, a.contrastLink)),
+                in("brightness", FLOAT, linked("Brightness", a.brightness, a.brightnessLink)), in("levels", FLOAT, number("Posterize", a.posterize)));
     }
 
     /** What the blend preset asks of the colour: premultiplied, pulled towards white, opaque. */
     private PortModel blendOutput(PortModel c) {
         return switch (m.blend) {
             case PREMULTIPLIED -> expr("blended", VEC4, "blended = vec4(c.rgb * c.a, c.a * (1.0 - clamp(additive, 0.0, 1.0)));",
-                    in("c", VEC4, c), in("additive", FLOAT, number("Additive", m.additive)));
+                    in("c", VEC4, c), in("additive", FLOAT, linked("Additive", m.additive, m.additiveLink)));
             case MULTIPLY -> expr("blended", VEC4, "blended = vec4(mix(vec3(1.0), c.rgb, c.a), c.a);", in("c", VEC4, c));
             case OPAQUE -> expr("blended", VEC4, "blended = vec4(c.rgb, 1.0);", in("c", VEC4, c));
             case ALPHA, ADDITIVE -> c;

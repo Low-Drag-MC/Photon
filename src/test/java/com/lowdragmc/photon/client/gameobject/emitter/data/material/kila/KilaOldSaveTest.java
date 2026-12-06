@@ -173,6 +173,61 @@ class KilaOldSaveTest {
         assertTrue(read.encoded() && read.offset() && read.vectorOnly && !read.stackedFringe);
     }
 
+    @Test
+    void anUnboundLinkSavesEmptyAndABoundOneRoundTrips() {
+        var fresnel = new KilaFresnel();
+        fresnel.powerLink.bindCustom(2, 3, 4);
+        fresnel.colorLink.bind(KilaColorLink.Source.VERTEX_COLOR, KilaColorLink.Mode.REPLACE);
+        var tag = fresnel.serializeNBT(PROVIDER);
+        assertTrue(tag.contains("scaleLink") && tag.getCompound("scaleLink").isEmpty(), tag.toString());
+        var read = new KilaFresnel();
+        read.deserializeNBT(PROVIDER, tag);
+        assertEquals(tag, read.serializeNBT(PROVIDER));
+        assertEquals(KilaLink.Source.CUSTOM, read.powerLink.source);
+        assertEquals(2, read.powerLink.stream);
+        assertEquals(3, read.powerLink.channel);
+        assertEquals(4, read.powerLink.scale);
+        assertEquals(KilaColorLink.Mode.REPLACE, read.colorLink.mode);
+
+        var bound = new KilaFresnel();
+        bound.scaleLink.bind(KilaLink.Source.LIFE, 2);
+        bound.colorLink.bindCustom(1, KilaColorLink.Mode.REPLACE);
+        bound.deserializeNBT(PROVIDER, new KilaFresnel().serializeNBT(PROVIDER));
+        assertFalse(bound.scaleLink.isDriven(), "read over a bound link, an unbound one unbinds it");
+        assertEquals(1, bound.scaleLink.scale);
+        assertFalse(bound.colorLink.isLinked());
+
+        var driver = new KilaDriver(0.5f).serializeNBT(PROVIDER);
+        assertTrue(driver.contains("value") && driver.contains("source") && driver.contains("scale"),
+                "a driver saves in full, bound or not: " + driver);
+    }
+
+    @Test
+    void theDistortionLayersSaveAndLoad() {
+        var distortion = new KilaDistortion();
+        distortion.setEnable(true);
+        distortion.mask = KilaDistortion.Mask.TEXTURE;
+        distortion.maskTexture.texture = KilaTextures.NOISE_CLOUD;
+        distortion.second.enable = true;
+        distortion.second.weight = -2;
+        distortion.second.main = false;
+        distortion.second.mask2 = true;
+        distortion.second.texture.noise(KilaTexture.Noise.VORONOI, 3);
+        distortion.third.enable = true;
+        distortion.third.bidirectional = false;
+        distortion.third.amount.set(0.5f, 2);
+        var tag = distortion.serializeNBT(PROVIDER);
+        var read = new KilaDistortion();
+        read.deserializeNBT(PROVIDER, tag);
+        assertEquals(tag, read.serializeNBT(PROVIDER));
+        assertEquals(distortion.structure(), read.structure());
+        assertEquals(distortion.second.targets(), read.second.targets());
+        assertEquals(-2, read.second.weight);
+        assertTrue(read.second.texture.isProcedural());
+        assertFalse(read.third.bidirectional);
+        assertEquals(KilaTextures.NOISE_CLOUD, read.maskTexture.texture);
+    }
+
     @ParameterizedTest
     @EnumSource(KilaProjection.Orientation.class)
     void everyOrientationSavesAndLoads(KilaProjection.Orientation orientation) {

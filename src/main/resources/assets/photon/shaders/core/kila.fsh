@@ -66,6 +66,154 @@ in vec4 kilaP6;
 #ifdef KILA_P7
 in vec4 kilaP7;
 #endif
+#ifdef KILA_LINKS0
+in vec4 kilaLink0;
+#endif
+#ifdef KILA_LINKS1
+in vec4 kilaLink1;
+#endif
+#ifdef KILA_LINKS2
+in vec4 kilaLink2;
+#endif
+#ifdef KILA_LINKS3
+in vec4 kilaLink3;
+#endif
+#ifdef KILA_LINKS4
+in vec4 kilaLink4;
+#endif
+#ifdef KILA_LINKS5
+in vec4 kilaLink5;
+#endif
+#ifdef KILA_CUSTOM0
+in vec4 kilaCustom0;
+#endif
+#ifdef KILA_CUSTOM1
+in vec4 kilaCustom1;
+#endif
+#ifdef KILA_CUSTOM2
+in vec4 kilaCustom2;
+#endif
+#ifdef KILA_CUSTOM3
+in vec4 kilaCustom3;
+#endif
+// what a linked number adds, 0 while it is not linked — ⚠️ names MIRRORED FROM KilaLink.Slot
+#ifndef KILA_LINK_ADDITIVE
+#define KILA_LINK_ADDITIVE 0.0
+#endif
+#ifndef KILA_LINK_ALPHA_CLIP
+#define KILA_LINK_ALPHA_CLIP 0.0
+#endif
+#ifndef KILA_LINK_ALPHA_SHARPEN
+#define KILA_LINK_ALPHA_SHARPEN 0.0
+#endif
+#ifndef KILA_LINK_MASK1_STRENGTH
+#define KILA_LINK_MASK1_STRENGTH 0.0
+#endif
+#ifndef KILA_LINK_MASK1_POWER
+#define KILA_LINK_MASK1_POWER 0.0
+#endif
+#ifndef KILA_LINK_MASK2_STRENGTH
+#define KILA_LINK_MASK2_STRENGTH 0.0
+#endif
+#ifndef KILA_LINK_MASK2_POWER
+#define KILA_LINK_MASK2_POWER 0.0
+#endif
+#ifndef KILA_LINK_DISSOLVE_SOFTNESS
+#define KILA_LINK_DISSOLVE_SOFTNESS 0.0
+#endif
+#ifndef KILA_LINK_DISSOLVE_DIRECTION
+#define KILA_LINK_DISSOLVE_DIRECTION 0.0
+#endif
+#ifndef KILA_LINK_FRESNEL_POWER
+#define KILA_LINK_FRESNEL_POWER 0.0
+#endif
+#ifndef KILA_LINK_FRESNEL_SCALE
+#define KILA_LINK_FRESNEL_SCALE 0.0
+#endif
+#ifndef KILA_LINK_RAMP_INTENSITY
+#define KILA_LINK_RAMP_INTENSITY 0.0
+#endif
+#ifndef KILA_LINK_BUMP_STRENGTH
+#define KILA_LINK_BUMP_STRENGTH 0.0
+#endif
+#ifndef KILA_LINK_SHADING_WRAP
+#define KILA_LINK_SHADING_WRAP 0.0
+#endif
+#ifndef KILA_LINK_SHADING_AMBIENT
+#define KILA_LINK_SHADING_AMBIENT 0.0
+#endif
+#ifndef KILA_LINK_MATCAP_STRENGTH
+#define KILA_LINK_MATCAP_STRENGTH 0.0
+#endif
+#ifndef KILA_LINK_SOFT_DISTANCE
+#define KILA_LINK_SOFT_DISTANCE 0.0
+#endif
+#ifndef KILA_LINK_CONTACT_POWER
+#define KILA_LINK_CONTACT_POWER 0.0
+#endif
+#ifndef KILA_LINK_VOLUME_DENSITY
+#define KILA_LINK_VOLUME_DENSITY 0.0
+#endif
+#ifndef KILA_LINK_HUE
+#define KILA_LINK_HUE 0.0
+#endif
+#ifndef KILA_LINK_SATURATION
+#define KILA_LINK_SATURATION 0.0
+#endif
+#ifndef KILA_LINK_CONTRAST
+#define KILA_LINK_CONTRAST 0.0
+#endif
+#ifndef KILA_LINK_BRIGHTNESS
+#define KILA_LINK_BRIGHTNESS 0.0
+#endif
+#ifndef KILA_LINK_RIPPLE_AMPLITUDE
+#define KILA_LINK_RIPPLE_AMPLITUDE 0.0
+#endif
+#ifdef KILA_COLOR_LINKS
+// per colour: 0 = off (the thumbnail), 1 = multiply, 2 = replace — ⚠️ MIRRORED FROM KilaColorLink.Slot / Mode
+uniform vec4 KilaColorLink0;
+uniform vec4 KilaColorLink1;
+
+vec4 kila_link_color(vec4 base, vec4 linked, float mode) {
+    return mode > 1.5 ? linked : mode > 0.5 ? base * linked : base;
+}
+#endif
+// each colour as its link leaves it — ⚠️ names MIRRORED FROM KilaColorLink.Slot
+#ifdef KILA_CLINK_TINT
+#define KILA_TINT kila_link_color(KilaTint, KILA_CLINK_TINT, KilaColorLink0.x)
+#else
+#define KILA_TINT KilaTint
+#endif
+#ifdef KILA_CLINK_BACK
+#define KILA_BACK_TINT kila_link_color(KilaBackTint, KILA_CLINK_BACK, KilaColorLink0.y)
+#else
+#define KILA_BACK_TINT KilaBackTint
+#endif
+#ifdef KILA_CLINK_EMISSION
+#define KILA_EMISSION kila_link_color(KilaEmission, KILA_CLINK_EMISSION, KilaColorLink0.z)
+#else
+#define KILA_EMISSION KilaEmission
+#endif
+#ifdef KILA_CLINK_DISSOLVE_EDGE
+#define KILA_EDGE_COLOR kila_link_color(KilaDissolveEdgeColor, KILA_CLINK_DISSOLVE_EDGE, KilaColorLink0.w)
+#else
+#define KILA_EDGE_COLOR KilaDissolveEdgeColor
+#endif
+#ifdef KILA_CLINK_FRESNEL
+#define KILA_RIM_COLOR kila_link_color(KilaFresnelColor, KILA_CLINK_FRESNEL, KilaColorLink1.x)
+#else
+#define KILA_RIM_COLOR KilaFresnelColor
+#endif
+#ifdef KILA_CLINK_CONTACT
+#define KILA_CONTACT_COLOR kila_link_color(KilaContactColor, KILA_CLINK_CONTACT, KilaColorLink1.y)
+#else
+#define KILA_CONTACT_COLOR KilaContactColor
+#endif
+#ifdef KILA_CLINK_KEY_LIGHT
+#define KILA_KEY_COLOR kila_link_color(KilaKeyColor, KILA_CLINK_KEY_LIGHT, KilaColorLink1.z)
+#else
+#define KILA_KEY_COLOR KilaKeyColor
+#endif
 #define KILA_ALPHA kilaP0.x
 #define KILA_INTENSITY kilaP0.y
 #define KILA_MAIN_OFFSET kilaP0.zw
@@ -279,7 +427,8 @@ vec2 kila_uv_effects(vec2 uv) {
     uv = alongU ? vec2(uv.x, uv.y + wave) : vec2(uv.x + wave, uv.y);
     d = uv - KilaTwirl.xy;
     float r = length(d);
-    return uv + d / max(r, 1e-4) * sin(r * KilaRipple.y - kila_time() * KilaRipple.z) * KilaRipple.x;
+    return uv + d / max(r, 1e-4) * sin(r * KilaRipple.y - kila_time() * KilaRipple.z)
+            * (KilaRipple.x + KILA_LINK_RIPPLE_AMPLITUDE);
 }
 #endif
 
@@ -390,16 +539,78 @@ vec2 kila_parallax(vec2 uv, vec3 pos, out float keep) {
 uniform vec4 KilaDistortST;
 uniform vec4 KilaDistortAnim;
 uniform vec4 KilaDistortPolar;
-// x = uv flags, z = targets, w = strength mask (0 none, 1 u, 2 v, 3 radial)
+// x = uv flags, z = targets, w = strength mask (⚠️ MIRRORED FROM KilaDistortion.Mask: 0 none, 1 u, 2 v, 3 radial,
+// 4 texture)
 uniform ivec4 KilaDistortOpts;
 // xy = amount per axis, z = 1 pushes both ways (rg * 2 - 1)
 uniform vec4 KilaDistortParams;
 #ifdef KILA_DISTORT_NOISE
 uniform vec4 KilaDistortNoise;
 #endif
+#ifdef KILA_DISTORT2
+uniform vec4 KilaDistort2ST;
+uniform vec4 KilaDistort2Anim;
+uniform vec4 KilaDistort2Polar;
+// x = uv flags, z = targets
+uniform ivec4 KilaDistort2Opts;
+// xy = amount per axis, z = 1 pushes both ways, w = weight against the first texture
+uniform vec4 KilaDistort2Params;
+#ifdef KILA_DISTORT2_NOISE
+uniform vec4 KilaDistort2Noise;
+#endif
+#endif
+#ifdef KILA_DISTORT3
+uniform vec4 KilaDistort3ST;
+uniform vec4 KilaDistort3Anim;
+uniform vec4 KilaDistort3Polar;
+uniform ivec4 KilaDistort3Opts;
+uniform vec4 KilaDistort3Params;
+#ifdef KILA_DISTORT3_NOISE
+uniform vec4 KilaDistort3Noise;
+#endif
+#endif
+#ifdef KILA_DISTORT_MASK
+uniform vec4 KilaDistortMaskST;
+uniform vec4 KilaDistortMaskAnim;
+uniform vec4 KilaDistortMaskPolar;
+uniform ivec4 KilaDistortMaskOpts;
+#ifdef KILA_DISTORT_MASK_NOISE
+uniform vec4 KilaDistortMaskNoise;
+#else
+uniform vec4 KilaDistortMaskChannel;
+#endif
+#endif
 
-// the uv offset, or with a flow map how far one cycle carries the uv
-vec2 kila_flow() {
+// each texture's push with the strength and the mask applied: the uv offset, or with a flow map how far one cycle
+// carries the uv
+vec2 kilaFlow1 = vec2(0.0);
+vec2 kilaFlow2 = vec2(0.0);
+vec2 kilaFlow3 = vec2(0.0);
+
+vec2 kila_push(vec2 n, vec4 params) {
+    if (params.z > 0.5) n = n * 2.0 - 1.0;
+    return n * params.xy;
+}
+
+float kila_flow_mask() {
+#ifdef KILA_DISTORT_MASK
+#ifdef KILA_DISTORT_MASK_NOISE
+    return kila_noise_scalar(KilaDistortMaskST, KilaDistortMaskAnim, KilaDistortMaskPolar, KilaDistortMaskOpts,
+            KilaDistortMaskNoise, vec2(0.0), vec2(0.0));
+#else
+    return kila_sample_scalar(KILA_TEX_DISTORT_MASK, KilaDistortMaskST, KilaDistortMaskAnim, KilaDistortMaskPolar,
+            KilaDistortMaskOpts, KilaDistortMaskChannel, vec2(0.0), vec2(0.0));
+#endif
+#else
+    int mask = KilaDistortOpts.w;
+    return mask == 1 ? kilaMeshUv.x : mask == 2 ? kilaMeshUv.y
+            : mask == 3 ? 1.0 - clamp(length(kilaMeshUv - 0.5) * 2.0, 0.0, 1.0) : 1.0;
+#endif
+}
+
+// reads every texture once; call before the first slot that follows the flow
+void kila_flow() {
+    float scale = KILA_DISTORT_STRENGTH * kila_flow_mask();
     int flags = KilaDistortOpts.x;
     vec2 uv = kila_uv(kila_base(flags), KilaDistortST, KilaDistortAnim, KilaDistortPolar, flags, vec2(0.0), vec2(0.0));
 #ifdef KILA_DISTORT_NOISE
@@ -407,11 +618,49 @@ vec2 kila_flow() {
 #else
     vec2 n = texture(KILA_TEX_DISTORT, uv).rg;
 #endif
-    if (KilaDistortParams.z > 0.5) n = n * 2.0 - 1.0;
-    int mask = KilaDistortOpts.w;
-    float m = mask == 1 ? kilaMeshUv.x : mask == 2 ? kilaMeshUv.y
-            : mask == 3 ? 1.0 - clamp(length(kilaMeshUv - 0.5) * 2.0, 0.0, 1.0) : 1.0;
-    return n * KilaDistortParams.xy * KILA_DISTORT_STRENGTH * m;
+    kilaFlow1 = kila_push(n, KilaDistortParams) * scale;
+#ifdef KILA_DISTORT2
+    flags = KilaDistort2Opts.x;
+    uv = kila_uv(kila_base(flags), KilaDistort2ST, KilaDistort2Anim, KilaDistort2Polar, flags, vec2(0.0), vec2(0.0));
+#ifdef KILA_DISTORT2_NOISE
+    n = kila_noise2(uv, KilaDistort2Noise);
+#else
+    n = texture(KILA_TEX_DISTORT2, uv).rg;
+#endif
+    kilaFlow2 = kila_push(n, KilaDistort2Params) * (KilaDistort2Params.w * scale);
+#endif
+#ifdef KILA_DISTORT3
+    flags = KilaDistort3Opts.x;
+    uv = kila_uv(kila_base(flags), KilaDistort3ST, KilaDistort3Anim, KilaDistort3Polar, flags, vec2(0.0), vec2(0.0));
+#ifdef KILA_DISTORT3_NOISE
+    n = kila_noise2(uv, KilaDistort3Noise);
+#else
+    n = texture(KILA_TEX_DISTORT3, uv).rg;
+#endif
+    kilaFlow3 = kila_push(n, KilaDistort3Params) * (KilaDistort3Params.w * scale);
+#endif
+}
+
+vec2 kila_flow_for(int bit) {
+    vec2 flow = (KilaDistortOpts.z & bit) != 0 ? kilaFlow1 : vec2(0.0);
+#ifdef KILA_DISTORT2
+    if ((KilaDistort2Opts.z & bit) != 0) flow += kilaFlow2;
+#endif
+#ifdef KILA_DISTORT3
+    if ((KilaDistort3Opts.z & bit) != 0) flow += kilaFlow3;
+#endif
+    return flow;
+}
+
+bool kila_flows(int bit) {
+    int targets = KilaDistortOpts.z;
+#ifdef KILA_DISTORT2
+    targets |= KilaDistort2Opts.z;
+#endif
+#ifdef KILA_DISTORT3
+    targets |= KilaDistort3Opts.z;
+#endif
+    return (targets & bit) != 0;
 }
 #endif
 
@@ -614,7 +863,7 @@ vec4 kila_ramp(vec4 c) {
     float x = source == 0 ? kila_luma(c.rgb) : source == 1 ? c.r : source == 2 ? c.a
             : source == 3 ? kilaMeshUv.x : kilaMeshUv.y;
     vec4 ramp = texture(KILA_TEX_RAMP, vec2(clamp(x + KILA_RAMP_OFFSET, 0.0, 1.0), 0.5));
-    ramp.rgb *= KilaRamp.x;
+    ramp.rgb *= KilaRamp.x + KILA_LINK_RAMP_INTENSITY;
     int mode = KilaRampOpts.y;
     if (mode == 0) return vec4(ramp.rgb, c.a);
     if (mode == 1) return vec4(c.rgb * ramp.rgb, c.a);
@@ -790,16 +1039,16 @@ vec4 kila_dissolve(vec4 c, vec2 flow, out float noise) {
                 + KilaDissolveDirST.zw), KilaDissolveOpts.y), KilaDissolveDirChannel);
 #endif
         if (KilaDissolveParams.w > 0.5) g = 1.0 - g;
-        n = mix(n, clamp(g, 0.0, 1.0), clamp(KilaDissolveParams.z, 0.0, 1.0));
+        n = mix(n, clamp(g, 0.0, 1.0), clamp(KilaDissolveParams.z + KILA_LINK_DISSOLVE_DIRECTION, 0.0, 1.0));
     }
     noise = n;
     // the cut sweeps from -(soft + edge) to 1: progress 0 is whole and 1 is gone at any width
-    float soft = max(KilaDissolveParams.x, 1e-4);
+    float soft = max(KilaDissolveParams.x + KILA_LINK_DISSOLVE_SOFTNESS, 1e-4);
     float edgeWidth = max(KILA_DISSOLVE_EDGE, 0.0);
     float cut = mix(-(soft + edgeWidth), 1.0, clamp(KILA_DISSOLVE_PROGRESS, 0.0, 1.0));
     if (edgeWidth > 0.0) {
         float edge = 1.0 - smoothstep(cut + soft, cut + soft + edgeWidth, n);
-        vec3 edgeColor = KilaDissolveEdgeColor.rgb;
+        vec3 edgeColor = KILA_EDGE_COLOR.rgb;
 #ifdef KILA_DISSOLVE_RAMP
         // across the band: left at the burnt side, right at the intact side; its alpha fades the band
         vec4 ramp = textureLod(KILA_TEX_DISSOLVE_RAMP, vec2(clamp((n - cut - soft) / edgeWidth, 0.0, 1.0), 0.5), 0.0);
@@ -824,11 +1073,12 @@ uniform vec4 KilaFresnelOffset;
 vec4 kila_fresnel(vec4 c) {
     vec3 n = kilaNormal;
     vec3 v = normalize(normalize(-kilaViewPos) + KilaFresnelOffset.xyz);
-    float f = clamp(KilaFresnel.y * pow(1.0 - abs(dot(n, v)), max(KilaFresnel.x, 1e-3)), 0.0, 1.0);
+    float f = clamp((KilaFresnel.y + KILA_LINK_FRESNEL_SCALE)
+            * pow(1.0 - abs(dot(n, v)), max(KilaFresnel.x + KILA_LINK_FRESNEL_POWER, 1e-3)), 0.0, 1.0);
     float k = clamp(KILA_FRESNEL_STRENGTH, 0.0, 1.0);
     int mode = int(KilaFresnel.z + 0.5);
     if (mode == 0) {
-        c.rgb += KilaFresnelColor.rgb * f * k;
+        c.rgb += KILA_RIM_COLOR.rgb * f * k;
     } else if (mode == 1) {
         c.a *= mix(1.0, 1.0 - f, k);
     } else {
@@ -898,7 +1148,7 @@ void kila_shading_normal() {
     float h = dot(kila_texel(texture(KILA_TEX_BUMP, uv), flags), KilaBumpChannel);
 #endif
     // Mikkelsen's derivative bump mapping: no tangents needed
-    h *= KilaShadingParams.y * 0.1;
+    h *= (KilaShadingParams.y + KILA_LINK_BUMP_STRENGTH) * 0.1;
     vec3 sx = dFdx(kilaViewPos);
     vec3 sy = dFdy(kilaViewPos);
     vec3 r1 = cross(sy, n);
@@ -908,7 +1158,7 @@ void kila_shading_normal() {
 #else
     vec3 m = texture(KILA_TEX_BUMP, uv).rgb * 2.0 - 1.0;
     if (KilaShadingOpts.w == 1) m.y = -m.y;
-    m.xy *= KilaShadingParams.y;
+    m.xy *= KilaShadingParams.y + KILA_LINK_BUMP_STRENGTH;
     // green points up the texture, against v
     n = normalize(kilaTangent * m.x - kilaBitangent * m.y + n * max(m.z, 1e-3));
 #endif
@@ -925,19 +1175,19 @@ float kila_light_weight(vec3 l) {
     return kilaSixPos.r * max(x, 0.0) + kilaSixNeg.r * max(-x, 0.0) + kilaSixPos.g * max(y, 0.0)
             + kilaSixNeg.g * max(-y, 0.0) + kilaSixPos.b * max(z, 0.0) + kilaSixNeg.b * max(-z, 0.0);
 #else
-    float wrap = KilaShadingParams.z;
+    float wrap = KilaShadingParams.z + KILA_LINK_SHADING_WRAP;
     return clamp((dot(kilaNormal, l) + wrap) / (1.0 + wrap), 0.0, 1.0);
 #endif
 }
 
 vec3 kila_shade() {
-    float ambient = KilaShadingParams.w;
+    float ambient = KilaShadingParams.w + KILA_LINK_SHADING_AMBIENT;
 #ifdef KILA_SIXWAY
     // ambient: even light from every side, each lightmap once
     float even = (kilaSixPos.r + kilaSixPos.g + kilaSixPos.b + kilaSixNeg.r + kilaSixNeg.g + kilaSixNeg.b) / 6.0;
-    return KilaKeyColor.rgb * kila_light_weight(KilaKeyLight.xyz) + vec3(ambient * even);
+    return KILA_KEY_COLOR.rgb * kila_light_weight(KilaKeyLight.xyz) + vec3(ambient * even);
 #else
-    return KilaKeyColor.rgb * mix(ambient, 1.0, kila_light_weight(KilaKeyLight.xyz));
+    return KILA_KEY_COLOR.rgb * mix(ambient, 1.0, kila_light_weight(KilaKeyLight.xyz));
 #endif
 }
 
@@ -1007,7 +1257,7 @@ float kila_volume() {
     if (t2 <= t1) return 0.0;
     float i1 = -(cc * t1 + bb * t1 * t1 + t1 * t1 * t1 / 3.0);
     float i2 = -(cc * t2 + bb * t2 * t2 + t2 * t2 * t2 / 3.0);
-    return pow(clamp((i2 - i1) * 0.75 * KilaVolume.y, 0.0, 1.0), max(KilaVolume.z, 1e-3));
+    return pow(clamp((i2 - i1) * 0.75 * (KilaVolume.y + KILA_LINK_VOLUME_DENSITY), 0.0, 1.0), max(KilaVolume.z, 1e-3));
 }
 #endif
 
@@ -1020,11 +1270,13 @@ uniform vec4 KilaPosterize;
 vec3 kila_color_adjust(vec3 c) {
     // hue: a rotation about the grey axis
     const vec3 grey = vec3(0.57735027);
-    float cosine = cos(KilaColorAdjust.x);
-    c = c * cosine + cross(grey, c) * sin(KilaColorAdjust.x) + grey * dot(grey, c) * (1.0 - cosine);
-    c = mix(vec3(kila_luma(c)), c, KilaColorAdjust.y);
-    c = (c - 0.5) * KilaColorAdjust.z + 0.5;
-    c *= KilaColorAdjust.w;
+    vec4 adjust = KilaColorAdjust
+            + vec4(radians(KILA_LINK_HUE), KILA_LINK_SATURATION, KILA_LINK_CONTRAST, KILA_LINK_BRIGHTNESS);
+    float cosine = cos(adjust.x);
+    c = c * cosine + cross(grey, c) * sin(adjust.x) + grey * dot(grey, c) * (1.0 - cosine);
+    c = mix(vec3(kila_luma(c)), c, adjust.y);
+    c = (c - 0.5) * adjust.z + 0.5;
+    c *= adjust.w;
     if (KilaPosterize.x >= 2.0) c = floor(c * (KilaPosterize.x - 1.0) + 0.5) / (KilaPosterize.x - 1.0);
     return max(c, vec3(0.0));
 }
@@ -1089,14 +1341,15 @@ float kila_contact_distance(float gap, float fragEye) {
 
 float kila_contact_glow(float d, float width, float breakup, out vec3 color) {
     float u = clamp(d / width, 0.0, 1.0);
-    float glow = clamp(pow(1.0 - u, max(KilaContactShape.x, 1e-3)) / max(1.0 - KilaContactShape.y, 1e-3), 0.0, 1.0);
+    float glow = clamp(pow(1.0 - u, max(KilaContactShape.x + KILA_LINK_CONTACT_POWER, 1e-3))
+            / max(1.0 - KilaContactShape.y, 1e-3), 0.0, 1.0);
     if (KilaContactShape.w >= 1.0) {
         float p = fract(u * KilaContactShape.w - kila_time() * KilaContactPulse.x);
         glow *= pow(1.0 - abs(2.0 * p - 1.0), 3.0);
     }
     float cut = breakup * KilaContactShape.z;
     if (cut > 0.0) glow *= smoothstep(cut - 0.05, cut + 0.05, glow);
-    color = KilaContactColor.rgb;
+    color = KILA_CONTACT_COLOR.rgb;
 #ifdef KILA_CONTACT_RAMP
     vec4 ramp = textureLod(KILA_TEX_CONTACT_RAMP, vec2(u, 0.5), 0.0);
     color *= ramp.rgb;
@@ -1199,13 +1452,12 @@ void main() {
     vec2 debugFlow = vec2(0.0);
 
 #ifdef KILA_DISTORT
-    vec2 flow = kila_flow();
-    debugFlow = flow;
-    int targets = KilaDistortOpts.z;
+    kila_flow();
+    debugFlow = kilaFlow1 + kilaFlow2 + kilaFlow3;
 #ifdef KILA_FLOWMAP
-#define KILA_FLOW_FOR(bit) ((kilaFlowing = (targets & (bit)) != 0) ? flow : vec2(0.0))
+#define KILA_FLOW_FOR(bit) ((kilaFlowing = kila_flows(bit)) ? kila_flow_for(bit) : vec2(0.0))
 #else
-#define KILA_FLOW_FOR(bit) ((targets & (bit)) != 0 ? flow : vec2(0.0))
+#define KILA_FLOW_FOR(bit) kila_flow_for(bit)
 #endif
 #else
 #define KILA_FLOW_FOR(bit) vec2(0.0)
@@ -1238,8 +1490,8 @@ void main() {
     c = kila_ramp(c);
 #endif
 
-    c *= KilaTint * ColorModulator;
-    c.rgb *= gl_FrontFacing ? vec3(1.0) : KilaBackTint.rgb;
+    c *= KILA_TINT * ColorModulator;
+    c.rgb *= gl_FrontFacing ? vec3(1.0) : KILA_BACK_TINT.rgb;
     int vertexMode = KilaSurfaceModes.x;
     if (vertexMode == 0) {
         c *= vertexColor;
@@ -1275,23 +1527,26 @@ void main() {
 #elif defined(KILA_SCREEN_DISTORT)
     if (sceneShown) c.rgb *= kila_screen();
 #endif
-    c.rgb = c.rgb * KILA_INTENSITY + KilaEmission.rgb;
+    c.rgb = c.rgb * KILA_INTENSITY + KILA_EMISSION.rgb;
 #ifdef KILA_MATCAP
     // v runs down the texture, so the normal's y is flipped
     vec3 cap = texture(KILA_TEX_MATCAP, vec2(kilaNormal.x, -kilaNormal.y) * 0.5 + 0.5).rgb;
     int capBlend = int(KilaMatcap.y + 0.5);
-    c.rgb = capBlend == 0 ? c.rgb + cap * KilaMatcap.x : capBlend == 1 ? c.rgb * mix(vec3(1.0), cap, KilaMatcap.x)
-            : mix(c.rgb, cap, clamp(KilaMatcap.x, 0.0, 1.0));
+    float capStrength = KilaMatcap.x + KILA_LINK_MATCAP_STRENGTH;
+    c.rgb = capBlend == 0 ? c.rgb + cap * capStrength : capBlend == 1 ? c.rgb * mix(vec3(1.0), cap, capStrength)
+            : mix(c.rgb, cap, clamp(capStrength, 0.0, 1.0));
 #endif
 
 #ifdef KILA_MASK1
-    float mask1 = kila_mask_factor(kila_mask1(KILA_FLOW_FOR(KILA_FLOW_MASK1)), KilaMask1Params);
+    float mask1 = kila_mask_factor(kila_mask1(KILA_FLOW_FOR(KILA_FLOW_MASK1)),
+            KilaMask1Params + vec4(KILA_LINK_MASK1_STRENGTH, 0.0, KILA_LINK_MASK1_POWER, 0.0));
     c.a *= mask1;
     if (KilaMask1Params.w > 0.5) c.rgb *= mask1;
     debugMask *= mask1;
 #endif
 #ifdef KILA_MASK2
-    float mask2 = kila_mask_factor(kila_mask2(KILA_FLOW_FOR(KILA_FLOW_MASK2)), KilaMask2Params);
+    float mask2 = kila_mask_factor(kila_mask2(KILA_FLOW_FOR(KILA_FLOW_MASK2)),
+            KilaMask2Params + vec4(KILA_LINK_MASK2_STRENGTH, 0.0, KILA_LINK_MASK2_POWER, 0.0));
     c.a *= mask2;
     if (KilaMask2Params.w > 0.5) c.rgb *= mask2;
     debugMask *= mask2;
@@ -1306,7 +1561,7 @@ void main() {
     c.rgb = kila_color_adjust(c.rgb);
 #endif
 
-    c.a = clamp(pow(clamp(c.a, 0.0, 1.0), max(KilaSurface.y, 1e-3)) * KILA_ALPHA, 0.0, 1.0);
+    c.a = clamp(pow(clamp(c.a, 0.0, 1.0), max(KilaSurface.y + KILA_LINK_ALPHA_SHARPEN, 1e-3)) * KILA_ALPHA, 0.0, 1.0);
 #ifdef KILA_VOLUME
     c.a *= volume;
 #endif
@@ -1332,7 +1587,7 @@ void main() {
     // a glow that ignores the shape keeps what the shape alone would clip
     if (KilaDepthOpts.w == 0) kept = max(kept, contactGlow);
 #endif
-    if (kept < KilaSurface.x) {
+    if (kept < KilaSurface.x + KILA_LINK_ALPHA_CLIP) {
         discard;
     }
 
@@ -1345,7 +1600,8 @@ void main() {
     if (depthBound) {
         float shape = c.a;
         if (KilaDepthOpts.x == 1) {
-            c.a *= pow(clamp(sceneGap / max(SoftParticleParams.x, resolvable), 0.0, 1.0), max(SoftParticleParams.y, 1e-5));
+            c.a *= pow(clamp(sceneGap / max(SoftParticleParams.x + KILA_LINK_SOFT_DISTANCE, resolvable), 0.0, 1.0),
+                    max(SoftParticleParams.y, 1e-5));
         }
         if (contactGlow > 0.0) c = kila_contact(c, KilaDepthOpts.w == 1 ? contactGlow * shape : contactGlow, contactColor);
     }
@@ -1360,7 +1616,7 @@ void main() {
 #endif
     int preset = KilaSurfaceModes.y;
     if (preset == 2) {
-        c = vec4(c.rgb * c.a, c.a * (1.0 - clamp(KilaOutput.x, 0.0, 1.0)));
+        c = vec4(c.rgb * c.a, c.a * (1.0 - clamp(KilaOutput.x + KILA_LINK_ADDITIVE, 0.0, 1.0)));
     } else if (preset == 3) {
         c.rgb = mix(vec3(1.0), c.rgb, c.a);
     } else if (preset == 4) {

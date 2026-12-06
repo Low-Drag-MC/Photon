@@ -36,6 +36,14 @@ public abstract class KilaModule extends ToggleGroup {
     public void drivers(BiConsumer<KilaParam, KilaDriver> out) {
     }
 
+    /** The plain numbers this module lets particle data push. */
+    public void links(BiConsumer<KilaLink.Slot, KilaLink> out) {
+    }
+
+    /** The colours this module lets particle colour tint or replace. */
+    public void colorLinks(BiConsumer<KilaColorLink.Slot, KilaColorLink> out) {
+    }
+
     /** Every texture this module can sample — which ones share a sampler is part of the variant. */
     public void textures(java.util.function.Consumer<KilaTexture> out) {
     }

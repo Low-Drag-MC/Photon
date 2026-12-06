@@ -15,7 +15,11 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialContext;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.CustomData;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaColorLink;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDepth;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLink;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRConstantColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDissolve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMainTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMatcap;
@@ -155,7 +159,51 @@ public class KilaEffectsScenario implements UIScenario {
             new Round("parallax_zero", () -> parallax(true, 0, KilaParallax.Mode.OCCLUSION, false), FLAT),
             new Round("parallax_on", () -> parallax(true, 0.15f, KilaParallax.Mode.OCCLUSION, false), FLAT),
             new Round("parallax_offset", () -> parallax(true, 0.15f, KilaParallax.Mode.OFFSET, false), FLAT),
-            new Round("parallax_clip", () -> parallax(true, 0.15f, KilaParallax.Mode.OCCLUSION, true), FLAT));
+            new Round("parallax_clip", () -> parallax(true, 0.15f, KilaParallax.Mode.OCCLUSION, true), FLAT),
+            // the particle carries a green custom-data colour (stream 0), 1.0 in stream 1, and is blue itself
+            new Round("link_none", () -> linked(m -> {
+            })),
+            new Round("link_tint_custom", () -> linked(m -> m.colorLink.bindCustom(0, KilaColorLink.Mode.MULTIPLY))),
+            new Round("link_tint_custom_instanced", () -> linked(m -> m.colorLink.bindCustom(0, KilaColorLink.Mode.MULTIPLY))),
+            new Round("link_tint_vertex", () -> linked(m -> m.colorLink.bind(KilaColorLink.Source.VERTEX_COLOR,
+                    KilaColorLink.Mode.REPLACE))),
+            // half blue, its colour multiplied by the default vertex colour too: once is 128, twice would be 64
+            new Round("link_tint_vertex_once", () -> {
+                var material = plainWhite();
+                material.colorLink.bind(KilaColorLink.Source.VERTEX_COLOR, KilaColorLink.Mode.REPLACE);
+                return material;
+            }),
+            new Round("link_emission_custom", () -> linked(m -> {
+                m.color = new HDRColor(0, 0, 0, 1, 1);
+                m.emissionLink.bindCustom(0, KilaColorLink.Mode.REPLACE);
+            })),
+            new Round("link_brightness_vertex", () -> linked(m -> {
+                m.colorAdjust.setEnable(true);
+                m.colorAdjust.brightnessLink.bind(KilaLink.Source.VERTEX_A, -1);
+            })),
+            new Round("link_clip_custom", () -> linked(m -> m.alphaClipLink.bindCustom(1, 0, 1))),
+            new Round("link_clip_custom_instanced", () -> linked(m -> m.alphaClipLink.bindCustom(1, 0, 1))),
+            // one distortion noise, then a second added to it, aimed at nothing, or faded by a texture
+            new Round("distort_none", () -> distorted(d -> d.setEnable(false))),
+            new Round("distort_one", () -> distorted(d -> {
+            })),
+            new Round("distort_two", () -> distorted(d -> d.second.enable = true)),
+            new Round("distort_two_aimless", () -> distorted(d -> {
+                d.second.enable = true;
+                d.second.main = false;
+            })),
+            new Round("distort_faded_full", () -> distorted(d -> {
+                d.mask = KilaDistortion.Mask.TEXTURE;
+                d.maskTexture.texture = KilaTextures.WHITE;
+            })),
+            new Round("distort_faded_out", () -> distorted(d -> {
+                d.second.enable = true;
+                d.mask = KilaDistortion.Mask.TEXTURE;
+                // the transparent black corner of the gradient, everywhere
+                d.maskTexture.texture = KilaTextures.GRADIENT_LINEAR;
+                d.maskTexture.tiling(0, 0);
+                d.maskTexture.wrap(KilaTexture.Wrap.CLAMP, KilaTexture.Wrap.CLAMP);
+            })));
 
     @Override
     public void define(ScenarioBuilder s) {
@@ -412,6 +460,28 @@ public class KilaEffectsScenario implements UIScenario {
         return material;
     }
 
+    /** A white quad the particle's own colour leaves alone: whatever colour it shows came through a link. */
+    private static KilaMaterial linked(Consumer<KilaMaterial> setup) {
+        var material = plainWhite();
+        material.vertexColor = KilaMaterial.VertexColor.IGNORE;
+        setup.accept(material);
+        return material;
+    }
+
+    /** Cells pushed by a still noise: anything that moves them shows. */
+    private static KilaMaterial distorted(Consumer<KilaDistortion> setup) {
+        var material = unlit();
+        material.main.texture.texture = KilaTextures.NOISE_CELLS;
+        material.main.texture.tiling(2, 2);
+        material.distortion.setEnable(true);
+        material.distortion.texture.scroll(0, 0);
+        material.distortion.strength.value = 0.08f;
+        material.distortion.second.texture.scroll(0, 0);
+        material.distortion.second.weight = 1.5f;
+        setup.accept(material.distortion);
+        return material;
+    }
+
     private static KilaMaterial plainWhite() {
         var material = unlit();
         material.main.texture.texture = KilaTextures.WHITE;
@@ -517,6 +587,19 @@ public class KilaEffectsScenario implements UIScenario {
         config.renderer.getMaterials().clear();
         config.renderer.getMaterials().add(new MaterialSetting(material));
         if (round.tag().endsWith("_inline")) config.renderer.setCompositeMode(FXCompositeMode.VANILLA);
+        if (round.tag().startsWith("link_")) {
+            config.setStartColor(NumberFunction.color(round.tag().equals("link_tint_vertex_once") ? 0xFF000080 : 0xFF0000FF));
+            var data = config.additionalGPUDataSetting;
+            data.setEnable(true);
+            var green = new CustomData();
+            green.setType(CustomData.Type.COLOR);
+            green.getChannels().set(0, new HDRConstantColor(new HDRColor(0, 1, 0, 1, 1)));
+            data.customDataStreams().add(green);
+            var one = new CustomData();
+            one.getChannels().set(0, NumberFunction.constant(1));
+            data.customDataStreams().add(one);
+            config.renderer.setUseGPUInstance(round.tag().endsWith("_instanced"));
+        }
         if (round.tag().startsWith("parallax_")) {
             config.renderer.setRenderMode(ParticleRendererSetting.Mode.Horizontal);
             config.setStartSize(new NumberFunction3(2.5, 2.5, 2.5));
@@ -673,6 +756,8 @@ public class KilaEffectsScenario implements UIScenario {
 
         contactPictures(ctx, base, region);
         parallaxPictures(ctx, base, region);
+        distortionPictures(ctx, base, region);
+        linkPictures(ctx, base, inside, insideArea);
         rowPictures(ctx, region);
         shadingPictures(ctx, base, region, inside, insideArea);
     }
@@ -697,6 +782,62 @@ public class KilaEffectsScenario implements UIScenario {
         int unclipped = on.diff(base, 24, region).count();
         ctx.check("clipped edges clear what the parallax pushed off the texture", clipped < unclipped * 95 / 100,
                 "< " + unclipped * 95 / 100 + " px", clipped + " px");
+    }
+
+    private static void linkPictures(TestContext ctx, ScreenshotCompare base, ScreenshotCompare.Region inside,
+                                     int insideArea) {
+        var plain = capture(ctx, "link_none");
+        var mean = plain.mean(inside);
+        ctx.check("unlinked, the quad stays white", mean[0] > 200 && mean[1] > 200 && mean[2] > 200, "rgb > 200",
+                rgb(mean));
+        for (var tag : List.of("link_tint_custom", "link_tint_custom_instanced", "link_emission_custom")) {
+            mean = capture(ctx, tag).mean(inside);
+            ctx.check(tag + ": the custom-data colour shows", mean[1] > 150 && mean[0] < 60 && mean[2] < 60, "green",
+                    rgb(mean));
+        }
+        mean = capture(ctx, "link_tint_vertex").mean(inside);
+        ctx.check("replaced by the particle's colour, the quad is blue", mean[2] > 150 && mean[0] < 60 && mean[1] < 60,
+                "blue", rgb(mean));
+        mean = capture(ctx, "link_tint_vertex_once").mean(inside);
+        ctx.check("a tint following the particle colour takes it once", mean[2] > 100 && mean[2] < 160 && mean[0] < 40,
+                "blue ~128", rgb(mean));
+        mean = capture(ctx, "link_brightness_vertex").mean(inside);
+        ctx.check("brightness 1 - vertex alpha leaves it black", mean[0] + mean[1] + mean[2] < 45, "black", rgb(mean));
+        for (var tag : List.of("link_clip_custom", "link_clip_custom_instanced")) {
+            int left = capture(ctx, tag).diff(base, 24, inside).count();
+            ctx.check(tag + ": a clip pushed past 1 by custom data hides it", left < insideArea / 100,
+                    "< " + insideArea / 100 + " px", left + " px");
+        }
+    }
+
+    private static String rgb(double[] mean) {
+        return "%.0f %.0f %.0f".formatted(mean[0], mean[1], mean[2]);
+    }
+
+    private static void distortionPictures(TestContext ctx, ScreenshotCompare base, ScreenshotCompare.Region region) {
+        var none = ScreenshotCompare.load(ctx, "distort_none");
+        var one = ScreenshotCompare.load(ctx, "distort_one");
+        var two = ScreenshotCompare.load(ctx, "distort_two");
+        var aimless = ScreenshotCompare.load(ctx, "distort_two_aimless");
+        var full = ScreenshotCompare.load(ctx, "distort_faded_full");
+        var out = ScreenshotCompare.load(ctx, "distort_faded_out");
+        ctx.require("the distortion captures exist", none != null && one != null && two != null && aimless != null
+                && full != null && out != null);
+        int drawn = none.diff(base, 24, region).count();
+        ctx.check("the cells are on screen", drawn > MIN_DRAWN_PIXELS, "> " + MIN_DRAWN_PIXELS + " px", drawn + " px");
+        int pushed = one.diff(none, 24, region).count();
+        ctx.check("one noise moves the cells", pushed > drawn / 5, "> " + drawn / 5 + " px", pushed + " px");
+        int added = two.diff(one, 24, region).count();
+        ctx.check("a second noise adds its push", added > drawn / 5, "> " + drawn / 5 + " px", added + " px");
+        int ignored = aimless.diff(one, 24, region).count();
+        ctx.check("a second noise aimed away from the main texture leaves it alone", ignored < drawn / 100,
+                "< " + drawn / 100 + " px", ignored + " px");
+        int fullFade = full.diff(one, 24, region).count();
+        ctx.check("a white fade texture keeps the whole push", fullFade < drawn / 100, "< " + drawn / 100 + " px",
+                fullFade + " px");
+        int fadedOut = out.diff(none, 24, region).count();
+        ctx.check("a black fade texture takes every noise's push away", fadedOut < drawn / 100,
+                "< " + drawn / 100 + " px", fadedOut + " px");
     }
 
     private static double brightness(ScreenshotCompare capture, ScreenshotCompare.Region region) {

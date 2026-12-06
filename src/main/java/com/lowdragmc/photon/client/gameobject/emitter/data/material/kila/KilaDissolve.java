@@ -37,6 +37,12 @@ public class KilaDissolve extends KilaModule {
     public final KilaDriver edgeWidth = new KilaDriver(0.08f);
     @Persisted
     public HDRColor edgeColor = new HDRColor(1f, 0.45f, 0.12f, 1f, 3f);
+    @Persisted(subPersisted = true)
+    public final KilaColorLink edgeColorLink = new KilaColorLink();
+    @Persisted(subPersisted = true)
+    public final KilaLink softnessLink = new KilaLink();
+    @Persisted(subPersisted = true)
+    public final KilaLink directionWeightLink = new KilaLink();
     @Persisted
     public Edge edge = Edge.ADD;
     @Persisted
@@ -110,7 +116,7 @@ public class KilaDissolve extends KilaModule {
         texture.uploadSource(shader, "KilaDissolve", scratch);
         shader.safeGetUniform("KilaDissolveParams").set(softness, sharpen, directionWeight, directionInvert ? 1f : 0f);
         var color = edgeColor.toVector4fOpaque();
-        shader.safeGetUniform("KilaDissolveEdgeColor").set(color.x, color.y, color.z, edgeTint ? 1f : 0f);
+        shader.safeGetUniform("KilaDissolveEdgeColor").set(color.x, color.y, color.z, edgeTinted() ? 1f : 0f);
         if (direction == Direction.TEXTURE) {
             var dir = directionTexture;
             shader.safeGetUniform("KilaDissolveDirST").set(dir.tiling.x, dir.tiling.y, dir.offset.x, dir.offset.y);
@@ -133,13 +139,29 @@ public class KilaDissolve extends KilaModule {
     }
 
     @Override
+    public void links(BiConsumer<KilaLink.Slot, KilaLink> out) {
+        out.accept(KilaLink.Slot.DISSOLVE_SOFTNESS, softnessLink);
+        if (direction != Direction.NONE) out.accept(KilaLink.Slot.DISSOLVE_DIRECTION, directionWeightLink);
+    }
+
+    /** an edge colour that follows the particle colour already carries it */
+    public boolean edgeTinted() {
+        return edgeTint && edgeColorLink.source != KilaColorLink.Source.VERTEX_COLOR;
+    }
+
+    @Override
+    public void colorLinks(BiConsumer<KilaColorLink.Slot, KilaColorLink> out) {
+        out.accept(KilaColorLink.Slot.DISSOLVE_EDGE, edgeColorLink);
+    }
+
+    @Override
     public void buildModuleConfigurator(ConfiguratorGroup group) {
         KilaUI.driver(group, "kila.dissolve.progress", progress, 0, 1);
         KilaUI.texture(group, "kila.dissolve.texture", texture, KilaUI.TextureKind.SCALAR, true, true);
-        KilaUI.number(group, "kila.dissolve.softness", () -> softness, v -> softness = v, 0.05f, 0, 1);
+        KilaUI.linked(group, "kila.dissolve.softness", () -> softness, v -> softness = v, 0.05f, 0, 1, softnessLink);
         KilaUI.number(group, "kila.dissolve.sharpen", () -> sharpen, v -> sharpen = v, 1, 0.05f, 16);
         KilaUI.driver(group, "kila.dissolve.edge_width", edgeWidth, 0, 1);
-        KilaUI.hdr(group, "kila.dissolve.edge_color", () -> edgeColor, v -> edgeColor = v, false);
+        KilaUI.linkedColor(group, "kila.dissolve.edge_color", () -> edgeColor, v -> edgeColor = v, false, edgeColorLink);
         KilaUI.choice(group, "kila.dissolve.edge", Edge.values(), () -> edge, v -> edge = v);
         KilaUI.bool(group, "kila.dissolve.edge_tint", () -> edgeTint, v -> edgeTint = v);
         KilaUI.bool(group, "kila.dissolve.edge_gradient", () -> edgeGradient, v -> edgeGradient = v);
@@ -148,7 +170,8 @@ public class KilaDissolve extends KilaModule {
                 new GradientMode.Binding(() -> edgeGradientMode, v -> edgeGradientMode = GradientMode.orBlend(v))), () -> edgeGradient);
         var dir = KilaUI.subGroup(group, "kila.dissolve.direction", true);
         KilaUI.choice(dir, "kila.dissolve.direction.mode", Direction.values(), () -> direction, v -> direction = v);
-        KilaUI.number(dir, "kila.dissolve.direction.weight", () -> directionWeight, v -> directionWeight = v, 0.5f, 0, 1);
+        KilaUI.linked(dir, "kila.dissolve.direction.weight", () -> directionWeight, v -> directionWeight = v, 0.5f, 0, 1,
+                directionWeightLink);
         KilaUI.bool(dir, "kila.dissolve.direction.invert", () -> directionInvert, v -> directionInvert = v);
         var textured = new ConfiguratorGroup().hideTitle().setCollapse(false);
         KilaUI.texture(textured, "kila.dissolve.direction.texture", directionTexture, KilaUI.TextureKind.SCALAR, false);

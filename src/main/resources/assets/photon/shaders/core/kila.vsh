@@ -86,6 +86,51 @@ uniform ivec4 KilaSrc7;
 out vec4 kilaP7;
 #endif
 
+// numbers linked to particle data, scale * source, packed in the order the layout met them — ⚠️ groups MIRRORED
+// FROM KilaLink.Slot.GROUPS
+#ifdef KILA_LINKS0
+uniform vec4 KilaLinkScale0;
+uniform ivec4 KilaLinkSrc0;
+out vec4 kilaLink0;
+#endif
+#ifdef KILA_LINKS1
+uniform vec4 KilaLinkScale1;
+uniform ivec4 KilaLinkSrc1;
+out vec4 kilaLink1;
+#endif
+#ifdef KILA_LINKS2
+uniform vec4 KilaLinkScale2;
+uniform ivec4 KilaLinkSrc2;
+out vec4 kilaLink2;
+#endif
+#ifdef KILA_LINKS3
+uniform vec4 KilaLinkScale3;
+uniform ivec4 KilaLinkSrc3;
+out vec4 kilaLink3;
+#endif
+#ifdef KILA_LINKS4
+uniform vec4 KilaLinkScale4;
+uniform ivec4 KilaLinkSrc4;
+out vec4 kilaLink4;
+#endif
+#ifdef KILA_LINKS5
+uniform vec4 KilaLinkScale5;
+uniform ivec4 KilaLinkSrc5;
+out vec4 kilaLink5;
+#endif
+#ifdef KILA_CUSTOM0
+out vec4 kilaCustom0;
+#endif
+#ifdef KILA_CUSTOM1
+out vec4 kilaCustom1;
+#endif
+#ifdef KILA_CUSTOM2
+out vec4 kilaCustom2;
+#endif
+#ifdef KILA_CUSTOM3
+out vec4 kilaCustom3;
+#endif
+
 #ifdef KILA_VERTEX_OFFSET
 uniform vec4 KilaVertexST;
 uniform vec4 KilaVertexAnim;
@@ -102,7 +147,7 @@ uniform vec4 KilaVertexDir;
 uniform vec4 KilaVertexShape;
 #endif
 
-// ⚠️ codes MIRRORED FROM KilaDriver.Source
+// ⚠️ codes MIRRORED FROM KilaLink.Source
 float kila_source(int code, ParticleData data) {
     if (code == 0) return 0.0;
     if (code <= 4) return data.Color[code - 1];
@@ -146,6 +191,36 @@ void main() {
 #endif
 #ifdef KILA_P7
     kilaP7 = kila_drive(KilaBase7, KilaScale7, KilaSrc7, data);
+#endif
+#ifdef KILA_LINKS0
+    kilaLink0 = kila_drive(vec4(0.0), KilaLinkScale0, KilaLinkSrc0, data);
+#endif
+#ifdef KILA_LINKS1
+    kilaLink1 = kila_drive(vec4(0.0), KilaLinkScale1, KilaLinkSrc1, data);
+#endif
+#ifdef KILA_LINKS2
+    kilaLink2 = kila_drive(vec4(0.0), KilaLinkScale2, KilaLinkSrc2, data);
+#endif
+#ifdef KILA_LINKS3
+    kilaLink3 = kila_drive(vec4(0.0), KilaLinkScale3, KilaLinkSrc3, data);
+#endif
+#ifdef KILA_LINKS4
+    kilaLink4 = kila_drive(vec4(0.0), KilaLinkScale4, KilaLinkSrc4, data);
+#endif
+#ifdef KILA_LINKS5
+    kilaLink5 = kila_drive(vec4(0.0), KilaLinkScale5, KilaLinkSrc5, data);
+#endif
+#ifdef KILA_CUSTOM0
+    kilaCustom0 = photon_custom_data(0);
+#endif
+#ifdef KILA_CUSTOM1
+    kilaCustom1 = photon_custom_data(1);
+#endif
+#ifdef KILA_CUSTOM2
+    kilaCustom2 = photon_custom_data(2);
+#endif
+#ifdef KILA_CUSTOM3
+    kilaCustom3 = photon_custom_data(3);
 #endif
 #ifdef KILA_PROJECTION_BOX
     kilaBoxCentre = photon_data_world_position() - KilaCameraPos;

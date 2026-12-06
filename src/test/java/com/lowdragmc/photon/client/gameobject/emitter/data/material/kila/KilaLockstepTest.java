@@ -77,12 +77,21 @@ class KilaLockstepTest {
         var tested = new HashSet<String>();
         var define = Pattern.compile("(?m)^\\s*#define\\s+(\\w+)");
         var test = Pattern.compile("#ifn?def\\s+(\\w+)|defined\\((\\w+)\\)");
+        // "#ifndef X / #define X <default>" is a default for a value the layout may pass: tested by its guard only
+        var fallback = Pattern.compile("#ifndef\\s+(\\w+)\\s*\\R\\s*#define\\s+\\1\\s");
+        var fallbacks = new HashSet<String>();
         for (var path : List.of("core/kila.fsh", "core/kila.vsh", "include/kila_lib.glsl")) {
             var source = shader(path);
-            var m = define.matcher(source);
+            var m = fallback.matcher(source);
+            while (m.find()) fallbacks.add(m.group(1));
+            m = define.matcher(source);
             while (m.find()) defined.add(m.group(1));
             m = test.matcher(source);
-            while (m.find()) tested.add(m.group(1) != null ? m.group(1) : m.group(2));
+            while (m.find()) {
+                var name = m.group(1) != null ? m.group(1) : m.group(2);
+                if (fallbacks.contains(name) && m.group().startsWith("#ifndef")) continue;
+                tested.add(name);
+            }
         }
         // every switch on, each in a layout of its own so none is left out for the samplers
         var main = new KilaMainTexture();
@@ -100,6 +109,20 @@ class KilaLockstepTest {
         noisyDissolve.texture.noise(KilaTexture.Noise.SIMPLE, 4);
         var noisyDistortion = new KilaDistortion();
         noisyDistortion.texture.noise(KilaTexture.Noise.SIMPLE, 4);
+        var layeredDistortion = new KilaDistortion();
+        layeredDistortion.second.enable = true;
+        layeredDistortion.third.enable = true;
+        layeredDistortion.third.texture.noise(KilaTexture.Noise.GRADIENT, 5);
+        layeredDistortion.mask = KilaDistortion.Mask.TEXTURE;
+        var swappedDistortion = new KilaDistortion();
+        swappedDistortion.second.enable = true;
+        swappedDistortion.second.texture.noise(KilaTexture.Noise.SIMPLE, 3);
+        swappedDistortion.third.enable = true;
+        swappedDistortion.third.texture.texture = KilaTextures.NOISE_CLOUD;
+        var noisyMaskDistortion = new KilaDistortion();
+        noisyMaskDistortion.mask = KilaDistortion.Mask.TEXTURE;
+        noisyMaskDistortion.maskTexture.noise(KilaTexture.Noise.SIMPLE, 2);
+        noisyMaskDistortion.mode = KilaDistortion.Mode.FLOW_MAP;
         var screen = new KilaScreenDistortion();
         screen.texture.noise(KilaTexture.Noise.SIMPLE, 4);
         var vertex = new KilaVertexOffset();
@@ -139,13 +162,19 @@ class KilaLockstepTest {
         fringedStack.vectorOnly = true;
         var noisyParallax = new KilaParallax();
         noisyParallax.height.noise(KilaTexture.Noise.GRADIENT, 4);
+        var linkedMask = new KilaMask(1);
+        linkedMask.strengthLink.bind(KilaLink.Source.LIFE, 1);
+        linkedMask.powerLink.bindCustom(1, 2, 1);
+        var linkedFresnel = new KilaFresnel();
+        linkedFresnel.colorLink.bindCustom(2, KilaColorLink.Mode.MULTIPLY);
         var passed = new HashSet<String>();
         for (var module : List.of(main, new KilaLayer(), mask, new KilaMask(2), dissolve, noisyDissolve, distortion,
-                noisyDistortion, new KilaUvEffects(), new KilaProjection(), screen, new KilaScreenDistortion(), new KilaRamp(), new KilaFresnel(),
+                noisyDistortion, layeredDistortion, swappedDistortion, noisyMaskDistortion, new KilaUvEffects(), new KilaProjection(), screen, new KilaScreenDistortion(), new KilaRamp(), new KilaFresnel(),
                 vertex, new KilaVertexOffset(), new KilaDepth(), depth, texturedDepth, new KilaLayer(2), heightShading,
                 texturedHeight, mappedShading, normalScreen, new KilaMatcap(), new KilaVolume(), new KilaSimpleModules.CameraFade(),
                 new KilaSimpleModules.ColorAdjust(), new KilaSimpleModules.Pixelate(), new KilaSimpleModules.Lit(),
-                emitterBox, particleBox, encodedScreen, fringedStack, new KilaParallax(), noisyParallax)) {
+                emitterBox, particleBox, encodedScreen, fringedStack, new KilaParallax(), noisyParallax, linkedMask,
+                linkedFresnel)) {
             module.setEnable(true);
             for (var name : KilaLayout.surface().build(List.of(module)).defines) passed.add(name.split(" ")[0]);
         }
@@ -156,11 +185,55 @@ class KilaLockstepTest {
                 "KILA_SIXWAY", "KILA_TEX_SIXWAY", "KILA_TEX_BUMP", "KILA_SCREEN_NORMAL", "KILA_SCREEN_CHROMA", "KILA_MATCAP",
                 "KILA_VOLUME", "KILA_VOLUME_CLIP", "KILA_FLIPBOOK_MOTION", "KILA_TEX_MOTION", "KILA_PROJECTION_BOX",
                 "KILA_PROJECTION_PARTICLE", "KILA_SCREEN_ENCODE", "KILA_SCREEN_UV_OFFSET", "KILA_P7", "KILA_SCREEN_STACK_CHROMA",
-                "KILA_PARALLAX", "KILA_PARALLAX_NOISE", "KILA_TEX_PARALLAX")),
+                "KILA_PARALLAX", "KILA_PARALLAX_NOISE", "KILA_TEX_PARALLAX", "KILA_DISTORT2", "KILA_DISTORT3",
+                "KILA_DISTORT3_NOISE", "KILA_TEX_DISTORT2", "KILA_DISTORT_MASK", "KILA_TEX_DISTORT_MASK",
+                "KILA_DISTORT_MASK_NOISE", "KILA_LINKS0", "KILA_LINK_MASK1_STRENGTH", "KILA_LINK_MASK1_POWER",
+                "KILA_COLOR_LINKS", "KILA_CUSTOM2", "KILA_CLINK_FRESNEL")),
                 passed.toString());
         for (var name : defined) {
             assertFalse(tested.contains(name), name + " is #defined in the shader and also tested with #ifdef");
+            if (fallbacks.contains(name)) continue;
             assertFalse(passed.contains(name), name + " is #defined in the shader and also passed in by the layout");
+        }
+    }
+
+    @Test
+    void linkSlotsMatchTheShaders() throws IOException {
+        var fsh = shader("core/kila.fsh");
+        var vsh = shader("core/kila.vsh");
+        assertTrue(KilaLink.Slot.values().length <= KilaLink.Slot.GROUPS * 4, "every slot fits a kilaLink varying");
+        for (int group = 0; group < KilaLink.Slot.GROUPS; group++) {
+            assertTrue(vsh.contains("out vec4 kilaLink" + group + ";"), "kila.vsh writes kilaLink" + group);
+            assertTrue(vsh.contains("kilaLink" + group + " = kila_drive(vec4(0.0), KilaLinkScale" + group + ", KilaLinkSrc"
+                    + group + ", data);"), "kila.vsh resolves kilaLink" + group);
+            assertTrue(fsh.contains("in vec4 kilaLink" + group + ";"), "kila.fsh reads kilaLink" + group);
+        }
+        for (var slot : KilaLink.Slot.values()) {
+            var name = "KILA_LINK_" + slot.name();
+            var fallback = Pattern.compile("#ifndef " + name + "\\R#define " + name + " 0\\.0\\R");
+            assertTrue(fallback.matcher(fsh).find(), "kila.fsh has a 0.0 default for " + name);
+            var uses = Pattern.compile("\\b" + name + "\\b").matcher(fsh).results().count();
+            assertTrue(uses >= 3, name + " is never added to the number it links");
+        }
+        for (int stream = 0; stream < 4; stream++) {
+            assertTrue(vsh.contains("kilaCustom" + stream + " = photon_custom_data(" + stream + ");"));
+            assertTrue(fsh.contains("in vec4 kilaCustom" + stream + ";"));
+        }
+        assertEquals(1, KilaColorLink.Mode.MULTIPLY.ordinal() + 1);
+        assertEquals(2, KilaColorLink.Mode.REPLACE.ordinal() + 1);
+        assertTrue(fsh.contains("return mode > 1.5 ? linked : mode > 0.5 ? base * linked : base;"));
+        for (var slot : KilaColorLink.Slot.values()) {
+            var use = Pattern.compile("#ifdef KILA_CLINK_" + slot.name() + "\\R#define (\\w+) kila_link_color\\((\\w+), KILA_CLINK_"
+                    + slot.name() + ", KilaColorLink(\\d)\\.([xyzw])\\)\\R#else\\R#define \\1 \\2\\R").matcher(fsh);
+            assertTrue(use.find(), "kila.fsh resolves the " + slot + " colour link");
+            assertEquals(slot.group, Integer.parseInt(use.group(3)), slot + " group");
+            assertEquals(slot.component, "xyzw".indexOf(use.group(4)), slot + " component");
+            var macro = use.group(1);
+            assertTrue(Pattern.compile("\\b" + macro + "\\.rgb").matcher(fsh).find()
+                    || Pattern.compile("\\b" + macro + " \\*").matcher(fsh).find(), macro + " is never read");
+            var unlinked = Pattern.compile("(?m)^#define " + macro + " .*$").matcher(fsh).replaceAll("");
+            assertFalse(Pattern.compile("\\b" + use.group(2) + "(\\.rgb| \\*)").matcher(unlinked).find(),
+                    use.group(2) + " is still read past its link");
         }
     }
 
@@ -329,7 +402,7 @@ class KilaLockstepTest {
         assertEquals(1, KilaShading.Normal.SPHERE.ordinal());
         assertTrue(fsh.contains("if (KilaShadingOpts.x == " + KilaShading.Normal.SPHERE.ordinal() + ") {"));
         assertTrue(fsh.contains("int capBlend = int(KilaMatcap.y + 0.5);"));
-        assertTrue(fsh.contains("capBlend == " + KilaMatcap.Blend.ADD.ordinal() + " ? c.rgb + cap * KilaMatcap.x : capBlend == "
+        assertTrue(fsh.contains("capBlend == " + KilaMatcap.Blend.ADD.ordinal() + " ? c.rgb + cap * capStrength : capBlend == "
                 + KilaMatcap.Blend.MULTIPLY.ordinal() + " ? "));
         assertEquals(KilaMatcap.Blend.values().length - 1, KilaMatcap.Blend.REPLACE.ordinal(), "replace is the fall-through");
         assertTrue(fsh.contains("if (mode == " + KilaLayer.Blend.MULTIPLY.ordinal() + ") {"));
@@ -344,6 +417,10 @@ class KilaLockstepTest {
         for (var target : KilaDistortion.Target.values()) {
             assertTrue(fsh.contains("#define KILA_FLOW_" + target.name() + " " + target.bit), target.name());
         }
+        assertTrue(fsh.contains("return mask == " + KilaDistortion.Mask.U.ordinal() + " ? kilaMeshUv.x : mask == "
+                + KilaDistortion.Mask.V.ordinal() + " ? kilaMeshUv.y"));
+        assertTrue(fsh.contains(": mask == " + KilaDistortion.Mask.RADIAL.ordinal()
+                + " ? 1.0 - clamp(length(kilaMeshUv - 0.5) * 2.0, 0.0, 1.0) : 1.0;"));
     }
 
     @Test

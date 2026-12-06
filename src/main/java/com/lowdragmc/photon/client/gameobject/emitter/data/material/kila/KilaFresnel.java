@@ -32,6 +32,12 @@ public class KilaFresnel extends KilaModule {
     public Vector3f offset = new Vector3f();
     @Persisted(subPersisted = true)
     public final KilaDriver strength = new KilaDriver(1);
+    @Persisted(subPersisted = true)
+    public final KilaLink powerLink = new KilaLink();
+    @Persisted(subPersisted = true)
+    public final KilaLink scaleLink = new KilaLink();
+    @Persisted(subPersisted = true)
+    public final KilaColorLink colorLink = new KilaColorLink();
 
     @Override
     public String id() {
@@ -63,12 +69,23 @@ public class KilaFresnel extends KilaModule {
     }
 
     @Override
+    public void links(BiConsumer<KilaLink.Slot, KilaLink> out) {
+        out.accept(KilaLink.Slot.FRESNEL_POWER, powerLink);
+        out.accept(KilaLink.Slot.FRESNEL_SCALE, scaleLink);
+    }
+
+    @Override
+    public void colorLinks(BiConsumer<KilaColorLink.Slot, KilaColorLink> out) {
+        if (mode == Mode.RIM) out.accept(KilaColorLink.Slot.FRESNEL, colorLink);
+    }
+
+    @Override
     public void buildModuleConfigurator(ConfiguratorGroup group) {
         KilaUI.choice(group, "kila.fresnel.mode", Mode.values(), () -> mode, v -> mode = v);
         KilaUI.driver(group, "kila.fresnel.strength", strength, 0, 1);
-        KilaUI.number(group, "kila.fresnel.power", () -> power, v -> power = v, 2, 0.01f, 16);
-        KilaUI.number(group, "kila.fresnel.scale", () -> scale, v -> scale = v, 1, 0, 16);
-        KilaUI.hdr(group, "kila.fresnel.color", () -> color, v -> color = v, false);
+        KilaUI.linked(group, "kila.fresnel.power", () -> power, v -> power = v, 2, 0.01f, 16, powerLink);
+        KilaUI.linked(group, "kila.fresnel.scale", () -> scale, v -> scale = v, 1, 0, 16, scaleLink);
+        KilaUI.linkedColor(group, "kila.fresnel.color", () -> color, v -> color = v, false, colorLink);
         KilaUI.vec3(group, "kila.fresnel.offset", () -> offset, v -> offset = v);
     }
 }

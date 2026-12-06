@@ -17,6 +17,8 @@ public class KilaVolume extends KilaModule {
     /** above 1 the core thickens */
     @Persisted
     public float density = 1;
+    @Persisted(subPersisted = true)
+    public final KilaLink densityLink = new KilaLink();
     /** above 1 the edge sharpens */
     @Persisted
     public float power = 1;
@@ -54,9 +56,14 @@ public class KilaVolume extends KilaModule {
     }
 
     @Override
+    public void links(java.util.function.BiConsumer<KilaLink.Slot, KilaLink> out) {
+        out.accept(KilaLink.Slot.VOLUME_DENSITY, densityLink);
+    }
+
+    @Override
     public void buildModuleConfigurator(ConfiguratorGroup group) {
         KilaUI.number(group, "kila.volume.size", () -> size, v -> size = v, 1, 0.01f, 4);
-        KilaUI.number(group, "kila.volume.density", () -> density, v -> density = v, 1, 0, 16);
+        KilaUI.linked(group, "kila.volume.density", () -> density, v -> density = v, 1, 0, 16, densityLink);
         KilaUI.number(group, "kila.volume.power", () -> power, v -> power = v, 1, 0.05f, 16);
         KilaUI.bool(group, "kila.volume.clip", () -> clip, v -> clip = v);
     }

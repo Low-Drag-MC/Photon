@@ -36,6 +36,8 @@ public class KilaRamp extends KilaModule {
     public Mode mode = Mode.REPLACE;
     @Persisted(subPersisted = true)
     public final KilaDriver offset = new KilaDriver(0);
+    @Persisted(subPersisted = true)
+    public final KilaLink intensityLink = new KilaLink();
 
     private final KilaBakedGradient baked = new KilaBakedGradient(gradient, () -> gradientMode);
 
@@ -78,10 +80,15 @@ public class KilaRamp extends KilaModule {
     }
 
     @Override
+    public void links(BiConsumer<KilaLink.Slot, KilaLink> out) {
+        out.accept(KilaLink.Slot.RAMP_INTENSITY, intensityLink);
+    }
+
+    @Override
     public void buildModuleConfigurator(ConfiguratorGroup group) {
         KilaUI.gradient(group, "kila.ramp.gradient", gradient::copy, v -> KilaBakedGradient.copy(v, gradient),
                 new GradientMode.Binding(() -> gradientMode, v -> gradientMode = GradientMode.orBlend(v)));
-        KilaUI.number(group, "kila.ramp.intensity", () -> intensity, v -> intensity = v, 1, 0, 64);
+        KilaUI.linked(group, "kila.ramp.intensity", () -> intensity, v -> intensity = v, 1, 0, 64, intensityLink);
         KilaUI.choice(group, "kila.ramp.input", Input.values(), () -> input, v -> input = v);
         KilaUI.choice(group, "kila.ramp.mode", Mode.values(), () -> mode, v -> mode = v);
         KilaUI.driver(group, "kila.ramp.offset", offset, -1, 1);

@@ -105,6 +105,8 @@ class KilaLangTest {
         choices(keys, "kila.uv_effects.wave_axis", KilaUvEffects.WaveAxis.values());
         choices(keys, "kila.parallax.mode", KilaParallax.Mode.values());
         choices(keys, "kila.debug_view", KilaMaterial.DebugView.values());
+        for (var source : KilaColorLink.Source.values()) keys.add(source.langKey());
+        choices(keys, "kila.color_link.mode", KilaColorLink.Mode.values());
         for (var choice : MaterialSetting.BlendChoice.values()) keys.add(choice.langKey());
         keys.add("MaterialSetting.blendPreset");
         keys.add("photon.material.convert_to_kila");
