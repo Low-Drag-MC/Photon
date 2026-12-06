@@ -184,7 +184,7 @@ public class ParticleConfig implements IConfigurable, IPersistedSerializable {
     @Configurable(name = "ParticleConfig.renderer", subConfigurable = true, tips = "photon.emitter.config.renderer")
     public final ParticleRendererSetting renderer = new ParticleRendererSetting(this);
     @Configurable(name = "ParticleConfig.physics", subConfigurable = true, tips = "photon.emitter.config.physics")
-    public final PhysicsSetting physics = new PhysicsSetting(this);
+    public final PhysicsSetting physics = new PhysicsSetting();
     @Configurable(name = "ParticleConfig.triggers", subConfigurable = true, tips = "photon.emitter.config.triggers")
     public final TriggersSetting triggers = new TriggersSetting();
     @Configurable(name = "ParticleConfig.fixedLight", subConfigurable = true, tips = "photon.emitter.config.lights")

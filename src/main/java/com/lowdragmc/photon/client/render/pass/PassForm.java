@@ -93,18 +93,18 @@ public enum PassForm {
 
     /** Registered with NeoForge under {@code photon:<name>} ({@link PassForms#register}). */
     public final ResourceKey<PipelineModifier> key;
-    private final String name;
 
     PassForm(String name) {
-        this.name = name;
         this.key = ResourceKey.create(PipelineModifier.MODIFIERS_KEY, Photon.id(name));
     }
 
     /** {@code base} in this form — {@code base} itself when the form changes nothing about it. Uncached. */
     abstract RenderPipeline derive(RenderPipeline base);
 
+    /** Named as NeoForge names a modifier's result, so the form is the very pipeline a modified draw asks for. */
     RenderPipeline.Builder builder(RenderPipeline base) {
-        return base.toBuilder().withLocation(base.getLocation().withSuffix("/" + name));
+        return base.toBuilder().withLocation(
+                base.getLocation().withSuffix("/transform/" + key.identifier().toString().replace(':', '/')));
     }
 
     /** KEEP everywhere: the write mask stays full, so no later clear of someone else's stencil finds it masked. */

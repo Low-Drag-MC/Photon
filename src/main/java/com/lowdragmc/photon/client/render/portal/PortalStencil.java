@@ -127,7 +127,7 @@ public final class PortalStencil {
      * The portal depth as it stands, for the scene-depth samplers of what draws through or around a portal: a soft
      * particle inside one fades against the sunk depth, not against the wall it opens. Before a pass opens.
      */
-    public static GpuTextureView interior() {
+    static GpuTextureView interior() {
         return running().interior();
     }
 

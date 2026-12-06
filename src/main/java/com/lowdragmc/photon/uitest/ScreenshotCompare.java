@@ -88,6 +88,22 @@ final class ScreenshotCompare {
      * @param threshold per-channel difference, 0..255, below which two pixels count as the same
      */
     Diff diff(ScreenshotCompare other, int threshold, Region region) {
+        return diff(other, threshold, region, 0, 0, 0);
+    }
+
+    /**
+     * {@link #diff(ScreenshotCompare, int, Region)} less the drift of the whole frame, the mean change over
+     * {@code reference}: what a shader pack's eye adaptation does to every pixel between two captures is no
+     * difference, what was drawn in one place still is.
+     */
+    Diff diff(ScreenshotCompare other, int threshold, Region region, Region reference) {
+        var here = mean(reference);
+        var there = other.mean(reference);
+        return diff(other, threshold, region, (int) Math.round(here[0] - there[0]),
+                (int) Math.round(here[1] - there[1]), (int) Math.round(here[2] - there[2]));
+    }
+
+    private Diff diff(ScreenshotCompare other, int threshold, Region region, int driftR, int driftG, int driftB) {
         int count = 0;
         int minX = width, minY = height, maxX = -1, maxY = -1;
         int x0 = Math.max(0, region.left()), x1 = Math.min(width, region.right());
@@ -96,9 +112,9 @@ final class ScreenshotCompare {
             for (int x = x0; x < x1; x++) {
                 int a = pixels[y * width + x];
                 int b = other.pixels[y * width + x];
-                int dr = Math.abs(((a >> 16) & 0xFF) - ((b >> 16) & 0xFF));
-                int dg = Math.abs(((a >> 8) & 0xFF) - ((b >> 8) & 0xFF));
-                int db = Math.abs((a & 0xFF) - (b & 0xFF));
+                int dr = Math.abs(((a >> 16) & 0xFF) - ((b >> 16) & 0xFF) - driftR);
+                int dg = Math.abs(((a >> 8) & 0xFF) - ((b >> 8) & 0xFF) - driftG);
+                int db = Math.abs((a & 0xFF) - (b & 0xFF) - driftB);
                 if (Math.max(dr, Math.max(dg, db)) <= threshold) continue;
                 count++;
                 minX = Math.min(minX, x);

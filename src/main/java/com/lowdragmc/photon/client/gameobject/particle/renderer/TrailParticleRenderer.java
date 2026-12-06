@@ -272,10 +272,10 @@ public class TrailParticleRenderer {
                     setting.setSegmentValues(pointT[i], pointT[i + 1], pointLife[i], pointLife[i + 1]);
                 }
                 if (setting.hasAttribs()) {
-                    setting.uploadAttribs(trail, instances, partialTicks);
+                    setting.uploadAttribs(trail, instances, camera, partialTicks);
                 }
                 if (dataBuffer != null) {
-                    setting.uploadDataRecord(trail, dataBuffer, partialTicks);
+                    setting.uploadDataRecord(trail, dataBuffer, camera, partialTicks);
                 }
                 if (customBuffer != null) {
                     setting.uploadCustomRecord(trail, customBuffer, partialTicks);

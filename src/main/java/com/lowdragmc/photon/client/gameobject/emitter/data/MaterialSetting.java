@@ -14,6 +14,8 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialRenderState;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.render.PhotonPipelines;
+import com.lowdragmc.photon.client.render.PhotonRenderTypes;
+import com.lowdragmc.photon.client.render.PremultipliedBlendPlan;
 import com.lowdragmc.photon.gui.editor.resource.MaterialResource;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import lombok.EqualsAndHashCode;
@@ -145,6 +147,21 @@ public class MaterialSetting implements IConfigurable, IPersistedSerializable {
                 : PhotonPipelines.BLEND_EQUATION_ADD;
         return new PhotonPipelines.ParticlePipelineKey(blend, equation,
                 isEffectiveCull() || isBackFacesFirst(), isEffectiveDepthTest(), isEffectiveDepthMask(), mode, false);
+    }
+
+    /**
+     * Whether the slot looks the same accumulated into a transparent layer
+     * ({@link PremultipliedBlendPlan#isLayerSafe}). A third party's render type is judged by the pipeline it draws
+     * with, which need not blend as this setting says; Photon's own follow {@link #pipelineKey}.
+     */
+    public boolean isLayerSafe() {
+        var renderType = getRenderType(VertexFormat.Mode.QUADS);
+        if (renderType != null && PhotonRenderTypes.drawInfo(renderType) == null) {
+            var pipeline = renderType.pipeline();
+            return PremultipliedBlendPlan.isLayerSafe(pipeline.getColorTargetState().blendFunction().orElse(null),
+                    PhotonPipelines.blendEquation(pipeline));
+        }
+        return PremultipliedBlendPlan.isLayerSafe(pipelineKey(VertexFormat.Mode.QUADS));
     }
 
     /** The RenderType this material slot draws with (material + this setting's pipeline state +

@@ -22,6 +22,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveCon
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import lombok.Getter;
+import net.minecraft.client.Camera;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -109,9 +110,12 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
     /** The persisted set of user-enabled channel ids. */
     protected abstract Set<String> enabledChannelIds();
 
-    /** Writes {@code channel.floats()} floats for this instance at the buffer's current position. */
+    /**
+     * Writes {@code channel.floats()} floats for this instance at the buffer's current position, for the view of
+     * {@code camera} (a facing mode's rotation turns towards it).
+     */
     protected abstract void uploadChannel(PhotonGpuChannels.Channel channel, IParticle particle,
-                                          FloatBuffer target, float partialTicks);
+                                          FloatBuffer target, Camera camera, float partialTicks);
 
     /** User-defined custom-data streams (a mutable live list); empty for kinds without support. */
     protected List<CustomData> customDataList() {
@@ -264,9 +268,9 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
     }
 
     /** Appends one instance's attribute tail (enabled channels in registry order, then custom vec4s). */
-    public void uploadAttribs(IParticle particle, FloatBuffer buffer, float partialTicks) {
+    public void uploadAttribs(IParticle particle, FloatBuffer buffer, Camera camera, float partialTicks) {
         for (var channel : attribPlan) {
-            uploadChannel(channel, particle, buffer, partialTicks);
+            uploadChannel(channel, particle, buffer, camera, partialTicks);
         }
         int count = lastCustomDataCount;
         if (count > 0) {
@@ -317,14 +321,14 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
      * Appends one instance's packed record to the data staging buffer: the effective channels at
      * their fixed canonical slots, everything else zero (so a disabled channel's accessor reads 0).
      */
-    public void uploadDataRecord(IParticle particle, FloatBuffer buffer, float partialTicks) {
+    public void uploadDataRecord(IParticle particle, FloatBuffer buffer, Camera camera, float partialTicks) {
         var mask = effectiveMask();
         ensureRecordPlan(mask);
         if (recordScratch.length == 0) return;
         Arrays.fill(recordScratch, 0f);
         for (var planned : recordPlan) {
             recordView.position(planned.floatOffset());
-            uploadChannel(planned.channel(), particle, recordView, partialTicks);
+            uploadChannel(planned.channel(), particle, recordView, camera, partialTicks);
         }
         buffer.put(recordScratch);
     }

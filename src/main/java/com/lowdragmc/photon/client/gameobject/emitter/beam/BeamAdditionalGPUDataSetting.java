@@ -6,6 +6,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.CustomData;
 import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
 import com.lowdragmc.photon.client.gameobject.particle.BeamParticle;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
+import net.minecraft.client.Camera;
 import org.apache.logging.log4j.util.TriConsumer;
 import org.jetbrains.annotations.Nullable;
 
@@ -100,7 +101,8 @@ public class BeamAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
     }
 
     @Override
-    protected void uploadChannel(PhotonGpuChannels.Channel channel, IParticle particle, FloatBuffer target, float partialTicks) {
+    protected void uploadChannel(PhotonGpuChannels.Channel channel, IParticle particle, FloatBuffer target, Camera camera,
+                                 float partialTicks) {
         var uploader = UPLOADERS.get(channel.id());
         if (uploader != null) {
             uploader.accept((BeamParticle) particle, target, partialTicks);

@@ -212,6 +212,103 @@ public class UnityParticlesEdgeCasesScenario implements UIScenario {
             runtime.destroy(true);
         })
 
+        .step("sub-emitter: a host stopped without clear ends the looping copies it started", ctx -> {
+            var host = birthHost("winding host");
+            var loop = new ParticleEmitter();
+            loop.setName("winding loop");
+            loop.config.setLooping(true);
+            var once = new ParticleEmitter();
+            once.setName("winding once");
+            once.config.setLooping(false);
+            once.config.setDuration(200);
+            host.config.subEmitters.getEmitters().addAll(List.of(birth(loop), birth(once)));
+            var fx = new FX();
+            fx.getFxData().objects().addAll(List.of(host, loop, once));
+            ctx.put("windExecutor", start(ctx, fx));
+        })
+        .ticks(5)
+        .step("...as it stops, and any it starts after; one-shots play out", ctx -> {
+            BlockEffectExecutor executor = ctx.get("windExecutor");
+            var runtime = executor.getRuntime();
+            var host = (ParticleEmitter) runtime.findObject("winding host");
+            var loop = runtime.findObject("winding loop");
+            var once = runtime.findObject("winding once");
+            var copies = new ArrayList<>(host.getSpawnedRuntimes());
+            var loops = copies.stream().filter(copy -> copy.objects.containsKey(loop.id())).toList();
+            var onces = copies.stream().filter(copy -> copy.objects.containsKey(once.id())).toList();
+            long loopsBefore = loops.stream().filter(FXRuntime::isValid).count();
+            long oncesBefore = onces.stream().filter(FXRuntime::isValid).count();
+            ctx.check("both kinds of copy are playing", loopsBefore >= 3 && oncesBefore >= 3, ">= 3 / >= 3",
+                    loopsBefore + " / " + oncesBefore);
+            host.stop(false);
+            long loopsAfter = loops.stream().filter(FXRuntime::isValid).count();
+            long oncesAfter = onces.stream().filter(FXRuntime::isValid).count();
+            ctx.check("a looping copy, which would never end, winds down with its host", loopsAfter == 0, 0, loopsAfter);
+            ctx.check("a one-shot copy plays out", oncesAfter == oncesBefore, oncesBefore, oncesAfter);
+            var lateLoop = runtime.instantiateSubtree(loop.id(), false, host);
+            var lateOnce = runtime.instantiateSubtree(once.id(), false, host);
+            ctx.require("copies can still be made", lateLoop != null && lateOnce != null);
+            for (var late : List.of(lateLoop, lateOnce)) {
+                late.emit(executor);
+                host.trackSpawnedRuntime(late);
+            }
+            ctx.check("a looping copy started after the host stopped winds down at once", !lateLoop.isValid());
+            ctx.check("...a one-shot one plays", lateOnce.isValid());
+            onces.forEach(copy -> copy.destroy(true));
+            lateOnce.destroy(true);
+            runtime.destroy(true);
+        })
+
+        .step("sub-emitter: a host deleted from its effect takes the copies it started", ctx -> {
+            var host = birthHost("deleted host");
+            var template = new ParticleEmitter();
+            template.setName("deleted template");
+            template.config.setLooping(true);
+            host.config.subEmitters.getEmitters().add(birth(template));
+            var fx = new FX();
+            fx.getFxData().objects().addAll(List.of(host, template));
+            ctx.put("deleteExecutor", start(ctx, fx));
+        })
+        .ticks(5)
+        .step("...with it", ctx -> {
+            BlockEffectExecutor executor = ctx.get("deleteExecutor");
+            var runtime = executor.getRuntime();
+            var host = (ParticleEmitter) runtime.findObject("deleted host");
+            var copies = new ArrayList<>(host.getSpawnedRuntimes());
+            long before = copies.stream().filter(FXRuntime::isValid).count();
+            ctx.check("copies are playing", before >= 3, ">= 3", before);
+            host.destroy();
+            long after = copies.stream().filter(FXRuntime::isValid).count();
+            ctx.check("none outlives its host", after == 0, 0, after);
+            runtime.destroy(true);
+        })
+
+        .step("playback: a negative prewarm plays from the start; simulate(0) pauses only what plays", ctx -> {
+            var sim = new UnityParticlesFixesScenario.Sim(ctx);
+            var once = new ParticleEmitter();
+            once.setName("negative prewarm");
+            once.config.setLooping(false);
+            once.config.setDuration(20);
+            once.config.setPrewarm(-5);
+            once.config.setStartLifetime(NumberFunction.constant(10));
+            once.config.emission.setEmissionRate(NumberFunction.constant(1));
+            sim.start(once);
+            try {
+                sim.tick(3);
+                int alive = UnityParticlesFixesScenario.tiles(once).size();
+                ctx.check("it plays as if it had no prewarm", alive >= 1 && alive <= 4, "1 .. 4", alive);
+            } finally {
+                sim.stop();
+            }
+            var stopped = new ParticleEmitter();
+            stopped.stop();
+            stopped.simulate(0);
+            ctx.check("a stopped emitter stays stopped", stopped.isPlaybackStopped() && !stopped.isPlaybackPaused());
+            var playing = new ParticleEmitter();
+            playing.simulate(0);
+            ctx.check("a playing one pauses", playing.isPlaybackPaused());
+        })
+
         .step("ring buffer: a particle cut past twice the cap dies like any other", ctx -> {
             var sim = new UnityParticlesFixesScenario.Sim(ctx);
             var host = new ParticleEmitter();

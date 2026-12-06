@@ -94,14 +94,6 @@ public class UnityParticlesFixesScenario implements UIScenario {
             noPhysics.config.physics.setEnable(false);
             float floatingVy = fallLateInEmitter(noPhysics);
             ctx.check("Legacy gravity goes when physics is switched off", floatingVy == 0f, 0f, floatingVy);
-
-            var fromCode = gravityEmitter(true);
-            setGravityTheOldWay(fromCode, linear);
-            float codeVy = fallLateInEmitter(fromCode);
-            ctx.check("the deprecated physics.setGravity falls like the upgraded save", Math.abs(codeVy - legacyVy) < 1e-6f,
-                    legacyVy, codeVy);
-            float readBack = gravityTheOldWay(fromCode).get(0.75f, () -> 0f).floatValue();
-            ctx.check("...and physics.getGravity reads the old units back", Math.abs(readBack - 0.75f) < 1e-4f, 0.75f, readBack);
         })
 
         .step("old save: disabled modules the timeline switches on keep their legacy modes, even through a save", ctx -> {
@@ -583,6 +575,12 @@ public class UnityParticlesFixesScenario implements UIScenario {
             ctx.check("within the tick the count holds", sameTick == 6, 6, sameTick);
             int nextTick = SubEmitterCapacityPool.occupiedByOthers(template, b, 8);
             ctx.check("the next tick counts again", nextTick == 0, 0, nextTick);
+            a.stop(true);
+            int stopped = SubEmitterCapacityPool.occupiedByOthers(template, b, 9);
+            ctx.check("a stopped copy holds nothing", !a.isAlive() && stopped == 0, 0, stopped);
+            a.emit(2);
+            int again = SubEmitterCapacityPool.occupiedByOthers(template, b, 10);
+            ctx.check("...and counts again once it plays again", again == 2, 2, again);
             a.setSubEmitterTemplate(null);
             b.setSubEmitterTemplate(null);
         });
@@ -598,16 +596,6 @@ public class UnityParticlesFixesScenario implements UIScenario {
         emitter.config.emission.setEmissionRate(NumberFunction.constant(0));
         emitter.config.physics.setEnable(physics);
         return emitter;
-    }
-
-    @SuppressWarnings("removal")
-    private static void setGravityTheOldWay(ParticleEmitter emitter, NumberFunction gravity) {
-        emitter.config.physics.setGravity(gravity);
-    }
-
-    @SuppressWarnings("removal")
-    private static NumberFunction gravityTheOldWay(ParticleEmitter emitter) {
-        return emitter.config.physics.getGravity();
     }
 
     private static ParticleEmitter loadV6GravityEmitter(Curve gravity, boolean physics) {

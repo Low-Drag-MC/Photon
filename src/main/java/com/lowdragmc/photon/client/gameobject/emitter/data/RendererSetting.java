@@ -12,8 +12,6 @@ import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.render.FXCompositeMode;
 import com.lowdragmc.photon.client.render.PhotonStage;
-import com.lowdragmc.photon.client.render.PremultipliedBlendPlan;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
@@ -377,8 +375,7 @@ public class RendererSetting {
                 return false;
             }
             for (var material : getMaterials()) {
-                if (!PremultipliedBlendPlan
-                        .isLayerSafe(material.pipelineKey(VertexFormat.Mode.QUADS))) {
+                if (!material.isLayerSafe()) {
                     return false;
                 }
             }

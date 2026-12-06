@@ -120,10 +120,10 @@ public class BeamParticleRenderer {
             out.put(Float.intBitsToFloat(frame.light()));
             // legacy per-channel attributes (custom shaders) + the packed records (shadergraph) — 1.21 parity
             if (setting.hasAttribs()) {
-                setting.uploadAttribs(particle, out, partialTicks);
+                setting.uploadAttribs(particle, out, camera, partialTicks);
             }
             if (dataBuffer != null) {
-                setting.uploadDataRecord(particle, dataBuffer, partialTicks);
+                setting.uploadDataRecord(particle, dataBuffer, camera, partialTicks);
             }
             if (customBuffer != null) {
                 setting.uploadCustomRecord(particle, customBuffer, partialTicks);

@@ -7,6 +7,7 @@ import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.CameraMotion;
+import com.lowdragmc.photon.client.render.PhotonCameraUtils;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.client.Camera;
@@ -135,7 +136,7 @@ public class CameraAnchorObject extends FXObject {
         this.lastCamera = camera;
         var camRot = new Quaternionf(camera.rotation());
         if (followPosition) {
-            var camPos = camera.position().toVector3f();
+            var camPos = PhotonCameraUtils.eye(camera).toVector3f();
             var off = new Vector3f(positionOffset);
             if (followRotation) {
                 camRot.transform(off);

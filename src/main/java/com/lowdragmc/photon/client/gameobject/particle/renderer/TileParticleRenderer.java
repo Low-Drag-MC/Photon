@@ -215,7 +215,7 @@ public class TileParticleRenderer {
             }
         }
         if (records == null) return 0;
-        records.write(tile, partialTicks);
+        records.write(tile, camera, partialTicks);
         var uvAnimation = tile.getRuntime().uvAnimation;
         if (pass == null) return uvAnimation.uvChannelMask(false) & 1;
         return pass.uvAnim() ? uvAnimation.uvChannelMask(true) & 1 : 0;
@@ -631,10 +631,10 @@ public class TileParticleRenderer {
 
         // legacy per-channel attributes (custom shaders) + the packed records (shadergraph) — 1.21 parity
         if (setting.hasAttribs()) {
-            setting.uploadAttribs(particle, out, partialTicks);
+            setting.uploadAttribs(particle, out, camera, partialTicks);
         }
         if (dataBuffer != null) {
-            setting.uploadDataRecord(particle, dataBuffer, partialTicks);
+            setting.uploadDataRecord(particle, dataBuffer, camera, partialTicks);
         }
         if (customBuffer != null) {
             setting.uploadCustomRecord(particle, customBuffer, partialTicks);

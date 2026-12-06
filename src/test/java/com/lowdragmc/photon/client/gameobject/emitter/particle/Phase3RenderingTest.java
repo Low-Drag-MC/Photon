@@ -1,6 +1,9 @@
 package com.lowdragmc.photon.client.gameobject.emitter.particle;
 
+import com.lowdragmc.lowdraglib2.registry.AutoRegistry;
+import com.lowdragmc.photon.PhotonRegistries;
 import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.render.PhotonInstanceUniforms;
 import com.lowdragmc.photon.client.gameobject.emitter.data.UVAnimationSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMesh;
@@ -12,8 +15,10 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.model.skin.SkinnedMod
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.skin.VertexAnimationBake;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.ParticleSorter;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.TileParticleRenderer;
+import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -25,6 +30,15 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.*;
 
 class Phase3RenderingTest {
+    /** A sheet holds number functions: without the registry their class fails to load, for every later test too. */
+    @BeforeAll
+    static void initNumberFunctionRegistry() {
+        if (PhotonRegistries.NUMBER_FUNCTIONS == null) {
+            PhotonRegistries.NUMBER_FUNCTIONS = AutoRegistry.LDLibRegisterClient.create(
+                    Identifier.fromNamespaceAndPath("photon", "number_function"),
+                    NumberFunction.class, AutoRegistry::noArgsCreator);
+        }
+    }
 
     // ---------------------------------------------------------------------
     // VELOCITY facing

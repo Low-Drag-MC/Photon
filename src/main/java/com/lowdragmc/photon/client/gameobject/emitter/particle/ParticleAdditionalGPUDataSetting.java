@@ -7,9 +7,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.TileParticleRenderer;
-import com.lowdragmc.photon.client.render.PhotonCameraUtils;
 import net.minecraft.client.Camera;
-import org.apache.logging.log4j.util.TriConsumer;
 import org.jetbrains.annotations.Nullable;
 
 import java.nio.FloatBuffer;
@@ -49,73 +47,73 @@ public class ParticleAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
 
     private static final ThreadLocal<UvFrameMemo> UV_FRAME = ThreadLocal.withInitial(UvFrameMemo::new);
 
-    private static final Map<String, TriConsumer<TileParticle, FloatBuffer, Float>> UPLOADERS = Map.ofEntries(
+    @FunctionalInterface
+    private interface Uploader {
+        void upload(TileParticle particle, FloatBuffer buffer, Camera camera, float partialTick);
+    }
+
+    private static final Map<String, Uploader> UPLOADERS = Map.ofEntries(
             Map.entry("addition_gpu_data.random",
-                    (particle, buffer, partialTick) -> buffer.put(particle.getMemRandom("instance_random"))),
+                    (particle, buffer, camera, partialTick) -> buffer.put(particle.getMemRandom("instance_random"))),
             Map.entry("addition_gpu_data.t",
-                    (particle, buffer, partialTick) -> buffer.put(particle.getT(partialTick))),
+                    (particle, buffer, camera, partialTick) -> buffer.put(particle.getT(partialTick))),
             Map.entry("addition_gpu_data.age",
-                    (particle, buffer, partialTick) -> buffer.put(particle.getAge())),
+                    (particle, buffer, camera, partialTick) -> buffer.put(particle.getAge())),
             Map.entry("addition_gpu_data.lifetime",
-                    (particle, buffer, partialTick) -> buffer.put((float) particle.getLifetime())),
+                    (particle, buffer, camera, partialTick) -> buffer.put((float) particle.getLifetime())),
             // "Position (local)" means relative to the emitter, which is NOT the simulation-space
             // position: outside Local space getSimPos() is an absolute world coordinate (hundreds of
             // blocks), which is not what a shader graph reading this channel can use.
-            Map.entry("addition_gpu_data.position", (particle, buffer, partialTick) -> {
+            Map.entry("addition_gpu_data.position", (particle, buffer, camera, partialTick) -> {
                 var pos = particle.getEmitterRelativePos(partialTick);
                 buffer.put(pos.x).put(pos.y).put(pos.z);
             }),
-            Map.entry("addition_gpu_data.velocity", (particle, buffer, partialTick) -> {
+            Map.entry("addition_gpu_data.velocity", (particle, buffer, camera, partialTick) -> {
                 var velocity = particle.getRealVelocity();
                 buffer.put(velocity.x).put(velocity.y).put(velocity.z);
             }),
             Map.entry("addition_gpu_data.isCollided",
-                    (particle, buffer, partialTick) -> buffer.put(particle.isCollided() ? 1f : 0f)),
+                    (particle, buffer, camera, partialTick) -> buffer.put(particle.isCollided() ? 1f : 0f)),
             Map.entry("addition_gpu_data.emitter_t",
-                    (particle, buffer, partialTick) -> buffer.put(particle.getEmitter().getT(partialTick))),
+                    (particle, buffer, camera, partialTick) -> buffer.put(particle.getEmitter().getT(partialTick))),
             Map.entry("addition_gpu_data.emitter_age",
-                    (particle, buffer, partialTick) -> buffer.put((float) particle.getEmitter().getAge())),
-            Map.entry("addition_gpu_data.emitter_position", (particle, buffer, partialTick) -> {
+                    (particle, buffer, camera, partialTick) -> buffer.put((float) particle.getEmitter().getAge())),
+            Map.entry("addition_gpu_data.emitter_position", (particle, buffer, camera, partialTick) -> {
                 var position = particle.getEmitter().transform().position();
                 buffer.put(position.x).put(position.y).put(position.z);
             }),
-            Map.entry("addition_gpu_data.emitter_velocity", (particle, buffer, partialTick) -> {
+            Map.entry("addition_gpu_data.emitter_velocity", (particle, buffer, camera, partialTick) -> {
                 var velocity = particle.getEmitter().getVelocity();
                 buffer.put(velocity.x).put(velocity.y).put(velocity.z);
             }),
-            Map.entry("addition_gpu_data.uv_blend", (particle, buffer, partialTick) ->
+            Map.entry("addition_gpu_data.uv_blend", (particle, buffer, camera, partialTick) ->
                     buffer.put(UV_FRAME.get().of(particle, partialTick)[8])),
-            Map.entry("addition_gpu_data.uv_frame", (particle, buffer, partialTick) -> {
+            Map.entry("addition_gpu_data.uv_frame", (particle, buffer, camera, partialTick) -> {
                 var frame = UV_FRAME.get().of(particle, partialTick);
                 buffer.put(frame[0]).put(frame[1]).put(frame[2]).put(frame[3]);
             }),
-            Map.entry("addition_gpu_data.uv_frame_next", (particle, buffer, partialTick) -> {
+            Map.entry("addition_gpu_data.uv_frame_next", (particle, buffer, camera, partialTick) -> {
                 var frame = UV_FRAME.get().of(particle, partialTick);
                 buffer.put(frame[4]).put(frame[5]).put(frame[6]).put(frame[7]);
             }),
-            Map.entry("addition_gpu_data.world_position", (particle, buffer, partialTick) -> {
+            Map.entry("addition_gpu_data.world_position", (particle, buffer, camera, partialTick) -> {
                 var position = particle.getWorldPos(partialTick);
                 buffer.put(position.x).put(position.y).put(position.z);
             }),
-            Map.entry("addition_gpu_data.size", (particle, buffer, partialTick) -> {
+            Map.entry("addition_gpu_data.size", (particle, buffer, camera, partialTick) -> {
                 var size = particle.getRealSize(partialTick).mul(particle.getSpaceScale());
                 buffer.put(size.x).put(size.y).put(size.z);
             }),
-            Map.entry("addition_gpu_data.rotation", (particle, buffer, partialTick) -> {
+            Map.entry("addition_gpu_data.rotation", (particle, buffer, camera, partialTick) -> {
                 var rotation = TileParticleRenderer.computeModelQuaternion(particle,
-                        particle.getRealRotation(partialTick), currentCamera(), partialTick);
+                        particle.getRealRotation(partialTick), camera, partialTick);
                 buffer.put(rotation.x).put(rotation.y).put(rotation.z).put(rotation.w);
             }),
-            Map.entry("addition_gpu_data.emitter_rotation", (particle, buffer, partialTick) -> {
+            Map.entry("addition_gpu_data.emitter_rotation", (particle, buffer, camera, partialTick) -> {
                 var rotation = particle.getEmitter().transform().rotation();
                 buffer.put(rotation.x).put(rotation.y).put(rotation.z).put(rotation.w);
             })
     );
-
-    /** The camera a facing mode turns the particle towards: the bake's own, outside a bake the player's. */
-    private static Camera currentCamera() {
-        return PhotonCameraUtils.bakeCamera();
-    }
 
     private final ParticleConfig config;
     @Persisted
@@ -151,30 +149,31 @@ public class ParticleAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
     }
 
     @Override
-    protected void uploadChannel(PhotonGpuChannels.Channel channel, IParticle particle, FloatBuffer target, float partialTicks) {
+    protected void uploadChannel(PhotonGpuChannels.Channel channel, IParticle particle, FloatBuffer target, Camera camera,
+                                 float partialTicks) {
         var uploader = UPLOADERS.get(channel.id());
         if (uploader != null) {
-            uploader.accept((TileParticle) particle, target, partialTicks);
+            uploader.upload((TileParticle) particle, target, camera, partialTicks);
         }
     }
 
     @Override
-    public void uploadDataRecord(IParticle particle, FloatBuffer buffer, float partialTicks) {
+    public void uploadDataRecord(IParticle particle, FloatBuffer buffer, Camera camera, float partialTicks) {
         var memo = UV_FRAME.get();
         memo.particle = null;
         try {
-            super.uploadDataRecord(particle, buffer, partialTicks);
+            super.uploadDataRecord(particle, buffer, camera, partialTicks);
         } finally {
             memo.particle = null; // the memo must not keep the particle (and its emitter) reachable
         }
     }
 
     @Override
-    public void uploadAttribs(IParticle particle, FloatBuffer buffer, float partialTicks) {
+    public void uploadAttribs(IParticle particle, FloatBuffer buffer, Camera camera, float partialTicks) {
         var memo = UV_FRAME.get();
         memo.particle = null;
         try {
-            super.uploadAttribs(particle, buffer, partialTicks);
+            super.uploadAttribs(particle, buffer, camera, partialTicks);
         } finally {
             memo.particle = null;
         }

@@ -55,9 +55,12 @@ import com.lowdragmc.photon.client.gameobject.particle.renderer.TileParticleRend
 import com.lowdragmc.photon.gui.editor.FXProject;
 import com.lowdragmc.photon.gui.editor.resource.MeshResource;
 import com.lowdragmc.photon.gui.editor.resource.ShaderGraphResource;
+import com.lowdragmc.photon.utils.ValueIONbt;
+import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
@@ -91,7 +94,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -179,7 +184,7 @@ public class Phase3RenderFixesScenario implements UIScenario {
         .step("switch every parity emitter to GPU instancing", ctx -> {
             var instanced = new ArrayList<String>();
             forEachRuntimeEmitter(e -> {
-                if (drewInstanced(e)) instanced.add(e.getName());
+                if (path(e) != Path.CPU) instanced.add(e.getName() + "=" + path(e));
             });
             ctx.check("the CPU capture made no instanced draw", instanced.isEmpty(), "none", instanced);
             forEachRuntimeEmitter(e -> e.config.renderer.setUseGPUInstance(true));
@@ -805,6 +810,19 @@ public class Phase3RenderFixesScenario implements UIScenario {
         CameraAnchorObject.syncAncestors(child, other);
         var switched = new Vector3f(anchor.transform().position());
         ctx.check("another camera in the same frame syncs", switched.distance(-4, 0, 0) < 1e-4f, "(-4, 0, 0)", switched);
+        anchor.reset();
+        other.at(3, 3, 3);
+        anchor.updateTick(0.05f);
+        var replayed = new Vector3f(anchor.transform().position());
+        ctx.check("a reset keeps the camera: an editor seek's replayed ticks follow it", replayed.distance(3, 3, 3) < 1e-4f,
+                "(3, 3, 3)", replayed);
+        var unplaced = new CameraAnchorObject();
+        unplaced.setFollowPosition(true);
+        unplaced.setPositionOffset(new Vector3f());
+        unplaced.updateTick(0.05f);
+        var stayed = new Vector3f(unplaced.transform().position());
+        ctx.check("an anchor outside the world never takes the player's camera", stayed.length() < 1e-4f, "(0, 0, 0)",
+                stayed);
     }
 
     private void checkMultiMesh(TestContext ctx) {
@@ -880,10 +898,7 @@ public class Phase3RenderFixesScenario implements UIScenario {
                         ownBakedVerts, own);
             } finally {
                 for (var job : jobs) {
-                    if (job instanceof PhotonWorldRenderState.Job cpu) {
-                        cpu.mesh().close();
-                        cpu.buffer().close();
-                    }
+                    release(job);
                 }
             }
         });
@@ -958,6 +973,13 @@ public class Phase3RenderFixesScenario implements UIScenario {
         sheet.setFps(0f);
         var fps = sheet.evaluateFrame(tile, 0f);
         ctx.check("FPS floors it (frame -1 wraps to the last)", Math.abs(fps.u0() - 0.75f) < 1e-5f, 0.75f, fps.u0());
+        // a sheet without sprites saves none: reading it over one that has some must not keep them
+        var registries = Platform.getFrozenRegistry();
+        var read = new UVAnimationSetting();
+        read.getSprites().add(new UVAnimationSetting.SpriteRect(0, 0, 0.5f, 0.5f));
+        ValueIONbt.fromTag(read, registries, ValueIONbt.toTag(new UVAnimationSetting(), registries));
+        ctx.check("reading a sheet without sprites drops the ones it had", read.getSprites().isEmpty(), 0,
+                read.getSprites().size());
 
         // a block model's atlas UVs are no 0..1 square: the sheet leaves them unless Use Block UV is off
         var block = live(ctx, "block_sheet", c -> {
@@ -1073,7 +1095,7 @@ public class Phase3RenderFixesScenario implements UIScenario {
         ctx.check("model, VAT, multi-mesh, Kila and texture draws raise no GL error", error == 0, 0, "0x" + Integer.toHexString(error));
         var notInstanced = new ArrayList<String>();
         forEachRuntimeEmitter(e -> {
-            if (e.config.renderer.isUseGPUInstance() && !drewInstanced(e)) notInstanced.add(e.getName());
+            if (e.config.renderer.isUseGPUInstance() && path(e) != Path.GPU) notInstanced.add(e.getName() + "=" + path(e));
         });
         ctx.check("the GPU emitters really drew instanced", notInstanced.isEmpty(), "all", notInstanced);
         // 1.21 read the sampler units the draws left behind; on 26.1 Blaze3D sets every declared sampler's unit
@@ -1086,18 +1108,21 @@ public class Phase3RenderFixesScenario implements UIScenario {
             for (var p : particles(e)) picked.add(multi.pickMeshIndex((TileParticle) p));
             int n = particles(e).size();
             if (i == 2) continue;
-            // 1.21 counted the last draw's uploads and draws; 26.1's bake (ParticleEmitter, multi-mesh) fills one group
-            // per sub-mesh the layout counts particles for, and draws each (mesh, first, count) run it returns
-            var renderer = tpr(e);
-            var counts = renderer.collectMultiOrder(multi, particles(e), camera(ctx), 0f);
-            var drawn = new boolean[counts.length];
-            java.util.Arrays.fill(drawn, true);
-            int runs = renderer.multiRuns(counts, drawn).length / 3;
-            renderer.releaseMultiOrder();
-            int uploads = 0;
-            for (var count : counts) {
-                if (count > 0) uploads++;
+            // 1.21 counted the last draw's uploads and draws; 26.1 draws each job the bake hands the drain once, out
+            // of the instance buffer its sub-mesh was uploaded to
+            var uploaded = Collections.newSetFromMap(new IdentityHashMap<GpuBuffer, Boolean>());
+            int runs = 0, instances = 0;
+            for (var job : bake(e, camera(ctx))) {
+                if (!(job instanceof PhotonWorldRenderState.InstancedJob instanced)) {
+                    release(job);
+                    continue;
+                }
+                uploaded.add(instanced.geometry().instances());
+                runs++;
+                instances += instanced.geometry().instanceCount();
             }
+            int uploads = uploaded.size();
+            ctx.check("multi_" + i + ": every particle drawn once", instances == n, n, instances);
             ctx.check("multi_" + i + ": one upload per sub-mesh drawn", uploads == picked.size(), picked.size(), uploads);
             if (i == 0) {
                 ctx.check("multi_0 (unsorted): one draw per sub-mesh", runs == picked.size(), picked.size(), runs);
@@ -1195,7 +1220,7 @@ public class Phase3RenderFixesScenario implements UIScenario {
         ctx.require("loaded both parity captures", cpu != null && gpu != null && cpu.sameSizeAs(gpu));
         var cpuOnly = new ArrayList<String>();
         forEachRuntimeEmitter(e -> {
-            if (!drewInstanced(e)) cpuOnly.add(e.getName());
+            if (path(e) != Path.GPU) cpuOnly.add(e.getName() + "=" + path(e));
         });
         ctx.check("the GPU capture drew every parity emitter instanced", cpuOnly.isEmpty(), "all", cpuOnly);
         int coloured = 0;
@@ -1329,7 +1354,6 @@ public class Phase3RenderFixesScenario implements UIScenario {
     /** The draws a view draining {@code emitter} would get. */
     private static List<PhotonWorldRenderState.DrawJob> bake(ParticleEmitter emitter, Camera camera) {
         var out = new ArrayList<PhotonWorldRenderState.DrawJob>();
-        var previous = PhotonCameraUtils.enterBake(camera);
         try {
             var method = ParticleEmitter.class.getDeclaredMethod("bakeBatches", PhotonViewSettings.class, List.class,
                     Camera.class, float.class);
@@ -1337,8 +1361,6 @@ public class Phase3RenderFixesScenario implements UIScenario {
             method.invoke(emitter, PhotonViewSettings.DEFAULT, out, camera, 0f);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
-        } finally {
-            PhotonCameraUtils.exitBake(previous);
         }
         return out;
     }
@@ -1657,22 +1679,30 @@ public class Phase3RenderFixesScenario implements UIScenario {
         return out.toString();
     }
 
+    enum Path { GPU, CPU, MIXED, NONE }
+
     /**
-     * Whether the emitter's GPU-instanced path ran. 26.1 keeps no instanced draw counter (1.21's
-     * InstancedRenderBackend.drawCalls): the rings an emitter stages its instances in are made by that path alone.
+     * The path the emitter's particles take as it stands: the jobs its bake hands the drain, instanced or not. 26.1
+     * keeps no instanced draw counter (1.21's InstancedRenderBackend.drawCalls), and the bake decides afresh each
+     * frame, falling back to the CPU when the instanced path cannot draw a group.
      */
-    static boolean drewInstanced(ParticleEmitter emitter) {
-        try {
-            var field = Emitter.class.getDeclaredField("instanceRings");
-            field.setAccessible(true);
-            var rings = (Object[]) field.get(emitter);
-            if (rings == null) return false;
-            for (var ring : rings) {
-                if (ring != null) return true;
+    static Path path(ParticleEmitter emitter) {
+        boolean gpu = false, cpu = false;
+        for (var job : bake(emitter, Minecraft.getInstance().gameRenderer.getMainCamera())) {
+            if (job instanceof PhotonWorldRenderState.InstancedJob) {
+                gpu = true;
+            } else {
+                cpu = true;
+                release(job);
             }
-            return false;
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
+        }
+        return gpu ? cpu ? Path.MIXED : Path.GPU : cpu ? Path.CPU : Path.NONE;
+    }
+
+    private static void release(PhotonWorldRenderState.DrawJob job) {
+        if (job instanceof PhotonWorldRenderState.Job cpu) {
+            cpu.mesh().close();
+            cpu.buffer().close();
         }
     }
 

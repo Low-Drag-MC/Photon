@@ -500,6 +500,26 @@ public class TrailReviewFixesScenario implements UIScenario {
             ctx.check("CPU strip == GPU points", problems.isEmpty(), "[]", problems.size() > 5 ? problems.subList(0, 5) : problems);
         })
 
+        .step("smoothing a gap many thousand minVertexDistances wide stops at a bounded number of points", ctx -> {
+            var te = new TrailEmitter();
+            te.config.setTime(4);
+            int[] tick = {0};
+            var trail = new TrailParticle(te, te.config);
+            // a zig-zag a thousand blocks a tick: some 23,000 points per gap if nothing bounded them
+            trail.setHeadPositionSupplier(pt -> new Vector3f(
+                    Mth.lerp(pt, (tick[0] - 1) * 1000f, tick[0] * 1000f),
+                    Mth.lerp(pt, ((tick[0] - 1) & 1) * 600f, (tick[0] & 1) * 600f), 0f));
+            for (int t = 1; t <= 8; t++) {
+                tick[0] = t;
+                trail.syncOrigin();
+                trail.updateTick(1f);
+            }
+            trail.prepareForRender(0.5f);
+            int points = trail.getRenderTails().size();
+            ctx.check("still smoothed, at most 256 points a gap", points > 256 && points <= 6 * 256, "257 .. " + 6 * 256,
+                    points);
+        })
+
         .step("a Per Vertex trail's live head takes the oldest tail's colour and width (CPU strip and GPU points)", ctx -> {
             var camera = ctx.mc().gameRenderer.getMainCamera();
             var cameraPos = camera.position().toVector3f();

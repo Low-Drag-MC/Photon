@@ -50,6 +50,7 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Frame-scoped draw jobs for Photon's own draw slots. Every job carries the {@link PhotonStage} its
@@ -640,9 +641,9 @@ public final class PhotonWorldRenderState {
             var portalCache = cache;
             var portalSceneColor = sceneColor;
             var portalSceneDepth = sceneDepth;
-            PortalPass.run(jobs, pass, colorTexture, depthTexture, sceneDepth, (index, state, color, depth, content) ->
-                    drawInPortal(jobs.get(index), vertexStarts[index], portalCache, state, color, depth, content,
-                            portalSceneColor, portalSceneDepth));
+            PortalPass.run(jobs, pass, colorTexture, depthTexture, sceneDepth,
+                    (index, state, color, depth, interiorDepth) -> drawInPortal(jobs.get(index), vertexStarts[index],
+                            portalCache, state, color, depth, interiorDepth, portalSceneColor, portalSceneDepth));
         }
 
         // main draws in sorted order; adjacent fast jobs with the same RenderType merge into one
@@ -1274,10 +1275,11 @@ public final class PhotonWorldRenderState {
      * (1.21's interior copy). A third party's render type draws a copy of its mesh: the main walk still owns it.
      */
     private static void drawInPortal(DrawJob drawJob, int baseVertex, @Nullable PhotonBufferCache cache,
-                                     PassState state, GpuTextureView color, GpuTextureView depth, boolean content,
+                                     PassState state, GpuTextureView color, GpuTextureView depth,
+                                     @Nullable Supplier<GpuTextureView> interiorDepth,
                                      @Nullable GpuTextureView sceneColor, @Nullable GpuTextureView sceneDepth) {
-        if (content && sceneSamplers(drawJob).stream().anyMatch(name -> name.contains("Depth"))) {
-            sceneDepth = PortalStencil.interior();
+        if (interiorDepth != null && sceneSamplers(drawJob).stream().anyMatch(name -> name.contains("Depth"))) {
+            sceneDepth = interiorDepth.get();
         }
         if (drawJob instanceof InstancedJob instanced) {
             drawInstancedJob(instanced, state.pipeline(instanced.programs().main()), color, depth, sceneColor,

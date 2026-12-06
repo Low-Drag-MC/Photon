@@ -9,17 +9,9 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.RandomConstant
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
-import com.lowdragmc.photon.client.gameobject.emitter.data.fixer.V6ToV7Phase1Fix;
-import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleConfig;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
-import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
-import org.jetbrains.annotations.ApiStatus;
-import org.jetbrains.annotations.Nullable;
-import com.mojang.serialization.Dynamic;
-import net.minecraft.nbt.NbtOps;
-import net.minecraft.nbt.Tag;
 
 /**
  * Pure-data physics config. The value-use behaviour (getFriction/getGravity/… and the collision flags)
@@ -55,48 +47,6 @@ public class PhysicsSetting extends ToggleGroup {
 
     @Configurable(name = "PhysicsSetting.collision", subConfigurable = true, tips = "photon.emitter.config.physics.collision")
     public final CollisionSetting collision = new CollisionSetting();
-
-    @Getter(AccessLevel.NONE)
-    @Setter(AccessLevel.NONE)
-    @Nullable
-    private final ParticleConfig owner;
-
-    public PhysicsSetting() {
-        this(null);
-    }
-
-    public PhysicsSetting(@Nullable ParticleConfig owner) {
-        this.owner = owner;
-    }
-
-    /**
-     * @deprecated gravity is {@link ParticleConfig#getGravityModifier()} now, in Unity units (9.81 m/s²). This
-     * reads it back in the old units (0.04 blocks/tick²).
-     */
-    @Deprecated(forRemoval = true)
-    @ApiStatus.ScheduledForRemoval(inVersion = "26.1")
-    public NumberFunction getGravity() {
-        if (owner == null) return NumberFunction.constant(0);
-        return scaled(owner.getGravityModifier(), 1f / V6ToV7Phase1Fix.LEGACY_GRAVITY_TO_UNITY);
-    }
-
-    /**
-     * @deprecated use {@link ParticleConfig#setGravityModifier} in Unity units. This converts the old units and
-     * switches the emitter to {@link ParticleConfig.GravityMode#Legacy}, which samples the curve over the
-     * particle's lifetime and applies it only while physics is on, as before.
-     */
-    @Deprecated(forRemoval = true)
-    @ApiStatus.ScheduledForRemoval(inVersion = "26.1")
-    public void setGravity(NumberFunction gravity) {
-        if (owner == null) return;
-        owner.setGravityModifier(scaled(gravity, V6ToV7Phase1Fix.LEGACY_GRAVITY_TO_UNITY));
-        owner.setGravityMode(ParticleConfig.GravityMode.Legacy);
-    }
-
-    private static NumberFunction scaled(NumberFunction function, float factor) {
-        var tag = V6ToV7Phase1Fix.scaleNumberFunction(new Dynamic<>(NbtOps.INSTANCE, function.serializeWrapper()), factor);
-        return NumberFunction.deserializeWrapper((Tag) tag.getValue());
-    }
 
     /** Create this setting's per-emitter runtime layer. */
     public Runtime createRuntime() {

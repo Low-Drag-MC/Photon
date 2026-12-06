@@ -21,6 +21,7 @@ import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.gui.editor.view.timeline.TrackType;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -28,6 +29,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TimelineMergeTest {
@@ -174,6 +176,38 @@ class TimelineMergeTest {
         var outer = timeline(control(P, 0, 30));
         outer.tracks().getFirst().clips().getFirst().exitMode(Clip.ExitMode.DRAIN);
         var plan = plan(outer, timeline(activator(X, 0, 20)));
+        assertTrue(plan.exact(), plan.findings().toString());
+    }
+
+    @Test
+    void aControlTrackOnSomethingElseLeavesItsActivatorInCharge() {
+        var plan = plan(timeline(control(Y, 0, 100), activator(I, 10, 50)), timeline(activator(X, 0, 20)));
+        assertEquals(10, plan.start());
+        assertTrue(plan.exact(), plan.findings().toString());
+    }
+
+    @Test
+    void anyOfItsControlTracksSwitchesItOn() {
+        var plan = plan(timeline(control(Y, 0, 10), control(I, 0, 20), control(I, 40, 20)),
+                timeline(activator(X, 0, 15)));
+        assertEquals(0, plan.start());
+        assertEquals(List.of(new Finding(Note.AGAIN, 40, "")), plan.findings());
+    }
+
+    @Test
+    void aLongBusyOuterTimelinePlansQuickly() {
+        var tracks = new ArrayList<Track>();
+        for (int t = 0; t < 40; t++) {
+            var starts = new double[200];
+            for (int c = 0; c < 100; c++) {
+                starts[2 * c] = 1_500 * c + t;
+                starts[2 * c + 1] = 10;
+            }
+            tracks.add(control(Y, starts));
+        }
+        tracks.add(control(I, 0, 150_000));
+        var outer = timeline(tracks.toArray(Track[]::new));
+        var plan = assertTimeoutPreemptively(Duration.ofSeconds(5), () -> plan(outer, timeline(activator(X, 0, 20))));
         assertTrue(plan.exact(), plan.findings().toString());
     }
 

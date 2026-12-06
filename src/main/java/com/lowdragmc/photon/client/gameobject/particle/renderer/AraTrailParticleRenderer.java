@@ -804,7 +804,7 @@ public class AraTrailParticleRenderer {
                 collectSpanBase = collectPointCount;
                 collectSpanCount = 0;
                 walkSpan(trail, start, end, localCamPosition, this::collectPoint);
-                emitSpanInstances(instances, trail, partialTicks, setting);
+                emitSpanInstances(instances, trail, camera, partialTicks, setting);
             });
         }
         collectPointBuffer = null;
@@ -986,7 +986,7 @@ public class AraTrailParticleRenderer {
     }
 
     /** Emits one instance per consecutive point pair of the just-collected span. */
-    private void emitSpanInstances(FloatBuffer buffer, AraTrailParticle trail, float partialTicks,
+    private void emitSpanInstances(FloatBuffer buffer, AraTrailParticle trail, Camera camera, float partialTicks,
                                    AraTrailAdditionalGPUDataSetting setting) {
         if (collectSpanCount < 2) return;
         // cross-ribbon v pair, per particle — mirrors appendFlatTrail's +side / -side uv.y
@@ -1008,10 +1008,10 @@ public class AraTrailParticleRenderer {
                 setting.setSegmentValues(spanPointT[w], spanPointT[w + 1], spanPointLife[w], spanPointLife[w + 1]);
             }
             if (setting.hasAttribs()) {
-                setting.uploadAttribs(trail, buffer, partialTicks);
+                setting.uploadAttribs(trail, buffer, camera, partialTicks);
             }
             if (collectDataBuffer != null) {
-                setting.uploadDataRecord(trail, collectDataBuffer, partialTicks);
+                setting.uploadDataRecord(trail, collectDataBuffer, camera, partialTicks);
             }
             if (collectCustomBuffer != null) {
                 setting.uploadCustomRecord(trail, collectCustomBuffer, partialTicks);

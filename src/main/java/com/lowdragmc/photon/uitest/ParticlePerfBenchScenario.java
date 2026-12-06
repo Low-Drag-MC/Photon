@@ -15,6 +15,7 @@ import com.lowdragmc.photon.client.fx.IEffectExecutor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.EmissionSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmittersSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.fixer.V6ToV7Phase1Fix;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
@@ -393,10 +394,10 @@ public class ParticlePerfBenchScenario implements UIScenario {
             case COLLISION -> {
                 config.setSimulationSpace(ParticleConfig.Space.World);
                 config.setStartSpeed(new RandomConstant(0.1, 0.3));
+                config.setGravityModifier(NumberFunction.constant(V6ToV7Phase1Fix.LEGACY_GRAVITY_TO_UNITY));
                 var physics = config.physics;
                 physics.setEnable(true);
                 physics.setHasCollision(true);
-                physics.setGravity(NumberFunction.constant(1));
                 physics.setFriction(NumberFunction.constant(0.98f));
                 physics.setBounceChance(NumberFunction.constant(1));
                 physics.setBounceRate(NumberFunction.constant(0.4f));

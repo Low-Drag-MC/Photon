@@ -380,14 +380,7 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
      * That mirrors vanilla's extract/prepare split: a view that never drains never pays for baking.
      */
     public final void extractBatches(PhotonFXRenderState state, Camera camera, float partialTicks) {
-        state.defer((settings, out) -> {
-            var previous = PhotonCameraUtils.enterBake(camera);
-            try {
-                bakeBatches(settings, out, camera, partialTicks);
-            } finally {
-                PhotonCameraUtils.exitBake(previous);
-            }
-        });
+        state.defer((settings, out) -> bakeBatches(settings, out, camera, partialTicks));
     }
 
     /**

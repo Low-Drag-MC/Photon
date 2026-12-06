@@ -1,12 +1,21 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
+import com.lowdragmc.photon.client.render.FXCompositeMode;
 import com.lowdragmc.photon.client.render.PhotonPipelines;
+import com.lowdragmc.photon.client.render.PhotonStage;
 import com.lowdragmc.photon.client.render.PremultipliedBlendPlan;
 import com.lowdragmc.photon.client.render.pass.PassForm;
 import com.lowdragmc.photon.client.render.pass.PassForms;
@@ -17,7 +26,10 @@ import com.mojang.blaze3d.pipeline.ColorTargetState;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.platform.CompareOp;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.neoforged.neoforge.client.stencil.StencilOperation;
 import org.lwjgl.opengl.GL14;
 
@@ -45,6 +57,7 @@ public class PassFormsScenario implements UIScenario {
                 .step("the portal forms", PassFormsScenario::portal)
                 .step("the passes", PassFormsScenario::passes)
                 .step("a third party's draw", PassFormsScenario::foreign)
+                .step("a third party's material defers by what it draws with", PassFormsScenario::deferral)
                 .step("the stencil reference", PassFormsScenario::stencilReference)
                 .step("release", PassFormsScenario::release);
     }
@@ -162,6 +175,67 @@ public class PassFormsScenario implements UIScenario {
         }
         ctx.check("and the modifiers are all popped", RenderSystem.applyPipelineModifiers(pipeline) == pipeline,
                 "none", "some left");
+        for (var form : PassForm.values()) {
+            var derived = PassForms.apply(form, pipeline);
+            if (derived == pipeline) continue;
+            var expected = pipeline.getLocation().withSuffix("/transform/" + form.key.identifier().toString().replace(':', '/'));
+            ctx.check(form + " carries the name NeoForge gives a modifier's result", derived.getLocation().equals(expected),
+                    expected, derived.getLocation());
+        }
+    }
+
+    private static void deferral(TestContext ctx) {
+        for (var preset : BlendMode.Preset.values()) {
+            // reading the destination or replacing it has no equivalent in a transparent layer
+            checkDeferral(ctx, preset + " texture", new TextureMaterial(), preset,
+                    preset != BlendMode.Preset.OPAQUE && preset != BlendMode.Preset.MULTIPLY);
+        }
+        // the setting's own blend says the opposite each time: a foreign type does not follow it
+        checkDeferral(ctx, "invert foreign", new ForeignMaterial("invert", BlendFunction.INVERT),
+                BlendMode.Preset.ALPHA, false);
+        checkDeferral(ctx, "additive foreign", new ForeignMaterial("additive", BlendFunction.ADDITIVE),
+                BlendMode.Preset.MULTIPLY, true);
+    }
+
+    private static void checkDeferral(TestContext ctx, String name, IMaterial drawn, BlendMode.Preset authored,
+                                      boolean deferred) {
+        var material = new MaterialSetting(drawn);
+        material.setBlend(authored.create());
+        var emitter = new ParticleEmitter();
+        var renderer = emitter.config.renderer;
+        renderer.setLayer(RendererSetting.Layer.Translucent);
+        renderer.setCompositeMode(FXCompositeMode.LATE);
+        renderer.getMaterials().clear();
+        renderer.getMaterials().add(material);
+        var stage = emitter.config.defaultRenderRuntime.effectiveStage();
+        var expected = deferred ? PhotonStage.DEFERRED : RendererSetting.Layer.Translucent.stage;
+        ctx.check("a late " + name + " material goes to " + expected, stage == expected, expected, stage);
+    }
+
+    /** A third party's material: its own render type, blended by {@code blend} whatever its setting says. */
+    private static final class ForeignMaterial implements IMaterial {
+        private final RenderType type;
+
+        ForeignMaterial(String name, BlendFunction blend) {
+            type = RenderType.create("photon_uitest_pass_forms_" + name,
+                    RenderSetup.builder(RenderPipeline.builder(RenderPipelines.MATRICES_PROJECTION_SNIPPET)
+                            .withLocation(Photon.id("uitest/pass_forms/foreign_" + name))
+                            .withVertexShader("core/position_color")
+                            .withFragmentShader("core/position_color")
+                            .withColorTargetState(new ColorTargetState(blend))
+                            .withVertexFormat(PhotonPipelines.PARTICLE_FORMAT, VertexFormat.Mode.QUADS)
+                            .build()).createRenderSetup());
+        }
+
+        @Override
+        public IGuiTexture preview() {
+            return IGuiTexture.EMPTY;
+        }
+
+        @Override
+        public RenderType getRenderType(MaterialSetting setting, VertexFormat.Mode mode) {
+            return type;
+        }
     }
 
     private static void stencilReference(TestContext ctx) {

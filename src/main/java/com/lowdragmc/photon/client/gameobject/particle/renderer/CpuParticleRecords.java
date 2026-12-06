@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
 import com.lowdragmc.photon.client.gameobject.emitter.data.AdditionalGPUDataSetting;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
+import net.minecraft.client.Camera;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.BufferUtils;
 
@@ -75,11 +76,11 @@ public final class CpuParticleRecords {
     }
 
     /** Append one particle's records — call exactly once per particle whose vertices were written. */
-    public void write(IParticle particle, float partialTicks) {
+    public void write(IParticle particle, Camera camera, float partialTicks) {
         if (setting == null) return;
         if (writeData && dataStaging != null) ensure(dataStaging, dataFloats, true);
         if (writeCustom && customStaging != null) ensure(customStaging, customFloats, false);
-        if (writeData && dataStaging != null) setting.uploadDataRecord(particle, dataStaging, partialTicks);
+        if (writeData && dataStaging != null) setting.uploadDataRecord(particle, dataStaging, camera, partialTicks);
         if (writeCustom && customStaging != null) setting.uploadCustomRecord(particle, customStaging, partialTicks);
         count++;
     }

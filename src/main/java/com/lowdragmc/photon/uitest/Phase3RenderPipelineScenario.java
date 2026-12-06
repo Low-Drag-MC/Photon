@@ -9,6 +9,7 @@ import com.lowdragmc.kilagraph.rendertype.nodes.texture.SamplerTexture2DNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.texture.TextureNode;
 import com.lowdragmc.kilagraph.test.gametest.KGGameTestHelpers;
 import com.lowdragmc.lowdraglib2.LDLib2;
+import com.lowdragmc.lowdraglib2.client.scene.WorldSceneRenderer;
 import com.lowdragmc.lowdraglib2.editor.resource.FilePath;
 import com.lowdragmc.lowdraglib2.editor.ui.EditorWindow;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
@@ -55,6 +56,11 @@ import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.ParticleSorter;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.TileParticleRenderer;
+import com.lowdragmc.photon.client.postfx.PhotonPostFX;
+import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
+import com.lowdragmc.photon.client.render.IPhotonFXCollector;
+import com.lowdragmc.photon.client.render.PhotonViewSettings;
+import com.lowdragmc.photon.client.render.PhotonWorldRenderState;
 import com.lowdragmc.photon.client.shadergraph.PhotonShaderCompiler;
 import com.lowdragmc.photon.client.shadergraph.ShaderGraph;
 import com.lowdragmc.photon.client.shadergraph.nodes.MeshAttributesNode;
@@ -65,6 +71,7 @@ import com.lowdragmc.photon.gui.editor.resource.ShaderGraphResource;
 import com.lowdragmc.photon.client.render.PhotonPipelines;
 import com.lowdragmc.photon.client.render.PhotonRenderTypes;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.platform.PolygonMode;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -122,6 +129,8 @@ public class Phase3RenderPipelineScenario implements UIScenario {
     public void define(ScenarioBuilder s) {
         // ---- Setup: register 2x2 color quadrant texture & compile ShaderGraphs ----------------
         s.step("Setup: register synthetic 2x2 quadrant texture and write ShaderGraph materials", ctx -> {
+            // the screen regions the render checks read are laid out for the default field of view
+            LightTestConfig.set(ctx.mc().options.fov(), 70);
             registerQuadrantTexture();
             var dir = new File(LDLib2.getAssetsDir(), "ldlib2/resources/global");
             //noinspection ResultOfMethodCallIgnored
@@ -525,7 +534,7 @@ public class Phase3RenderPipelineScenario implements UIScenario {
                 ctx -> checkVertexColourCorners(ctx, "render_3b_multimesh_and_vertex_color"))
         // 1.21 rebuilt the static geometry when a sub-pass (mask, wireframe) asked for a layout without mesh
         // attributes. On 26.1 the mesh attributes are a texel buffer of their own beside the model buffers, so every
-        // pass draws the same buffers; the check is that they survive frames untouched — the same GPU buffers
+        // pass draws the same buffers: switching both sub-passes on and off three times must leave them untouched
         .step("3B-2: the vertex-colour model's buffers are built once", ctx -> {
             var buffers = vcBuffers(ctx);
             ctx.require("3B-2 the vertex-colour model was built", buffers != null && buffers.vertices() != null);
@@ -533,15 +542,30 @@ public class Phase3RenderPipelineScenario implements UIScenario {
             ctx.put("vcVertices", buffers.vertices());
             ctx.put("vcAttributes", ctx.<Object>getField(buffers, "meshAttributes"));
         })
+        .step("3B-2: mask and wireframe sub-passes on", ctx -> subPasses(ctx, true))
+        .frames(3)
+        .screenshot("render_3b_mask_view")
+        .step("3B-2: both sub-passes drew the model; off", ctx -> {
+            checkSubPassesDrew(ctx, "render_3b_mask_view");
+            subPasses(ctx, false);
+        })
+        .frames(3)
+        .step("3B-2: sub-passes on a second time", ctx -> subPasses(ctx, true))
+        .frames(3)
+        .step("3B-2: off", ctx -> subPasses(ctx, false))
+        .frames(3)
+        .step("3B-2: sub-passes on a third time", ctx -> subPasses(ctx, true))
+        .frames(3)
+        .step("3B-2: off for good", ctx -> subPasses(ctx, false))
         .frames(4)
         .screenshot("render_3b_vertex_color_after_sub_passes")
         .step("Verify 3B-2 still draws its vertex colours, from the same buffers", ctx -> {
             checkVertexColourCorners(ctx, "render_3b_vertex_color_after_sub_passes");
             var buffers = vcBuffers(ctx);
             ctx.require("3B-2 the vertex-colour model is still built", buffers != null);
-            ctx.check("3B-2 four more frames kept the model vertices", buffers.vertices() == ctx.get("vcVertices"),
+            ctx.check("3B-2 the sub-passes kept the model vertices", buffers.vertices() == ctx.get("vcVertices"),
                     "same buffer", "rebuilt");
-            ctx.check("3B-2 four more frames kept the mesh attributes",
+            ctx.check("3B-2 the sub-passes kept the mesh attributes",
                     ctx.<Object>getField(buffers, "meshAttributes") == ctx.get("vcAttributes"), "same buffer", "rebuilt");
         })
 
@@ -703,6 +727,10 @@ public class Phase3RenderPipelineScenario implements UIScenario {
             var anchor = new CameraAnchorObject();
             anchor.setName("HudCameraAnchor");
             anchor.setPositionOffset(new Vector3f(0f, 0f, -3f));
+            // an object without a living child leaves the scene: the anchor stays for what it carries
+            var hud = new ParticleEmitter();
+            hud.setName("HudEmitter");
+            hud.transform().parent(anchor.transform());
 
             var emitter = new ParticleEmitter();
             emitter.setName("Phase3RendererEmitter");
@@ -726,7 +754,7 @@ public class Phase3RenderPipelineScenario implements UIScenario {
             emitter.config.uvAnimation.setTimeMode(UVAnimationSetting.TimeMode.FPS);
             emitter.config.uvAnimation.setFps(24f);
 
-            project.getFx().getFxData().objects().addAll(List.of(group, anchor, emitter));
+            project.getFx().getFxData().objects().addAll(List.of(group, anchor, hud, emitter));
             var editor = editorOf(ctx);
             editor.loadProject(project, null);
             editor.inspectorView.inspect(emitter);
@@ -757,9 +785,10 @@ public class Phase3RenderPipelineScenario implements UIScenario {
         .step("EN: inspect CameraAnchor and verify it follows the editor camera", ctx -> {
             var anchor = ctx.<CameraAnchorObject>get("p3_anchor");
             editorOf(ctx).inspectorView.inspect(anchor);
-            var localPos = anchor.transform().localPosition();
-            ctx.check("CameraAnchor follows the FXEditor camera (moved off its authored origin)",
-                    localPos.lengthSquared() > 1e-4f, "not (0,0,0)", localPos);
+            var eye = editorOf(ctx).sceneView.sceneEditor.scene.<WorldSceneRenderer>getRenderer().getEyePos();
+            float distance = anchor.transform().position().distance(eye);
+            ctx.check("CameraAnchor follows the FXEditor camera (its offset away from the scene's eye)",
+                    Math.abs(distance - 3f) < 0.05f, 3f, distance);
         })
         .frames(4)
         .screenshot("ui_en_phase3_camera_anchor")
@@ -788,7 +817,9 @@ public class Phase3RenderPipelineScenario implements UIScenario {
         })
         .screenshot("ui_zh_phase3_uv_anim")
 
-        .teardown("restore English, close editor, stop effects, remove temp files", ctx -> {
+        .teardown("restore English and the field of view, close editor, stop effects, remove temp files", ctx -> {
+            LightTestConfig.restore();
+            subPasses(ctx, false);
             stopAllExecutors();
             switchLanguage(ctx, "en_us");
             if (ctx.mc().screen instanceof ModularUIScreen) {
@@ -1072,18 +1103,64 @@ public class Phase3RenderPipelineScenario implements UIScenario {
      */
     @Nullable
     private TileParticleRenderer.ModelBuffers vcBuffers(TestContext ctx) {
+        var emitter = vcEmitter();
+        if (emitter == null) return null;
+        TileParticleRenderer tpr = ctx.getField(emitter, "extractRenderer");
+        if (tpr == null) return null;
+        List<TileParticleRenderer.ModelBuffers> slots = ctx.getField(tpr, "modelBuffers");
+        return slots.isEmpty() ? null : slots.getFirst();
+    }
+
+    @Nullable
+    private ParticleEmitter vcEmitter() {
         for (var exec : activeExecutors) {
             if (exec.getRuntime() == null) continue;
             for (var object : exec.getRuntime().objects.values()) {
-                if (object instanceof ParticleEmitter e && "p3_vertex_colour".equals(e.getName())) {
-                    TileParticleRenderer tpr = ctx.getField(e, "extractRenderer");
-                    if (tpr == null) return null;
-                    List<TileParticleRenderer.ModelBuffers> slots = ctx.getField(tpr, "modelBuffers");
-                    return slots.isEmpty() ? null : slots.getFirst();
-                }
+                if (object instanceof ParticleEmitter e && "p3_vertex_colour".equals(e.getName())) return e;
             }
         }
         return null;
+    }
+
+    private int wireframeDraws;
+
+    /**
+     * The CustomMask sub-pass (the vertex-colour model flagged, its mask shown instead of the scene) and the wireframe
+     * overlay (the world's view asks for it as the editor's does), together, or neither.
+     */
+    private void subPasses(TestContext ctx, boolean on) {
+        var emitter = vcEmitter();
+        if (emitter != null) emitter.config.renderer.getCustomMask().setEnable(on);
+        if (on) {
+            PhotonPostFX.setTestEffect(PhotonPostFX.parsePath("show_mask"), 1f);
+        } else {
+            PhotonPostFX.clearTestEffect();
+        }
+        ((IPhotonFXCollector) ctx.mc().gameRenderer.getSubmitNodeStorage()).photonViewSettings(on
+                ? new PhotonViewSettings(true, true, true, PostEffectStack.GLOBAL, true) : PhotonViewSettings.DEFAULT);
+        wireframeDraws = 0;
+        PhotonWorldRenderState.drawObserver = on ? (pipeline, records) -> {
+            if (pipeline.getPolygonMode() == PolygonMode.WIREFRAME) wireframeDraws++;
+        } : null;
+    }
+
+    private void checkSubPassesDrew(TestContext ctx, String screenshot) {
+        ctx.check("3B-2 the wireframe overlay drew", wireframeDraws > 0, "> 0 draws", wireframeDraws);
+        var img = ScreenshotCompare.load(ctx, screenshot);
+        ctx.require("loaded " + screenshot, img != null);
+        var whole = img.whole();
+        int w = whole.right(), h = whole.bottom();
+        var rightHalf = new ScreenshotCompare.Region((int) (w * 0.58), (int) (h * 0.28), (int) (w * 0.88), (int) (h * 0.72));
+        int masked = 0, sampled = 0;
+        for (int y = rightHalf.top(); y < rightHalf.bottom(); y += 2) {
+            for (int x = rightHalf.left(); x < rightHalf.right(); x += 2) {
+                sampled++;
+                if ((img.rgb(x, y) & 0xFFFFFF) != 0) masked++;
+            }
+        }
+        // the mask view is black wherever nothing flagged drew
+        ctx.check("3B-2 the mask sub-pass drew the model into the mask", masked > sampled / 20,
+                "> " + sampled / 20 + " px", masked);
     }
 
     static void registerQuadrantTexture() {

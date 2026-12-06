@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Stencil portals ({@code RendererSetting}'s portal) as a phase of the pass that draws them. The masks of a group and
@@ -33,11 +34,12 @@ public final class PortalPass {
     @FunctionalInterface
     public interface Drawer {
         /**
-         * @param content whether it is a portal's content rather than a mask's coverage: its scene-depth samplers read
-         *                the portal depth ({@link PortalStencil#interior}), so what shows through one fades against
-         *                what lies behind it, not against the wall it opens
+         * @param interiorDepth for a portal's content, what its scene-depth samplers read in place of the scene's
+         *                      depth, so what shows through one fades against what lies behind it, not against the
+         *                      wall it opens; copied on first ask. Null for a mask's coverage.
          */
-        void draw(int index, PassState state, GpuTextureView color, GpuTextureView depth, boolean content);
+        void draw(int index, PassState state, GpuTextureView color, GpuTextureView depth,
+                  @Nullable Supplier<GpuTextureView> interiorDepth);
     }
 
     /**
@@ -152,7 +154,7 @@ public final class PortalPass {
 
     private static void draw(Drawer drawer, int index, PassState state, GpuTextureView color, boolean content, int id) {
         try (var ignored = StencilReference.set(id)) {
-            drawer.draw(index, state, color, PortalStencil.depth(), content);
+            drawer.draw(index, state, color, PortalStencil.depth(), content ? PortalStencil::interior : null);
         }
         PortalStencil.markDirty();
     }
