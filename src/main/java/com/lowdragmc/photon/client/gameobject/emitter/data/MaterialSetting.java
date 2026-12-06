@@ -14,7 +14,6 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialRenderState;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.render.PhotonPipelines;
-import com.lowdragmc.photon.client.render.PremultipliedBlendPlan;
 import com.lowdragmc.photon.gui.editor.resource.MaterialResource;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import lombok.EqualsAndHashCode;
@@ -135,22 +134,10 @@ public class MaterialSetting implements IConfigurable, IPersistedSerializable {
 
     // 1.21's pre()/post() applied blend/cull/depth as imperative RenderSystem calls; in 26.1 they
     // are pipeline properties, so this setting contributes the pipeline-variant key instead — built from the
-    // EFFECTIVE state, so a material that brings its own render state is followed on every draw path.
+    // EFFECTIVE state, so a material that brings its own render state is followed on every draw path. Always the key
+    // as authored: drawing into the deferred layer is the pass's business (PassForm.LAYER), not the material's.
     public PhotonPipelines.ParticlePipelineKey pipelineKey(
             VertexFormat.Mode mode) {
-        var key = authoredPipelineKey(mode);
-        // Drawing into a transparent layer rather than onto the scene changes what the alpha half of the
-        // blend must do — see PremultipliedBlendPlan. Consulted here, at the one place every material's
-        // pipeline is chosen, so no draw path can bypass it.
-        return PremultipliedBlendPlan.accumulating()
-                ? PremultipliedBlendPlan.premultiply(key) : key;
-    }
-
-    /**
-     * The key as authored, whatever the bake is accumulating into: what deciding whether to accumulate at all
-     * must look at ({@code RendererSetting.Runtime.effectiveStage}), or the group baked before would decide it.
-     */
-    public PhotonPipelines.ParticlePipelineKey authoredPipelineKey(VertexFormat.Mode mode) {
         var effectiveBlend = getEffectiveBlendMode();
         var blend = effectiveBlend.toBlendFunction();
         var equation = blend != null && effectiveBlend.getBlendFunc() != null
@@ -166,6 +153,12 @@ public class MaterialSetting implements IConfigurable, IPersistedSerializable {
     public RenderType getRenderType(
             VertexFormat.Mode mode) {
         return material.getRenderType(this, mode);
+    }
+
+    /** {@link IMaterial#getPortalRenderType}. */
+    @Nullable
+    public RenderType getPortalRenderType(VertexFormat.Mode mode) {
+        return material.getPortalRenderType(this, mode);
     }
 
     @Override

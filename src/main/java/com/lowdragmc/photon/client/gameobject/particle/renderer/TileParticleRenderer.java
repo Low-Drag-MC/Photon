@@ -1,20 +1,27 @@
 package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
 import com.lowdragmc.lowdraglib2.utils.Vector3fHelper;
+import com.lowdragmc.photon.client.AutoCloseCleaner;
+import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.data.AdditionalGPUDataSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.RotationOverLifetimeSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.MultiMeshModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMesh;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.VertexAnimation;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.skin.VertexAnimationBake;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.FacingMode;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.FacingOrientationHelper;
-import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleRendererSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleRuntime;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
+import com.lowdragmc.photon.client.render.PhotonCameraUtils;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Camera;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
@@ -26,54 +33,192 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.nio.FloatBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.List;
 
 /**
  * Renders {@link TileParticle}s: the single entry point for both the CPU vertex path
  * ({@link #renderQueue}) and the 26.1 GPU-instanced path ({@link #fillInstances} /
- * {@link #fillInstancesModel} + {@link #modelMeshBuffer}, drawn via {@code PhotonInstancedDrawState}).
+ * {@link #fillInstancesModel} + {@link #modelBuffers}, drawn via {@code PhotonInstancedDrawState}).
  * Both paths share the same billboard/stretched/model orientation math, so they stay visually
  * identical by construction. The particle itself only holds data and simulation.
+ * <p>
+ * Vertices are written relative to the render origin ({@code camera.position()}), which is ZERO in an editor
+ * scene; everything that depends on where the viewer is — stretching, Max Particle Size, sorting — measures from
+ * the true eye ({@link PhotonCameraUtils#facingEye}). In the world the two are the same point.
  */
 @ParametersAreNonnullByDefault
 public class TileParticleRenderer {
+    /** {@code iRot.w} of an instance that carries its quad as two axes — MIRRORED BY photon_explicitAxes(). */
+    public static final float AXES_MARKER = 2f;
+
     /** The renderer runtime this pass draws with (slot-or-config per field): the config's default runtime
      *  for the shared pass, or a per-emitter overriding runtime for an override pass. */
     private final ParticleRendererSetting.Runtime renderer;
+    /** The emitter's additional GPU data: a VAT phase can be driven by its first custom-data stream. */
+    private final AdditionalGPUDataSetting gpuData;
+    private final ParticleSorter particleSorter = new ParticleSorter();
 
     /** Set while a bake collects per-particle records alongside the vertices. */
     @Nullable
     private CpuParticleRecords activeRecords;
+    /** Set while a bake writes geometry that is drawn with records collected by another bake of the same particles. */
+    private boolean linedUp;
 
-    public TileParticleRenderer(ParticleRendererSetting.Runtime renderer) {
+    /** Per-frame camera state read by every billboard of a queue; see {@link #beginFrame}. */
+    private float frameM00;
+    private boolean frameOrthographic;
+    private final Vector3f frameForward = new Vector3f();
+    private final Vector3f frameUp = new Vector3f();
+    /** The eye relative to the render origin: zero in the world, the scene eye in an editor scene. */
+    private final Vector3f frameEye = new Vector3f();
+    private Vec3 frameOrigin = Vec3.ZERO;
+    private float frameMaxParticleSize;
+    private final BillboardQuad quad = new BillboardQuad();
+    private final Vector3f quadNormal = new Vector3f();
+    private final Vector3f stretchVelocity = new Vector3f();
+    private final Vector3f relative = new Vector3f();
+    private final Vector3f scaledAxis = new Vector3f();
+    private final float[] uvFrame = new float[9];
+    /** The simulation space of the emitter the previous particle came from: a queue holds runs of one emitter. */
+    @Nullable
+    private IParticleEmitter spaceEmitter;
+    @Nullable
+    private Matrix4f spaceTransform;
+    private final Vector3f spaceScale = new Vector3f();
+    private final Vector3f particleRotation = new Vector3f();
+    private final Vector3f particleSize = new Vector3f();
+    /** The last particle's render-relative position, where its multi-mesh padding goes; see {@link #drawCpu}. */
+    private final Vector3f padPoint = new Vector3f();
+
+    public TileParticleRenderer(ParticleRendererSetting.Runtime renderer, AdditionalGPUDataSetting gpuData) {
         this.renderer = renderer;
+        this.gpuData = gpuData;
+        // a world FX drops its emitters without destroying them, and a GL buffer outlives the object that dropped it
+        AutoCloseCleaner.registerRenderThread(this, closer(modelBuffers));
+    }
+
+    private void beginFrame(Camera camera) {
+        var projection = PhotonCameraUtils.projection(camera);
+        frameM00 = projection.m00();
+        frameOrthographic = ParticleSorter.isOrthographic(projection);
+        frameForward.set(camera.forwardVector());
+        frameUp.set(camera.upVector());
+        frameOrigin = camera.position();
+        frameEye.set(PhotonCameraUtils.facingEye(camera)).sub(PhotonCameraUtils.renderOrigin(camera));
+        frameMaxParticleSize = renderer.getMaxParticleSize();
+        spaceEmitter = null;
+    }
+
+    private void resolveSpace(TileParticle particle) {
+        var emitter = particle.getEmitter();
+        if (emitter != spaceEmitter || spaceTransform == null) {
+            spaceTransform = particle.getSpaceTransform();
+            spaceScale.set(particle.getSpaceScale());
+            spaceEmitter = emitter;
+        }
+    }
+
+    /** A remembered emitter would otherwise stay reachable for as long as this renderer is not drawn again. */
+    private void releaseSpace() {
+        spaceEmitter = null;
+        spaceTransform = null;
     }
 
     // ---------------------------------------------------------------------
     // CPU path
     // ---------------------------------------------------------------------
 
+    /**
+     * Write one queue's quads. A sort mode that orders particles ({@code SortMode.ordersParticles}) is applied here,
+     * before the vertices exist; plain distance is left to the bake's per-quad sort.
+     */
     public void renderQueue(VertexConsumer buffer, Collection<IParticle> particles, Camera camera, float partialTicks) {
         if (renderer.getRenderMode() == ParticleRendererSetting.Mode.None) {
             return;
         }
+        beginFrame(camera);
         ModelPass model = null;
+        ModelPass[] multiModels = null;
+        MultiMeshModelSource multiSource = null;
+        int primitives = 1;
         if (renderer.getRenderMode() == ParticleRendererSetting.Mode.Model) {
-            notifyDynamicMesh();
-            model = modelPass();
+            var source = renderer.getModelSource();
+            var multi = source.asMultiMesh();
+            if (multi != null && multi.meshCount() > 1) {
+                multiSource = multi;
+                multiModels = new ModelPass[multi.meshCount()];
+                for (int i = 0; i < multiModels.length; i++) {
+                    var sub = multi.meshAt(i);
+                    notifyDynamicMesh(sub);
+                    multiModels[i] = modelPassFor(sub);
+                    primitives = Math.max(primitives, primitiveCount(multiModels[i].mesh()));
+                }
+            } else {
+                notifyDynamicMesh(source);
+                model = modelPassFor(source);
+                primitives = primitiveCount(model.mesh());
+            }
         }
         var records = activeRecords;
+        // ⚠️ records are found by vertex / verts-per-particle, so every particle of a multi-mesh queue is padded
+        // with degenerate quads to the largest sub-mesh — both in the bake collecting the records and in every bake
+        // drawn with them
+        int padTo = multiModels != null && (records != null || linedUp) ? primitives : 0;
         if (records != null) {
-            records.setVertsPerParticle(model == null ? 4 : 4 * primitiveCount(model.mesh()));
+            records.setVertsPerParticle(4 * primitives);
         }
-        for (var particle : particles) {
-            if (particle instanceof TileParticle tileParticle && tileParticle.getDelay() <= 0) {
-                renderParticle(buffer, tileParticle, camera, partialTicks, model);
-                if (records != null) {
-                    records.write(tileParticle, partialTicks);
+        int uvMask = 0;
+        if (renderer.getVertexSortingMode().ordersParticles()) {
+            int sortedCount = particleSorter.sort(particles, renderer.getVertexSortingMode(), camera, partialTicks,
+                    frameOrthographic);
+            try {
+                for (int i = 0; i < sortedCount; i++) {
+                    var tile = particleSorter.get(i);
+                    var pass = multiModels != null ? multiModels[pickMesh(multiSource, tile)] : model;
+                    uvMask |= drawCpu(buffer, tile, camera, partialTicks, pass, padTo, records);
+                }
+            } finally {
+                particleSorter.releaseReferences();
+            }
+        } else {
+            for (var particle : particles) {
+                if (particle instanceof TileParticle tile && tile.getDelay() <= 0) {
+                    var pass = multiModels != null ? multiModels[pickMesh(multiSource, tile)] : model;
+                    uvMask |= drawCpu(buffer, tile, camera, partialTicks, pass, padTo, records);
                 }
             }
         }
+        releaseSpace();
+        if (records != null) {
+            // a bake may hold several queues: the mask covers them all
+            records.setUvAnimMask(records.uvAnimMask() | uvMask);
+        }
+    }
+
+    private static int pickMesh(MultiMeshModelSource multi, TileParticle tile) {
+        return Math.clamp(multi.pickMeshIndex(tile), 0, multi.meshCount() - 1);
+    }
+
+    /** Returns the UV0 bit of the particle's sheet mask when records are written, for photon_next_uv. */
+    private int drawCpu(VertexConsumer buffer, TileParticle tile, Camera camera, float partialTicks,
+                        @Nullable ModelPass pass, int padTo, @Nullable CpuParticleRecords records) {
+        int emitted = renderParticle(buffer, tile, camera, partialTicks, pass);
+        // degenerate quads AT the particle: the bake's distance sort keys a particle by the centroid of all
+        // its vertices, which padding at the render origin would drag towards the camera
+        for (int i = emitted; i < padTo; i++) {
+            for (int v = 0; v < 4; v++) {
+                buffer.addVertex(padPoint.x, padPoint.y, padPoint.z).setUv(0, 0).setColor(0, 0, 0, 0).setLight(0)
+                        .setNormal(0, 0, 1);
+            }
+        }
+        if (records == null) return 0;
+        records.write(tile, partialTicks);
+        var uvAnimation = tile.getRuntime().uvAnimation;
+        if (pass == null) return uvAnimation.uvChannelMask(false) & 1;
+        return pass.uvAnim() ? uvAnimation.uvChannelMask(true) & 1 : 0;
     }
 
     /**
@@ -82,6 +227,11 @@ public class TileParticleRenderer {
      */
     public void setCpuRecords(@Nullable CpuParticleRecords records) {
         activeRecords = records;
+    }
+
+    /** While on, the next {@link #renderQueue}s lay out every particle as a records bake does, without collecting. */
+    public void setLinedUp(boolean linedUp) {
+        this.linedUp = linedUp;
     }
 
     /** ⚠️ MIRRORS the primitive walk in {@link #renderParticle}: four vertices per emitted primitive. */
@@ -99,58 +249,75 @@ public class TileParticleRenderer {
      * What the model branch needs that does not vary per particle. Resolving it per particle costs a mesh
      * cache lookup each time — and for an animated source a pose lookup and a clip-by-name scan.
      *
-     * @param table the baked poses, or null to draw {@code mesh}'s own geometry
+     * @param table  the baked poses, or null to draw {@code mesh}'s own geometry
+     * @param uvAnim whether a texture sheet may remap UV0: not over block-atlas UVs, which are no 0..1 square
      */
     private record ModelPass(PhotonMesh mesh, boolean remapUV, boolean shade, Vector3f pivot,
-                             @Nullable VertexAnimation animation, @Nullable float[] table) {
+                             @Nullable VertexAnimation animation, @Nullable float[] table, boolean uvAnim) {
     }
 
-    private ModelPass modelPass() {
-        var source = renderer.getModelSource();
+    private ModelPass modelPassFor(IModelSource source) {
         var mesh = source.getMesh();
-        var animation = vertexAnimationFor(renderer, mesh);
+        var animation = vertexAnimationFor(source, mesh);
         return new ModelPass(mesh,
                 source.hasAtlasUV() && !renderer.isUseBlockUV() && mesh.spriteBounds().length > 0,
-                renderer.isShade(), renderer.getModelPivot(),
-                animation, animation == null ? null : animation.table());
+                renderer.isShade(), resolvedModelPivot(mesh),
+                animation, animation == null ? null : animation.table(),
+                !blockAtlasUV(source));
     }
 
-    private void renderParticle(@Nonnull VertexConsumer buffer, TileParticle particle, Camera camera,
-                                float partialTicks, @Nullable ModelPass model) {
-        var vec3 = camera.position();
+    private boolean blockAtlasUV(IModelSource source) {
+        return source.hasAtlasUV() && renderer.isUseBlockUV();
+    }
 
-        var localPos = particle.getSimPos(partialTicks).mulPosition(particle.getSpaceTransform());
-        var x = (float) (localPos.x - vec3.x);
-        var y = (float) (localPos.y - vec3.y);
-        var z = (float) (localPos.z - vec3.z);
+    /** The model pivot, in model units — or, normalized, in shares of the mesh's own bounds. */
+    private Vector3f resolvedModelPivot(PhotonMesh mesh) {
+        var raw = renderer.getModelPivot();
+        if (!renderer.isNormalizeModelPivot() || (raw.x == 0f && raw.y == 0f && raw.z == 0f)) {
+            return raw;
+        }
+        var ext = mesh.boundsSize();
+        return new Vector3f(raw.x * ext.x, raw.y * ext.y, raw.z * ext.z);
+    }
+
+    /** @return the primitives (quads) written */
+    private int renderParticle(@Nonnull VertexConsumer buffer, TileParticle particle, Camera camera,
+                               float partialTicks, @Nullable ModelPass model) {
+        resolveSpace(particle);
+        var localPos = particle.getSimPos(partialTicks, relative).mulPosition(spaceTransform);
+        var x = (float) (localPos.x - frameOrigin.x);
+        var y = (float) (localPos.y - frameOrigin.y);
+        var z = (float) (localPos.z - frameOrigin.z);
+        padPoint.set(x, y, z);
 
         var color = particle.getRealColor(partialTicks);
-        var r = color.x();
-        var g = color.y();
-        var b = color.z();
-        var a = color.w();
+        var r = vertexColor(color.x());
+        var g = vertexColor(color.y());
+        var b = vertexColor(color.z());
+        var a = vertexColor(color.w());
 
         var light = particle.getRealLight(partialTicks);
-
-        var rotation = particle.getRealRotation(partialTicks);
+        var rotation = particle.getRealRotation(partialTicks, particleRotation);
         var renderMode = renderer.getRenderMode();
-
-        var size = particle.getRealSize(partialTicks);
+        var size = particle.getRealSize(partialTicks, particleSize);
 
         if (model != null) { // non-null exactly in Model mode; see renderQueue
             // mesh positions are already in centered model space (PhotonMesh convention)
             var transform = new Matrix4f().translate(x, y, z)
                     .rotate(computeModelQuaternion(particle, rotation, camera, partialTicks))
-                    .scale(size.mul(particle.getSpaceScale()));
+                    .scale(size.mul(spaceScale));
             var mesh = model.mesh();
             // ⚠️ A baked pose table is not only the instanced path's business: GPU instancing is off by
             // default, and without this a per-particle-phase model drew its rest pose and never moved.
             int poseBase = poseBaseFor(model.animation(), particle, partialTicks);
             var table = poseBase < 0 ? null : model.table();
+            var modelUvRect = model.uvAnim() && (particle.getRuntime().uvAnimation.uvChannelMask(true) & 1) != 0
+                    ? particle.getRealUVs(partialTicks) : null;
             // the normal matrix depends on the particle, not the face — it used to be rebuilt per quad
             var normalMat = transform.normal(new Matrix3f());
             var indices = mesh.indices();
             int triangle = 0;
+            int primitives = 0;
             while (triangle < mesh.triangleCount()) {
                 int i = triangle * 3;
                 int va = indices[i], vb = indices[i + 1], vc = indices[i + 2];
@@ -158,72 +325,71 @@ public class TileParticleRenderer {
                 // whole (its second triangle is (c, d, a)), a lone triangle repeats its last corner
                 if (mesh.quadPaired(triangle)) {
                     int vd = indices[i + 4];
-                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, va, r, g, b, a, light);
-                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vb, r, g, b, a, light);
-                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vc, r, g, b, a, light);
-                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vd, r, g, b, a, light);
+                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, va, modelUvRect, r, g, b, a, light);
+                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vb, modelUvRect, r, g, b, a, light);
+                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vc, modelUvRect, r, g, b, a, light);
+                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vd, modelUvRect, r, g, b, a, light);
                     triangle += 2;
                 } else {
-                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, va, r, g, b, a, light);
-                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vb, r, g, b, a, light);
-                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vc, r, g, b, a, light);
-                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vc, r, g, b, a, light);
+                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, va, modelUvRect, r, g, b, a, light);
+                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vb, modelUvRect, r, g, b, a, light);
+                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vc, modelUvRect, r, g, b, a, light);
+                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vc, modelUvRect, r, g, b, a, light);
                     triangle++;
                 }
+                primitives++;
             }
+            return primitives;
+        }
+
+        computeQuad(particle, renderMode, camera, partialTicks, x, y, z, size, spaceScale, rotation);
+        var normal = quad.normal(quadNormal);
+        realUVs(particle, partialTicks);
+        float u0 = quad.flipU ? uvFrame[2] : uvFrame[0];
+        float u1 = quad.flipU ? uvFrame[0] : uvFrame[2];
+        float v0 = uvFrame[1];
+        float v1 = uvFrame[3];
+        putQuadCorner(buffer, 1, -1, u1, v1, r, g, b, a, light, normal);
+        putQuadCorner(buffer, 1, 1, u1, v0, r, g, b, a, light, normal);
+        putQuadCorner(buffer, -1, 1, u0, v0, r, g, b, a, light, normal);
+        putQuadCorner(buffer, -1, -1, u0, v1, r, g, b, a, light, normal);
+        return 1;
+    }
+
+    /**
+     * A colour channel for the CPU vertex path, clamped to [0, 1]: the vertex format stores it in a byte and 26.1's
+     * {@code setColor(float...)} still converts with a bare {@code (int) (c * 255)}, so an HDR value past 1 would
+     * wrap around (1.5 comes out darker than 1). Only the instanced path, whose colour is a float attribute, keeps
+     * the HDR range.
+     */
+    public static float vertexColor(float value) {
+        return value > 0 ? Math.min(value, 1f) : 0f;
+    }
+
+    private void putQuadCorner(VertexConsumer buffer, float cx, float cy, float u, float v,
+                               float r, float g, float b, float a, int light, Vector3f normal) {
+        var corner = quad.corner(cx, cy);
+        buffer.addVertex(corner.x, corner.y, corner.z).setUv(u, v).setColor(r, g, b, a).setLight(light)
+                .setNormal(normal.x, normal.y, normal.z);
+    }
+
+    /** {@link TileParticle#getRealUVs} into {@link #uvFrame} (u0, v0, u1, v1), without allocating. */
+    private void realUVs(TileParticle particle, float partialTicks) {
+        var uvAnimation = particle.getRuntime().uvAnimation;
+        if ((uvAnimation.uvChannelMask(false) & 1) != 0) {
+            uvAnimation.evaluateFrameInto(particle, partialTicks, uvFrame);
         } else {
-            Quaternionf quaternion;
-            float finalSizeX = size.x;
-            float finalSizeY = size.y;
-            float finalSizeZ = size.z;
-            var spaceScale = particle.getSpaceScale();
-
-            if (renderMode == ParticleRendererSetting.Mode.StretchedBillboard) {
-                var frame = computeStretchedFrame(particle, localPos, vec3.x, vec3.y, vec3.z, size, spaceScale);
-                quaternion = frame.rotation;
-                finalSizeX = frame.stretchedSizeX;
-                x -= frame.offsetX;
-                y -= frame.offsetY;
-                z -= frame.offsetZ;
-            } else {
-                quaternion = computeBillboardQuaternion(particle, renderMode, camera, partialTicks, rotation);
-            }
-
-            var rawVertexes = new Vector3f[]{
-                    new Vector3f(1.0F, -1.0F, 0.0F),
-                    new Vector3f(1.0F, 1.0F, 0.0F),
-                    new Vector3f(-1.0F, 1.0F, 0.0F),
-                    new Vector3f(-1.0F, -1.0F, 0.0F),
-            };
-            var normal = new Vector3f(0, 0, 1);
-
-            for (var i = 0; i < 4; ++i) {
-                var vertex = rawVertexes[i];
-                vertex.mul(finalSizeX, finalSizeY, finalSizeZ);
-                vertex = quaternion.transform(vertex);
-                vertex.mul(spaceScale);
-                vertex.add(x, y, z);
-            }
-
-            normal = quaternion.transform(normal);
-
-            var uvs = particle.getRealUVs(partialTicks);
-            var u0 = uvs.x();
-            var v0 = uvs.y();
-            var u1 = uvs.z();
-            var v1 = uvs.w();
-
-            buffer.addVertex(rawVertexes[0].x(), rawVertexes[0].y(), rawVertexes[0].z()).setUv(u1, v1).setColor(r, g, b, a).setLight(light).setNormal(normal.x, normal.y, normal.z);
-            buffer.addVertex(rawVertexes[1].x(), rawVertexes[1].y(), rawVertexes[1].z()).setUv(u1, v0).setColor(r, g, b, a).setLight(light).setNormal(normal.x, normal.y, normal.z);
-            buffer.addVertex(rawVertexes[2].x(), rawVertexes[2].y(), rawVertexes[2].z()).setUv(u0, v0).setColor(r, g, b, a).setLight(light).setNormal(normal.x, normal.y, normal.z);
-            buffer.addVertex(rawVertexes[3].x(), rawVertexes[3].y(), rawVertexes[3].z()).setUv(u0, v1).setColor(r, g, b, a).setLight(light).setNormal(normal.x, normal.y, normal.z);
+            uvFrame[0] = 0f;
+            uvFrame[1] = 0f;
+            uvFrame[2] = 1f;
+            uvFrame[3] = 1f;
         }
     }
 
     /** Scratch; render-thread only, and a large mesh would otherwise allocate two per corner. */
     private final Vector4f meshPos = new Vector4f();
     private final Vector3f meshNormal = new Vector3f();
-    /** Scratch for the per-instance model pivot; see {@link #uploadInstances}. */
+    /** Scratch for the per-instance model pivot; see {@link #writeInstance}. */
     private final Vector3f instancePivot = new Vector3f();
     /** The second half of {@link #poseBaseFor}'s answer, read by the {@link #putMeshVertex} calls that
      *  follow it. Fields rather than a returned record: this is per particle, per frame. */
@@ -239,8 +405,13 @@ public class TileParticleRenderer {
         poseBlend = 0f; // reset before the early return, so a stale blend cannot outlive its table
         if (animation == null) return -1;
         var phase = animation.phase();
-        float raw = phase[0] + particle.getMemRandom("instance_random") * phase[1]
-                + particle.getT(partialTicks) * phase[2];
+        float raw;
+        if (animation.usesCustomPhase()) {
+            raw = phase[0] + gpuData.sampleCustomStream0X(particle, partialTicks) * phase[2];
+        } else {
+            raw = phase[0] + particle.getMemRandom("instance_random") * phase[1]
+                    + particle.getT(partialTicks) * phase[2];
+        }
         int frames = animation.frames();
         float cursor = VertexAnimationBake.cursor(raw, frames, animation.clamps());
         int frame = VertexAnimationBake.frameAt(cursor, frames);
@@ -251,6 +422,7 @@ public class TileParticleRenderer {
 
     private void putMeshVertex(Matrix4f transform, Matrix3f normalMat, VertexConsumer buffer,
                                ModelPass model, @Nullable float[] table, int poseBase, int vertex,
+                               @Nullable Vector4f uvRect,
                                float red, float green, float blue, float alpha, int light) {
         var mesh = model.mesh();
         var pivot = model.pivot();
@@ -269,22 +441,29 @@ public class TileParticleRenderer {
             if (uw != 0f) u = (u - u0) / uw;
             if (vh != 0f) v = (v - v0) / vh;
         }
+        if (uvRect != null) {
+            u = uvRect.x + u * (uvRect.z - uvRect.x);
+            v = uvRect.y + v * (uvRect.w - uvRect.y);
+        }
         float brightness = model.shade() ? attributes[at + 2] : 1f;
 
         if (table != null) {
             int texel = (poseBase + vertex) * VertexAnimationBake.FLOATS_PER_TEXEL;
-            VertexAnimationBake.unpackNormal(table[texel + 3], unpackedNormal);
+            float encodedN = table[texel + 3];
+            VertexAnimationBake.unpackNormal(encodedN, unpackedNormal);
             float px = table[texel], py = table[texel + 1], pz = table[texel + 2];
             float nx = unpackedNormal[0], ny = unpackedNormal[1], nz = unpackedNormal[2];
-            if (poseBlend > 0f) {
+            // a vertex baked to snap (a hard cut in the clip) jumps at the half rather than gliding
+            float vertBlend = VertexAnimationBake.isSnap(encodedN) ? (poseBlend >= 0.5f ? 1f : 0f) : poseBlend;
+            if (vertBlend > 0f) {
                 int next = (poseNextBase + vertex) * VertexAnimationBake.FLOATS_PER_TEXEL;
                 VertexAnimationBake.unpackNormal(table[next + 3], unpackedNormal);
-                px += (table[next] - px) * poseBlend;
-                py += (table[next + 1] - py) * poseBlend;
-                pz += (table[next + 2] - pz) * poseBlend;
-                nx += (unpackedNormal[0] - nx) * poseBlend;
-                ny += (unpackedNormal[1] - ny) * poseBlend;
-                nz += (unpackedNormal[2] - nz) * poseBlend;
+                px += (table[next] - px) * vertBlend;
+                py += (table[next + 1] - py) * vertBlend;
+                pz += (table[next + 2] - pz) * vertBlend;
+                nx += (unpackedNormal[0] - nx) * vertBlend;
+                ny += (unpackedNormal[1] - ny) * vertBlend;
+                nz += (unpackedNormal[2] - nz) * vertBlend;
             }
             meshPos.set(px + pivot.x, py + pivot.y, pz + pivot.z, 1.0F);
             meshNormal.set(nx, ny, nz);
@@ -307,42 +486,118 @@ public class TileParticleRenderer {
     // ---------------------------------------------------------------------
 
     /** Floats per billboard instance on the 26.1 texel-buffer path (pos3 size2 scale3 rot4 color4
-     *  uv4 light1) — MIRRORED IN particle.vsh; keep in lockstep. */
+     *  uv4 light1) — MIRRORED IN particle.glsl; keep in lockstep. An explicit-axes quad
+     *  ({@link #AXES_MARKER}) carries its two half axes in scale3 and rot.xyz instead. */
     public static final int INSTANCE_FLOATS = 21;
 
     /** Floats per Model-mode instance (pos3 scale3 rot4 color4 light1) — MIRRORED IN the shader. */
     public static final int MODEL_INSTANCE_FLOATS = 15;
 
-    /** The Model-mode instanced fill: {@value #MODEL_INSTANCE_FLOATS} floats per live particle. */
+    /**
+     * The UV channels a texture sheet drives across these particles (see UVAnimationSetting#channelMask), for the
+     * shader's {@code PhotonUvAnimMask}. One mask per draw: particles whose sheet is off upload the identity frame,
+     * so they are unaffected by another emitter's mask in the same draw. Over block-atlas UVs, which are no 0..1
+     * square, a model's UV0 is never remapped.
+     */
+    public int uvAnimMask(Collection<IParticle> particles, @Nullable IModelSource model) {
+        boolean isModel = renderer.getRenderMode() == ParticleRendererSetting.Mode.Model;
+        int full = isModel ? 15 : 1;
+        int mask = 0;
+        ParticleRuntime last = null;
+        for (var p : particles) {
+            if (p instanceof TileParticle tile) {
+                var runtime = tile.getRuntime();
+                if (runtime == last) continue;
+                last = runtime;
+                mask |= runtime.uvAnimation.uvChannelMask(isModel);
+                if (mask == full) break;
+            }
+        }
+        return isModel && model != null && blockAtlasUV(model) ? mask & ~1 : mask;
+    }
+
+    /**
+     * The billboard instanced fill: {@value #INSTANCE_FLOATS} floats per live particle appended to {@code out}
+     * (plus the attribute tail and the records, in the same order). A sort mode that orders particles is applied
+     * here; plain distance is the bake's record permutation. Returns the appended instance count.
+     */
+    public int fillInstances(Collection<IParticle> particles, Camera camera, float partialTicks,
+                             FloatBuffer out, AdditionalGPUDataSetting setting,
+                             @Nullable FloatBuffer dataBuffer,
+                             @Nullable FloatBuffer customBuffer) {
+        var renderMode = renderer.getRenderMode();
+        if (renderMode == ParticleRendererSetting.Mode.None || renderMode == ParticleRendererSetting.Mode.Model) {
+            return 0;
+        }
+        return fill(particles, renderMode, renderer.getModelPivot(), camera, partialTicks, out, setting,
+                dataBuffer, customBuffer);
+    }
+
+    /** The Model-mode instanced fill (one source): {@value #MODEL_INSTANCE_FLOATS} floats per live particle. */
     public int fillInstancesModel(Collection<IParticle> particles, Camera camera, float partialTicks,
                                   FloatBuffer out, AdditionalGPUDataSetting setting,
                                   @Nullable FloatBuffer dataBuffer,
                                   @Nullable FloatBuffer customBuffer) {
+        var source = renderer.getModelSource();
+        notifyDynamicMesh(source); // this frame's draw read from the provider — its cue to keep the allocation
+        return fill(particles, ParticleRendererSetting.Mode.Model, resolvedModelPivot(source.getMesh()), camera,
+                partialTicks, out, setting, dataBuffer, customBuffer);
+    }
+
+    private int fill(Collection<IParticle> particles, ParticleRendererSetting.Mode renderMode, Vector3f modelPivot,
+                     Camera camera, float partialTicks, FloatBuffer out, AdditionalGPUDataSetting setting,
+                     @Nullable FloatBuffer dataBuffer, @Nullable FloatBuffer customBuffer) {
+        beginFrame(camera);
         var count = 0;
-        var vec3 = camera.position();
-        notifyDynamicMesh(); // this frame's draw read from the provider — its cue to keep the allocation
-        for (var p : particles) {
-            if (!(p instanceof TileParticle particle) || particle.getDelay() > 0) continue;
-            count++;
-            var localPos = particle.getSimPos(partialTicks).mulPosition(particle.getSpaceTransform());
-            var color = particle.getRealColor(partialTicks);
-            var rotation = particle.getRealRotation(partialTicks);
-            var size = particle.getRealSize(partialTicks);
-            var scale = particle.getSpaceScale();
-            var light = particle.getRealLight(partialTicks);
+        var sortMode = renderer.getVertexSortingMode();
+        if (sortMode.ordersParticles()) {
+            int sortedCount = particleSorter.sort(particles, sortMode, camera, partialTicks, frameOrthographic);
+            try {
+                for (int i = 0; i < sortedCount; i++) {
+                    writeInstance(particleSorter.get(i), renderMode, modelPivot, camera, partialTicks, out, setting,
+                            dataBuffer, customBuffer);
+                    count++;
+                }
+            } finally {
+                particleSorter.releaseReferences();
+            }
+        } else {
+            for (var p : particles) {
+                if (!(p instanceof TileParticle particle) || particle.getDelay() > 0) continue;
+                writeInstance(particle, renderMode, modelPivot, camera, partialTicks, out, setting, dataBuffer,
+                        customBuffer);
+                count++;
+            }
+        }
+        releaseSpace();
+        return count;
+    }
+
+    private void writeInstance(TileParticle particle, ParticleRendererSetting.Mode renderMode, Vector3f modelPivot,
+                               Camera camera, float partialTicks, FloatBuffer out, AdditionalGPUDataSetting setting,
+                               @Nullable FloatBuffer dataBuffer, @Nullable FloatBuffer customBuffer) {
+        resolveSpace(particle);
+        var localPos = particle.getSimPos(partialTicks, relative).mulPosition(spaceTransform);
+        var x = (float) (localPos.x - frameOrigin.x);
+        var y = (float) (localPos.y - frameOrigin.y);
+        var z = (float) (localPos.z - frameOrigin.z);
+
+        var color = particle.getRealColor(partialTicks);
+        var rotation = particle.getRealRotation(partialTicks, particleRotation);
+        var size = particle.getRealSize(partialTicks, particleSize);
+        var scale = spaceScale;
+        var light = particle.getRealLight(partialTicks);
+
+        if (renderMode == ParticleRendererSetting.Mode.Model) {
             var quaternion = computeModelQuaternion(particle, rotation, camera, partialTicks);
             float scaleX = scale.x * size.x, scaleY = scale.y * size.y, scaleZ = scale.z * size.z;
-            float x = (float) (localPos.x - vec3.x);
-            float y = (float) (localPos.y - vec3.y);
-            float z = (float) (localPos.z - vec3.z);
             // ⚠️ applied here rather than baked into the mesh buffer, so the geometry holds nothing but
             // the mesh. The shader does rot * (aPos * iScale) + iPos, so a baked aPos + pivot is exactly
             // rot * (pivot * iScale) added to iPos — and this way a pose table, whose positions never pass
             // through the mesh buffer, gets the pivot too.
-            var pivot = renderer.getModelPivot();
-            if (pivot.x != 0f || pivot.y != 0f || pivot.z != 0f) {
+            if (modelPivot.x != 0f || modelPivot.y != 0f || modelPivot.z != 0f) {
                 var offset = quaternion.transform(
-                        instancePivot.set(pivot.x * scaleX, pivot.y * scaleY, pivot.z * scaleZ));
+                        instancePivot.set(modelPivot.x * scaleX, modelPivot.y * scaleY, modelPivot.z * scaleZ));
                 x += offset.x;
                 y += offset.y;
                 z += offset.z;
@@ -352,59 +607,230 @@ public class TileParticleRenderer {
             out.put(quaternion.x).put(quaternion.y).put(quaternion.z).put(quaternion.w);
             out.put(color.x).put(color.y).put(color.z).put(color.w);
             out.put(Float.intBitsToFloat(light));
-            // legacy per-channel attributes (custom shaders) + the packed records (shadergraph) — 1.21 parity
-            if (setting.hasAttribs()) {
-                setting.uploadAttribs(particle, out, partialTicks);
+        } else {
+            realUVs(particle, partialTicks);
+            computeQuad(particle, renderMode, camera, partialTicks, x, y, z, size, scale, rotation);
+            var q = quad;
+            out.put(q.center.x).put(q.center.y).put(q.center.z);
+            if (q.explicit) {
+                // iSize is unused; iScale and iRot.xyz carry the two half axes
+                out.put(1f).put(1f);
+                out.put(q.axisX.x).put(q.axisX.y).put(q.axisX.z);
+                out.put(q.axisY.x).put(q.axisY.y).put(q.axisY.z).put(AXES_MARKER);
+            } else {
+                out.put(q.sizeX).put(q.sizeY);
+                out.put(q.scale.x).put(q.scale.y).put(q.scale.z);
+                out.put(q.rotation.x).put(q.rotation.y).put(q.rotation.z).put(q.rotation.w);
             }
-            if (dataBuffer != null) {
-                setting.uploadDataRecord(particle, dataBuffer, partialTicks);
+            out.put(color.x).put(color.y).put(color.z).put(color.w);
+            // uv vec4 (u0, v1, u1, v0): flip v
+            out.put(q.flipU ? uvFrame[2] : uvFrame[0]).put(uvFrame[3])
+                    .put(q.flipU ? uvFrame[0] : uvFrame[2]).put(uvFrame[1]);
+            out.put(Float.intBitsToFloat(light));
+        }
+
+        // legacy per-channel attributes (custom shaders) + the packed records (shadergraph) — 1.21 parity
+        if (setting.hasAttribs()) {
+            setting.uploadAttribs(particle, out, partialTicks);
+        }
+        if (dataBuffer != null) {
+            setting.uploadDataRecord(particle, dataBuffer, partialTicks);
+        }
+        if (customBuffer != null) {
+            setting.uploadCustomRecord(particle, customBuffer, partialTicks);
+        }
+    }
+
+    // ---- multi-mesh instancing ----
+
+    private TileParticle[] multiOrder = new TileParticle[0];
+    private int[] multiMesh = new int[0];
+    private int multiCount;
+
+    /**
+     * Lay out a multi-mesh queue for instancing: the particles in draw order, each with the sub-mesh it picked. The
+     * sub-meshes then fill one at a time ({@link #fillSubMesh}), each into a group of its own, and
+     * {@link #multiRuns} says how to draw them so a sorted queue keeps its order across sub-meshes. Every sort
+     * mode orders here — plain distance included, as the per-record permutation could only sort within one
+     * sub-mesh.
+     *
+     * @return per sub-mesh, how many particles picked it
+     */
+    public int[] collectMultiOrder(MultiMeshModelSource multi, Collection<IParticle> particles, Camera camera,
+                                   float partialTicks) {
+        beginFrame(camera);
+        int capacity = particles.size();
+        if (multiOrder.length < capacity) {
+            multiOrder = new TileParticle[capacity];
+            multiMesh = new int[capacity];
+        }
+        int count = 0;
+        var sortMode = renderer.getVertexSortingMode();
+        if (sortMode != com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting.SortMode.NONE) {
+            int sorted = particleSorter.sort(particles, sortMode, camera, partialTicks, frameOrthographic);
+            try {
+                for (int i = 0; i < sorted; i++) multiOrder[count++] = particleSorter.get(i);
+            } finally {
+                particleSorter.releaseReferences();
             }
-            if (customBuffer != null) {
-                setting.uploadCustomRecord(particle, customBuffer, partialTicks);
+        } else {
+            for (var p : particles) {
+                if (p instanceof TileParticle tile && tile.getDelay() <= 0) multiOrder[count++] = tile;
             }
         }
+        multiCount = count;
+        var counts = new int[multi.meshCount()];
+        for (int i = 0; i < count; i++) {
+            multiMesh[i] = pickMesh(multi, multiOrder[i]);
+            counts[multiMesh[i]]++;
+        }
+        return counts;
+    }
+
+    /** Sub-mesh {@code mesh}'s particles, in draw order, as model instances. Returns the instance count. */
+    public int fillSubMesh(int mesh, IModelSource source, Camera camera, float partialTicks, FloatBuffer out,
+                           AdditionalGPUDataSetting setting, @Nullable FloatBuffer dataBuffer,
+                           @Nullable FloatBuffer customBuffer) {
+        notifyDynamicMesh(source);
+        beginFrame(camera);
+        var pivot = resolvedModelPivot(source.getMesh());
+        int count = 0;
+        for (int i = 0; i < multiCount; i++) {
+            if (multiMesh[i] != mesh) continue;
+            writeInstance(multiOrder[i], ParticleRendererSetting.Mode.Model, pivot, camera, partialTicks, out,
+                    setting, dataBuffer, customBuffer);
+            count++;
+        }
+        releaseSpace();
         return count;
     }
 
-    /** Model base mesh in the instanced layout — 9 floats per vertex (pos3, uv2 optionally
-     *  atlas-remapped, normal3, brightness1), or 13 with the emitter's Tangent setting on (normal widens
-     *  to vec4 with brightness in w, then tangent4); locations 0-3 are applied by
-     *  {@code PhotonInstancedDrawState.MODEL} / {@code MODEL_TANGENT}.
-     *  <p>
-     *  One vertex per MESH vertex and drawn through {@link #modelIndexBuffer}, not four-per-quad through
-     *  the shared sequential-quad indices: {@link PhotonMesh} welds now (glTF keeps the file's own indices,
-     *  OBJ welds by v/vt/vn), so vertices are no longer grouped four to a face and the quad pattern would
-     *  read the wrong corners entirely.
-     *  <p>
-     *  ⚠️ The model pivot is NOT baked in — it is a per-instance offset (see {@link #fillInstancesModel}),
-     *  which is what lets an animated pivot work without a rebuild and what keeps a baked pose table, whose
-     *  positions never pass through this buffer, honouring it too. */
-    @Nullable
-    private GpuBuffer modelVertexBuffer;
-    @Nullable
-    private GpuBuffer modelIndexBuffer;
-    @Nullable
-    private PhotonMesh modelBuiltMesh;
-    /** Whether {@link #modelVertexBuffer} was baked with the tangent layout — a change forces a rebuild. */
-    private boolean modelBuiltTangent;
-    private int modelIndexCount;
+    /**
+     * Draw ranges as (mesh, first, count) triples. Unsorted: one per sub-mesh. Sorted: one per run of consecutive
+     * same-mesh particles of the sorted order, {@code first} counting that sub-mesh's earlier particles.
+     * {@code drawn[m]} false drops sub-mesh {@code m}'s ranges (it had nothing to draw with).
+     */
+    public int[] multiRuns(int[] counts, boolean[] drawn) {
+        int meshCount = counts.length;
+        boolean sorted = renderer.getVertexSortingMode()
+                != com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting.SortMode.NONE;
+        var runs = new int[Math.max(3, (sorted ? multiCount : meshCount) * 3)];
+        int n = 0;
+        if (!sorted) {
+            for (int m = 0; m < meshCount; m++) {
+                if (counts[m] == 0 || !drawn[m]) continue;
+                runs[n++] = m;
+                runs[n++] = 0;
+                runs[n++] = counts[m];
+            }
+            return Arrays.copyOf(runs, n);
+        }
+        var uploaded = new int[meshCount];
+        int i = 0;
+        while (i < multiCount) {
+            int mesh = multiMesh[i];
+            int end = i + 1;
+            while (end < multiCount && multiMesh[end] == mesh) end++;
+            if (drawn[mesh]) {
+                runs[n++] = mesh;
+                runs[n++] = uploaded[mesh];
+                runs[n++] = end - i;
+            }
+            uploaded[mesh] += end - i;
+            i = end;
+        }
+        return Arrays.copyOf(runs, n);
+    }
+
+    /** Drop the references {@link #collectMultiOrder} kept, once the sub-meshes are filled. */
+    public void releaseMultiOrder() {
+        Arrays.fill(multiOrder, 0, multiCount, null);
+        multiCount = 0;
+    }
+
+    // ---- model base meshes ----
 
     /**
-     * @param withTangent upload the mesh tangent as vertex data. Decided per bake by the emitter's
-     *                    Tangent renderer setting, and it must agree with the {@code InstancedVariant}
-     *                    the group draws with — the two describe the same attribute layout.
+     * One model's instanced base mesh: 9 floats a vertex (pos3 uv2 normal3 brightness1), 13 with tangents (normal4
+     * with brightness in w, tangent4) — MIRRORED IN particle.glsl / {@code PhotonInstancedDrawState.MODEL*}. Drawn
+     * through the mesh's own indices (a welded mesh has no four-per-face grouping). The model pivot is a per-instance
+     * offset ({@link #writeInstance}), not baked in.
      */
-    @Nullable
-    public GpuBuffer modelMeshBuffer(boolean withTangent) {
-        var source = renderer.getModelSource();
-        var mesh = source == null ? null : source.getMesh();
-        if (mesh == null) {
-            return null;
+    public static final class ModelBuffers {
+        @Nullable
+        private GpuBuffer vertices;
+        @Nullable
+        private GpuBuffer indices;
+        @Nullable
+        private PhotonMesh builtMesh;
+        /** What {@link #indices} were built for: a posed mesh shares them with its topology. */
+        @Nullable
+        private PhotonMesh builtTopology;
+        private int vertexBytes;
+        private boolean builtTangent;
+        private boolean builtRemap;
+        private boolean builtShade;
+        private int indexCount;
+        /** The mesh's extra attributes ({@code PhotonMeshAttr}): built on first ask, for the mesh it was built for. */
+        @Nullable
+        private GpuBuffer meshAttributes;
+        @Nullable
+        private PhotonMesh attributesMesh;
+        private boolean hasMeshAttributes;
+
+        @Nullable
+        public GpuBuffer vertices() {
+            return vertices;
         }
-        if (modelVertexBuffer == null || modelBuiltMesh != mesh || modelBuiltTangent != withTangent) {
-            closeModelBuffers();
-            var remapUV = source.hasAtlasUV() && !renderer.isUseBlockUV() && mesh.spriteBounds().length > 0;
-            var shade = renderer.isShade();
+
+        /** The mesh's own triangle indices; always present alongside {@link #vertices}. */
+        @Nullable
+        public GpuBuffer indices() {
+            return indices;
+        }
+
+        public int indexCount() {
+            return indexCount;
+        }
+
+        /** Whether {@link #meshAttributes} holds the mesh's own attributes rather than a stand-in. */
+        public boolean hasMeshAttributes() {
+            return hasMeshAttributes;
+        }
+
+        /**
+         * The {@code PhotonMeshAttr} texel buffer — the mesh's COLOR_0 and TEXCOORD_1..3 as 3 RGBA32F texels a
+         * vertex, or one zero texel when the mesh has none (a declared buffer must be bound;
+         * {@code PhotonHasMeshAttr} keeps the shader from reading it).
+         */
+        @Nullable
+        public GpuBuffer meshAttributes(PhotonMesh mesh) {
+            if (meshAttributes == null || attributesMesh != mesh.topology()) {
+                if (meshAttributes != null) meshAttributes.close();
+                hasMeshAttributes = mesh.hasExtraAttributes();
+                var floats = hasMeshAttributes ? mesh.packExtraAttributes() : new float[4];
+                var bytes = MemoryUtil.memAlloc(floats.length * Float.BYTES);
+                try {
+                    bytes.asFloatBuffer().put(floats);
+                    meshAttributes = RenderSystem.getDevice().createBuffer(() -> "Photon mesh attributes",
+                            GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER, bytes);
+                } finally {
+                    MemoryUtil.memFree(bytes);
+                }
+                attributesMesh = mesh.topology();
+            }
+            return meshAttributes;
+        }
+
+        @Nullable
+        GpuBuffer build(PhotonMesh mesh, boolean remapUV, boolean shade, boolean withTangent) {
+            if (vertices != null && builtMesh == mesh && builtTangent == withTangent && builtRemap == remapUV
+                    && builtShade == shade) {
+                return vertices;
+            }
+            if (builtTopology != mesh.topology()) {
+                closeMesh();
+            }
             var geometry = mesh.geometry();
             var attributes = mesh.attributes();
             var bounds = mesh.spriteBounds();
@@ -414,12 +840,14 @@ public class TileParticleRenderer {
             // the normal's w and a tangent4 follows (MIRRORED FROM particle.glsl; keep in lockstep)
             var floatsPerVertex = withTangent ? 3 + 2 + 4 + 4 : 3 + 2 + 3 + 1;
             var vertexCount = mesh.vertexCount();
-            var indices = mesh.indices();
-            if (vertexCount == 0 || indices.length == 0) {
-                modelIndexCount = 0;
+            var meshIndices = mesh.indices();
+            if (vertexCount == 0 || meshIndices.length == 0) {
+                closeMesh();
+                indexCount = 0;
                 return null;
             }
-            var bytes = MemoryUtil.memAlloc(vertexCount * floatsPerVertex * Float.BYTES);
+            var size = vertexCount * floatsPerVertex * Float.BYTES;
+            var bytes = MemoryUtil.memAlloc(size);
             try {
                 for (int vertex = 0; vertex < vertexCount; vertex++) {
                     int g = PhotonMesh.geometryOffset(vertex);
@@ -446,47 +874,102 @@ public class TileParticleRenderer {
                     }
                 }
                 bytes.flip();
-                modelVertexBuffer = RenderSystem.getDevice().createBuffer(
-                        () -> "Photon model mesh", GpuBuffer.USAGE_VERTEX, bytes);
+                // another pose of the same topology: only the geometry changes
+                if (vertices != null && vertexBytes == size) {
+                    RenderSystem.getDevice().createCommandEncoder().writeToBuffer(vertices.slice(), bytes);
+                } else {
+                    if (vertices != null) vertices.close();
+                    vertices = RenderSystem.getDevice().createBuffer(() -> "Photon model mesh",
+                            GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_DST, bytes);
+                    vertexBytes = size;
+                }
             } finally {
                 MemoryUtil.memFree(bytes);
             }
-            var indexBytes = MemoryUtil.memAlloc(indices.length * Integer.BYTES);
-            try {
-                for (var index : indices) {
-                    indexBytes.putInt(index);
+            if (indices == null) {
+                var indexBytes = MemoryUtil.memAlloc(meshIndices.length * Integer.BYTES);
+                try {
+                    for (var index : meshIndices) {
+                        indexBytes.putInt(index);
+                    }
+                    indexBytes.flip();
+                    indices = RenderSystem.getDevice().createBuffer(
+                            () -> "Photon model indices", GpuBuffer.USAGE_INDEX, indexBytes);
+                } finally {
+                    MemoryUtil.memFree(indexBytes);
                 }
-                indexBytes.flip();
-                modelIndexBuffer = RenderSystem.getDevice().createBuffer(
-                        () -> "Photon model indices", GpuBuffer.USAGE_INDEX, indexBytes);
-            } finally {
-                MemoryUtil.memFree(indexBytes);
+                indexCount = meshIndices.length;
+                builtTopology = mesh.topology();
             }
-            modelIndexCount = indices.length;
-            modelBuiltMesh = mesh;
-            modelBuiltTangent = withTangent;
+            builtMesh = mesh;
+            builtTangent = withTangent;
+            builtRemap = remapUV;
+            builtShade = shade;
+            return vertices;
         }
-        return modelVertexBuffer;
+
+        private void closeMesh() {
+            if (vertices != null) {
+                vertices.close();
+                vertices = null;
+            }
+            if (indices != null) {
+                indices.close();
+                indices = null;
+            }
+            builtMesh = null;
+            builtTopology = null;
+        }
+
+        void close() {
+            closeMesh();
+            if (meshAttributes != null) {
+                meshAttributes.close();
+                meshAttributes = null;
+                attributesMesh = null;
+            }
+        }
     }
 
-    /** The mesh's own triangle indices; always present alongside {@link #modelMeshBuffer}'s result. */
+    /** Per sub-mesh slot (slot 0 for a single model). */
+    private final List<ModelBuffers> modelBuffers = new ArrayList<>();
+
+    /**
+     * The base mesh buffers of {@code source}, kept in {@code slot}, rebuilt when its mesh or the layout changed.
+     * Null when the source has no mesh.
+     *
+     * @param withTangent upload the mesh tangent as vertex data. Decided per bake by the emitter's Tangent renderer
+     *                    setting, and it must agree with the {@code InstancedVariant} the group draws with — the two
+     *                    describe the same attribute layout.
+     */
     @Nullable
-    public GpuBuffer modelIndexBuffer() {
-        return modelIndexBuffer;
+    public ModelBuffers modelBuffers(int slot, IModelSource source, boolean withTangent) {
+        var mesh = source.getMesh();
+        if (mesh == null || mesh.isEmpty()) return null;
+        while (modelBuffers.size() <= slot) modelBuffers.add(new ModelBuffers());
+        var buffers = modelBuffers.get(slot);
+        var remapUV = source.hasAtlasUV() && !renderer.isUseBlockUV() && mesh.spriteBounds().length > 0;
+        return buffers.build(mesh, remapUV, renderer.isShade(), withTangent) == null ? null : buffers;
     }
 
-    public int modelIndexCount() {
-        return modelIndexCount;
+    /** Free every GPU buffer this renderer built; they are rebuilt if it draws again. */
+    public void close() {
+        closeAll(modelBuffers);
     }
 
-    private void closeModelBuffers() {
-        if (modelVertexBuffer != null) {
-            modelVertexBuffer.close();
-            modelVertexBuffer = null;
-        }
-        if (modelIndexBuffer != null) {
-            modelIndexBuffer.close();
-            modelIndexBuffer = null;
+    private static AutoCloseable closer(List<ModelBuffers> slots) {
+        return () -> closeAll(slots);
+    }
+
+    private static void closeAll(List<ModelBuffers> slots) {
+        for (var buffers : slots) buffers.close();
+        slots.clear();
+    }
+
+    /** Free the sub-mesh slots past {@code meshCount} (a multi-mesh source lost entries). */
+    public void trimModelBuffers(int meshCount) {
+        while (modelBuffers.size() > Math.max(1, meshCount)) {
+            modelBuffers.removeLast().close();
         }
     }
 
@@ -505,111 +988,131 @@ public class TileParticleRenderer {
     @Nullable
     public static VertexAnimation vertexAnimationOf(ParticleRendererSetting.Runtime renderer) {
         var source = renderer.getModelSource();
-        return source == null ? null : vertexAnimationFor(renderer, source.getMesh());
+        if (source == null || renderer.getRenderMode() != ParticleRendererSetting.Mode.Model) {
+            return null;
+        }
+        return vertexAnimationFor(source, source.getMesh());
     }
 
     /** The source's pose table, but only when it matches the mesh it would be indexed against — a table
      *  baked for a different vertex count would be read past its end, and the rest pose is the safe
      *  reading of "these two disagree". */
     @Nullable
-    private static VertexAnimation vertexAnimationFor(ParticleRendererSetting.Runtime renderer, @Nullable PhotonMesh mesh) {
-        if (mesh == null || renderer.getRenderMode() != ParticleRendererSetting.Mode.Model) {
+    public static VertexAnimation vertexAnimationFor(IModelSource source, @Nullable PhotonMesh mesh) {
+        if (mesh == null) {
             return null;
         }
-        var animation = renderer.getModelSource().vertexAnimation();
+        var animation = source.vertexAnimation();
         return animation != null && animation.vertexCount() == mesh.vertexCount() ? animation : null;
     }
 
     /** Tell a provider this frame's draw read from it — its cue to keep the allocation alive. */
-    private void notifyDynamicMesh() {
-        var dynamic = renderer.getModelSource().asDynamic();
+    private static void notifyDynamicMesh(IModelSource source) {
+        var dynamic = source.asDynamic();
         if (dynamic != null) {
             dynamic.onDrawn();
         }
-    }
-
-    /**
-     * The 26.1 instanced fill: append {@value #INSTANCE_FLOATS} floats per live particle to
-     * {@code out} (the billboard/stretched branch). Model mode and GPU-data configs are not
-     * eligible — callers gate and fall back to the CPU path. Returns the appended instance count.
-     */
-    public int fillInstances(Collection<IParticle> particles, Camera camera, float partialTicks,
-                             FloatBuffer out, AdditionalGPUDataSetting setting,
-                             @Nullable FloatBuffer dataBuffer,
-                             @Nullable FloatBuffer customBuffer) {
-        var renderMode = renderer.getRenderMode();
-        if (renderMode == ParticleRendererSetting.Mode.None
-                || renderMode == ParticleRendererSetting.Mode.Model) {
-            return 0;
-        }
-        var count = 0;
-        var vec3 = camera.position();
-        for (var p : particles) {
-            if (!(p instanceof TileParticle particle) || particle.getDelay() > 0) continue;
-            count++;
-            var localPos = particle.getSimPos(partialTicks).mulPosition(particle.getSpaceTransform());
-            var x = (float) (localPos.x - vec3.x);
-            var y = (float) (localPos.y - vec3.y);
-            var z = (float) (localPos.z - vec3.z);
-
-            var color = particle.getRealColor(partialTicks);
-            var rotation = particle.getRealRotation(partialTicks);
-            var size = particle.getRealSize(partialTicks);
-            var scale = particle.getSpaceScale();
-            var light = particle.getRealLight(partialTicks);
-            var uvs = particle.getRealUVs(partialTicks);
-
-            Quaternionf quaternion;
-            float finalSizeX = size.x;
-            float finalSizeY = size.y;
-            if (renderMode == ParticleRendererSetting.Mode.StretchedBillboard) {
-                var frame = computeStretchedFrame(particle, localPos, vec3.x, vec3.y, vec3.z, size, scale);
-                quaternion = frame.rotation;
-                finalSizeX = frame.stretchedSizeX;
-                x -= frame.offsetX;
-                y -= frame.offsetY;
-                z -= frame.offsetZ;
-            } else {
-                quaternion = computeBillboardQuaternion(particle, renderMode, camera, partialTicks, rotation);
-            }
-
-            out.put(x).put(y).put(z);                                             // pos vec3
-            out.put(finalSizeX).put(finalSizeY);                                  // size vec2
-            out.put(scale.x).put(scale.y).put(scale.z);                           // scale vec3
-            out.put(quaternion.x).put(quaternion.y).put(quaternion.z).put(quaternion.w); // rot quat
-            out.put(color.x).put(color.y).put(color.z).put(color.w);              // color vec4
-            out.put(uvs.x).put(uvs.w).put(uvs.z).put(uvs.y);                      // uv vec4 (flip v)
-            out.put(Float.intBitsToFloat(light));                                 // light int
-            // legacy per-channel attributes (custom shaders) + the packed records (shadergraph) — 1.21 parity
-            if (setting.hasAttribs()) {
-                setting.uploadAttribs(particle, out, partialTicks);
-            }
-            if (dataBuffer != null) {
-                setting.uploadDataRecord(particle, dataBuffer, partialTicks);
-            }
-            if (customBuffer != null) {
-                setting.uploadCustomRecord(particle, customBuffer, partialTicks);
-            }
-        }
-        return count;
     }
 
     // ---------------------------------------------------------------------
     // shared orientation math (used by BOTH the CPU and instanced paths)
     // ---------------------------------------------------------------------
 
-    /**
-     * Velocity-aligned stretched-billboard frame: rotation quaternion, the stretched X size
-     * (lengthScale + speed * velocityScale) and the trailing camera-relative position offset.
-     */
-    private record StretchedFrame(Quaternionf rotation, float stretchedSizeX,
-                                  float offsetX, float offsetY, float offsetZ) {
+    /** One billboard into {@link #quad}; {@code x, y, z} is the particle relative to the render origin. */
+    private void computeQuad(TileParticle particle, ParticleRendererSetting.Mode renderMode, Camera camera,
+                             float partialTicks, float x, float y, float z, Vector3f size, Vector3f spaceScale,
+                             Vector3f rotation) {
+        var q = quad;
+        q.center.set(x, y, z);
+        q.scale.set(spaceScale);
+        q.explicit = false;
+        q.flipU = false;
+        if (renderMode == ParticleRendererSetting.Mode.StretchedBillboard) {
+            if (renderer.isLegacyStretch()) {
+                legacyStretch(particle, camera, size, spaceScale);
+            } else {
+                unityStretch(particle, camera, size, spaceScale, rotation);
+            }
+            return;
+        }
+        q.rotation.set(computeBillboardQuaternion(particle, renderMode, camera, partialTicks, rotation));
+        // Max Particle Size shrinks the whole quad, before the pivot measures it
+        float ratio = widthCapRatio(q, 1, 0, 2 * size.x);
+        q.sizeX = size.x * ratio;
+        q.sizeY = size.y * ratio;
+        applyPivot(q, facesCamera(renderMode, particle.getRuntime().renderer.getFacingMode()) ? -1f : 1f);
     }
 
-    private StretchedFrame computeStretchedFrame(TileParticle particle, Vector3f worldPos,
-                                                 double camX, double camY, double camZ,
-                                                 Vector3f size, Vector3f spaceScale) {
-        Vector3f vel = particle.getRealVelocity();
+    /** Whether the quad's local +Z points back at the eye, as every camera-facing alignment's does. */
+    private static boolean facesCamera(ParticleRendererSetting.Mode renderMode, FacingMode facing) {
+        if (renderMode == ParticleRendererSetting.Mode.VerticalBillboard) return true;
+        if (renderMode != ParticleRendererSetting.Mode.Billboard) return false;
+        return switch (facing) {
+            case DEFAULT, FACING_CAMERA, ROTATE_Y, LOOKAT_XYZ, LOOKAT_Y, LOOKAT_DIRECTION -> true;
+            default -> false;
+        };
+    }
+
+    /**
+     * Unity's pivot, in sizes: x and y along the quad's own axes, z along its local +Z and measured by the
+     * width. A camera-facing quad's +Z points at the eye while Unity's points along the view, so those pass
+     * {@code zSign = -1}: there +z moves the particle away from the camera.
+     */
+    private void applyPivot(BillboardQuad q, float zSign) {
+        var pivot = renderer.getPivot();
+        if (pivot.x == 0f && pivot.y == 0f && pivot.z == 0f) return;
+        var offset = q.rotation.transform(instancePivot.set(
+                pivot.x * q.sizeX * 2f, pivot.y * q.sizeY * 2f, zSign * pivot.z * q.sizeX * 2f)).mul(q.scale);
+        q.center.add(offset);
+    }
+
+    /**
+     * {@code min(1, cap / width)} for Max Particle Size, a fraction of the viewport width at the particle's depth.
+     * The width is measured along the quad's local axis {@code (ax, ay)} after the space scale.
+     */
+    private float widthCapRatio(BillboardQuad q, float ax, float ay, float size) {
+        float max = frameMaxParticleSize;
+        if (!(max > 0f) || !Float.isFinite(max) || !(Math.abs(frameM00) > 0f)) return 1f;
+        // the depth along the view, from the eye — not the render origin, which in an editor scene is elsewhere
+        float depth = Math.abs(frameForward.x * (q.center.x - frameEye.x) + frameForward.y * (q.center.y - frameEye.y)
+                + frameForward.z * (q.center.z - frameEye.z));
+        float viewportWidth = 2f * (frameOrthographic ? 1f : depth) / Math.abs(frameM00);
+        float absWidth = Math.abs(size) * q.rotation.transform(scaledAxis.set(ax, ay, 0)).mul(q.scale).length();
+        float cap = viewportWidth * max;
+        return absWidth > cap && absWidth > 0f ? cap / absWidth : 1f;
+    }
+
+    private Vector3f cameraVelocity(Camera camera, float scale) {
+        return stretchVelocity.zero().fma(scale, CameraMotion.velocity(camera));
+    }
+
+    /** Unity's stretched billboard: speed in blocks/second, Size Y stretched, the particle at the head. */
+    private void unityStretch(TileParticle particle, Camera camera, Vector3f size, Vector3f spaceScale, Vector3f rotation) {
+        var velocity = stretchVelocity.set(particle.getRealVelocity()).mul(20f);
+        float camVelScale = renderer.getCameraVelocityScale();
+        if (camVelScale != 0f && Float.isFinite(camVelScale)) {
+            velocity.fma(-camVelScale, CameraMotion.velocity(camera));
+        }
+        if (!velocity.isFinite()) velocity.zero();
+        var q = quad;
+        // the geometry wants the particle relative to the eye; the offset it adds lands on the render-relative centre
+        StretchedBillboardGeometry.unity(q, relative.set(q.center).sub(frameEye), frameForward, frameUp, frameM00,
+                frameOrthographic, velocity, 2 * size.x, 2 * size.y, spaceScale, rotation.z,
+                renderer.getLengthScale(), renderer.getVelocityScale(), frameMaxParticleSize,
+                renderer.isFreeformStretching(), renderer.isRotateWithStretchDirection(), renderer.getPivot());
+    }
+
+    /**
+     * The stretched billboard of pre-V9 saves, unchanged: Size X stretched along the velocity in
+     * blocks/tick, facing the eye, no rotation. Max Particle Size caps its width (Size Y).
+     */
+    private void legacyStretch(TileParticle particle, Camera camera, Vector3f size, Vector3f spaceScale) {
+        var q = quad;
+        var vel = new Vector3f(particle.getRealVelocity());
+        float camVelScale = renderer.getCameraVelocityScale();
+        if (camVelScale != 0f && Float.isFinite(camVelScale)) {
+            vel.sub(cameraVelocity(camera, camVelScale / 20f));
+        }
         float speed = vel.length();
 
         Vector3f right = new Vector3f();
@@ -619,7 +1122,7 @@ public class TileParticleRenderer {
             right.set(1, 0, 0);
         }
 
-        Vector3f dirToCam = new Vector3f((float) (camX - worldPos.x), (float) (camY - worldPos.y), (float) (camZ - worldPos.z));
+        Vector3f dirToCam = new Vector3f(frameEye).sub(q.center);
         if (dirToCam.lengthSquared() > 1e-5f) {
             dirToCam.normalize();
         } else {
@@ -647,14 +1150,15 @@ public class TileParticleRenderer {
                 up.x,      up.y,      up.z,
                 forward.x, forward.y, forward.z
         );
-        var quaternion = new Quaternionf().setFromNormalized(mat);
+        q.rotation.setFromNormalized(mat);
 
         float stretch = renderer.getLengthScale() + speed * renderer.getVelocityScale();
         float stretchedSizeX = size.x * stretch;
-
         float offsetAmount = (stretchedSizeX - size.x) * spaceScale.x;
-        return new StretchedFrame(quaternion, stretchedSizeX,
-                right.x * offsetAmount, right.y * offsetAmount, right.z * offsetAmount);
+        q.center.sub(right.x * offsetAmount, right.y * offsetAmount, right.z * offsetAmount);
+        q.sizeX = stretchedSizeX;
+        q.sizeY = size.y * widthCapRatio(q, 0, 1, 2 * size.y);
+        applyPivot(q, -1f);
     }
 
     private static Quaternionf computeBillboardQuaternion(TileParticle particle, ParticleRendererSetting.Mode renderMode,
@@ -673,10 +1177,22 @@ public class TileParticleRenderer {
     /** World / Custom rotation over lifetime: {@code F * euler * F⁻¹ * orientation}; Local is already in the particle's euler. */
     private static Quaternionf applyOuterRotation(TileParticle particle, float partialTicks, Quaternionf orientation) {
         var rotationOverLifetime = particle.getRuntime().rotationOverLifetime;
-        if (!rotationOverLifetime.isEnable() || rotationOverLifetime.isLocal()) {
+        if (rotationOverLifetime.isLocal()) {
             return orientation;
         }
-        var spin = eulerRotation(rotationOverLifetime.getRotation(particle, partialTicks));
+        Vector3f spinEuler;
+        if (rotationOverLifetime.getMode() == RotationOverLifetimeSetting.Mode.AngularVelocity) {
+            spinEuler = particle.getOuterRotation(partialTicks);
+            if (spinEuler.x == 0f && spinEuler.y == 0f && spinEuler.z == 0f) {
+                return orientation;
+            }
+        } else {
+            if (!rotationOverLifetime.isEnable()) {
+                return orientation;
+            }
+            spinEuler = rotationOverLifetime.getRotation(particle, partialTicks);
+        }
+        var spin = eulerRotation(spinEuler);
         var frame = rotationOverLifetime.getFrameRotation(particle.getEmitter().getScene());
         if (frame != null) {
             spin = new Quaternionf(frame).mul(spin).mul(frame.conjugate());
@@ -703,8 +1219,8 @@ public class TileParticleRenderer {
      * The outer term is the simulation space's rotation, unless a {@link FacingMode} replaces it;
      * {@code DEFAULT} is "no facing" for a model, where on a billboard it means "face the camera".
      */
-    private static Quaternionf computeModelQuaternion(TileParticle particle, Vector3f rotation,
-                                                      Camera camera, float partialTicks) {
+    public static Quaternionf computeModelQuaternion(TileParticle particle, Vector3f rotation,
+                                                     Camera camera, float partialTicks) {
         // the particle's own runtime, as the Billboard lambda does: a facing override needs no extra pass
         var renderer = particle.getRuntime().renderer;
         var facing = renderer.getFacingMode();

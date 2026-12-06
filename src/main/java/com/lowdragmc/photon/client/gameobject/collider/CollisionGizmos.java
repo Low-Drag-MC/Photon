@@ -38,8 +38,68 @@ public final class CollisionGizmos {
                 circle(lines, radius, 1);
                 circle(lines, radius, 2);
             }
+            case Capsule -> lines.addAll(capsuleLines(new Vector3f(0, 1, 0), radius, radius));
         }
         return lines;
+    }
+
+    /** Capsule wireframe centered at origin along unit {@code axis}, with segment {@code halfLength} and {@code radius}. */
+    public static List<Pair<Vector3f, Vector3f>> capsuleLines(Vector3f axis, float halfLength, float radius) {
+        var lines = new ArrayList<Pair<Vector3f, Vector3f>>();
+        if (!(radius > 0f)) return lines;
+        var w = new Vector3f(axis);
+        if (w.lengthSquared() < 1e-8f) w.set(0, 1, 0);
+        else w.normalize();
+        var ref = Math.abs(w.y) < 0.9f ? new Vector3f(0, 1, 0) : new Vector3f(1, 0, 0);
+        var u = new Vector3f(w).cross(ref).normalize();
+        var v = new Vector3f(w).cross(u).normalize();
+
+        if (halfLength <= 1e-5f) {
+            ring(lines, new Vector3f(), u, v, radius);
+            ring(lines, new Vector3f(), u, w, radius);
+            ring(lines, new Vector3f(), v, w, radius);
+            return lines;
+        }
+
+        var top = new Vector3f(w).mul(halfLength);
+        var bot = new Vector3f(w).mul(-halfLength);
+        ring(lines, top, u, v, radius);
+        ring(lines, bot, u, v, radius);
+
+        Vector3f[] dirs = {u, new Vector3f(u).negate(), v, new Vector3f(v).negate()};
+        for (var d : dirs) {
+            lines.add(new Pair<>(
+                    new Vector3f(bot).fma(radius, d),
+                    new Vector3f(top).fma(radius, d)));
+        }
+
+        arc(lines, top, u, w, radius);
+        arc(lines, top, v, w, radius);
+        var negW = new Vector3f(w).negate();
+        arc(lines, bot, u, negW, radius);
+        arc(lines, bot, v, negW, radius);
+        return lines;
+    }
+
+    private static void ring(List<Pair<Vector3f, Vector3f>> lines, Vector3f center, Vector3f a, Vector3f b, float r) {
+        for (int i = 0; i < SEGMENTS; i++) {
+            float t0 = Mth.TWO_PI * i / SEGMENTS;
+            float t1 = Mth.TWO_PI * (i + 1) / SEGMENTS;
+            lines.add(new Pair<>(
+                    new Vector3f(center).fma(r * Mth.cos(t0), a).fma(r * Mth.sin(t0), b),
+                    new Vector3f(center).fma(r * Mth.cos(t1), a).fma(r * Mth.sin(t1), b)));
+        }
+    }
+
+    private static void arc(List<Pair<Vector3f, Vector3f>> lines, Vector3f center, Vector3f horiz, Vector3f pole, float r) {
+        int half = SEGMENTS / 2;
+        for (int i = 0; i < half; i++) {
+            float t0 = Mth.PI * i / half;
+            float t1 = Mth.PI * (i + 1) / half;
+            lines.add(new Pair<>(
+                    new Vector3f(center).fma(r * Mth.cos(t0), horiz).fma(r * Mth.sin(t0), pole),
+                    new Vector3f(center).fma(r * Mth.cos(t1), horiz).fma(r * Mth.sin(t1), pole)));
+        }
     }
 
     public static void box(List<Pair<Vector3f, Vector3f>> lines, float x, float y, float z) {

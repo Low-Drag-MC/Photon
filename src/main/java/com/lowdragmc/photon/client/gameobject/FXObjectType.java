@@ -40,6 +40,10 @@ public abstract class FXObjectType {
         return 0;
     }
 
+    public boolean showInAddMenu() {
+        return true;
+    }
+
     /** This type's registry name (reverse-looked-up from the singleton registry). */
     public String name() {
         return PhotonRegistries.FX_OBJECTS.getKey(this);

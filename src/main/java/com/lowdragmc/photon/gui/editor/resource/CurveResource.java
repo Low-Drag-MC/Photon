@@ -11,11 +11,14 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
+import com.lowdragmc.photon.client.gameobject.emitter.data.fixer.LegacyCurves;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.*;
+import com.mojang.serialization.Dynamic;
 import dev.vfyjxf.taffy.style.TaffyDimension;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import oshi.util.tuples.Pair;
@@ -29,16 +32,16 @@ public class CurveResource extends Resource<CurveResource.Curves> {
     @Override
     public void buildBuiltin(BuiltinResourceProvider<CurveResource.Curves> provider) {
         provider.addResource("middle", new Curves(new ECBCurves()));
-        provider.addResource("linear up", new Curves(new ECBCurves(0, 0, 0.1f, 0.3f, 0.9f, 0.7f, 1, 1)));
-        provider.addResource("linear down", new Curves(new ECBCurves(0, 1, 0.1f, 0.7f, 0.9f, 0.3f, 1, 0)));
-        provider.addResource("smooth up", new Curves(new ECBCurves(0, 0, 0.1f, 0, 0.9f, 1f, 1, 1)));
-        provider.addResource("smooth down", new Curves(new ECBCurves(0, 1, 0.1f, 1, 0.9f, 0f, 1, 0)));
-        provider.addResource("concave", new Curves(new ECBCurves(0, 1, 0.1f, 1, 0.4f, 0f, 0.5F, 0, 0.5F, 0, 0.6f, 0, 0.9f, 1f, 1, 1)));
-        provider.addResource("convex", new Curves(new ECBCurves(0, 0, 0.1f, 0, 0.4f, 1, 0.5F, 1, 0.5F, 1, 0.6f, 1, 0.9f, 0, 1, 0)));
+        provider.addResource("linear up", new Curves(new ECBCurves(0, 0, 1f / 3f, 1f / 3f, 2f / 3f, 2f / 3f, 1, 1)));
+        provider.addResource("linear down", new Curves(new ECBCurves(0, 1, 1f / 3f, 2f / 3f, 2f / 3f, 1f / 3f, 1, 0)));
+        provider.addResource("smooth up", new Curves(new ECBCurves(0, 0, 1f / 3f, 0, 2f / 3f, 1f, 1, 1)));
+        provider.addResource("smooth down", new Curves(new ECBCurves(0, 1, 1f / 3f, 1, 2f / 3f, 0f, 1, 0)));
+        provider.addResource("concave", new Curves(new ECBCurves(0, 1, 1f / 6f, 1, 1f / 3f, 0f, 0.5F, 0, 0.5F, 0, 2f / 3f, 0, 5f / 6f, 1f, 1, 1)));
+        provider.addResource("convex", new Curves(new ECBCurves(0, 0, 1f / 6f, 0, 1f / 3f, 1, 0.5F, 1, 0.5F, 1, 2f / 3f, 1, 5f / 6f, 0, 1, 0)));
 
-        provider.addResource("random full", new Curves(new ECBCurves(0, 1, 0.1f, 1, 0.9f, 1, 1, 1), new ECBCurves(0, 0, 0.1f, 0, 0.9f, 0, 1, 0)));
-        provider.addResource("random up", new Curves(new ECBCurves(0, 1, 0.1f, 1, 0.9f, 1, 1, 1), new ECBCurves(0, 0, 0.1f, 0, 0.9f, 1f, 1, 1)));
-        provider.addResource("random down", new Curves(new ECBCurves(0, 1, 0.1f, 1, 0.9f, 1, 1, 1), new ECBCurves(0, 1, 0.1f, 1, 0.9f, 0f, 1, 0)));
+        provider.addResource("random full", new Curves(new ECBCurves(0, 1, 1f / 3f, 1, 2f / 3f, 1, 1, 1), new ECBCurves(0, 0, 1f / 3f, 0, 2f / 3f, 0, 1, 0)));
+        provider.addResource("random up", new Curves(new ECBCurves(0, 1, 1f / 3f, 1, 2f / 3f, 1, 1, 1), new ECBCurves(0, 0, 1f / 3f, 0, 2f / 3f, 1f, 1, 1)));
+        provider.addResource("random down", new Curves(new ECBCurves(0, 1, 1f / 3f, 1, 2f / 3f, 1, 1, 1), new ECBCurves(0, 1, 1f / 3f, 1, 2f / 3f, 0f, 1, 0)));
     }
 
     @Override
@@ -54,16 +57,28 @@ public class CurveResource extends Resource<CurveResource.Curves> {
     @Nullable
     @Override
     public Tag serializeResource(CurveResource.Curves value, HolderLookup.Provider provider) {
-        return value.serializeNBT(provider);
+        return LegacyCurves.stampResource(value.serializeNBT(provider));
     }
 
     @Override
     public CurveResource.Curves deserializeResource(Tag nbt, HolderLookup.Provider provider) {
-        var curves = new Curves();
-        if (nbt instanceof CompoundTag tag) {
-            curves.deserializeNBT(provider, tag);
+        if (!(nbt instanceof CompoundTag tag)) {
+            return new Curves();
         }
+        var curves = tag.contains("b") ? new Curves(new ECBCurves(), new ECBCurves()) : new Curves();
+        curves.deserializeNBT(provider, upgrade(tag));
         return curves;
+    }
+
+    private static CompoundTag upgrade(CompoundTag tag) {
+        if (tag.getIntOr(LegacyCurves.FORMAT_KEY, 0) >= LegacyCurves.FORMAT) return tag;
+        var copy = tag.copy();
+        for (var key : new String[]{"a", "b"}) {
+            if (copy.get(key) instanceof ListTag list) {
+                copy.put(key, LegacyCurves.normalizeSegmentList(new Dynamic<>(NbtOps.INSTANCE, list)).cast(NbtOps.INSTANCE));
+            }
+        }
+        return copy;
     }
 
     @Override
@@ -132,7 +147,7 @@ public class CurveResource extends Resource<CurveResource.Curves> {
                     c.addNewResource(new Curves());
                 });
                 menu.leaf("random curve", () -> {
-                    c.addNewResource(new Curves(new ECBCurves(), new ECBCurves(0, 0.2f, 0.1f, 0.2f, 0.9f, 0.2f, 1, 0.2f)));
+                    c.addNewResource(new Curves(new ECBCurves(), new ECBCurves(0, 0.2f, 1f / 3f, 0.2f, 2f / 3f, 0.2f, 1, 0.2f)));
                 });
             }));
         }

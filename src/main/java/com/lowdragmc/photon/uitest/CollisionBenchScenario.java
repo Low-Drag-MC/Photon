@@ -203,7 +203,7 @@ public class CollisionBenchScenario implements UIScenario {
                 sphere.setRadius(6);
                 config.shape.setShape(sphere);
                 config.setStartSpeed(new RandomConstant(2, 8));
-                physics.setGravity(NumberFunction.constant(1));
+                config.setGravityModifier(NumberFunction.constant(1));
                 physics.setBounceChance(NumberFunction.constant(1));
                 physics.setBounceRate(NumberFunction.constant(0.5f));
             }
@@ -211,7 +211,7 @@ public class CollisionBenchScenario implements UIScenario {
                 config.shape.setShape(new Box());
                 config.shape.setScale(c.kind() == Kind.RAIN ? new NumberFunction3(14, 1, 14) : new NumberFunction3(38, 1, 22));
                 config.setStartSpeed(new RandomConstant(-12, -4));
-                physics.setGravity(NumberFunction.constant(1));
+                config.setGravityModifier(NumberFunction.constant(1));
                 physics.setBounceChance(NumberFunction.constant(0.3f));
                 physics.setBounceRate(NumberFunction.constant(0.4f));
             }
@@ -220,7 +220,7 @@ public class CollisionBenchScenario implements UIScenario {
                 sphere.setRadius(6);
                 config.shape.setShape(sphere);
                 config.setStartSpeed(new RandomConstant(0.5, 2));
-                physics.setGravity(NumberFunction.constant(0));
+                config.setGravityModifier(NumberFunction.constant(0));
                 physics.setFriction(NumberFunction.constant(0.98f));
             }
         }

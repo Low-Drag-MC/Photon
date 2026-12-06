@@ -8,6 +8,7 @@ import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.data.EmissionSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.RotationOverLifetimeSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.ValueSpace;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
@@ -55,6 +56,7 @@ public class RotationSpaceScenario implements UIScenario {
         config.renderer.setRenderMode(mode);
         var rotation = config.rotationOverLifetime;
         rotation.setEnable(true);
+        rotation.setMode(RotationOverLifetimeSetting.Mode.AbsoluteAngle);
         rotation.setSpace(space);
         rotation.setRoll(NumberFunction.constant(ROLL));
 

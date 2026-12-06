@@ -50,8 +50,19 @@ public final class VertexAnimationBake {
         return qx * OCT_STRIDE + qy;
     }
 
+    /** Packs a unit normal with an optional discontinuity snap flag (encoded in sign, MIRRORED in particle.glsl). */
+    public static float packNormal(float nx, float ny, float nz, boolean snap) {
+        float encoded = packNormal(nx, ny, nz);
+        return snap ? -(encoded + 1f) : encoded;
+    }
+
+    public static boolean isSnap(float encoded) {
+        return encoded < 0f;
+    }
+
     /** The decode, for testing the round trip; the shader has its own copy of this. */
-    public static void unpackNormal(float packed, float[] out) {
+    public static void unpackNormal(float encoded, float[] out) {
+        float packed = encoded < 0f ? -encoded - 1f : encoded;
         float qy = packed % OCT_STRIDE;
         float qx = (float) Math.floor(packed / OCT_STRIDE);
         float ex = qx / OCT_SCALE * 2f - 1f;
@@ -93,6 +104,11 @@ public final class VertexAnimationBake {
      */
     @Nullable
     public static float[] bake(SkinnedModel model, @Nullable AnimationClip clip, int frames) {
+        return bake(model, clip, frames, 0f);
+    }
+
+    @Nullable
+    public static float[] bake(SkinnedModel model, @Nullable AnimationClip clip, int frames, float snapThreshold) {
         if (!model.isAnimated() || frames <= 0) {
             return null;
         }
@@ -121,6 +137,24 @@ public final class VertexAnimationBake {
                 out[to + 1] = pose[from + 1];
                 out[to + 2] = pose[from + 2];
                 out[to + 3] = packNormal(pose[from + 3], pose[from + 4], pose[from + 5]);
+            }
+        }
+        if (snapThreshold > 0f && Float.isFinite(snapThreshold)) {
+            float limitSq = snapThreshold * snapThreshold;
+            int rowStride = vertexCount * FLOATS_PER_TEXEL;
+            for (int frame = 0; frame < frames; frame++) {
+                int base0 = frame * rowStride;
+                int base1 = (frame + 1) * rowStride;
+                for (int vertex = 0; vertex < vertexCount; vertex++) {
+                    int a = base0 + vertex * FLOATS_PER_TEXEL;
+                    int b = base1 + vertex * FLOATS_PER_TEXEL;
+                    float dx = out[b] - out[a];
+                    float dy = out[b + 1] - out[a + 1];
+                    float dz = out[b + 2] - out[a + 2];
+                    if (dx * dx + dy * dy + dz * dz > limitSq) {
+                        out[a + 3] = -(out[a + 3] + 1f);
+                    }
+                }
             }
         }
         return out;

@@ -41,6 +41,7 @@ import net.minecraft.nbt.FloatTag;
 import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.NotNull;
 
@@ -622,7 +623,9 @@ public class CustomShaderMaterial extends ShaderInstanceMaterial {
                 continue;
             }
             var name = field.name();
-            var row = new Configurator(name);
+            // the shader's own identifier, not a lang key: a uniform named like one ("radius") must not turn into
+            // its translation
+            var row = new Configurator().setLabel(Component.literal(name));
             for (int i = 0; i < count; i++) {
                 var component = i;
                 row.inlineContainer.addChildren(new NumberConfigurator("",

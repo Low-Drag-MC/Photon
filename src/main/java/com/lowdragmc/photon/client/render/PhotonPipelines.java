@@ -11,6 +11,7 @@ import com.lowdragmc.photon.client.shadergraph.PhotonShaderCompiler;
 import com.lowdragmc.photon.core.mixins.accessor.GlDeviceAccessor;
 import com.lowdragmc.photon.core.mixins.accessor.GpuDeviceAccessor;
 import com.lowdragmc.photon.core.mixins.accessor.ShaderKeyAccessor;
+import com.lowdragmc.photon.client.render.pass.PassForms;
 import com.mojang.blaze3d.opengl.GlShaderModule;
 import com.mojang.blaze3d.pipeline.BlendFunction;
 import com.mojang.blaze3d.pipeline.ColorTargetState;
@@ -46,9 +47,36 @@ public final class PhotonPipelines {
 
     /** The GL blend equation (glBlendEquation enum). 26.1 pipelines can't express it — Photon's
      *  own drain applies non-ADD equations as a raw-GL escape around the draw (M3 decision D4-C,
-     *  same accepted debt as the bloom composite). NOT a pipeline property; rides in the key so it
-     *  reaches the DrawInfo/instanced derivations. */
+     *  same accepted debt as the bloom composite). It is still the pipeline's: recorded with the
+     *  pipeline built from a key ({@link #blendEquation}), so every draw reads it off what it draws with. */
     public static final int BLEND_EQUATION_ADD = 32774; // GL14.GL_FUNC_ADD
+
+    /** The pipelines blending by another equation than {@link #BLEND_EQUATION_ADD}, and which. */
+    private static final Map<RenderPipeline, Integer> EQUATIONS = new ConcurrentHashMap<>();
+
+    /** The blend equation {@code pipeline} draws with: what its key asked for, ADD for one Photon did not build. */
+    public static int blendEquation(RenderPipeline pipeline) {
+        return EQUATIONS.getOrDefault(pipeline, BLEND_EQUATION_ADD);
+    }
+
+    /** Record that {@code pipeline} blends by {@code equation}; returns it. */
+    public static RenderPipeline withBlendEquation(RenderPipeline pipeline, int equation) {
+        if (equation == BLEND_EQUATION_ADD) {
+            EQUATIONS.remove(pipeline);
+        } else {
+            EQUATIONS.put(pipeline, equation);
+        }
+        return pipeline;
+    }
+
+    /**
+     * What a pipeline derived from {@code base} ({@code PassForms}) draws the way {@code base} does: its lights, its
+     * wireframe overlay's scene capture. The equation and a stacked distortion's mark are the form's to decide.
+     */
+    public static void inheritTraits(RenderPipeline base, RenderPipeline derived) {
+        if (isLit(base)) markLit(derived);
+        if (isWireframe(base)) WIREFRAME_PIPELINES.add(derived);
+    }
 
     /** Enables the mesh tangent attribute — MIRRORED IN {@code photon:particle.glsl}, where it repacks
      *  the model path's vertex layout (brightness moves into {@code aNormal.w}, location 3 becomes the
@@ -127,14 +155,18 @@ public final class PhotonPipelines {
     }
 
     /**
-     * Forget a pipeline nothing draws again: its lit/stacked marks, and the program and shader objects the device
-     * compiled for it, which 26.1 otherwise holds until the next resource reload. It must not be drawn afterwards.
+     * Forget a pipeline nothing draws again: its traits and stacked mark, the forms passes derived from it, and the
+     * program and shader objects the device compiled for it, which 26.1 otherwise holds until the next resource
+     * reload. It must not be drawn afterwards.
      * Render thread.
      */
     public static void release(RenderPipeline pipeline) {
         RenderSystem.assertOnRenderThread();
         LIT_PIPELINES.remove(pipeline);
+        WIREFRAME_PIPELINES.remove(pipeline);
+        EQUATIONS.remove(pipeline);
         StackedDistortion.unmark(pipeline);
+        PassForms.release(pipeline);
         var device = RenderSystem.tryGetDevice();
         if (device == null) return;
         if (!(((GpuDeviceAccessor) device).photon$backend() instanceof GlDeviceAccessor gl)) return;
@@ -175,23 +207,49 @@ public final class PhotonPipelines {
     }
 
     /**
-     * Declare what a VAT-posed vertex stage reads: the baked pose table (declared RGBA8 and remapped to
-     * RGBA32F by {@code GlConstMixin}, exactly as PhotonPoints is) and the block describing it.
+     * Declare everything an instanced variant's vertex stage reads besides the material's own uniforms: the
+     * per-point buffer, the baked pose table, the {@code PhotonInstanceInfo} block and the additional-data texel
+     * buffers. ONE place, because 26.1 holds a pipeline to "declared means bound": the drain binds by the same rules
+     * ({@code PhotonWorldRenderState.bindVariantInputs}), standing in an empty buffer for a record nothing uploaded.
      * <p>
-     * ⚠️ Also {@code PhotonData}. Every instanced branch of {@code particle.glsl} DECLARES that sampler,
-     * but only a stage that actually reads it links it as an active uniform — which is why the mask and
-     * plain-HDR pipelines get away without declaring it. The VAT block reads slot 0 (the per-particle
-     * random and t that make up the phase), so for these variants it becomes active in EVERY stage, and a
-     * declared-but-unbound uniform fails the draw. {@code Emitter.bakeInstancedGroup} forces those two
-     * channels on for the same reason — "declared" has to imply "bound".
+     * Some reads sit behind a runtime branch rather than a define, which makes the sampler active in EVERY program
+     * of the variant, read or not — and an active sampler nobody declared is never bound:
+     * <ul>
+     *   <li>a model variant remaps UV0 by the texture sheet out of {@code PhotonData} ({@code PhotonUvAnimMask}),
+     *       and a VAT one takes its phase's random and t from there too — so they always declare it;</li>
+     *   <li>a VAT variant may drive the phase by the first custom-data stream instead (flag +4) — so it always
+     *       declares {@code PhotonCustomData}.</li>
+     * </ul>
+     *
+     * @param data     the program reads the additional GPU data through the accessors
+     * @param custom   the program reads custom data through {@code photon_custom_data}
+     * @param meshAttr the program reads the mesh's own attributes through {@code photon_mesh_*}
      */
-    private static void applyVat(RenderPipeline.Builder builder, @Nullable InstancedVariant variant) {
-        if (variant != null && variant.usesVat()) {
+    private static void applyVariantInputs(RenderPipeline.Builder builder, InstancedVariant variant,
+                                           boolean data, boolean custom, boolean meshAttr) {
+        if (variant.usesPoints) {
+            builder.withUniform("PhotonPoints", UniformType.TEXEL_BUFFER, TextureFormat.RGBA8);
+        }
+        if (variant.usesVat()) {
             builder.withUniform("PhotonVat", UniformType.TEXEL_BUFFER, TextureFormat.RGBA8)
-                    .withUniform("PhotonVatInfo", UniformType.UNIFORM_BUFFER)
-                    .withUniform("PhotonData", UniformType.TEXEL_BUFFER, TextureFormat.RGBA8);
+                    .withUniform("PhotonVatInfo", UniformType.UNIFORM_BUFFER);
+        }
+        if (variant.usesInstanceInfo()) {
+            builder.withUniform(PhotonInstanceUniforms.BLOCK, UniformType.UNIFORM_BUFFER);
+        }
+        if (data || variant.alwaysReadsData()) {
+            builder.withUniform("PhotonData", UniformType.TEXEL_BUFFER, TextureFormat.RGBA8);
+        }
+        if ((custom && variant.usesCustomData) || variant.alwaysReadsCustomData()) {
+            builder.withUniform("PhotonCustomData", UniformType.TEXEL_BUFFER, TextureFormat.RGBA8);
+        }
+        if (meshAttr && variant.kind == PhotonGpuChannels.Kind.TILE_MODEL) {
+            builder.withUniform(MESH_ATTR, UniformType.TEXEL_BUFFER, TextureFormat.RGBA8);
         }
     }
+
+    /** The mesh's own extra attributes of a model variant, 3 RGBA32F texels a vertex — {@code particle.glsl}. */
+    public static final String MESH_ATTR = "PhotonMeshAttr";
 
     /** Declare what the fade reads: the scene depth capture and the block carrying the inverse projection
      *  it reconstructs eye depth through. Both are bound by the drain / the preview renderer. */
@@ -303,7 +361,7 @@ public final class PhotonPipelines {
                     .withUniform("PhotonEngine", UniformType.UNIFORM_BUFFER)
                     .withSampler("SamplerSceneColor");
         }
-        var pipeline = builder.build();
+        var pipeline = withBlendEquation(builder.build(), key.blendEquation());
         if (wireframe) {
             WIREFRAME_PIPELINES.add(pipeline);
         }
@@ -431,6 +489,23 @@ public final class PhotonPipelines {
             return defines.contains(VAT_DEFINE);
         }
 
+        /** Whether the vertex stage reads the {@code PhotonInstanceInfo} block — the tile and model variants, whose
+         *  record stride, texture-sheet channels and first record are per draw. */
+        public boolean usesInstanceInfo() {
+            return kind == PhotonGpuChannels.Kind.TILE || kind == PhotonGpuChannels.Kind.TILE_MODEL;
+        }
+
+        /** Whether every program of this variant reads {@code PhotonData}, whatever its material asks for — see
+         *  {@code applyVariantInputs}. */
+        public boolean alwaysReadsData() {
+            return kind == PhotonGpuChannels.Kind.TILE_MODEL;
+        }
+
+        /** Whether every program of this variant reads {@code PhotonCustomData} — see {@code applyVariantInputs}. */
+        public boolean alwaysReadsCustomData() {
+            return usesVat();
+        }
+
         InstancedVariant(List<String> defines, VertexFormat format, boolean usesPoints,
                          boolean usesCustomData, boolean positionAtRecordHead, PhotonGpuChannels.Kind kind,
                          PhotonInstancedDrawState.Layout layout) {
@@ -477,10 +552,7 @@ public final class PhotonPipelines {
                             k.depthMask()))
                     .withCull(k.cull());
             ik.variant().defines.forEach(builder::withShaderDefine);
-            if (ik.variant().usesPoints) {
-                builder.withUniform("PhotonPoints", UniformType.TEXEL_BUFFER, TextureFormat.RGBA8);
-            }
-            applyVat(builder, ik.variant());
+            applyVariantInputs(builder, ik.variant(), false, false, false);
             applySoftParticles(builder, k);
             applyLitParticles(builder, k);
             return build(builder, k);
@@ -516,10 +588,7 @@ public final class PhotonPipelines {
                     .withCull(false);
             if (mk.variant() != null) {
                 mk.variant().defines.forEach(builder::withShaderDefine);
-                if (mk.variant().usesPoints) {
-                    builder.withUniform("PhotonPoints", UniformType.TEXEL_BUFFER, TextureFormat.RGBA8);
-                }
-                applyVat(builder, mk.variant());
+                applyVariantInputs(builder, mk.variant(), false, false, false);
             }
             return builder.build();
         });
@@ -556,10 +625,7 @@ public final class PhotonPipelines {
                             pk.depthMask()))
                     .withCull(pk.cull());
             ik.variant().defines.forEach(builder::withShaderDefine);
-            if (ik.variant().usesPoints) {
-                builder.withUniform("PhotonPoints", UniformType.TEXEL_BUFFER, TextureFormat.RGBA8);
-            }
-            applyVat(builder, ik.variant());
+            applyVariantInputs(builder, ik.variant(), false, false, false);
             k.defines().entrySet().stream()
                     .sorted(Map.Entry.comparingByKey())
                     .forEach(e -> builder.withShaderDefine(e.getKey(), e.getValue()));
@@ -653,25 +719,16 @@ public final class PhotonPipelines {
             }
             if (variant != null) {
                 variant.defines.forEach(builder::withShaderDefine);
-                if (variant.usesPoints) {
-                    builder.withUniform("PhotonPoints", UniformType.TEXEL_BUFFER, TextureFormat.RGBA8);
-                }
-                applyVat(builder, variant);
-                // Additional GPU data — declared ONLY when the generated GLSL reads it, because a declared
-                // uniform must be bound at draw. The emitter's want-decision uses the same graph flags
-                // (unioned across the pass's materials), so "declared" always implies "bound".
-                // applyVat already declared it for a VAT variant — declaring it twice would be a
-                // duplicate uniform on the pipeline
-                if (usedChannelMask != 0L && !variant.usesVat()) {
-                    builder.withUniform("PhotonData", UniformType.TEXEL_BUFFER, TextureFormat.RGBA8);
-                }
-                if (usesCustomData && variant.usesCustomData) {
-                    builder.withUniform("PhotonCustomData", UniformType.TEXEL_BUFFER, TextureFormat.RGBA8);
-                }
+                // Additional GPU data — declared ONLY when the generated GLSL reads it (or the variant always
+                // does), because a declared uniform must be bound at draw. The emitter's want-decision uses the
+                // same graph flags (unioned across the pass's materials), so "declared" always implies "bound".
+                // The mesh attributes are a function of the source like the rest, so the content hash keys them.
+                applyVariantInputs(builder, variant, usedChannelMask != 0L, usesCustomData,
+                        compiled.vertexSource().contains("photon_mesh_"));
             } else if (cpu) {
                 declareCpuData(builder, usedChannelMask != 0L, usesCustomData);
             }
-            var pipeline = builder.build();
+            var pipeline = withBlendEquation(builder.build(), k.blendEquation());
             return lit ? markLit(pipeline) : pipeline;
         });
     }
@@ -751,17 +808,7 @@ public final class PhotonPipelines {
         }
         builder.withVertexFormat(variant.format, VertexFormat.Mode.QUADS);
         variant.defines.forEach(builder::withShaderDefine);
-        if (variant.usesPoints) {
-            builder.withUniform("PhotonPoints", UniformType.TEXEL_BUFFER, TextureFormat.RGBA8);
-        }
-        applyVat(builder, variant);
-        // applyVat already declared PhotonData for a VAT variant
-        if (data && !variant.usesVat()) {
-            builder.withUniform("PhotonData", UniformType.TEXEL_BUFFER, TextureFormat.RGBA8);
-        }
-        if (custom && variant.usesCustomData) {
-            builder.withUniform("PhotonCustomData", UniformType.TEXEL_BUFFER, TextureFormat.RGBA8);
-        }
+        applyVariantInputs(builder, variant, data, custom, false);
         return builder;
     }
 
@@ -842,7 +889,7 @@ public final class PhotonPipelines {
     private static RenderPipeline buildCustom(RenderPipeline.Builder builder, ParticlePipelineKey key) {
         applyLitParticles(builder, key);
         if (usesSoftParticles(key)) builder.withShaderDefine(SOFT_PARTICLE_DEFINE);
-        var pipeline = builder.build();
+        var pipeline = withBlendEquation(builder.build(), key.blendEquation());
         return usesLitParticles(key) ? markLit(pipeline) : pipeline;
     }
 }

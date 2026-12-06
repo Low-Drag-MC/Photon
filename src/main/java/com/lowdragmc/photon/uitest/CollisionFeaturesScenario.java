@@ -24,6 +24,7 @@ import com.lowdragmc.photon.client.gameobject.collider.ColliderObject;
 import com.lowdragmc.photon.client.gameobject.emitter.aratrail.AraTrailEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.beam.BeamConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.beam.BeamEmitter;
+import com.lowdragmc.photon.client.gameobject.emitter.data.fixer.V6ToV7Phase1Fix;
 import com.lowdragmc.photon.client.gameobject.emitter.data.CollisionSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.EmissionSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.GroundSnapSetting;
@@ -138,6 +139,7 @@ public class CollisionFeaturesScenario implements UIScenario {
                 .step("ground snap", CollisionFeaturesScenario::groundSnap)
                 .step("ground snap along the emitter's -Y", CollisionFeaturesScenario::groundSnapSideways)
                 .step("ground snap with nothing in reach", CollisionFeaturesScenario::groundSnapMissing)
+                .step("ground snap on an emitter moving down within the tick", CollisionFeaturesScenario::groundSnapMoving)
                 .step("beam raycasts end where vanilla's clip does", CollisionFeaturesScenario::beamBlocks)
                 .step("beam raycasts against entities", CollisionFeaturesScenario::beamEntities)
                 .step("Ara trail points lie on the ground", CollisionFeaturesScenario::araTrail)
@@ -516,6 +518,33 @@ public class CollisionFeaturesScenario implements UIScenario {
         ctx.check("with discard on, none is emitted", dropped.isEmpty(), 0, dropped.size());
     }
 
+    private static void groundSnapMoving(TestContext ctx) {
+        var level = ctx.level();
+        var emitter = sheet(200, 30, 10);
+        emitter.config.emission.getBursts().clear();
+        emitter.config.emission.setEmissionRate(NumberFunction.constant(50));
+        emitter.config.shape.getGroundSnap().setEnable(true);
+        var rig = new Rig(level, at(19, 7, 34), emitter);
+        rig.tick(1);
+        // spawns along the path are moved back up it: each has to land again under where it ends up
+        rig.runtime.root.updatePos(at(19, 6, 34));
+        rig.tick(1);
+        var particles = alive(emitter);
+        int wrong = 0;
+        double worst = 0;
+        for (var particle : particles) {
+            var p = particle.getWorldPos(1);
+            var hit = level.clip(new ClipContext(new Vec3(p.x, y(7.5), p.z), new Vec3(p.x, y(-1), p.z),
+                    ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
+            double error = hit.getType() == HitResult.Type.MISS ? Double.POSITIVE_INFINITY : Math.abs(p.y - hit.getLocation().y);
+            worst = Math.max(worst, error);
+            if (error > 1e-4) wrong++;
+        }
+        ctx.check("both ticks spawned", particles.size() == 100, 100, particles.size());
+        ctx.check("each sits on the collision surface below it", wrong == 0, 0, wrong + " (worst " + worst + ")");
+        rig.remove();
+    }
+
     private static List<TileParticle> snapHigh(TestContext ctx, boolean discard) {
         var emitter = sheet(100, 2, 2);
         var snap = emitter.config.shape.getGroundSnap();
@@ -713,7 +742,7 @@ public class CollisionFeaturesScenario implements UIScenario {
         var config = emitter.config;
         config.setSimulationSpace(ParticleConfig.Space.Local);
         config.setStartSpeed(NumberFunction.constant(0));
-        config.physics.setGravity(NumberFunction.constant(0));
+        config.setGravityModifier(NumberFunction.constant(0));
         var rig = new Rig(level, at(14, 3, 6), emitter);
         // the emitter sinks a tenth of a block a tick, to well below the ground's top
         for (int i = 0; i <= 30; i++) {
@@ -1417,7 +1446,7 @@ public class CollisionFeaturesScenario implements UIScenario {
         config.shape.setScale(new NumberFunction3(width, 0, width));
         var physics = config.physics;
         physics.setEnable(true);
-        physics.setGravity(NumberFunction.constant(1));
+        config.setGravityModifier(NumberFunction.constant(V6ToV7Phase1Fix.LEGACY_GRAVITY_TO_UNITY));
         physics.setBounceChance(NumberFunction.constant(0));
         return emitter;
     }
@@ -1427,6 +1456,7 @@ public class CollisionFeaturesScenario implements UIScenario {
         var emitter = column(count, 1);
         emitter.config.shape.setScale(new NumberFunction3(x, 0, z));
         emitter.config.setStartSpeed(NumberFunction.constant(0));
+        emitter.config.setGravityModifier(NumberFunction.constant(0));
         emitter.config.physics.setEnable(false);
         return emitter;
     }

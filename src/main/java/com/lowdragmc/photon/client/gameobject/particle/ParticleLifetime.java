@@ -19,7 +19,7 @@ public final class ParticleLifetime {
     }
 
     /** T at {@code age} for a particle whose lifetime (one cycle) is {@code lifetime} ticks; 0 without a lifetime. */
-    public static float t(Mode mode, float age, int lifetime) {
+    public static float t(Mode mode, float age, float lifetime) {
         if (lifetime <= 0) return 0;
         var phase = age / lifetime;
         if (mode == Mode.Once) return Math.min(Math.max(phase, 0), 1);
@@ -30,17 +30,17 @@ public final class ParticleLifetime {
     }
 
     /** T of a cyclic particle ending at {@code endAge} (negative: not ending); from there on it holds its last value. */
-    public static float t(Mode mode, float age, int lifetime, float endAge) {
+    public static float t(Mode mode, float age, float lifetime, float endAge) {
         return endAge >= 0 && age >= endAge ? finalT(mode, endAge, lifetime) : t(mode, age, lifetime);
     }
 
     /** The age a cyclic particle stopped at {@code age} dies at: the end of the cycle it is in. */
-    public static float endOfCycle(float age, int lifetime) {
+    public static float endOfCycle(float age, float lifetime) {
         return (float) ((Math.floor(age / lifetime) + 1) * lifetime);
     }
 
     /** The T a cyclic particle's last cycle ends on, when that cycle ends at {@code endAge}. */
-    public static float finalT(Mode mode, float endAge, int lifetime) {
+    public static float finalT(Mode mode, float endAge, float lifetime) {
         if (mode != Mode.PingPong) return 1;
         var cycle = Math.round(endAge / lifetime) - 1;
         return (cycle & 1) == 0 ? 1 : 0;

@@ -13,6 +13,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveCon
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 import lombok.Getter;
 import lombok.Setter;
@@ -118,17 +119,20 @@ public class VelocityOverLifetimeSetting extends ToggleGroup {
         }
 
         public Vector3f getVelocityAddition(TileParticle particle) {
+            return getVelocityAddition(particle, 1f);
+        }
+
+        public Vector3f getVelocityAddition(TileParticle particle, float dt) {
             var lifetime = particle.getT();
             var addition = linear.get().get(lifetime, () -> particle.getMemRandom("vol0")).mul(0.05f);
             var orbitalVec = orbital.get().get(lifetime, () -> particle.getMemRandom("vol1"));
             var center = offset.get().get(lifetime, () -> particle.getMemRandom("vol2"));
             var mode = orbitalMode.get();
             var frame = space.get();
-            var radialVec = radial.get().get(lifetime, () -> particle.getMemRandom("vol3")).floatValue();
+            var radialVec = radial.get().getFloat(lifetime, () -> particle.getMemRandom("vol3"));
             var hasOrbital = !Vector3fHelper.isZero(orbitalVec);
-            // Only orbital and radial need the particle's position, and reading it is not cheap — with
-            // the Noise module on, getSimPos() samples the whole noise field. A linear-only config (the
-            // common one) must not pay for it, so both live under this guard.
+            // Only orbital and radial need the particle's position, and reading it is not cheap —
+            // a linear-only config (the common one) must not pay for it, so both live under this guard.
             //
             // Two corrections are folded into how `pos` is taken:
             //  - the pivot is the EMITTER (Custom: the picked transform), never the simulation space's
@@ -138,44 +142,58 @@ public class VelocityOverLifetimeSetting extends ToggleGroup {
             //    meaning that even when the particles simulate in world space.
             if (hasOrbital || radialVec != 0) {
                 var pos = framePosition(particle, frame);
+                var toPoint = new Vector3f(pos).sub(center);
                 if (hasOrbital) {
+                    double stepSec = 0.05 * dt;
                     if (mode == OrbitalMode.AngularVelocity) {
-                        var toPoint = new Vector3f(pos).sub(center);
-                        if (orbitalVec.x != 0) {
-                            var radiusVec = new Vector3f(toPoint).sub(Vector3fHelper.project(new Vector3f(toPoint), new Vector3f(1, 0, 0)));
-                            addition.add(new Vector3f(radiusVec).rotateX(orbitalVec.x * 0.05f).sub(radiusVec));
-                        }
-                        if (orbitalVec.y != 0) {
-                            var radiusVec = new Vector3f(toPoint).sub(Vector3fHelper.project(new Vector3f(toPoint), new Vector3f(0, 1, 0)));
-                            addition.add(new Vector3f(radiusVec).rotateY(orbitalVec.y * 0.05f).sub(radiusVec));
-                        }
-                        if (orbitalVec.z != 0) {
-                            var radiusVec = new Vector3f(toPoint).sub(Vector3fHelper.project(new Vector3f(toPoint), new Vector3f(0, 0, 1)));
-                            addition.add(new Vector3f(radiusVec).rotateZ(orbitalVec.z * 0.05f).sub(radiusVec));
+                        if (dt > 1e-6f) {
+                            // chord of the Z -> X -> Y rotation over dt, divided by dt: stays on the circle for any dt
+                            var rotated = new Vector3d(toPoint);
+                            if (orbitalVec.z != 0) rotated.rotateZ(orbitalVec.z * stepSec);
+                            if (orbitalVec.x != 0) rotated.rotateX(orbitalVec.x * stepSec);
+                            if (orbitalVec.y != 0) rotated.rotateY(orbitalVec.y * stepSec);
+                            addition.add(
+                                    (float) ((rotated.x - toPoint.x) / dt),
+                                    (float) ((rotated.y - toPoint.y) / dt),
+                                    (float) ((rotated.z - toPoint.z) / dt));
+                        } else {
+                            // dt == 0 (e.g. simulationSpeed 0): instantaneous omega x r
+                            addition.add(new Vector3f(orbitalVec).cross(toPoint).mul(0.05f));
                         }
                     } else if (mode == OrbitalMode.LinearVelocity) {
-                        var toPoint = new Vector3f(pos).sub(center);
                         // r guards: a particle on the rotation axis has a zero radius vector — dividing by
                         // its length would produce NaN velocity, so the axis term contributes nothing there
                         if (orbitalVec.x != 0) {
                             var radiusVec = new Vector3f(toPoint).sub(Vector3fHelper.project(new Vector3f(toPoint), new Vector3f(1, 0, 0)));
                             var r = radiusVec.length();
                             if (r > 1e-5f) {
-                                addition.add(new Vector3f(radiusVec).rotateX(orbitalVec.x * 0.05f / r).sub(radiusVec));
+                                if (dt > 1e-6f) {
+                                    addition.add(new Vector3f(radiusVec).rotateX((float) (orbitalVec.x * stepSec / r)).sub(radiusVec).div(dt));
+                                } else {
+                                    addition.add(new Vector3f(1, 0, 0).cross(radiusVec).mul(orbitalVec.x * 0.05f / r));
+                                }
                             }
                         }
                         if (orbitalVec.y != 0) {
                             var radiusVec = new Vector3f(toPoint).sub(Vector3fHelper.project(new Vector3f(toPoint), new Vector3f(0, 1, 0)));
                             var r = radiusVec.length();
                             if (r > 1e-5f) {
-                                addition.add(new Vector3f(radiusVec).rotateY(orbitalVec.y * 0.05f / r).sub(radiusVec));
+                                if (dt > 1e-6f) {
+                                    addition.add(new Vector3f(radiusVec).rotateY((float) (orbitalVec.y * stepSec / r)).sub(radiusVec).div(dt));
+                                } else {
+                                    addition.add(new Vector3f(0, 1, 0).cross(radiusVec).mul(orbitalVec.y * 0.05f / r));
+                                }
                             }
                         }
                         if (orbitalVec.z != 0) {
                             var radiusVec = new Vector3f(toPoint).sub(Vector3fHelper.project(new Vector3f(toPoint), new Vector3f(0, 0, 1)));
                             var r = radiusVec.length();
                             if (r > 1e-5f) {
-                                addition.add(new Vector3f(radiusVec).rotateZ(orbitalVec.z * 0.05f / r).sub(radiusVec));
+                                if (dt > 1e-6f) {
+                                    addition.add(new Vector3f(radiusVec).rotateZ((float) (orbitalVec.z * stepSec / r)).sub(radiusVec).div(dt));
+                                } else {
+                                    addition.add(new Vector3f(0, 0, 1).cross(radiusVec).mul(orbitalVec.z * 0.05f / r));
+                                }
                             }
                         }
                     } else if (mode == OrbitalMode.FixedVelocity) {
@@ -202,9 +220,9 @@ public class VelocityOverLifetimeSetting extends ToggleGroup {
                     }
                 }
                 if (radialVec != 0) {
-                    var radialDir = new Vector3f(pos);
-                    if (radialDir.lengthSquared() > 1e-8f) { // undefined radial direction at the emitter
-                        addition.add(radialDir.normalize().mul(radialVec * 0.01f));
+                    var radialDir = new Vector3f(toPoint);
+                    if (radialDir.lengthSquared() > 1e-8f) { // undefined radial direction at the orbital center
+                        addition.add(radialDir.normalize().mul(radialVec * 0.05f));
                     }
                 }
             }
@@ -213,17 +231,17 @@ public class VelocityOverLifetimeSetting extends ToggleGroup {
         }
 
         /**
-         * The particle's position relative to the pivot, in {@code frame}'s axes.
+         * The particle's current noise-free position relative to the pivot, in {@code frame}'s axes.
          */
         private Vector3f framePosition(TileParticle particle, ValueSpace frame) {
             if (frame == ValueSpace.Custom) {
                 var transform = config.customSpace.getTransform(particle.getEmitter().getScene());
                 if (transform != null) {
-                    return transform.worldToLocalMatrix().transformPosition(particle.getWorldPos());
+                    return transform.worldToLocalMatrix().transformPosition(particle.getCurrentWorldPosWithoutNoise());
                 }
                 frame = ValueSpace.World;
             }
-            var pos = particle.getEmitterRelativePos();
+            var pos = particle.getCurrentEmitterRelativePosWithoutNoise();
             return frame == ValueSpace.World ? particle.simDirToWorld(pos) : particle.simDirToEmitter(pos);
         }
 
@@ -240,7 +258,7 @@ public class VelocityOverLifetimeSetting extends ToggleGroup {
 
         public float getVelocityMultiplier(IParticle particle) {
             var lifetime = particle.getT();
-            return speedModifier.get().get(lifetime, () -> particle.getMemRandom(this)).floatValue();
+            return speedModifier.get().getFloat(lifetime, () -> particle.getMemRandom("vol-speed"));
         }
 
         public void clear() {

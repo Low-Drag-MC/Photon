@@ -1,10 +1,14 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.material.kila;
 
+import com.google.gson.JsonParser;
+import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -177,6 +181,52 @@ class KilaLayoutTest {
         var flow = build(distortion);
         assertTrue(flow.defines.contains("KILA_DISTORT_NOISE"));
         assertFalse(names(flow).contains("KilaDistortChannel"), "distortion reads red and green, never a channel");
+    }
+
+    @Test
+    void extraDistortionTexturesAddTheirSlotsOnlyWhenOn() {
+        var distortion = new KilaDistortion();
+        distortion.setEnable(true);
+        var single = build(distortion);
+        long structure = distortion.structure();
+        assertFalse(single.defines.stream().anyMatch(d -> d.startsWith("KILA_DISTORT2") || d.startsWith("KILA_DISTORT3")
+                || d.startsWith("KILA_DISTORT_MASK")), single.defines.toString());
+        assertFalse(names(single).contains("KilaDistort2Params"));
+
+        distortion.second.enable = true;
+        assertNotEquals(structure, distortion.structure(), "a second texture changes the program");
+        var two = build(distortion);
+        assertTrue(two.defines.contains("KILA_DISTORT2"));
+        assertEquals(1, two.textures.size(), "the same noise sampled the same way shares one sampler: " + two.textures);
+        assertTrue(two.defines.contains("KILA_TEX_DISTORT2 " + two.textures.getFirst().name()), two.defines.toString());
+        assertTrue(names(two).containsAll(List.of("KilaDistort2ST", "KilaDistort2Anim", "KilaDistort2Polar",
+                "KilaDistort2Opts", "KilaDistort2Params")));
+        distortion.second.main = distortion.second.layer = distortion.second.dissolve = false;
+        assertEquals(single.key, build(distortion).key, "a texture aimed at nothing is left out");
+        distortion.second.main = distortion.second.layer = distortion.second.dissolve = true;
+
+        distortion.third.enable = true;
+        distortion.third.texture.noise(KilaTexture.Noise.VORONOI, 4);
+        var three = build(distortion);
+        assertTrue(three.defines.contains("KILA_DISTORT3"));
+        assertTrue(three.defines.contains("KILA_DISTORT3_NOISE"));
+        assertEquals(1, three.textures.size(), "a procedural third texture takes no sampler");
+        assertTrue(names(three).contains("KilaDistort3Noise"));
+
+        distortion.mask = KilaDistortion.Mask.TEXTURE;
+        var masked = build(distortion);
+        assertTrue(masked.defines.contains("KILA_DISTORT_MASK"));
+        assertEquals(2, masked.textures.size(), "the fade texture is another image: " + masked.textures);
+        assertTrue(names(masked).containsAll(List.of("KilaDistortMaskOpts", "KilaDistortMaskChannel")));
+        var reported = new ArrayList<KilaTexture>();
+        distortion.textures(reported::add);
+        assertEquals(List.of(distortion.texture, distortion.second.texture, distortion.third.texture, distortion.maskTexture),
+                reported);
+
+        distortion.second.enable = false;
+        distortion.third.enable = false;
+        distortion.mask = KilaDistortion.Mask.RADIAL;
+        assertEquals(single.key, build(distortion).key, "switched off again, it compiles what it did before");
     }
 
     @Test
@@ -390,6 +440,207 @@ class KilaLayoutTest {
         assertFalse(stacked.samplers.contains("SamplerSceneColor"), "the scene is read once, by the bend");
         assertFalse(stacked.samplers.contains("SamplerSceneDepth"), "so is the depth that masks the foreground");
         assertTrue(names(stacked).contains("KilaScreenParams"));
+    }
+
+    @Test
+    void aDefaultScreenDistortionCompilesAsBefore() {
+        var screen = new KilaScreenDistortion();
+        screen.setEnable(true);
+        assertFalse(screen.encoded());
+        assertFalse(screen.offset());
+        assertEquals(1, screen.structure(), "keep foreground alone, as before the encoding existed");
+        var plain = build(screen);
+        for (var added : List.of("KILA_SCREEN_ENCODE", "KILA_SCREEN_UV_OFFSET", "KILA_P7", "KILA_SCREEN_STACK_CHROMA")) {
+            assertFalse(plain.defines.contains(added), added);
+        }
+        assertFalse(names(plain).contains("KilaScreenEncode"));
+        screen.stack = true;
+        screen.stacking = true;
+        screen.chromatic = 0;
+        assertEquals(8, screen.structure());
+        var stacked = build(screen);
+        assertTrue(stacked.defines.contains("KILA_SCREEN_STACK"));
+        for (var added : Set.of("KILA_SCREEN_ENCODE", "KILA_SCREEN_UV_OFFSET", "KILA_P7", "KILA_SCREEN_STACK_CHROMA")) {
+            assertFalse(stacked.defines.contains(added), added);
+        }
+    }
+
+    @Test
+    void theEncodingIsAVariantOnlyWhileItChangesSomething() {
+        var screen = new KilaScreenDistortion();
+        screen.setEnable(true);
+        screen.texture.texture = KilaTextures.NOISE_FLOW;
+        long plain = screen.structure();
+        screen.neutral = 0.4f;
+        assertTrue(build(screen).defines.contains("KILA_SCREEN_ENCODE"));
+        assertTrue(names(build(screen)).contains("KilaScreenEncode"));
+        screen.neutral = 0.5f;
+        screen.textureAlpha = true;
+        assertTrue(screen.encoded());
+        screen.textureAlpha = false;
+        screen.gainX = 0;
+        assertTrue(screen.encoded());
+        screen.gainX = 1;
+        assertEquals(plain, screen.structure());
+        screen.offsetV.value = 0.1f;
+        var shifted = build(screen);
+        assertTrue(shifted.defines.contains("KILA_SCREEN_UV_OFFSET"));
+        assertTrue(shifted.groups[KilaParam.SCREEN_OFFSET_V.group]);
+        var drivers = new ArrayList<KilaParam>();
+        screen.drivers((param, driver) -> drivers.add(param));
+        assertEquals(List.of(KilaParam.SCREEN_STRENGTH, KilaParam.SCREEN_OFFSET_U, KilaParam.SCREEN_OFFSET_V), drivers);
+        screen.offsetV.value = 0;
+        screen.offsetU.bind(KilaDriver.Source.RANDOM, 1);
+        assertTrue(build(screen).defines.contains("KILA_P7"), "a driven offset travels per particle");
+        screen.offsetU.bind(KilaDriver.Source.CONSTANT, 1);
+
+        // the normal has no texture: only the gains apply to it
+        screen.source = KilaScreenDistortion.Source.NORMAL;
+        screen.neutral = 0.2f;
+        screen.textureAlpha = true;
+        screen.offsetU.value = 3;
+        assertFalse(screen.encoded());
+        assertFalse(screen.offset());
+        screen.gainY = 2;
+        assertTrue(build(screen).defines.contains("KILA_SCREEN_ENCODE"));
+    }
+
+    @Test
+    void aStackedFringeIsAVariantOfTheStackedProgramAndBendOnlyIsNot() {
+        var screen = new KilaScreenDistortion();
+        screen.setEnable(true);
+        screen.chromatic = 0.4f;
+        screen.vectorOnly = true;
+        var unstacked = build(screen);
+        assertTrue(unstacked.defines.contains("KILA_SCREEN_CHROMA"));
+        assertFalse(unstacked.defines.contains("KILA_SCREEN_STACK_CHROMA"));
+        screen.stack = true;
+        screen.stacking = true;
+        var stacked = build(screen);
+        assertTrue(stacked.defines.contains("KILA_SCREEN_STACK_CHROMA"));
+        long bendOnly = screen.structure();
+        screen.vectorOnly = false;
+        assertEquals(bendOnly, screen.structure(), "bend only is a uniform: the colour path must stay live for the layout");
+        assertFalse(stacked.defines.contains("KILA_SCREEN_CHROMA"), "the bend applies the fringe, not the particle");
+        assertFalse(stacked.samplers.contains("SamplerSceneColor"));
+    }
+
+    @Test
+    void aPosedProjectionReadsThePoseAndTheCamera() {
+        var projection = new KilaProjection();
+        projection.setEnable(true);
+        var ground = build(projection);
+        assertEquals(0, projection.structure());
+        assertEquals(0L, projection.channelMask());
+        assertFalse(ground.defines.contains("KILA_PROJECTION_BOX"), "a ground projection is not posed");
+        projection.orientation = KilaProjection.Orientation.QUAD;
+        assertEquals(0, projection.structure(), "ground and quad share one program, told apart by a uniform");
+        assertEquals(ground.key, build(projection).key);
+
+        long position = bit("addition_gpu_data.world_position");
+        long size = bit("addition_gpu_data.size");
+        long rotation = bit("addition_gpu_data.rotation");
+        long emitterRotation = bit("addition_gpu_data.emitter_rotation");
+        projection.orientation = KilaProjection.Orientation.EMITTER;
+        var emitter = build(projection);
+        // 1.21 declared KilaCameraPos for a posed box; on 26.1 the eye is the engine's camera block every variant reads
+        assertFalse(names(emitter).contains("KilaCameraPos"));
+        assertTrue(emitter.defines.contains("KILA_PROJECTION_BOX"));
+        assertFalse(emitter.defines.contains("KILA_WORLD_UV"), "the camera, not world-space uvs");
+        assertEquals(position | size | emitterRotation, projection.channelMask());
+        projection.orientation = KilaProjection.Orientation.PARTICLE;
+        assertEquals(position | size | rotation, projection.channelMask());
+        assertTrue(build(projection).defines.contains("KILA_PROJECTION_PARTICLE"));
+        assertNotEquals(projection.structure(), 0);
+
+        KilaTestSupport.ensure();
+        var material = new KilaMaterial();
+        material.projection.setEnable(true);
+        assertEquals(0L, material.getUsedChannelMask(), "a ground decal needs no particle data");
+        material.projection.orientation = KilaProjection.Orientation.PARTICLE;
+        assertEquals(position | size | rotation, material.getUsedChannelMask(), "so the pass uploads the records");
+        material.projection.setEnable(false);
+        assertEquals(0L, material.getUsedChannelMask());
+    }
+
+    private static long bit(String id) {
+        return Objects.requireNonNull(PhotonGpuChannels.byId(id), id).bit();
+    }
+
+    @Test
+    void linksPackIntoVaryingsOnlyWhileBound() {
+        KilaTestSupport.ensure();
+        var material = new KilaMaterial();
+        material.mask1.setEnable(true);
+        material.colorAdjust.setEnable(true);
+        var plain = material.layout();
+        assertTrue(plain.defines.stream().noneMatch(d -> d.startsWith("KILA_LINK") || d.startsWith("KILA_CLINK")
+                || d.startsWith("KILA_CUSTOM") || d.equals("KILA_COLOR_LINKS")), plain.defines.toString());
+        assertEquals(0, plain.linkGroups);
+
+        material.mask1.strengthLink.bindCustom(1, 2, 0.5f);
+        material.colorAdjust.hueLink.bind(KilaLink.Source.LIFE, 90);
+        var linked = material.layout();
+        assertNotEquals(plain.key, linked.key);
+        // the mask comes first in the layout, so it takes the first component
+        assertTrue(linked.defines.contains("KILA_LINK_MASK1_STRENGTH kilaLink0.x"), linked.defines.toString());
+        assertTrue(linked.defines.contains("KILA_LINK_HUE kilaLink0.y"), linked.defines.toString());
+        assertTrue(linked.defines.contains("KILA_LINKS0"));
+        assertFalse(linked.defines.contains("KILA_LINKS1"));
+        assertEquals(1, linked.linkGroups);
+        assertEquals(0, linked.linkIndex[KilaLink.Slot.MASK1_STRENGTH.ordinal()]);
+        assertEquals(-1, linked.linkIndex[KilaLink.Slot.MASK1_POWER.ordinal()]);
+        assertTrue(names(linked).containsAll(List.of("KilaLinkScale0", "KilaLinkSrc0")));
+        assertArrayEquals(new int[]{0, 3, 0, 0}, material.requiredCustomChannels());
+        assertTrue(material.usesCustomData());
+        assertEquals(bit("addition_gpu_data.t"), material.getUsedChannelMask());
+
+        material.colorAdjust.hueLink.bind(KilaLink.Source.RANDOM, 30);
+        assertEquals(linked.key, material.layout().key, "which particle value it reads is a uniform");
+
+        material.alphaClipLink.bind(KilaLink.Source.VERTEX_A, 1);
+        material.colorAdjust.saturationLink.bind(KilaLink.Source.LIFE, 1);
+        material.colorAdjust.contrastLink.bind(KilaLink.Source.LIFE, 1);
+        var five = material.layout();
+        assertEquals(2, five.linkGroups);
+        assertTrue(five.defines.contains("KILA_LINK_ALPHA_CLIP kilaLink0.x"), "the surface comes before the modules");
+        assertTrue(five.defines.contains("KILA_LINK_CONTRAST kilaLink1.x"), five.defines.toString());
+
+        material.mask1.setEnable(false);
+        assertEquals(-1, material.layout().linkIndex[KilaLink.Slot.MASK1_STRENGTH.ordinal()],
+                "a module that is off links nothing");
+        assertArrayEquals(new int[]{0, 0, 0, 0}, material.requiredCustomChannels());
+        material.mask1.setEnable(true);
+
+        material.colorLink.bind(KilaColorLink.Source.VERTEX_COLOR, KilaColorLink.Mode.MULTIPLY);
+        var tinted = material.layout();
+        assertTrue(tinted.defines.contains("KILA_CLINK_TINT vertexColor"), tinted.defines.toString());
+        assertTrue(tinted.defines.contains("KILA_COLOR_LINKS"));
+        assertTrue(tinted.colorLinks);
+        assertTrue(names(tinted).contains("KilaColorLink0"));
+        assertFalse(names(tinted).contains("KilaColorLink1"), "the key light's group is not read");
+        // KILA_CUSTOM<stream> is a stream a colour reads; 26.1's KILA_CUSTOM_DATA (the record buffer) is the mask's link
+        assertFalse(tinted.defines.stream().anyMatch(d -> d.startsWith("KILA_CUSTOM")
+                && !d.equals(KilaPipelines.CUSTOM_DATA_DEFINE)), "vertex colour is already there");
+        material.colorLink.mode = KilaColorLink.Mode.REPLACE;
+        assertEquals(tinted.key, material.layout().key, "multiply or replace is a uniform");
+        material.emissionLink.bindCustom(2, KilaColorLink.Mode.MULTIPLY);
+        var glowing = material.layout();
+        assertTrue(glowing.defines.contains("KILA_CLINK_EMISSION kilaCustom2"), glowing.defines.toString());
+        assertTrue(glowing.defines.contains("KILA_CUSTOM2"));
+        assertEquals(4, material.requiredCustomChannels()[2], "a colour reads the whole stream");
+
+        material.mask1.strengthLink.bind(KilaLink.Source.CONSTANT, 1);
+        material.colorAdjust.hueLink.bind(KilaLink.Source.CONSTANT, 1);
+        material.colorAdjust.saturationLink.bind(KilaLink.Source.CONSTANT, 1);
+        material.colorAdjust.contrastLink.bind(KilaLink.Source.CONSTANT, 1);
+        material.alphaClipLink.bind(KilaLink.Source.CONSTANT, 1);
+        material.colorLink.source = KilaColorLink.Source.NONE;
+        material.emissionLink.source = KilaColorLink.Source.NONE;
+        assertEquals(plain.key, material.layout().key, "unbound again, it compiles what it did before");
+        // 26.1 has no program json: what it compiled is the key above, the values it reads and its samplers
+        assertEquals(names(plain), names(material.layout()));
+        assertEquals(plain.samplers, material.layout().samplers);
     }
 
     @Test

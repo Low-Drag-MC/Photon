@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
+import com.lowdragmc.photon.client.AutoCloseCleaner;
 import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
 import com.lowdragmc.photon.client.gameobject.emitter.aratrail.AraTrailAdditionalGPUDataSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.aratrail.AraTrailConfig;
@@ -50,6 +51,8 @@ public class AraTrailParticleRenderer {
 
     public AraTrailParticleRenderer(AraTrailConfig config) {
         this.config = config;
+        // a world FX drops its emitters without destroying them, and a GL buffer outlives the object that dropped it
+        AutoCloseCleaner.registerRenderThread(this, tubeBuffers);
     }
 
     // ---- mesh scratch (rebuilt per trail per frame) ----
@@ -159,7 +162,7 @@ public class AraTrailParticleRenderer {
         // sub-points via its life-cull, and segment-over-time tapers advance smoothly), and (2) for the
         // flat smoothness<=1 path, geometrically retract the oldest point toward the next as it dies so its
         // last segment shrinks to zero instead of vanishing. All reverted after the mesh build.
-        float elapsedTicks = partialTicks * particle.emitter.timeScale();
+        float elapsedTicks = partialTicks * particle.emitter.simulationTimeScale();
         float ageAmt = elapsedTicks / 20f;   // life (seconds) elapsed since last tick
         if (savedLivesPool.length < points.size()) {
             savedLivesPool = new float[Math.max(points.size(), savedLivesPool.length * 2)];
@@ -424,7 +427,8 @@ public class AraTrailParticleRenderer {
         // Add vertex to buffer
         buffer.addVertex(pos.x, pos.y, pos.z)
                 .setUv(uv.x, uv.y)
-                .setColor(color.x, color.y, color.z, color.w)
+                .setColor(TileParticleRenderer.vertexColor(color.x), TileParticleRenderer.vertexColor(color.y),
+                        TileParticleRenderer.vertexColor(color.z), TileParticleRenderer.vertexColor(color.w))
                 .setLight(LightCoordsUtil.FULL_BRIGHT)
                 .setNormal(normal.x, normal.y, normal.z);
     }
@@ -512,7 +516,7 @@ public class AraTrailParticleRenderer {
             float timeColorG = ColorUtils.green(timeColor);
             float timeColorB = ColorUtils.blue(timeColor);
             float timeColorA = ColorUtils.alpha(timeColor);
-            float timeThickness = runtime.thicknessOverTime.get().get(normalizedLife, () -> particle.getMemRandom("trails-thicknessOverTime")).floatValue();
+            float timeThickness = runtime.thicknessOverTime.get().getFloat(normalizedLife, () -> particle.getMemRandom("trails-thicknessOverTime"));
 
             for (int i = trail.size() - 1; i >= 0; --i)
             {
@@ -856,6 +860,7 @@ public class AraTrailParticleRenderer {
 
     @Nullable
     private Emitter.BaseMesh tubeMesh;
+    private final TubeBuffers tubeBuffers = new TubeBuffers();
     private Vector2f[] tubeSection = new Vector2f[0];
     private float tubeUvWidthFactor;
 
@@ -925,8 +930,9 @@ public class AraTrailParticleRenderer {
             MemoryUtil.memFree(indexBytes);
         }
 
-        tubeMesh = new Emitter.BaseMesh(
-                vertexBuffer, segments * 6, indexBuffer);
+        tubeBuffers.vertices = vertexBuffer;
+        tubeBuffers.indices = indexBuffer;
+        tubeMesh = new Emitter.BaseMesh(vertexBuffer, segments * 6, indexBuffer);
         return tubeMesh;
     }
 
@@ -936,15 +942,32 @@ public class AraTrailParticleRenderer {
         if (tubeMesh == null) {
             return;
         }
-        var stale = tubeMesh;
-        PhotonWorldRenderState.closeAtFrameEnd(() -> {
-            stale.vertices().close();
-            var indices = stale.indices();
-            if (indices != null) {
-                indices.close();
-            }
-        });
+        PhotonWorldRenderState.closeAtFrameEnd(tubeBuffers.take());
         tubeMesh = null;
+    }
+
+    private static final class TubeBuffers implements AutoCloseable {
+        @Nullable
+        GpuBuffer vertices;
+        @Nullable
+        GpuBuffer indices;
+
+        TubeBuffers take() {
+            var taken = new TubeBuffers();
+            taken.vertices = vertices;
+            taken.indices = indices;
+            vertices = null;
+            indices = null;
+            return taken;
+        }
+
+        @Override
+        public void close() {
+            if (vertices != null) vertices.close();
+            if (indices != null) indices.close();
+            vertices = null;
+            indices = null;
+        }
     }
 
     /** Whether the baked ring no longer matches the config (section polygon / uv width factor). */

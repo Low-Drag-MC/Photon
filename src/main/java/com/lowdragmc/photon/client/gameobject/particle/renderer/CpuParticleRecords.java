@@ -30,6 +30,8 @@ public final class CpuParticleRecords {
     private int customFloats;
     private int vertsPerParticle = 4;
     private int count;
+    /** The texture-sheet channels the group's particles drive — {@code PhotonUvAnimMask}. */
+    private int uvAnimMask;
     @Nullable
     private FloatBuffer scratch;
 
@@ -41,6 +43,7 @@ public final class CpuParticleRecords {
         this.dataFloats = setting.dataTexels() * 4;
         this.customFloats = setting.customDataTexels() * 4;
         this.count = 0;
+        this.uvAnimMask = 0;
         if (writeData) dataStaging = staging(dataStaging, particleCapacity * dataFloats);
         if (writeCustom) customStaging = staging(customStaging, particleCapacity * customFloats);
     }
@@ -56,6 +59,19 @@ public final class CpuParticleRecords {
     /** Records written so far, one per particle. */
     public int count() {
         return count;
+    }
+
+    /** The data record's stride, which the {@code PhotonCpuData} block hands the vertex stage. */
+    public int dataTexels() {
+        return Math.max(1, dataFloats / 4);
+    }
+
+    public void setUvAnimMask(int uvAnimMask) {
+        this.uvAnimMask = uvAnimMask;
+    }
+
+    public int uvAnimMask() {
+        return uvAnimMask;
     }
 
     /** Append one particle's records — call exactly once per particle whose vertices were written. */

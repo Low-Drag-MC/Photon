@@ -86,4 +86,13 @@ class ParticleLifetimeTest {
         assertTrue(Mode.Loop.cyclic());
         assertTrue(Mode.PingPong.cyclic());
     }
+
+    @Test
+    void supportsFractionalFloatLifetimes() {
+        assertEquals(0.4f, ParticleLifetime.t(Mode.Once, 1.0f, 2.5f), EPS);
+        assertEquals(0.8f, ParticleLifetime.t(Mode.Once, 2.0f, 2.5f), EPS);
+        assertEquals(1.0f, ParticleLifetime.t(Mode.Once, 2.5f, 2.5f), EPS);
+        assertEquals(0.2f, ParticleLifetime.t(Mode.Loop, 3.0f, 2.5f), EPS);
+        assertEquals(5.0f, ParticleLifetime.endOfCycle(3.0f, 2.5f), EPS);
+    }
 }

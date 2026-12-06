@@ -212,7 +212,7 @@ public class KilaGalleryScenario implements UIScenario {
             stream(emitter, 30, 0.2f, 5, 0.3f);
             config.physics.setEnable(true);
             config.physics.setHasCollision(false);
-            config.physics.setGravity(NumberFunction.constant(0.6f));
+            config.setGravityModifier(NumberFunction.constant(1.0f));
             config.renderer.setRenderMode(ParticleRendererSetting.Mode.None);
             config.renderer.getMaterials().clear();
             var trails = config.trails;
@@ -223,7 +223,7 @@ public class KilaGalleryScenario implements UIScenario {
                     trails.config.renderer::isUseGPUInstance, trails.config.renderer::setUseGPUInstance);
         } else {
             single(emitter, preset == KilaPresets.SCORCH_MARK || preset == KilaPresets.CHARGE_ORB ? 80 : 400, switch (preset.id()) {
-                case "ground_circle", "scorch_mark", "caustics" -> 2.0f;
+                case "ground_circle", "scorch_mark", "lava_crack", "caustics" -> 2.0f;
                 case "scan_pulse" -> 3.0f;
                 default -> preset.target() == KilaPresets.Target.MESH ? 1.8f : 1.2f;
             });

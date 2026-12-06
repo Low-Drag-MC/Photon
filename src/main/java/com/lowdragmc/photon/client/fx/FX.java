@@ -69,7 +69,9 @@ public class FX {
      * @return a runtime of this FX
      */
     public FXRuntime createRuntime(boolean deepCopy) {
-        return new FXRuntime(fxData.copy(deepCopy));
+        var runtime = new FXRuntime(fxData.copy(deepCopy));
+        runtime.setSource(fxLocation);
+        return runtime;
     }
 
     /**

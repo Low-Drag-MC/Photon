@@ -56,6 +56,8 @@ public class DynamicLightArtifactsScenario implements UIScenario {
                     .step("wait for the pack", ctx -> {
                         if (!IrisCompat.isUsingShaderPack() && ++waited[0] < 600) ctx.repeat("pack");
                     })
+                    // settling, not a speed check: a freshly loaded pack draws its first frames slowly
+                    .timeoutMs(30_000)
                     .frames(120);
             bob(s, "b_bob_none", 0f, 0f, 0);
             bob(s, "b_bob_down", 0.25f, 0f, 0);
@@ -79,6 +81,7 @@ public class DynamicLightArtifactsScenario implements UIScenario {
                     boolean active = IrisCompat.isUsingShaderPack() && TAAU_PACK.equals(IrisCompat.packName());
                     if (!active && LightTestConfig.hasShaderPack(TAAU_PACK) && ++taauWaited[0] < 600) ctx.repeat("taau");
                 })
+                .timeoutMs(30_000)
                 .frames(120);
         bob(s, "t_normals", 0f, 0f, 2);
         s.step("the TAAU pack's depth is read at its render scale", ctx -> {

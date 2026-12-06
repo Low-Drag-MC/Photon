@@ -229,6 +229,12 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
         return entry != null && entry.isValid() && entry.isUsesCustomData();
     }
 
+    @Override
+    public boolean usesMeshAttributes() {
+        var entry = refreshEntry();
+        return entry != null && entry.isValid() && entry.isUsesMeshAttributes();
+    }
+
     // ---- 26.1 runtime: KilaGraph RenderTypeFactory material ----------------------------------------
 
     /**

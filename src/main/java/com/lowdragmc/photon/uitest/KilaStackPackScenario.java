@@ -102,6 +102,8 @@ public class KilaStackPackScenario implements UIScenario {
                     .step("wait for " + setup.tag(), ctx -> {
                         if (!IrisCompat.isUsingShaderPack() && ++waited[0] < LOAD_WAIT_FRAMES) ctx.repeat(setup.tag());
                     })
+                    // settling, not a speed check: a freshly loaded pack draws its first frames slowly
+                    .timeoutMs(30_000)
                     .frames(120)
                     .screenshot("sp_base_" + setup.tag());
             for (var round : ROUNDS) {

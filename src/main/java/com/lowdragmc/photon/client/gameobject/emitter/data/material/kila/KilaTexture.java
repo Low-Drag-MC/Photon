@@ -68,6 +68,7 @@ public class KilaTexture implements IPersistedSerializable {
     public static final int FLAG_WORLD_XZ = 16;
     public static final int FLAG_WORLD_XY = 32;
     public static final int FLAG_WORLD_ZY = 64;
+    public static final int FLAG_SRGB = 128;
 
     @Persisted
     public Identifier texture;
@@ -112,6 +113,9 @@ public class KilaTexture implements IPersistedSerializable {
     public Wrap wrapV = Wrap.REPEAT;
     @Persisted
     public boolean nearest;
+    /** A scalar slot reads its texture decoded from sRGB to linear, as a Unity Linear project does with an sRGB mask. */
+    @Persisted
+    public boolean srgb;
 
     public KilaTexture() {
         this(KilaTextures.WHITE);
@@ -132,6 +136,7 @@ public class KilaTexture implements IPersistedSerializable {
         flags |= uvSource.flag;
         if (wrapU == Wrap.CLIP) flags |= FLAG_CLIP_U;
         if (wrapV == Wrap.CLIP) flags |= FLAG_CLIP_V;
+        if (srgb && !isProcedural()) flags |= FLAG_SRGB;
         return flags;
     }
 

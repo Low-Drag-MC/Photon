@@ -35,7 +35,7 @@ void main() {
         vec3 checker = mod(cell.x + cell.y, 2.0) < 0.5 ? vec3(0.34) : vec3(0.22);
         fragColor = vec4(mix(checker, c.rgb, clamp(c.a * clip, 0.0, 1.0)), 1.0);
     } else if (reads == 1) {
-        float v = procedural ? kila_noise(uv, KilaPreviewNoise) : dot(texture(Sampler0, uv), KilaPreviewChannel);
+        float v = procedural ? kila_noise(uv, KilaPreviewNoise) : dot(kila_texel(texture(Sampler0, uv), flags), KilaPreviewChannel);
         fragColor = vec4(vec3(clamp(v * clip, 0.0, 1.0)), 1.0);
     } else {
         vec2 n = procedural ? kila_noise2(uv, KilaPreviewNoise) : texture(Sampler0, uv).rg;

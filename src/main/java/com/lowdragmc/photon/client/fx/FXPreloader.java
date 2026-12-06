@@ -23,6 +23,7 @@ import javax.annotation.Nullable;
 import java.io.FileNotFoundException;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -171,6 +172,8 @@ public final class FXPreloader {
 
         void render(Runnable job);
 
+        void work(Runnable job);
+
         void fx(Identifier fxLocation);
     }
 
@@ -183,6 +186,11 @@ public final class FXPreloader {
         @Override
         public void onRenderThread(Runnable job) {
             sink.render(job);
+        }
+
+        @Override
+        public void offThread(Runnable job) {
+            sink.work(job);
         }
 
         @Override
@@ -212,6 +220,11 @@ public final class FXPreloader {
             } catch (Throwable e) {
                 Photon.LOGGER.warn("Failed to preload an fx resource", e);
             }
+        }
+
+        @Override
+        public void work(Runnable job) {
+            render(job);
         }
 
         @Override
@@ -263,6 +276,23 @@ public final class FXPreloader {
                     release();
                 }
             });
+        }
+
+        @Override
+        public void work(Runnable job) {
+            pending.incrementAndGet();
+            try {
+                CompletableFuture.runAsync(() -> {
+                    try {
+                        if (!stale()) job.run();
+                    } catch (Throwable e) {
+                        Photon.LOGGER.warn("Failed to preload an fx resource", e);
+                    }
+                }, Util.backgroundExecutor()).whenComplete((ignored, error) -> RENDER_JOBS.add(this::release));
+            } catch (RejectedExecutionException e) {
+                // the executor is shutting down: the batch must still finish
+                RENDER_JOBS.add(this::release);
+            }
         }
 
         @Override

@@ -162,6 +162,14 @@ public interface IFXObject extends ISceneObject, IPersistedSerializable, IConfig
         return self;
     }
 
+    /**
+     * Per-tick simulation speed of this object alone (default {@link #timeScale()}). Modifiers children must not
+     * inherit, such as {@code ParticleConfig.simulationSpeed} or a pause, belong here rather than in timeScale.
+     */
+    default float simulationTimeScale() {
+        return timeScale();
+    }
+
     /** set/get this node's own timeline-visibility flag (timeline-driven, not persisted). */
     void setSelfTimelineVisible(boolean visible);
 
@@ -281,8 +289,14 @@ public interface IFXObject extends ISceneObject, IPersistedSerializable, IConfig
     }
 
     default void copyTransformFrom(IFXObject fxObject) {
-        transform().copyTransformFrom(fxObject.transform(), true, true);
-        transform()._setInternalID(fxObject.transform().id());
+        var src = fxObject.transform();
+        var dst = transform();
+        dst.localPosition(new Vector3f(src.localPosition()));
+        dst.localRotation(new Quaternionf(src.localRotation()));
+        dst.localScale(new Vector3f(src.localScale()));
+        dst._setInternalID(src.id());
+        dst._setInternalParentID(src._getInternalParentID());
+        dst._setInternalChildID(src._getInternalChildID());
     }
 
     // information inspection

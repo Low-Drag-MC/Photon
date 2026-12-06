@@ -91,6 +91,11 @@ public class AraTrailAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
         return EnumSet.of(CustomData.TSource.EMITTER, CustomData.TSource.SELF, CustomData.TSource.LENGTH);
     }
 
+    @Override
+    protected AdditionalGPUDataSetting customDataOwner(IParticle particle) {
+        return particle instanceof AraTrailParticle ara ? ara.config.additionalGPUDataSetting : this;
+    }
+
     @Nullable
     @Override
     protected CustomData.ChannelResolver customResolver(IParticle particle, int streamIndex) {

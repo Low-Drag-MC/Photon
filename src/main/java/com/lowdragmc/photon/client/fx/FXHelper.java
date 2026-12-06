@@ -7,6 +7,7 @@ import com.lowdragmc.photon.gui.editor.FXProject;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.resources.Identifier;
 
@@ -44,6 +45,7 @@ public class FXHelper {
         var count = CACHE.size();
         CACHE.clear();
         FXInstances.clear();
+        FXRuntime.forgetWarnings();
         idCache = null;
         generation.incrementAndGet();
         return count;
@@ -171,10 +173,16 @@ public class FXHelper {
 
     @Nullable
     public static CompoundTag readTag(Identifier fxLocation) {
+        return readTag(fxLocation, true);
+    }
+
+    /** {@code fix = false}: the file as stored, e.g. to pack it for a recipient that fixes it itself. */
+    @Nullable
+    public static CompoundTag readTag(Identifier fxLocation, boolean fix) {
         var resourceLocation = fileLocation(fxLocation);
         try (var inputStream = Minecraft.getInstance().getResourceManager().open(resourceLocation)) {
             var tag = NbtIo.readCompressed(inputStream, NbtAccounter.unlimitedHeap());
-            tag = applyVersionFixes(tag);
+            if (fix) tag = applyVersionFixes(tag);
             if (tag.getCompound("resources").isPresent()) {
                 // short-lived dev format that embedded assets in the .fx — superseded by .fxpack
                 Photon.LOGGER.warn("fx {} carries an embedded 'resources' section, which is no longer "
@@ -212,16 +220,11 @@ public class FXHelper {
     }
 
     /**
-     * Run the project datafixer on a versioned {@code .fx} root tag. Files without a {@code version}
-     * (everything exported before versioning) pass through untouched: they span all historical
-     * versions and the deserializers' inline legacy fallbacks already handle them — running the
-     * V1→current fixers on data of unknown true version would risk double-migration.
+     * Run the project datafixer on a {@code .fx} root tag. Unversioned files (V1–V5) run only
+     * {@code 5 -> FXProject.VERSION}: their deserializers already carry the V1–V5 fallbacks.
      */
     public static CompoundTag applyVersionFixes(CompoundTag tag) {
-        if (tag.getInt("version").isEmpty()) {
-            return tag;
-        }
-        int version = tag.getIntOr("version", 0);
+        int version = tag.get("version") instanceof IntTag stamped ? stamped.value() : 5;
         if (version >= FXProject.VERSION) {
             return tag;
         }
@@ -229,6 +232,9 @@ public class FXHelper {
         var wrapped = new CompoundTag();
         wrapped.put("fx", tag);
         var fixed = PhotonFXProjectDataFixer.INSTANCE.applyFixes(version, FXProject.VERSION, wrapped).getCompoundOrEmpty("fx");
+        if (fixed == tag) {
+            fixed = tag.copy();
+        }
         fixed.putInt("version", FXProject.VERSION);
         return fixed;
     }

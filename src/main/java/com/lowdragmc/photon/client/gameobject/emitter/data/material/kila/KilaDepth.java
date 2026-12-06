@@ -4,6 +4,8 @@ import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
+import com.lowdragmc.lowdraglib2.syncdata.annotation.SkipPersistedValue;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientMode;
 import com.lowdragmc.photon.client.shadergraph.PhotonShaderCompiler;
 
 import java.util.function.BiConsumer;
@@ -58,6 +60,8 @@ public class KilaDepth extends KilaModule {
     /** left = at the surface, right = the band's outer edge */
     @Persisted(subPersisted = true)
     public final GradientColor contactGradientColors = new GradientColor(0xFFFFFFFF, 0xFF7FE6FF, 0xFF2A6CFF, 0x002A6CFF);
+    @Persisted
+    public GradientMode contactGradientMode = GradientMode.Blend;
     /** bands per width, running outwards; 0 = none */
     @Persisted
     public int contactPulses;
@@ -68,10 +72,26 @@ public class KilaDepth extends KilaModule {
     @Persisted
     public float contactBreakup;
     @Persisted(subPersisted = true)
+    public final KilaLink distanceLink = new KilaLink();
+    @Persisted(subPersisted = true)
+    public final KilaLink contactPowerLink = new KilaLink();
+    @Persisted(subPersisted = true)
+    public final KilaColorLink contactColorLink = new KilaColorLink();
+    @Persisted(subPersisted = true)
     public final KilaTexture contactNoise = new KilaTexture(KilaTextures.NOISE_CLOUD).noise(KilaTexture.Noise.GRADIENT, 6)
             .scroll(0, 0.3f);
 
-    private final KilaBakedGradient bakedGradient = new KilaBakedGradient(contactGradientColors);
+    private final KilaBakedGradient bakedGradient = new KilaBakedGradient(contactGradientColors, () -> contactGradientMode);
+
+    @SkipPersistedValue(field = "contactGradientMode")
+    private boolean skipBlendContactGradientMode(GradientMode mode) {
+        return mode == GradientMode.Blend;
+    }
+
+    @Override
+    public void beforeDeserialize() {
+        contactGradientMode = GradientMode.Blend;
+    }
 
     @Override
     public String id() {
@@ -147,25 +167,39 @@ public class KilaDepth extends KilaModule {
     }
 
     @Override
+    public void links(BiConsumer<KilaLink.Slot, KilaLink> out) {
+        if (soft) out.accept(KilaLink.Slot.SOFT_DISTANCE, distanceLink);
+        out.accept(KilaLink.Slot.CONTACT_POWER, contactPowerLink);
+    }
+
+    @Override
+    public void colorLinks(BiConsumer<KilaColorLink.Slot, KilaColorLink> out) {
+        out.accept(KilaColorLink.Slot.CONTACT, contactColorLink);
+    }
+
+    @Override
     public void buildModuleConfigurator(ConfiguratorGroup group) {
         KilaUI.bool(group, "kila.depth.soft", () -> soft, v -> soft = v);
-        KilaUI.showWhen(group, KilaUI.number(group, "kila.depth.distance", () -> distance, v -> distance = v, 1, 0.001f, 64),
-                () -> soft);
+        KilaUI.showWhen(group, KilaUI.linked(group, "kila.depth.distance", () -> distance, v -> distance = v, 1, 0.001f, 64,
+                distanceLink), () -> soft);
         KilaUI.showWhen(group, KilaUI.number(group, "kila.depth.power", () -> power, v -> power = v, 1, 0.01f, 16),
                 () -> soft);
 
         var contact = KilaUI.subGroup(group, "kila.depth.contact", false);
         KilaUI.driver(contact, "kila.depth.contact.width", contactWidth, 0, 16);
         KilaUI.driver(contact, "kila.depth.contact.strength", contactStrength, 0, 1);
-        KilaUI.hdr(contact, "kila.depth.contact.color", () -> contactColor, v -> contactColor = v, false);
+        KilaUI.linkedColor(contact, "kila.depth.contact.color", () -> contactColor, v -> contactColor = v, false,
+                contactColorLink);
         KilaUI.choice(contact, "kila.depth.contact.mode", ContactMode.values(), () -> contactMode, v -> contactMode = v);
-        KilaUI.number(contact, "kila.depth.contact.power", () -> contactPower, v -> contactPower = v, 1, 0.05f, 16);
+        KilaUI.linked(contact, "kila.depth.contact.power", () -> contactPower, v -> contactPower = v, 1, 0.05f, 16,
+                contactPowerLink);
         KilaUI.number(contact, "kila.depth.contact.hardness", () -> contactHardness, v -> contactHardness = v, 0, 0, 0.99f);
         KilaUI.bool(contact, "kila.depth.contact.follow_shape", () -> contactFollowsShape, v -> contactFollowsShape = v);
         KilaUI.choice(contact, "kila.depth.contact.measure", Measure.values(), () -> measure, v -> measure = v);
         KilaUI.bool(contact, "kila.depth.contact.gradient", () -> contactGradient, v -> contactGradient = v);
         KilaUI.showWhen(contact, KilaUI.gradient(contact, "kila.depth.contact.gradient_colors",
-                contactGradientColors::copy, v -> KilaBakedGradient.copy(v, contactGradientColors)), () -> contactGradient);
+                contactGradientColors::copy, v -> KilaBakedGradient.copy(v, contactGradientColors),
+                new GradientMode.Binding(() -> contactGradientMode, v -> contactGradientMode = GradientMode.orBlend(v))), () -> contactGradient);
 
         var pulse = KilaUI.subGroup(contact, "kila.depth.contact.pulse", true);
         KilaUI.integer(pulse, "kila.depth.contact.pulses", () -> contactPulses, v -> contactPulses = v, 0, 0, 32);

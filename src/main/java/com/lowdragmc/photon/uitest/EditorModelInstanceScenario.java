@@ -162,7 +162,10 @@ public class EditorModelInstanceScenario implements UIScenario {
                         ctx.check("both captures were written", false, "two images", "missing one");
                         return;
                     }
-                    var drawn = cpu.diff(ScreenshotCompare.load(ctx, "empty"), 24, SCENE);
+                    // the missing texture is a magenta/black checker, and its black cells are within 24 of the
+                    // scene's dark clear colour: at 24 only the magenta half counts and the floor measures the
+                    // layout's luck. The background is flat, so a fine threshold sees the whole silhouette
+                    var drawn = cpu.diff(ScreenshotCompare.load(ctx, "empty"), 8, SCENE);
                     ctx.check("the missing material still draws something",
                             drawn.count() > MIN_DRAWN_PIXELS, "> " + MIN_DRAWN_PIXELS + " px",
                             drawn.count());
@@ -298,6 +301,9 @@ public class EditorModelInstanceScenario implements UIScenario {
     private static ParticleEmitter emitter(boolean perParticle, boolean instanced) {
         var emitter = new ParticleEmitter();
         var config = emitter.config;
+        // new configs default to Unity's Auto Random Seed, which reseeds every restart from the executor's
+        // stream: the nine models would land somewhere else each run, and the pixel floors with them
+        config.setAutoRandomSeed(false);
         config.setDuration(200);
         config.setStartLifetime(NumberFunction.constant(200));
         config.setStartSpeed(NumberFunction.constant(0));

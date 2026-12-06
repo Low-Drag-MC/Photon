@@ -6,6 +6,9 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.CustomData;
 import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
+import com.lowdragmc.photon.client.gameobject.particle.renderer.TileParticleRenderer;
+import com.lowdragmc.photon.client.render.PhotonCameraUtils;
+import net.minecraft.client.Camera;
 import org.apache.logging.log4j.util.TriConsumer;
 import org.jetbrains.annotations.Nullable;
 
@@ -20,6 +23,31 @@ import java.util.Set;
  * Tile-particle bindings for the {@link PhotonGpuChannels} registry (kinds TILE / TILE_MODEL).
  */
 public class ParticleAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
+
+    /** The three uv channels read one sheet evaluation; the record writers reset this per particle. */
+    private static final class UvFrameMemo {
+        final float[] frame = new float[9];
+        @Nullable
+        TileParticle particle;
+        float partialTicks;
+
+        float[] of(TileParticle particle, float partialTicks) {
+            if (this.particle != particle || this.partialTicks != partialTicks) {
+                var uvAnim = particle.getRuntime().uvAnimation;
+                if (uvAnim.isEnable()) {
+                    uvAnim.evaluateFrameInto(particle, partialTicks, frame);
+                } else {
+                    frame[0] = frame[1] = frame[4] = frame[5] = frame[8] = 0f;
+                    frame[2] = frame[3] = frame[6] = frame[7] = 1f;
+                }
+                this.particle = particle;
+                this.partialTicks = partialTicks;
+            }
+            return frame;
+        }
+    }
+
+    private static final ThreadLocal<UvFrameMemo> UV_FRAME = ThreadLocal.withInitial(UvFrameMemo::new);
 
     private static final Map<String, TriConsumer<TileParticle, FloatBuffer, Float>> UPLOADERS = Map.ofEntries(
             Map.entry("addition_gpu_data.random",
@@ -54,8 +82,40 @@ public class ParticleAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
             Map.entry("addition_gpu_data.emitter_velocity", (particle, buffer, partialTick) -> {
                 var velocity = particle.getEmitter().getVelocity();
                 buffer.put(velocity.x).put(velocity.y).put(velocity.z);
+            }),
+            Map.entry("addition_gpu_data.uv_blend", (particle, buffer, partialTick) ->
+                    buffer.put(UV_FRAME.get().of(particle, partialTick)[8])),
+            Map.entry("addition_gpu_data.uv_frame", (particle, buffer, partialTick) -> {
+                var frame = UV_FRAME.get().of(particle, partialTick);
+                buffer.put(frame[0]).put(frame[1]).put(frame[2]).put(frame[3]);
+            }),
+            Map.entry("addition_gpu_data.uv_frame_next", (particle, buffer, partialTick) -> {
+                var frame = UV_FRAME.get().of(particle, partialTick);
+                buffer.put(frame[4]).put(frame[5]).put(frame[6]).put(frame[7]);
+            }),
+            Map.entry("addition_gpu_data.world_position", (particle, buffer, partialTick) -> {
+                var position = particle.getWorldPos(partialTick);
+                buffer.put(position.x).put(position.y).put(position.z);
+            }),
+            Map.entry("addition_gpu_data.size", (particle, buffer, partialTick) -> {
+                var size = particle.getRealSize(partialTick).mul(particle.getSpaceScale());
+                buffer.put(size.x).put(size.y).put(size.z);
+            }),
+            Map.entry("addition_gpu_data.rotation", (particle, buffer, partialTick) -> {
+                var rotation = TileParticleRenderer.computeModelQuaternion(particle,
+                        particle.getRealRotation(partialTick), currentCamera(), partialTick);
+                buffer.put(rotation.x).put(rotation.y).put(rotation.z).put(rotation.w);
+            }),
+            Map.entry("addition_gpu_data.emitter_rotation", (particle, buffer, partialTick) -> {
+                var rotation = particle.getEmitter().transform().rotation();
+                buffer.put(rotation.x).put(rotation.y).put(rotation.z).put(rotation.w);
             })
     );
+
+    /** The camera a facing mode turns the particle towards: the bake's own, outside a bake the player's. */
+    private static Camera currentCamera() {
+        return PhotonCameraUtils.bakeCamera();
+    }
 
     private final ParticleConfig config;
     @Persisted
@@ -96,6 +156,33 @@ public class ParticleAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
         if (uploader != null) {
             uploader.accept((TileParticle) particle, target, partialTicks);
         }
+    }
+
+    @Override
+    public void uploadDataRecord(IParticle particle, FloatBuffer buffer, float partialTicks) {
+        var memo = UV_FRAME.get();
+        memo.particle = null;
+        try {
+            super.uploadDataRecord(particle, buffer, partialTicks);
+        } finally {
+            memo.particle = null; // the memo must not keep the particle (and its emitter) reachable
+        }
+    }
+
+    @Override
+    public void uploadAttribs(IParticle particle, FloatBuffer buffer, float partialTicks) {
+        var memo = UV_FRAME.get();
+        memo.particle = null;
+        try {
+            super.uploadAttribs(particle, buffer, partialTicks);
+        } finally {
+            memo.particle = null;
+        }
+    }
+
+    @Override
+    protected AdditionalGPUDataSetting customDataOwner(IParticle particle) {
+        return particle instanceof TileParticle tile ? tile.getConfig().additionalGPUDataSetting : this;
     }
 
     @Nullable

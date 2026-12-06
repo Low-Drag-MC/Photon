@@ -4,7 +4,9 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.fx.FXRuntime;
 import com.lowdragmc.photon.client.fx.IEffectExecutor;
 import com.lowdragmc.photon.client.fx.IFXEffectExecutor;
+import com.lowdragmc.photon.client.fx.timeline.property.TransformPropertyType;
 import com.lowdragmc.photon.client.gameobject.FXObject;
+import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -292,7 +294,14 @@ public class TimelinePlayer {
         lastControlled.clear();
         lastControlled.addAll(controlled);
 
+        // a restart resets the whole subtree, so it must come before any gate set in this pass, or a child gated
+        // first would be switched back on for a tick
+        var gated = new ArrayList<FXObject>();
+        var states = new ArrayList<TimelineState>();
         for (var id : controlled) {
+            if (runtime.isSubEmitterTemplate(id)) {
+                continue;
+            }
             if (!(runtime.objects.get(id) instanceof FXObject object)) {
                 continue;
             }
@@ -349,9 +358,12 @@ public class TimelinePlayer {
                 draining.remove(id);
             }
 
-            var state = TimelineState.resolve(hasActivator, activatorActive, hasControl, controlClip != null,
-                    controlClip == null && draining.contains(id));
-            gate(object, state.tick(), state.render());
+            gated.add(object);
+            states.add(TimelineState.resolve(hasActivator, activatorActive, hasControl, controlClip != null,
+                    controlClip == null && draining.contains(id)));
+        }
+        for (int i = 0; i < gated.size(); i++) {
+            gate(gated.get(i), states.get(i).tick(), states.get(i).render());
         }
 
         if (live) {
@@ -516,6 +528,7 @@ public class TimelinePlayer {
         // only FX instances' players ask; cleared in place, as the same objects are animated frame after frame
         var tracked = runtime.hasInstances();
         if (tracked) lastAnimated.values().forEach(Set::clear);
+        List<FXRuntime> copies = null;
         for (var track : timeline.leafTracks(false)) {
             // SpeedTrack is an AnimationTrack subclass but drives timeScale (see applySpeed), not transform
             if (track.mute() || !(track instanceof AnimationTrack animation) || track instanceof SpeedTrack) {
@@ -523,13 +536,27 @@ public class TimelinePlayer {
             }
             var id = animation.targetId();
             if (id != null && runtime.objects.get(id) instanceof FXObject target) {
+                boolean template = runtime.isSubEmitterTemplate(id);
+                if (template && copies == null) copies = runtime.liveHierarchyCopies();
                 for (var property : animation.properties()) {
                     var key = property.type().key();
                     if (drivesProperty(id, key)) {
                         property.apply(target, time);
+                        if (template) applyToCopies(copies, id, property, time);
                         if (tracked) lastAnimated.computeIfAbsent(id, k -> new HashSet<>()).add(key);
                     }
                 }
+            }
+        }
+    }
+
+    /** Copies of a sub-emitter template follow its animation, all but where each copy was placed. */
+    private static void applyToCopies(List<FXRuntime> copies, UUID id, AnimatedProperty property, double time) {
+        boolean placement = property.type() instanceof TransformPropertyType;
+        for (var copy : copies) {
+            if (copy.objects.get(id) instanceof FXObject placed
+                    && !(placement && placed.transform().parent() == copy.root.transform())) {
+                property.apply(placed, time);
             }
         }
     }
@@ -544,7 +571,14 @@ public class TimelinePlayer {
     }
 
     protected void resetSubtree(FXObject object, long seed) {
+        if (runtime.isSubEmitterTemplate(object.id())) {
+            return;
+        }
         object.reset();
+        // a control clip plays what it controls, even an emitter that does not play on awake
+        if (object instanceof ParticleEmitter emitter && emitter.isPlaybackStopped()) {
+            emitter.play();
+        }
         if (effect != null) {
             object.setRandomSeed(seed);
         }

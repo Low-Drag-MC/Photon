@@ -12,16 +12,23 @@ public class RandomGradientColorTexture extends TransformTexture {
 
     public final GradientColor gradientColor0;
     public final GradientColor gradientColor1;
+    public final GradientMode mode0, mode1;
 
     public RandomGradientColorTexture(GradientColor gradientColor0, GradientColor gradientColor1) {
+        this(gradientColor0, GradientMode.Blend, gradientColor1, GradientMode.Blend);
+    }
+
+    public RandomGradientColorTexture(GradientColor gradientColor0, GradientMode mode0, GradientColor gradientColor1, GradientMode mode1) {
         this.gradientColor0 = gradientColor0;
         this.gradientColor1 = gradientColor1;
+        this.mode0 = GradientMode.orBlend(mode0);
+        this.mode1 = GradientMode.orBlend(mode1);
     }
 
     void drawInternal(GUIContext graphics, float x, float y, float width, float height) {
         // render color bar
-        GradientColorTexture.drawGradient(graphics, x, y, width, height / 2, gradientColor0);
-        GradientColorTexture.drawGradient(graphics, x, y + height / 2, width, height / 2, gradientColor1);
+        GradientColorTexture.drawGradient(graphics, x, y, width, height / 2, gradientColor0, mode0);
+        GradientColorTexture.drawGradient(graphics, x, y + height / 2, width, height / 2, gradientColor1, mode1);
     }
 
     /**

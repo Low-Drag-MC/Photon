@@ -90,6 +90,11 @@ public class TrailAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
         return EnumSet.of(CustomData.TSource.EMITTER, CustomData.TSource.SELF, CustomData.TSource.LENGTH);
     }
 
+    @Override
+    protected AdditionalGPUDataSetting customDataOwner(IParticle particle) {
+        return particle instanceof TrailParticle trail ? trail.getConfig().additionalGPUDataSetting : this;
+    }
+
     @Nullable
     @Override
     protected CustomData.ChannelResolver customResolver(IParticle particle, int streamIndex) {

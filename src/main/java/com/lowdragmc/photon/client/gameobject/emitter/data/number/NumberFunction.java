@@ -66,4 +66,9 @@ public interface NumberFunction extends IPersistedSerializable, ILDLRegisterClie
 
     Number get(float t, Supplier<Float> lerp);
 
+    /** {@code get(t, lerp).floatValue()}, without boxing it for the functions that work in floats. */
+    default float getFloat(float t, Supplier<Float> lerp) {
+        return get(t, lerp).floatValue();
+    }
+
 }

@@ -84,7 +84,7 @@ public final class PhotonInstancedDrawState {
      * for {@code aTangent} (xyz + handedness). The tangent therefore costs no EXTRA attribute location — the
      * per-instance attributes stay at 4..8 and {@code PhotonGpuChannels.Kind.TILE_MODEL}'s channel tail base
      * stays at 9. MIRRORED FROM the {@code PHOTON_TANGENT} branch of {@code particle.glsl} (keep in lockstep)
-     * and from {@code TileParticleRenderer.modelMeshBuffer}, which writes these 13 floats.
+     * and from {@code TileParticleRenderer.ModelBuffers}, which writes these 13 floats.
      */
     public static final Layout MODEL_TANGENT = new Layout(15,
             List.of(f(4, 3, 0), f(5, 3, 3), f(6, 4, 6), f(7, 4, 10), i(8, 1, 14)),
@@ -106,6 +106,8 @@ public final class PhotonInstancedDrawState {
     @Nullable
     private static Layout activeLayout;
     private static int instanceVbo;
+    /** Where in {@link #instanceVbo} this draw's first instance record starts, in bytes. */
+    private static long instanceOffset;
     private static int baseVbo;
     /** C2: while true, {@code GlConstMixin} maps declared-RGBA8 texel buffers to GL_RGBA32F
      *  (PhotonPoints/PhotonData carry raw floats — the 1.21 samplerBuffer contract). */
@@ -115,8 +117,18 @@ public final class PhotonInstancedDrawState {
     }
 
     public static void begin(Layout layout, GpuBuffer instances, GpuBuffer base) {
+        begin(layout, instances, base, 0);
+    }
+
+    /**
+     * @param firstInstance the record the draw's instance 0 reads: a multi-mesh group draws runs of one buffer, and
+     *                      {@code gl_InstanceID} restarts at 0 for each (the shader adds {@code PhotonInstanceBase} for
+     *                      the records it fetches itself) — so the instance stream is re-pointed instead
+     */
+    public static void begin(Layout layout, GpuBuffer instances, GpuBuffer base, int firstInstance) {
         activeLayout = layout;
         instanceVbo = ((GlBuffer) instances).handle;
+        instanceOffset = (long) firstInstance * layout.strideFloats() * Float.BYTES;
         baseVbo = ((GlBuffer) base).handle;
         active = true;
     }
@@ -243,7 +255,7 @@ public final class PhotonInstancedDrawState {
             ARBVertexAttribBinding.glVertexAttribBinding(attrib.location(), BINDING_INSTANCE);
             GL20.glEnableVertexAttribArray(attrib.location());
         }
-        ARBVertexAttribBinding.glBindVertexBuffer(BINDING_INSTANCE, instanceVbo, 0L,
+        ARBVertexAttribBinding.glBindVertexBuffer(BINDING_INSTANCE, instanceVbo, instanceOffset,
                 layout.strideFloats() * Float.BYTES);
         ARBVertexAttribBinding.glVertexBindingDivisor(BINDING_INSTANCE, 1);
     }
@@ -267,13 +279,13 @@ public final class PhotonInstancedDrawState {
             if (layout.baseAttribs() != null) {
                 GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, baseVbo);
                 for (var attrib : layout.baseAttribs()) {
-                    pointer(attrib, layout.baseStride());
+                    pointer(attrib, layout.baseStride(), 0L);
                     GL33.glVertexAttribDivisor(attrib.location(), 0);
                 }
             }
             GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, instanceVbo);
             for (var attrib : layout.attribs()) {
-                pointer(attrib, layout.strideFloats());
+                pointer(attrib, layout.strideFloats(), instanceOffset);
                 GL33.glVertexAttribDivisor(attrib.location(), 1);
             }
         } finally {
@@ -281,9 +293,9 @@ public final class PhotonInstancedDrawState {
         }
     }
 
-    private static void pointer(Attrib attrib, int strideFloats) {
+    private static void pointer(Attrib attrib, int strideFloats, long bufferOffset) {
         var stride = strideFloats * Float.BYTES;
-        var offset = (long) attrib.offsetFloats() * Float.BYTES;
+        var offset = bufferOffset + (long) attrib.offsetFloats() * Float.BYTES;
         if (attrib.integer()) {
             GL30.glVertexAttribIPointer(attrib.location(), attrib.size(), GL11.GL_UNSIGNED_INT, stride, offset);
         } else {

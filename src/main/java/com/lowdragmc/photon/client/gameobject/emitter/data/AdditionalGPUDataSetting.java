@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data;
 
 import com.lowdragmc.lowdraglib2.configurator.ui.ArrayConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.configurator.ui.BooleanConfigurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.configurator.ui.SelectorConfigurator;
@@ -14,13 +15,13 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRConst
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRGradient;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRRandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRRandomGradient;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRGradientRandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.configurator.NumberFunctionConfigurator;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import lombok.Getter;
-import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -92,12 +93,14 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
     // ---- custom-data path ----
     private boolean customDataMaterialUsed = false;
     private final float[] customScratch = new float[4];
-    /** Stable per-particle memoized-random keys, one per custom-data stream (avoids per-frame allocation). */
-    private static final Object[] CUSTOM_RANDOM_KEYS = new Object[MAX_CUSTOM_DATA];
+    /** Stable per-particle memoized-random keys per custom-data stream and channel; channel 0 keeps the old per-stream key. */
+    private static final Object[][] CUSTOM_RANDOM_KEYS = new Object[MAX_CUSTOM_DATA][CustomData.MAX_CHANNELS];
 
     static {
         for (int i = 0; i < MAX_CUSTOM_DATA; i++) {
-            CUSTOM_RANDOM_KEYS[i] = "photon_custom_data_" + i;
+            for (int c = 0; c < CustomData.MAX_CHANNELS; c++) {
+                CUSTOM_RANDOM_KEYS[i][c] = c == 0 ? "photon_custom_data_" + i : "photon_custom_data_" + i + "_" + c;
+            }
         }
     }
 
@@ -168,6 +171,14 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
     /** The channels backing the vertex-attribute layout — user toggles only, never shadergraph's. */
     private long attribMask() {
         return isEnable() ? userMask() : 0L;
+    }
+
+    /**
+     * Whether {@code other} lays out the same vertex attributes. The layout is the batch owner's, so passes that
+     * differ here must not merge: the extra streams of the others would be cut off.
+     */
+    public boolean sameAttribLayout(AdditionalGPUDataSetting other) {
+        return attribMask() == other.attribMask() && customDataCount() == other.customDataCount();
     }
 
     /** Custom-data streams actually uploaded, capped at {@link #MAX_CUSTOM_DATA} (0 when disabled). */
@@ -243,6 +254,15 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
         return attribs;
     }
 
+    /**
+     * The setting owning {@code particle}'s custom-data streams. When emitters with different
+     * custom-data configs merge into one render pass, each particle still samples its own streams
+     * rather than the batch owner's.
+     */
+    protected AdditionalGPUDataSetting customDataOwner(IParticle particle) {
+        return this;
+    }
+
     /** Appends one instance's attribute tail (enabled channels in registry order, then custom vec4s). */
     public void uploadAttribs(IParticle particle, FloatBuffer buffer, float partialTicks) {
         for (var channel : attribPlan) {
@@ -250,12 +270,18 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
         }
         int count = lastCustomDataCount;
         if (count > 0) {
-            var list = customDataList();
-            for (int i = 0; i < count && i < list.size(); i++) {
-                var stream = list.get(i);
-                float t = customSampleT(particle, stream.getTSource(), partialTicks);
-                stream.sampleInto(customScratch, t, randomFor(particle, i), customResolver(particle, i));
-                buffer.put(customScratch[0]).put(customScratch[1]).put(customScratch[2]).put(customScratch[3]);
+            var owner = customDataOwner(particle);
+            var list = owner.customDataList();
+            int ownerCount = owner.customDataCount();
+            for (int i = 0; i < count; i++) {
+                if (i < ownerCount && i < list.size()) {
+                    var stream = list.get(i);
+                    float t = customSampleT(particle, stream.getTSource(), partialTicks);
+                    stream.sampleInto(customScratch, t, randomFor(particle, i), owner.customResolver(particle, i));
+                    buffer.put(customScratch[0]).put(customScratch[1]).put(customScratch[2]).put(customScratch[3]);
+                } else {
+                    buffer.put(0f).put(0f).put(0f).put(0f);
+                }
             }
         }
     }
@@ -274,9 +300,17 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
         return materialMask != 0;
     }
 
-    /** RGBA32F texels per instance in the {@code PhotonData} record — fixed per kind (all declared slots). */
+    /**
+     * RGBA32F texels per instance in the {@code PhotonData} record. The tile kinds read their stride from
+     * a uniform, so they stop at the last slot the effective channels use; the others are GLSL constants
+     * and always carry every declared slot.
+     */
     public int dataTexels() {
-        return PhotonGpuChannels.declaredSlotCount(kind());
+        var kind = kind();
+        if (kind == PhotonGpuChannels.Kind.TILE || kind == PhotonGpuChannels.Kind.TILE_MODEL) {
+            return PhotonGpuChannels.usedSlotCount(kind, effectiveMask());
+        }
+        return PhotonGpuChannels.declaredSlotCount(kind);
     }
 
     /**
@@ -338,13 +372,14 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
      * buffer: each defined stream sampled at its slot, remaining slots zero.
      */
     public void uploadCustomRecord(IParticle particle, FloatBuffer buffer, float partialTicks) {
-        var list = customDataList();
-        int count = customDataCount();
+        var owner = customDataOwner(particle);
+        var list = owner.customDataList();
+        int count = owner.customDataCount();
         for (int i = 0; i < MAX_CUSTOM_DATA; i++) {
             if (i < count && i < list.size()) {
                 var stream = list.get(i);
                 float t = customSampleT(particle, stream.getTSource(), partialTicks);
-                stream.sampleInto(customScratch, t, randomFor(particle, i), customResolver(particle, i));
+                stream.sampleInto(customScratch, t, randomFor(particle, i), owner.customResolver(particle, i));
                 buffer.put(customScratch[0]).put(customScratch[1]).put(customScratch[2]).put(customScratch[3]);
             } else {
                 buffer.put(0f).put(0f).put(0f).put(0f);
@@ -369,10 +404,21 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
         }
     }
 
-    /** A stable per-particle random in [0,1) for the {@code i}-th custom-data stream (shared by its channels). */
-    private static Supplier<Float> randomFor(IParticle particle, int streamIndex) {
-        Object key = CUSTOM_RANDOM_KEYS[streamIndex];
-        return () -> particle.getMemRandom(key);
+    /** CPU-path helper: samples stream 0 channel 0 (e.g. for VAT Custom phase). */
+    public float sampleCustomStream0X(IParticle particle, float partialTicks) {
+        var owner = customDataOwner(particle);
+        var list = owner.customDataList();
+        if (owner.customDataCount() <= 0 || list.isEmpty()) return 0f;
+        var stream = list.getFirst();
+        float t = customSampleT(particle, stream.getTSource(), partialTicks);
+        stream.sampleInto(customScratch, t, randomFor(particle, 0), owner.customResolver(particle, 0));
+        return customScratch[0];
+    }
+
+    /** Stable per-particle randoms in [0,1) for the channels of the {@code i}-th custom-data stream. */
+    private static CustomData.ChannelRandom randomFor(IParticle particle, int streamIndex) {
+        var keys = CUSTOM_RANDOM_KEYS[streamIndex];
+        return channel -> () -> particle.getMemRandom(keys[channel]);
     }
 
     // ---------------------------------------------------------------------
@@ -493,17 +539,28 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
                 String::valueOf);
         countSelector.setDisplay(data.getType() == CustomData.Type.VECTOR); // COLOR has no channel count
 
+        var independentRandom = new BooleanConfigurator("photon.custom_data.independent_random",
+                data::isIndependentRandom,
+                independent -> {
+                    data.setIndependentRandom(independent);
+                    setter.accept(data);
+                },
+                true, true);
+        independentRandom.setTips("photon.custom_data.independent_random.tips");
+        independentRandom.setDisplay(data.getType() == CustomData.Type.VECTOR);
+
         itemGroup.addConfigurator(new SelectorConfigurator<>("photon.custom_data.type",
                 data::getType,
                 type -> {
                     data.setType(type);
                     setter.accept(data);
                     countSelector.setDisplay(type == CustomData.Type.VECTOR);
+                    independentRandom.setDisplay(type == CustomData.Type.VECTOR);
                     rebuildCustomDataChannels(channelsGroup, data, setter);
                 },
                 CustomData.Type.VECTOR, true,
                 List.of(CustomData.Type.VECTOR, CustomData.Type.COLOR),
-                type -> I18n.get("photon.custom_data.type." + type.name().toLowerCase())));
+                type -> "photon.custom_data.type." + type.name().toLowerCase()));
 
         // sampling-t source selector — options depend on the kind (trail/ara add LENGTH)
         var tSources = new ArrayList<>(availableTSources());
@@ -516,9 +573,10 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
                     },
                     CustomData.TSource.SELF, true,
                     tSources,
-                    source -> I18n.get("photon.custom_data.t_source." + source.name().toLowerCase())));
+                    source -> "photon.custom_data.t_source." + source.name().toLowerCase()));
         }
         itemGroup.addConfigurator(countSelector);
+        itemGroup.addConfigurator(independentRandom);
 
         rebuildCustomDataChannels(channelsGroup, data, setter);
         itemGroup.addConfigurator(channelsGroup);
@@ -592,7 +650,7 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
         private float scalar;
         // HDR-only: this stream reaches the GPU as raw floats, so there is no reason to clamp it to
         // 8-bit here. Legacy LDR functions still load and render — CustomData.fromNBT upgrades them.
-        @NumberFunctionConfig(types = {HDRConstantColor.class, HDRRandomColor.class, HDRGradient.class, HDRRandomGradient.class}, defaultValue = -1)
+        @NumberFunctionConfig(types = {HDRConstantColor.class, HDRRandomColor.class, HDRGradient.class, HDRRandomGradient.class, HDRGradientRandomColor.class}, defaultValue = -1)
         private int color;
     }
 

@@ -14,19 +14,29 @@ import java.util.List;
 public class GradientColorTexture extends TransformTexture {
 
     public final GradientColor gradientColor;
+    public final GradientMode mode;
 
     public GradientColorTexture(GradientColor gradientColor) {
+        this(gradientColor, GradientMode.Blend);
+    }
+
+    public GradientColorTexture(GradientColor gradientColor, GradientMode mode) {
         this.gradientColor = gradientColor;
+        this.mode = GradientMode.orBlend(mode);
     }
 
     void drawInternal(GUIContext graphics, float x, float y, float width, float height) {
-        drawGradient(graphics, x, y, width, height, gradientColor);
+        drawGradient(graphics, x, y, width, height, gradientColor, mode);
     }
 
-    /** Multi-stop gradient bar as per-corner-colored {@code context.fill} segments (26.1 GUI idiom —
-     *  corner order TL, BL, BR, TR, see {@code DrawerHelperClient.drawGradientRect}). */
     public static void drawGradient(GUIContext graphics,
                                     float x, float y, float width, float height, GradientColor gc) {
+        drawGradient(graphics, x, y, width, height, gc, GradientMode.Blend);
+    }
+
+    /** Draws {@code gc} as {@code mode} evaluates it: flat steps for Fixed, subdivided spans for PerceptualBlend. */
+    public static void drawGradient(GUIContext graphics,
+                                    float x, float y, float width, float height, GradientColor gc, GradientMode mode) {
         final List<Float> keys = new ArrayList<>();
         keys.add(0f);
         keys.add(1f);
@@ -35,18 +45,27 @@ public class GradientColorTexture extends TransformTexture {
         var sortedKeys = keys.stream().distinct().sorted().toList();
 
         final float y2 = y + height;
+        final int steps = mode == GradientMode.PerceptualBlend ? PERCEPTUAL_STEPS : 1;
         for (int i = 0; i < sortedKeys.size() - 1; i++) {
-            float t0 = sortedKeys.get(i);
-            float t1 = sortedKeys.get(i + 1);
-            float x0 = x + t0 * width;
-            float x1 = x + t1 * width;
-
-            int c0 = gc.getColor(t0);
-            int c1 = gc.getColor(t1);
-
-            graphics.fill(RenderPipelines.GUI, x0, y, x1, y2, c0, c0, c1, c1);
+            float k0 = sortedKeys.get(i);
+            float k1 = sortedKeys.get(i + 1);
+            if (mode == GradientMode.Fixed) {
+                int c = mode.getColor(gc, (k0 + k1) / 2);
+                graphics.fill(RenderPipelines.GUI, x + k0 * width, y, x + k1 * width, y2, c, c, c, c);
+                continue;
+            }
+            for (int s = 0; s < steps; s++) {
+                float t0 = k0 + (k1 - k0) * s / steps;
+                float t1 = s == steps - 1 ? k1 : k0 + (k1 - k0) * (s + 1) / steps;
+                int c0 = mode.getColor(gc, t0);
+                int c1 = mode.getColor(gc, t1);
+                // corners TL, BL, BR, TR
+                graphics.fill(RenderPipelines.GUI, x + t0 * width, y, x + t1 * width, y2, c0, c0, c1, c1);
+            }
         }
     }
+
+    private static final int PERCEPTUAL_STEPS = 12;
 
     /**
      * The gradient bar (the editor dialog's bar and resource previews; the inline configurator row calls {@link #drawGradient} statically, which is why only that one kept working).

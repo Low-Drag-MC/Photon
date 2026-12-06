@@ -24,6 +24,10 @@ public class KilaMask extends KilaModule {
     public final KilaDriver offsetU = new KilaDriver(0);
     @Persisted(subPersisted = true)
     public final KilaDriver offsetV = new KilaDriver(0);
+    @Persisted(subPersisted = true)
+    public final KilaLink strengthLink = new KilaLink();
+    @Persisted(subPersisted = true)
+    public final KilaLink powerLink = new KilaLink();
 
     public KilaMask(int index) {
         this.index = index;
@@ -80,10 +84,16 @@ public class KilaMask extends KilaModule {
     }
 
     @Override
+    public void links(BiConsumer<KilaLink.Slot, KilaLink> out) {
+        out.accept(index == 1 ? KilaLink.Slot.MASK1_STRENGTH : KilaLink.Slot.MASK2_STRENGTH, strengthLink);
+        out.accept(index == 1 ? KilaLink.Slot.MASK1_POWER : KilaLink.Slot.MASK2_POWER, powerLink);
+    }
+
+    @Override
     public void buildModuleConfigurator(ConfiguratorGroup group) {
         KilaUI.texture(group, "kila.mask.texture", texture, KilaUI.TextureKind.SCALAR, true, true);
-        KilaUI.number(group, "kila.mask.strength", () -> strength, v -> strength = v, 1, 0, 1);
-        KilaUI.number(group, "kila.mask.power", () -> power, v -> power = v, 1, 0.01f, 16);
+        KilaUI.linked(group, "kila.mask.strength", () -> strength, v -> strength = v, 1, 0, 1, strengthLink);
+        KilaUI.linked(group, "kila.mask.power", () -> power, v -> power = v, 1, 0.01f, 16, powerLink);
         KilaUI.bool(group, "kila.mask.invert", () -> invert, v -> invert = v);
         KilaUI.bool(group, "kila.mask.affects_color", () -> affectsColor, v -> affectsColor = v);
         KilaUI.driver(group, "kila.mask.offset_u", offsetU, -16, 16);

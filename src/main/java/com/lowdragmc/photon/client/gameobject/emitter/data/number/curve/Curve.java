@@ -40,6 +40,17 @@ public class Curve implements NumberFunction {
     @Getter
     @Persisted
     private float lower, upper;
+    @Setter
+    @Getter
+    @Persisted
+    private CurveWrap preWrap = CurveWrap.Clamp, postWrap = CurveWrap.Clamp;
+
+    /** An unknown wrap name reads back as null: it clamps, as a new curve does. */
+    @Override
+    public void afterDeserialize() {
+        if (preWrap == null) preWrap = CurveWrap.Clamp;
+        if (postWrap == null) postWrap = CurveWrap.Clamp;
+    }
 
     public Curve() {
         this(0, 0, 0, 0, 0, "", "");
@@ -53,7 +64,7 @@ public class Curve implements NumberFunction {
         this.xAxis = xAxis;
         this.yAxis = yAxis;
         var y = (upper == lower) ? 0.5f : (defaultValue - lower) / (upper - lower);
-        this.curves = new ECBCurves(0, y, 0.1f, y, 0.9f, y, 1, y);
+        this.curves = new ECBCurves(0, y, 1f / 3f, y, 2f / 3f, y, 1, y);
     }
 
     public Curve(float min, float max, float lower, float upper, String xAxis, String yAxis, ECBCurves curves) {
@@ -75,22 +86,36 @@ public class Curve implements NumberFunction {
         this.yAxis = config.curveConfig().yAxis();
         var y = (upper == lower) ? 0.5f : ((float)config.defaultValue() - lower) / (upper - lower);
         this.curves.getSegments().clear();
-        this.curves.getSegments().addAll(new ECBCurves(0, y, 0.1f, y, 0.9f, y, 1, y).getSegments());
+        this.curves.getSegments().addAll(new ECBCurves(0, y, 1f / 3f, y, 2f / 3f, y, 1, y).getSegments());
     }
 
     @Override
     public Float get(RandomSource randomSource, float t) {
-        return lower + (upper - lower) * curves.getCurveY(t);
+        return lower + (upper - lower) * sampleY(t);
     }
 
     @Override
     public Float get(float t, Supplier<Float> lerp) {
-        return lower + (upper - lower) * curves.getCurveY(t);
+        return getFloat(t, lerp);
+    }
+
+    @Override
+    public float getFloat(float t, Supplier<Float> lerp) {
+        return lower + (upper - lower) * sampleY(t);
+    }
+
+    /** The curve's normalized y (0..1 between lower and upper) at {@code t}, with the wrap modes applied. */
+    public float sampleY(float t) {
+        return curves.getCurveY(t, preWrap, postWrap);
     }
 
     @Override
     public Curve copy() {
-        return new Curve(min, max, lower, upper, xAxis, yAxis, curves.copy());
+        var copy = new Curve(min, max, lower, upper, xAxis, yAxis, curves.copy());
+        copy.lockControlPoint = this.lockControlPoint;
+        copy.preWrap = this.preWrap;
+        copy.postWrap = this.postWrap;
+        return copy;
     }
 
     @Override

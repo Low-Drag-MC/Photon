@@ -10,6 +10,10 @@ import com.lowdragmc.photon.client.postfx.runtime.MaskGroups;
 import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
 import com.lowdragmc.photon.client.postfx.runtime.RenderGraphExecutor;
 import com.lowdragmc.photon.client.postfx.runtime.SceneBlit;
+import com.lowdragmc.photon.client.render.pass.PassState;
+import com.lowdragmc.photon.client.render.portal.PortalPart;
+import com.lowdragmc.photon.client.render.portal.PortalPass;
+import com.lowdragmc.photon.client.render.portal.PortalStencil;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
@@ -29,7 +33,6 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL14;
 import org.lwjgl.system.MemoryUtil;
 
 import javax.annotation.Nullable;
@@ -37,7 +40,6 @@ import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,8 +61,8 @@ import java.util.function.Consumer;
  *   <li>LDLib2 scenes: {@code PhotonParticleManager.afterRender}, inside the scene FBO scope (see
  *       there for why the scene drains both stages at one point rather than per dispatch phase).</li>
  * </ul>
- * Within a stage, jobs sort by {@code orderInLayer}, then far-to-near — the 1.21 cross-batch
- * ordering.
+ * Within a stage, jobs sort as 1.21's buckets did ({@link PhotonDrawOrder}): sorting layer, order in
+ * layer, sorting groups, distance for the emitters that ask for it, and submission otherwise.
  * <p>
  * Draw paths: render types with {@link PhotonRenderTypes.PhotonDrawInfo} use the vanilla-particle
  * ring-buffer pattern — the frame's vertices go once into a triple-buffered mapped GPU buffer
@@ -93,9 +95,18 @@ public final class PhotonWorldRenderState {
         /** Which frame slot this draw belongs to; a view drains one bucket per stage. */
         PhotonStage stage();
 
-        int orderInLayer();
+        /** Where it sits among the stage's draws. */
+        PhotonDrawOrder order();
 
-        float distanceSq();
+        /** What it shares with the other emitters' draws of the same material, which stay together unsorted. */
+        Object batch();
+
+        /** Its part in a stencil portal, null when its emitter is no portal. */
+        @Nullable
+        PortalPart portal();
+
+        /** The same draw for another stage: where the view's routing moved it ({@link PortalPass#route}). */
+        DrawJob withStage(PhotonStage stage);
     }
 
     /**
@@ -131,9 +142,18 @@ public final class PhotonWorldRenderState {
      * of several meshes' back faces before any of their front faces would interleave overlapping shells wrongly.
      */
     public record Job(RenderType renderType, MeshData mesh, ByteBufferBuilder buffer,
-                      PhotonStage stage, int orderInLayer, float distanceSq,
+                      PhotonStage stage, PhotonDrawOrder order,
                       @Nullable MaskWrite mask, boolean backFacesFirst,
-                      @Nullable CpuRecords records) implements DrawJob {
+                      @Nullable CpuRecords records, @Nullable PortalPart portal) implements DrawJob {
+        @Override
+        public Object batch() {
+            return PortalPart.batch(renderType, portal);
+        }
+
+        @Override
+        public Job withStage(PhotonStage stage) {
+            return new Job(renderType, mesh, buffer, stage, order, mask, backFacesFirst, records, portal);
+        }
     }
 
     /**
@@ -142,27 +162,44 @@ public final class PhotonWorldRenderState {
      * indexed from its first vertex.
      */
     public record CpuRecords(@Nullable RenderPipeline pipeline, @Nullable GpuBuffer data, @Nullable GpuBuffer custom,
-                             int vertsPerParticle) {
+                             int vertsPerParticle, int dataTexels, int uvAnimMask) {
         public CpuRecords with(RenderPipeline pipeline) {
-            return new CpuRecords(pipeline, data, custom, vertsPerParticle);
+            return new CpuRecords(pipeline, data, custom, vertsPerParticle, dataTexels, uvAnimMask);
         }
     }
 
-    /** std140 {@code PhotonCpuData}: verts per particle, the run's base vertex — MIRRORED IN particle.glsl. */
+    /** std140 {@code PhotonCpuData}: verts per particle, the run's base vertex, the record stride, the texture-sheet
+     *  channels — MIRRORED IN particle.glsl. */
     private static final int CPU_DATA_BLOCK_SIZE = 16;
     @Nullable
     private static GpuBuffer cpuDataBlock;
 
-    /** An instanced draw: base geometry (sequential-quad indexed) + per-instance texel-buffer data
-     *  (whole-buffer binds) + optional per-point pulling buffer. Textures/material values are
-     *  carried directly — no RenderType involved. */
+    /**
+     * An instanced draw: base geometry (sequential-quad indexed) + per-instance texel-buffer data (whole-buffer binds)
+     * + optional per-point pulling buffer. Textures/material values are carried directly — no RenderType involved.
+     *
+     * @param material what it shares with the other draws of its material, whatever their variant or path: its
+     *                 render type, as a CPU job's {@link #batch} is
+     */
     public record InstancedJob(PhotonRenderTypes.PhotonDrawInfo.Programs programs,
+                               Object material,
                                InstancedGeometry geometry,
                                DrawBindings bindings,
-                               Vector3f positionOffset, int blendEquation,
-                               PhotonStage stage, int orderInLayer, float distanceSq,
+                               Vector3f positionOffset,
+                               PhotonStage stage, PhotonDrawOrder order,
                                PhotonPipelines.InstancedVariant variant,
-                               @Nullable MaskWrite mask, boolean backFacesFirst) implements DrawJob {
+                               @Nullable MaskWrite mask, boolean backFacesFirst,
+                               @Nullable PortalPart portal) implements DrawJob {
+        @Override
+        public Object batch() {
+            return PortalPart.batch(material, portal);
+        }
+
+        @Override
+        public InstancedJob withStage(PhotonStage stage) {
+            return new InstancedJob(programs, material, geometry, bindings, positionOffset, stage, order, variant, mask,
+                    backFacesFirst, portal);
+        }
     }
 
     /**
@@ -178,7 +215,9 @@ public final class PhotonWorldRenderState {
                                     @Nullable GpuBuffer points,
                                     @Nullable GpuBuffer data, @Nullable GpuBuffer customData,
                                     PhotonInstancedDrawState.Layout layout,
-                                    @Nullable GpuBuffer vat, @Nullable GpuBufferSlice vatInfo) {
+                                    @Nullable GpuBuffer vat, @Nullable GpuBufferSlice vatInfo,
+                                    @Nullable GpuBufferSlice instanceInfo, @Nullable GpuBuffer meshAttr,
+                                    int firstInstance) {
 
         /** No baked pose table — every variant but {@code MODEL_VAT}/{@code MODEL_VAT_TANGENT}. */
         public InstancedGeometry(GpuBuffer vertices, int indexCount, @Nullable GpuBuffer indices,
@@ -187,7 +226,7 @@ public final class PhotonWorldRenderState {
                                  @Nullable GpuBuffer data, @Nullable GpuBuffer customData,
                                  PhotonInstancedDrawState.Layout layout) {
             this(vertices, indexCount, indices, instances, instanceCount, points, data, customData,
-                    layout, null, null);
+                    layout, null, null, null, null, 0);
         }
     }
 
@@ -221,7 +260,7 @@ public final class PhotonWorldRenderState {
 
     /**
      * Draw back faces, then front ones, for a back-faces-first job — a raw-GL escape around the draw, the same kind
-     * of accepted debt as {@link #withBlendEquation}: a 26.1 pipeline says whether to cull, never which face. The
+     * of accepted debt as {@link PassState#withEquation}: a 26.1 pipeline says whether to cull, never which face. The
      * engine only toggles {@code GL_CULL_FACE}, so the face set here holds for the draw, and is put back after.
      */
     private static void withCullFace(boolean backFacesFirst, Runnable draw) {
@@ -236,21 +275,6 @@ public final class PhotonWorldRenderState {
             draw.run();
         } finally {
             GL11.glCullFace(GL11.GL_BACK);
-        }
-    }
-
-    /** Apply a material's non-ADD blend equation as a raw-GL escape around a draw (D4-C — 26.1
-     *  pipelines can't express glBlendEquation; same accepted debt as the bloom composite). */
-    private static void withBlendEquation(int equation, Runnable draw) {
-        if (equation == PhotonPipelines.BLEND_EQUATION_ADD) {
-            draw.run();
-            return;
-        }
-        GL14.glBlendEquation(equation);
-        try {
-            draw.run();
-        } finally {
-            GL14.glBlendEquation(GL14.GL_FUNC_ADD);
         }
     }
 
@@ -275,11 +299,11 @@ public final class PhotonWorldRenderState {
         return distortionSum.target(colorTexture.getWidth(0), colorTexture.getHeight(0));
     }
 
-    private static void withBlend(RenderPipeline pipeline, int equation, Runnable draw) {
+    private static void withBlend(RenderPipeline pipeline, Runnable draw) {
         if (StackedDistortion.isStacked(pipeline)) {
             StackedDistortion.withStackBlend(draw);
         } else {
-            withBlendEquation(equation, draw);
+            PassState.withEquation(pipeline, draw);
         }
     }
 
@@ -294,8 +318,6 @@ public final class PhotonWorldRenderState {
     private static final Set<IPhotonFXCollector> TRACKED_COLLECTORS =
             Collections.newSetFromMap(new IdentityHashMap<>());
 
-    private static final Comparator<DrawJob> DRAW_ORDER = Comparator.comparingInt(DrawJob::orderInLayer)
-            .thenComparing(Comparator.comparingDouble(DrawJob::distanceSq).reversed());
 
     /** Instance rings written this frame — rotated once at the frame boundary, after the last drain
      *  that may read them. */
@@ -413,15 +435,12 @@ public final class PhotonWorldRenderState {
         if (!tasks.isEmpty()) {
             // first drain of the frame for this view: generate every stage's geometry once, with
             // this view's settings in hand — which is the whole reason baking is deferred here
-            try {
-                for (var task : tasks) {
-                    task.bake(settings, baked);
-                }
-            } finally {
-                // a bake that threw must not leave every later pipeline premultiplied
-                PremultipliedBlendPlan.setAccumulating(false);
+            for (var task : tasks) {
+                task.bake(settings, baked);
             }
             tasks.clear();
+            // the view's whole frame is known now: a portal group's draws must meet in one pass
+            PortalPass.route(baked);
             // Ask for the opaque-depth snapshot here, at the FIRST drain of the frame: the capture is
             // taken right after the opaque drain, well before the translucent one that actually owns
             // the deferred layer. Demanding from that later drain would always land one frame late, and
@@ -510,7 +529,7 @@ public final class PhotonWorldRenderState {
         if (jobs.isEmpty() && !runChain) {
             return;
         }
-        jobs.sort(DRAW_ORDER);
+        PhotonDrawOrder.sort(jobs, DrawJob::order, DrawJob::batch);
 
         // one mapped write for every fast-path job's vertices, back-to-back
         var blocks = new ArrayList<ByteBuffer>();
@@ -534,6 +553,7 @@ public final class PhotonWorldRenderState {
 
         // whatever a lit draw binds must exist before a pass opens: making it uploads
         DynamicLightRenderer.ensureBindings();
+        emptyTexels(); // the stand-in record buffer an instanced draw may bind, likewise
         // stacked distortions add into the sum this drain bends — or, for the layer, the one bent once it is merged
         distortionSum = layerMode ? StackedDistortion.LAYER : StackedDistortion.INLINE;
         var outputColor = PhotonRenderOutput.color();
@@ -611,21 +631,45 @@ public final class PhotonWorldRenderState {
         }
         if (needDepth) sceneDepth = PhotonSceneCapture.captureDepth(depthTexture);
 
+        // what the pass draws its draws as: onto the frame, or accumulated into the layer
+        var pass = layerMode ? PassState.LAYER : PassState.IN_PLACE;
+
+        // the stencil portals first, over a depth-stencil of their own; what only they draw is skipped below
+        if (PortalPass.hasPortal(jobs)) {
+            var vertexStarts = vertexStarts(jobs);
+            var portalCache = cache;
+            var portalSceneColor = sceneColor;
+            var portalSceneDepth = sceneDepth;
+            PortalPass.run(jobs, pass, colorTexture, depthTexture, sceneDepth, (index, state, color, depth, content) ->
+                    drawInPortal(jobs.get(index), vertexStarts[index], portalCache, state, color, depth, content,
+                            portalSceneColor, portalSceneDepth));
+        }
+
         // main draws in sorted order; adjacent fast jobs with the same RenderType merge into one
-        // draw; every fast/instanced draw is recorded for the bloom pass
+        // draw; every fast/instanced draw is recorded for the bloom pass and the mask sub-pass, which take a portal's
+        // draws like any other (1.21)
         var runs = new ArrayList<Run>();
         var instancedJobs = new ArrayList<InstancedJob>();
         var baseVertex = 0;
         for (int i = 0; i < jobs.size(); i++) {
+            var portalOnly = jobs.get(i).portal() != null && jobs.get(i).portal().portalOnly();
             if (jobs.get(i) instanceof InstancedJob instanced) {
                 instancedJobs.add(instanced);
-                drawInstancedJob(instanced, instanced.programs().main(), colorTexture, depthTexture, sceneColor, sceneDepth);
+                if (!portalOnly) {
+                    drawInstancedJob(instanced, pass.pipeline(instanced.programs().main()), colorTexture,
+                            depthTexture, sceneColor, sceneDepth);
+                }
                 continue;
             }
             var job = (Job) jobs.get(i);
             var info = PhotonRenderTypes.drawInfo(job.renderType());
             if (info == null) {
-                job.renderType().draw(job.mesh()); // consumes + closes the mesh
+                // a third party's render type, drawn by its own draw into this pass (consumes + closes the mesh)
+                if (portalOnly) {
+                    job.mesh().close();
+                } else {
+                    pass.drawForeign(job.renderType(), job.mesh(), colorTexture, depthTexture, false);
+                }
                 job.buffer().close();
                 continue;
             }
@@ -639,6 +683,7 @@ public final class PhotonWorldRenderState {
                         // the mask sub-pass redraws a whole run with ONE group id, so jobs that write
                         // different masks must stay separate draws even when they share everything else
                         || !Objects.equals(next.mask(), job.mask())
+                        || !Objects.equals(next.portal(), job.portal())
                         || PhotonRenderTypes.drawInfo(next.renderType()) == null) {
                     break;
                 }
@@ -650,9 +695,10 @@ public final class PhotonWorldRenderState {
             var run = new Run(job.renderType(), info, mode, baseVertex, indexCount, job.mask(), job.backFacesFirst(),
                     job.records());
             runs.add(run);
-            var records = job.records();
-            drawRun(cache, run, records != null && records.pipeline() != null ? records.pipeline()
-                    : run.info().programs().main(), colorTexture, depthTexture, sceneColor, sceneDepth);
+            if (!portalOnly) {
+                drawRun(cache, run, pass.pipeline(pipelineOf(run)), colorTexture, depthTexture, sceneColor,
+                        sceneDepth);
+            }
             baseVertex += vertexCount;
             closeFastJob(job);
         }
@@ -880,14 +926,11 @@ public final class PhotonWorldRenderState {
 
     private static void drawMaskInstanced(RenderPass renderPass, MaskDraw draw) {
         var job = draw.job();
-        if (job.geometry().points() != null) {
-            renderPass.setUniform("PhotonPoints", job.geometry().points());
-        }
-        bindVat(renderPass, job.geometry());
+        bindVariantInputs(renderPass, draw.pipeline(), job.geometry());
         renderPass.setVertexBuffer(0, job.geometry().vertices());
         renderPass.setIndexBuffer(draw.indices().buffer(), draw.indices().type());
         PhotonInstancedDrawState.begin(job.geometry().layout(), job.geometry().instances(),
-                job.geometry().vertices());
+                job.geometry().vertices(), job.geometry().firstInstance());
         try {
             renderPass.drawIndexed(0, 0, job.geometry().indexCount(), job.geometry().instanceCount());
         } finally {
@@ -906,13 +949,63 @@ public final class PhotonWorldRenderState {
     private record Indices(GpuBuffer buffer, VertexFormat.IndexType type) {
     }
 
-    /** The baked pose table + the block describing it, for a MODEL_VAT draw. Both or neither: the
-     *  pipeline declares them together, and 26.1 fails a draw that leaves either unbound. */
-    private static void bindVat(RenderPass renderPass, InstancedGeometry geometry) {
+    /**
+     * Everything an instanced variant's vertex stage reads besides the material's own uniforms — the binding half of
+     * {@code PhotonPipelines.applyVariantInputs}. A record buffer nothing uploaded this frame is still bound, as an
+     * empty one, wherever the pipeline declares it: a model variant reads {@code PhotonData} (and a VAT one
+     * {@code PhotonCustomData}) behind a runtime branch, which makes the sampler active whether or not the branch
+     * runs, and 26.1 holds a declared uniform to being bound.
+     */
+    private static void bindVariantInputs(RenderPass renderPass, RenderPipeline pipeline, InstancedGeometry geometry) {
+        if (geometry.points() != null) {
+            renderPass.setUniform("PhotonPoints", geometry.points());
+        }
+        // The baked pose table + the block describing it, for a MODEL_VAT draw. Both or neither: the pipeline
+        // declares them together.
         if (geometry.vat() != null && geometry.vatInfo() != null) {
             renderPass.setUniform("PhotonVat", geometry.vat());
             renderPass.setUniform("PhotonVatInfo", geometry.vatInfo());
         }
+        if (geometry.instanceInfo() != null) {
+            renderPass.setUniform(PhotonInstanceUniforms.BLOCK, geometry.instanceInfo());
+        }
+        bindTexels(renderPass, pipeline, "PhotonData", geometry.data());
+        bindTexels(renderPass, pipeline, "PhotonCustomData", geometry.customData());
+        bindTexels(renderPass, pipeline, PhotonPipelines.MESH_ATTR, geometry.meshAttr());
+    }
+
+    private static void bindTexels(RenderPass renderPass, RenderPipeline pipeline, String name,
+                                   @Nullable GpuBuffer buffer) {
+        if (buffer != null) {
+            renderPass.setUniform(name, buffer);
+        } else if (declares(pipeline, name)) {
+            renderPass.setUniform(name, emptyTexels());
+        }
+    }
+
+    private static boolean declares(RenderPipeline pipeline, String name) {
+        for (var uniform : pipeline.getUniforms()) {
+            if (uniform.name().equals(name)) return true;
+        }
+        return false;
+    }
+
+    /** One zeroed texel: what a declared record buffer reads when nothing was uploaded for it. */
+    @Nullable
+    private static GpuBuffer emptyTexels;
+
+    /** Created ahead of any pass (see {@link #drain}): creating a buffer inside an open one is illegal. */
+    private static GpuBuffer emptyTexels() {
+        if (emptyTexels == null) {
+            var bytes = MemoryUtil.memCalloc(4 * Float.BYTES);
+            try {
+                emptyTexels = RenderSystem.getDevice().createBuffer(() -> "Photon empty texels",
+                        GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER, bytes);
+            } finally {
+                MemoryUtil.memFree(bytes);
+            }
+        }
+        return emptyTexels;
     }
 
     private static Indices indicesFor(InstancedGeometry geometry) {
@@ -943,7 +1036,7 @@ public final class PhotonWorldRenderState {
      *  {@code drawIndexed(instanceCount)}. Same binding sequence and pre-pass texture resolution. */
     private static void drawInstancedJob(InstancedJob job, RenderPipeline pipeline,
                                          GpuTextureView colorTexture, GpuTextureView depthTexture,
-                                @Nullable GpuTextureView sceneColor, @Nullable GpuTextureView sceneDepth) {
+                                         @Nullable GpuTextureView sceneColor, @Nullable GpuTextureView sceneDepth) {
         // ModelOffset carries the facing-eye → render-origin delta: trail/beam facing math runs on
         // EYE-relative data (the editor SceneCamera's position() is ZERO, its true eye is sceneEye),
         // the shader adds the offset back into render-origin space. Zero in-world.
@@ -973,11 +1066,12 @@ public final class PhotonWorldRenderState {
         if (drawObserver != null) {
             drawObserver.accept(pipeline, false);
         }
-        withBlend(pipeline, job.blendEquation(), () -> {
+        // drawn into target, and again as the fringe twin of a stacked distortion's pipeline (drawFringe)
+        BiConsumer<RenderPipeline, GpuTextureView> pass = (drawn, into) -> withBlend(drawn, () -> {
         try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                () -> "Photon fx instanced", PhotonDepthPairs.color(target, depthTexture), OptionalInt.empty(),
+                () -> "Photon fx instanced", PhotonDepthPairs.color(into, depthTexture), OptionalInt.empty(),
                 depthTexture, OptionalDouble.empty())) {
-            renderPass.setPipeline(pipeline);
+            renderPass.setPipeline(drawn);
             applyScissor(renderPass);
             RenderSystem.bindDefaultUniforms(renderPass);
             renderPass.setUniform("DynamicTransforms", dynamicTransforms);
@@ -989,19 +1083,9 @@ public final class PhotonWorldRenderState {
             if (job.bindings().customSlice() != null) {
                 renderPass.setUniform("PhotonCustomMaterial", job.bindings().customSlice());
             }
-            if (job.geometry().points() != null) {
-                renderPass.setUniform("PhotonPoints", job.geometry().points());
-            }
-            bindVat(renderPass, job.geometry());
-            // additional GPU data (the shadergraph photon_data_*() / photon_custom_data() accessors);
-            // present only when a material on the pass reads it, and then every variant's pipeline that
-            // declares it is drawn from this same job
-            if (job.geometry().data() != null) {
-                renderPass.setUniform("PhotonData", job.geometry().data());
-            }
-            if (job.geometry().customData() != null) {
-                renderPass.setUniform("PhotonCustomData", job.geometry().customData());
-            }
+            // per-point data, the pose table, the instance block and the additional GPU data (the shadergraph
+            // photon_data_*() / photon_custom_data() / photon_mesh_*() accessors)
+            bindVariantInputs(renderPass, drawn, job.geometry());
             for (var bound : boundTextures) {
                 renderPass.bindTexture(bound.sampler(), bound.view(), bound.samplerState());
             }
@@ -1033,7 +1117,8 @@ public final class PhotonWorldRenderState {
             renderPass.setVertexBuffer(0, job.geometry().vertices());
             renderPass.setIndexBuffer(indices.buffer(), indices.type());
             // C1/C2: the 1.21 divisor attributes + RGBA32F texel respec apply inside this draw
-            PhotonInstancedDrawState.begin(job.geometry().layout(), job.geometry().instances(), job.geometry().vertices());
+            PhotonInstancedDrawState.begin(job.geometry().layout(), job.geometry().instances(), job.geometry().vertices(),
+                    job.geometry().firstInstance());
             try {
                 withCullFace(job.backFacesFirst(), () ->
                         renderPass.drawIndexed(0, 0, job.geometry().indexCount(), job.geometry().instanceCount()));
@@ -1042,6 +1127,8 @@ public final class PhotonWorldRenderState {
             }
         }
         });
+        pass.accept(pipeline, target);
+        drawFringe(pipeline, colorTexture, false, pass);
     }
 
     /** The vanilla RenderType.draw binding sequence, minus the immediate-buffer upload: vertices
@@ -1074,11 +1161,9 @@ public final class PhotonWorldRenderState {
         if (binder != null) {
             binder.prepare();
         }
-        var recipe = run.info().instanced();
-        var key = recipe == null ? null : recipe.key();
         var records = run.records();
         if (records != null) {
-            writeCpuDataBlock(records.vertsPerParticle(), run.baseVertex()); // before the pass: uploads are illegal in one
+            writeCpuDataBlock(records, run.baseVertex()); // before the pass: uploads are illegal in one
         }
         var target = targetFor(pipeline, colorTexture);
         if (target == null) {
@@ -1087,11 +1172,12 @@ public final class PhotonWorldRenderState {
         if (drawObserver != null) {
             drawObserver.accept(pipeline, records != null);
         }
-        withBlend(pipeline, key != null ? key.blendEquation() : PhotonPipelines.BLEND_EQUATION_ADD, () -> {
+        // drawn into target, and again as the fringe twin of a stacked distortion's pipeline (drawFringe)
+        BiConsumer<RenderPipeline, GpuTextureView> pass = (drawn, into) -> withBlend(drawn, () -> {
         try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                () -> "Photon fx slot", PhotonDepthPairs.color(target, depthTexture), OptionalInt.empty(),
+                () -> "Photon fx slot", PhotonDepthPairs.color(into, depthTexture), OptionalInt.empty(),
                 depthTexture, OptionalDouble.empty())) {
-            renderPass.setPipeline(pipeline);
+            renderPass.setPipeline(drawn);
             applyScissor(renderPass);
             RenderSystem.bindDefaultUniforms(renderPass);
             renderPass.setUniform("DynamicTransforms", dynamicTransforms);
@@ -1159,18 +1245,95 @@ public final class PhotonWorldRenderState {
             }
         }
         });
+        pass.accept(pipeline, target);
+        drawFringe(pipeline, colorTexture, records != null, pass);
+    }
+
+    /** What a run draws with: the per-particle records' pipeline when it carries them, else its material's. */
+    private static RenderPipeline pipelineOf(Run run) {
+        var records = run.records();
+        return records != null && records.pipeline() != null ? records.pipeline() : run.info().programs().main();
+    }
+
+    /** Where each fast job's vertices start in the frame's ring buffer: the main loop's walk, ahead of it. */
+    private static int[] vertexStarts(List<DrawJob> jobs) {
+        var starts = new int[jobs.size()];
+        var vertex = 0;
+        for (int i = 0; i < jobs.size(); i++) {
+            starts[i] = vertex;
+            if (jobs.get(i) instanceof Job job && PhotonRenderTypes.drawInfo(job.renderType()) != null) {
+                vertex += job.mesh().drawState().vertexCount();
+            }
+        }
+        return starts;
+    }
+
+    /**
+     * One draw of the portal phase ({@link PortalPass}), as {@code state}'s form of its pipeline, into {@code color}
+     * over the portal depth-stencil: a content's scene-depth samplers read the portal's depth rather than the scene's
+     * (1.21's interior copy). A third party's render type draws a copy of its mesh: the main walk still owns it.
+     */
+    private static void drawInPortal(DrawJob drawJob, int baseVertex, @Nullable PhotonBufferCache cache,
+                                     PassState state, GpuTextureView color, GpuTextureView depth, boolean content,
+                                     @Nullable GpuTextureView sceneColor, @Nullable GpuTextureView sceneDepth) {
+        if (content && sceneSamplers(drawJob).stream().anyMatch(name -> name.contains("Depth"))) {
+            sceneDepth = PortalStencil.interior();
+        }
+        if (drawJob instanceof InstancedJob instanced) {
+            drawInstancedJob(instanced, state.pipeline(instanced.programs().main()), color, depth, sceneColor,
+                    sceneDepth);
+            return;
+        }
+        var job = (Job) drawJob;
+        var info = PhotonRenderTypes.drawInfo(job.renderType());
+        if (info == null) {
+            state.drawForeign(job.renderType(), job.mesh(), color, depth, true);
+            return;
+        }
+        var drawState = job.mesh().drawState();
+        var run = new Run(job.renderType(), info, drawState.mode(), baseVertex, drawState.indexCount(), job.mask(),
+                job.backFacesFirst(), job.records());
+        drawRun(Objects.requireNonNull(cache), run, state.pipeline(pipelineOf(run)), color, depth, sceneColor,
+                sceneDepth);
+    }
+
+    /** The scene samplers a draw binds. */
+    private static List<String> sceneSamplers(DrawJob drawJob) {
+        if (drawJob instanceof InstancedJob instanced) {
+            return instanced.bindings().sceneSamplers();
+        }
+        var info = PhotonRenderTypes.drawInfo(((Job) drawJob).renderType());
+        return info == null ? List.of() : info.bindings().sceneSamplers();
+    }
+
+    /**
+     * A stacked distortion with a colour fringe draws its geometry a second time, as its fringe twin, into the fringe
+     * sum the bend reads beside the offsets: a 26.1 pass has one colour target, where 1.21 wrote both at once. The
+     * twin declares what the stacked pipeline does, so {@code pass} binds it the same way.
+     */
+    private static void drawFringe(RenderPipeline pipeline, GpuTextureView colorTexture, boolean records,
+                                   BiConsumer<RenderPipeline, GpuTextureView> pass) {
+        var fringe = StackedDistortion.fringeOf(pipeline);
+        if (fringe == null) return;
+        var target = distortionSum.fringeTarget(colorTexture.getWidth(0), colorTexture.getHeight(0));
+        if (target == null) return;
+        if (drawObserver != null) {
+            drawObserver.accept(fringe, records);
+        }
+        pass.accept(fringe, target);
     }
 
     /** The {@code PhotonCpuData} block for the next records draw. One buffer rewritten per draw: such draws are few
      *  (one per records-reading material), and a buffer update is ordered after the draws before it. */
-    private static void writeCpuDataBlock(int vertsPerParticle, int baseVertex) {
+    private static void writeCpuDataBlock(CpuRecords records, int baseVertex) {
         if (cpuDataBlock == null) {
             cpuDataBlock = RenderSystem.getDevice().createBuffer(() -> "PhotonCpuData",
                     GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, CPU_DATA_BLOCK_SIZE);
         }
         var bytes = MemoryUtil.memCalloc(CPU_DATA_BLOCK_SIZE);
         try {
-            bytes.putInt(0, vertsPerParticle).putInt(4, baseVertex);
+            bytes.putInt(0, records.vertsPerParticle()).putInt(4, baseVertex)
+                    .putInt(8, Math.max(1, records.dataTexels())).putInt(12, records.uvAnimMask());
             RenderSystem.getDevice().createCommandEncoder().writeToBuffer(cpuDataBlock.slice(0, CPU_DATA_BLOCK_SIZE), bytes);
         } finally {
             MemoryUtil.memFree(bytes);
@@ -1185,6 +1348,7 @@ public final class PhotonWorldRenderState {
     /** Frame boundary: rotate + recycle the frame's ring buffers, free anything no drain consumed. */
     public static void endFrame() {
         StackedDistortion.endFrame();
+        PortalStencil.endFrame();
         for (var usedCache : USED_CACHES) {
             usedCache.rotate();
         }
@@ -1214,6 +1378,7 @@ public final class PhotonWorldRenderState {
         PhotonDrawTarget.endFrame();
         PhotonMaskTarget.endFrame();
         PhotonVatUniforms.endFrame();
+        PhotonInstanceUniforms.endFrame();
         // last: the targets closed above are only freed once their pair views go
         PhotonDepthPairs.prune();
     }

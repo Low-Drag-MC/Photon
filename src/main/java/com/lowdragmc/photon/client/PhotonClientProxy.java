@@ -6,12 +6,14 @@ import com.lowdragmc.photon.client.fx.FXHelper;
 import com.lowdragmc.photon.client.fx.FXPreloader;
 import com.lowdragmc.photon.client.fx.fxpack.FXPacks;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMeshCache;
+import com.lowdragmc.photon.client.gameobject.emitter.data.shape.ShapeTextureCache;
 import com.lowdragmc.photon.client.postfx.runtime.CustomShaderPass;
 import com.lowdragmc.photon.client.postfx.runtime.MaskGroups;
 import com.lowdragmc.photon.client.postfx.runtime.RenderGraphRuntime;
 import com.lowdragmc.photon.client.render.PhotonParticleGroup;
 import com.lowdragmc.photon.client.render.PhotonParticleRenderTypes;
 import com.lowdragmc.photon.client.render.PhotonPipelines;
+import com.lowdragmc.photon.client.render.pass.PassForms;
 import com.lowdragmc.photon.client.render.PhotonRenderTypes;
 import com.lowdragmc.photon.client.shadergraph.ShaderGraph;
 import net.minecraft.server.packs.PackType;
@@ -22,6 +24,7 @@ import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RegisterParticleGroupsEvent;
 import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
+import net.neoforged.neoforge.client.pipeline.RegisterPipelineModifiersEvent;
 import net.neoforged.neoforge.event.AddPackFindersEvent;
 
 
@@ -33,12 +36,19 @@ public class PhotonClientProxy extends PhotonCommonProxy {
         eventBus.addListener(this::registerReloadListeners);
         eventBus.addListener(this::addPackFinders);
         eventBus.addListener(this::registerRenderPipelines);
+        eventBus.addListener(this::registerPipelineModifiers);
         eventBus.addListener(this::registerParticleGroups);
     }
 
     @SubscribeEvent
     public void registerRenderPipelines(RegisterRenderPipelinesEvent event) {
         PhotonPipelines.register(event);
+    }
+
+    /** The pass forms of a pipeline, for the draws Photon hands to a render type ({@link PassForms}). */
+    @SubscribeEvent
+    public void registerPipelineModifiers(RegisterPipelineModifiersEvent event) {
+        PassForms.register(event);
     }
 
     /** Fired per ParticleEngine construction — world and editor scene engines all get the group. */
@@ -61,7 +71,11 @@ public class PhotonClientProxy extends PhotonCommonProxy {
         // both the loaded effects and the list of loadable ones are answers about the packs, so a reload
         // (a pack toggled, an .fxpack mounted, F3+T) is exactly when they stop being true
         event.addListener(Photon.id("fx_cache"),
-                (ResourceManagerReloadListener) resourceManager -> FXHelper.clearCache());
+                (ResourceManagerReloadListener) resourceManager -> {
+                    FXHelper.clearCache();
+                    // shape texture masks read the packs too
+                    ShapeTextureCache.clear();
+                });
         // let custom-shader materials re-read their JSON layout + retry failed compiles after a reload
         event.addListener(Photon.id("shader_reload"),
                 (ResourceManagerReloadListener)

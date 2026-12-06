@@ -38,8 +38,8 @@ public final class VertexAnimation {
     private final float[] table;
     private final int vertexCount;
     private final int frames;
-    /** (shared clip position, random weight, t weight, flags: +1 blend, +2 clamp) — MIRRORED FROM the
-     *  PHOTON_VAT block of particle.glsl. */
+    /** (shared clip position, random weight, t/custom weight, flags: +1 blend, +2 clamp, +4 custom) —
+     *  MIRRORED FROM the PHOTON_VAT block of particle.glsl. */
     private final float[] phase = new float[4];
     @Nullable
     private Resource resource;
@@ -71,19 +71,28 @@ public final class VertexAnimation {
     }
 
     public void setPhase(float base, float randomWeight, float tWeight, boolean interpolate, boolean clamp) {
+        setPhase(base, randomWeight, tWeight, interpolate, clamp, false);
+    }
+
+    public void setPhase(float base, float randomWeight, float tWeight,
+                         boolean interpolate, boolean clamp, boolean customPhase) {
         phase[0] = base;
         phase[1] = randomWeight;
         phase[2] = tWeight;
-        phase[3] = (interpolate ? 1f : 0f) + (clamp ? 2f : 0f);
+        phase[3] = (interpolate ? 1f : 0f) + (clamp ? 2f : 0f) + (customPhase ? 4f : 0f);
     }
 
     /** Whether adjacent baked frames are blended rather than snapped between. */
     public boolean interpolates() {
-        return phase[3] % 2f > 0.5f;
+        return (Math.round(phase[3]) & 1) != 0;
     }
 
     public boolean clamps() {
-        return phase[3] > 1.5f;
+        return (Math.round(phase[3]) & 2) != 0;
+    }
+
+    public boolean usesCustomPhase() {
+        return (Math.round(phase[3]) & 4) != 0;
     }
 
     /** The texel buffer the {@code PHOTON_VAT} vertex stage fetches from, created on first use.

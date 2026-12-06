@@ -26,6 +26,21 @@ import net.minecraft.util.Mth;
 @Getter
 public class RotationBySpeedSetting extends ToggleGroup {
 
+    @Override
+    public boolean skipDisableSerialize() {
+        // keeps settings (and the mode an upgrade stamped) while the module is off
+        return false;
+    }
+
+    /** AngularVelocity integrates deg/s each step (Unity); AbsoluteAngle sets angle offset directly (legacy V1–V6). */
+    public enum Mode {
+        AngularVelocity,
+        AbsoluteAngle
+    }
+
+    @Configurable(name = "RotationBySpeedSetting.mode", tips = "photon.emitter.config.rotationBySpeed.mode")
+    protected Mode mode = Mode.AngularVelocity;
+
     @Configurable(name = "RotationBySpeedSetting.roll", tips = "photon.emitter.config.rotation.roll")
     @NumberFunctionConfig(types = {Constant.class, RandomConstant.class, Curve.class, RandomCurve.class}, wheelDur = 10, curveConfig = @CurveConfig(bound = {0, 360}, xAxis = "speed", yAxis = "roll"))
     protected NumberFunction roll = NumberFunction.constant(0);
@@ -49,6 +64,7 @@ public class RotationBySpeedSetting extends ToggleGroup {
     public static class Runtime {
         private final RotationBySpeedSetting config;
         public final RuntimeValue<Boolean> enable;
+        public final RuntimeValue<Mode> mode;
         public final RuntimeValue<NumberFunction> roll;
         public final RuntimeValue<NumberFunction> pitch;
         public final RuntimeValue<NumberFunction> yaw;
@@ -57,6 +73,7 @@ public class RotationBySpeedSetting extends ToggleGroup {
         public Runtime(RotationBySpeedSetting config) {
             this.config = config;
             this.enable = new RuntimeValue<>(config::isEnable);
+            this.mode = new RuntimeValue<>(config::getMode);
             this.roll = new RuntimeValue<>(config::getRoll);
             this.pitch = new RuntimeValue<>(config::getPitch);
             this.yaw = new RuntimeValue<>(config::getYaw);
@@ -65,6 +82,11 @@ public class RotationBySpeedSetting extends ToggleGroup {
 
         public boolean isEnable() {
             return enable.get();
+        }
+
+        public Mode getMode() {
+            var m = mode.get();
+            return m == null ? Mode.AngularVelocity : m;
         }
 
         public Vector3f getRotation(TileParticle particle) {
@@ -77,13 +99,14 @@ public class RotationBySpeedSetting extends ToggleGroup {
             // component order must match RotationOverLifetimeSetting: (yaw, pitch, roll) -> (x, y, z),
             // so "roll" lands on Z — the axis billboards actually spin around
             return new Vector3f(
-                    yaw.get().get(t, () -> particle.getMemRandom("rbs2")).floatValue(),
-                    pitch.get().get(t, () -> particle.getMemRandom("rbs1")).floatValue(),
-                    roll.get().get(t, () -> particle.getMemRandom("rbs0")).floatValue()).mul(Mth.TWO_PI / 360);
+                    yaw.get().getFloat(t, () -> particle.getMemRandom("rbs2")),
+                    pitch.get().getFloat(t, () -> particle.getMemRandom("rbs1")),
+                    roll.get().getFloat(t, () -> particle.getMemRandom("rbs0"))).mul(Mth.TWO_PI / 360);
         }
 
         public void clear() {
             enable.clear();
+            mode.clear();
             roll.clear();
             pitch.clear();
             yaw.clear();

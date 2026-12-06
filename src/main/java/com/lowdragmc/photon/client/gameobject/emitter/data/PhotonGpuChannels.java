@@ -14,11 +14,10 @@ import java.util.Map;
 /**
  * Registry of the per-instance "additional GPU data" channels shared between the instanced
  * renderers (upload/layout) and the shader side (shadergraph node + hand-written shaders).
- * Channels are packed canonically (registry order, first-fit) into vec4 attribute "slots"
- * (iCustom0..N) per particle {@link Kind}; a channel's slot+swizzle is FIXED regardless of which
- * channels a given config enables, so one compiled shader serves every enabled-set. Only slots
- * containing at least one enabled channel are present in the instance VBO (locations stay fixed,
- * buffer offsets compact over the active slots).
+ * Channels are packed canonically (registry order, first-fit) into vec4 "slots" — texels of one
+ * particle's {@code PhotonData} record, not vertex attributes — per particle {@link Kind}; a
+ * channel's slot+swizzle is FIXED regardless of which channels a given config enables, so one
+ * compiled shader serves every enabled-set.
  * <p>
  * The channel list is APPEND-ONLY: packing is derived from registry order, and the GLSL side is
  * MIRRORED IN assets/photon/shaders/include/particle.glsl ({@code photon_data_*()} accessors) —
@@ -81,7 +80,7 @@ public final class PhotonGpuChannels {
     private static final Map<Kind, Integer> SLOT_COUNTS = new EnumMap<>(Kind.class);
     private static final Map<Kind, Long> SUPPORTED_MASKS = new EnumMap<>(Kind.class);
 
-    /** Fixed canonical position of a channel: vec4 slot index (attribute = base + slot) and first component (0=x..3=w). */
+    /** Fixed canonical position of a channel: the record texel it is in and its first component (0=x..3=w). */
     public record SlotRef(int slot, int component) {
     }
 
@@ -109,6 +108,13 @@ public final class PhotonGpuChannels {
         channels.add(new Channel(channels.size(), "addition_gpu_data.point_life", "float", 2, true, true, trail));
         channels.add(new Channel(channels.size(), "addition_gpu_data.beam_direction", "vec3", 0, false, true, beam));
         channels.add(new Channel(channels.size(), "addition_gpu_data.beam_length", "float", 0, false, true, beam));
+        channels.add(new Channel(channels.size(), "addition_gpu_data.uv_blend", "float", 1, false, true, tile));
+        channels.add(new Channel(channels.size(), "addition_gpu_data.uv_frame", "vec4", 4, false, true, tile));
+        channels.add(new Channel(channels.size(), "addition_gpu_data.uv_frame_next", "vec4", 4, false, true, tile));
+        channels.add(new Channel(channels.size(), "addition_gpu_data.world_position", "vec3", 3, false, true, tile));
+        channels.add(new Channel(channels.size(), "addition_gpu_data.size", "vec3", 3, false, true, tile));
+        channels.add(new Channel(channels.size(), "addition_gpu_data.rotation", "vec4", 4, false, true, tile));
+        channels.add(new Channel(channels.size(), "addition_gpu_data.emitter_rotation", "vec4", 4, false, true, tile));
         CHANNELS = List.copyOf(channels);
 
         if (CHANNELS.size() > 64) {
@@ -144,10 +150,6 @@ public final class PhotonGpuChannels {
             PACKING.put(kind, Map.copyOf(packing));
             SLOT_COUNTS.put(kind, slotFill.size());
             SUPPORTED_MASKS.put(kind, supported);
-
-            if (kind.baseAttribLocation + slotFill.size() > 16) {
-                throw new IllegalStateException("PhotonGpuChannels: " + kind + " exceeds the 16 vertex attribute budget");
-            }
         }
     }
 
@@ -178,6 +180,18 @@ public final class PhotonGpuChannels {
     /** Number of vec4 slots the kind DECLARES in GLSL (all of them, active or not). */
     public static int declaredSlotCount(Kind kind) {
         return SLOT_COUNTS.get(kind);
+    }
+
+    /** One past the highest slot holding a channel of {@code mask}, at least 1. */
+    public static int usedSlotCount(Kind kind, long mask) {
+        mask &= supportedMask(kind);
+        int count = 1;
+        for (var entry : PACKING.get(kind).entrySet()) {
+            if ((mask & entry.getKey().bit()) != 0) {
+                count = Math.max(count, entry.getValue().slot() + 1);
+            }
+        }
+        return count;
     }
 
     public static SlotRef slotOf(Kind kind, Channel channel) {

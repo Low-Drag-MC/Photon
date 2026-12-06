@@ -12,7 +12,9 @@ public final class ColliderTarget {
         PLANE,
         /** oriented box: {@code center}, unit axes in {@code axes}, half extents along them */
         BOX,
-        SPHERE
+        SPHERE,
+        /** capsule: {@code center}, unit axis in {@code axes[3..5]}, half segment length in {@code ex}, radius in {@code radius} */
+        CAPSULE
     }
 
     public final Shape shape;
@@ -125,6 +127,29 @@ public final class ColliderTarget {
     }
 
     /**
+     * Capsule centered at {@code c} with segment along {@code a} of half-length {@code halfLength} and
+     * hemispherical cap radius {@code radius}. When {@code halfLength <= 0} or the axis is degenerate,
+     * behaves identically to a sphere of {@code radius}.
+     */
+    public static ColliderTarget capsule(long index, @Nullable Object source, boolean trigger,
+                                         double cx, double cy, double cz,
+                                         double ax, double ay, double az,
+                                         double halfLength, double radius) {
+        double length = Math.sqrt(ax * ax + ay * ay + az * az);
+        double hl = halfLength > 0 && Double.isFinite(halfLength) ? halfLength : 0;
+        if (length < 1e-12) {
+            ax = 0;
+            ay = 1;
+            az = 0;
+            length = 1;
+            hl = 0;
+        }
+        return new ColliderTarget(Shape.CAPSULE, trigger, index, source, cx, cy, cz,
+                new double[]{0, 0, 0, ax / length, ay / length, az / length, 0, 0, 0},
+                hl, 0, 0, radius > 0 && Double.isFinite(radius) ? radius : 0, 0, 0, 0, null);
+    }
+
+    /**
      * {@code axes} = the box's local x, y, z directions, made unit and perpendicular here (a skewed box becomes
      * the nearest cuboid); {@code e*} = world half extents. Null when two of the axes have collapsed.
      */
@@ -180,6 +205,8 @@ public final class ColliderTarget {
         return switch (shape) {
             case PLANE -> BoxCast.sphereVsPlane(px, py, pz, r, dx, dy, dz, cx, cy, cz, axes[3], axes[4], axes[5], tol, out);
             case SPHERE -> BoxCast.sphereVsSphere(px, py, pz, r, dx, dy, dz, cx, cy, cz, radius, tol, out);
+            case CAPSULE -> BoxCast.sphereVsCapsule(px, py, pz, r, dx, dy, dz, cx, cy, cz,
+                    axes[3], axes[4], axes[5], ex, radius, tol, out);
             case BOX -> {
                 double ox = px - cx, oy = py - cy, oz = pz - cz;
                 double lx = dot(0, ox, oy, oz), ly = dot(1, ox, oy, oz), lz = dot(2, ox, oy, oz);
@@ -216,6 +243,27 @@ public final class ColliderTarget {
                 else out.set(0, ox / length, oy / length, oz / length);
                 return depth;
             }
+            case CAPSULE -> {
+                double ux = axes[3], uy = axes[4], uz = axes[5];
+                double s = Math.clamp(ox * ux + oy * uy + oz * uz, -ex, ex);
+                double vx = ox - s * ux, vy = oy - s * uy, vz = oz - s * uz;
+                double length = Math.sqrt(vx * vx + vy * vy + vz * vz);
+                double depth = radius + r - length;
+                if (depth <= tol) return 0;
+                if (length < 1e-12) {
+                    // Point lies directly on the capsule spine: pick a unit vector perpendicular to the axis
+                    if (Math.abs(uy) < 0.9) {
+                        double pLen = Math.sqrt(uz * uz + ux * ux);
+                        out.set(0, uz / pLen, 0, -ux / pLen);
+                    } else {
+                        double pLen = Math.sqrt(uz * uz + uy * uy);
+                        out.set(0, 0, uz / pLen, -uy / pLen);
+                    }
+                } else {
+                    out.set(0, vx / length, vy / length, vz / length);
+                }
+                return depth;
+            }
             default -> {
                 double best = Double.POSITIVE_INFINITY;
                 int axis = 0;
@@ -242,6 +290,12 @@ public final class ColliderTarget {
         return switch (shape) {
             case PLANE -> ox * axes[3] + oy * axes[4] + oz * axes[5] < r;
             case SPHERE -> ox * ox + oy * oy + oz * oz < (radius + r) * (radius + r);
+            case CAPSULE -> {
+                double ux = axes[3], uy = axes[4], uz = axes[5];
+                double s = Math.clamp(ox * ux + oy * uy + oz * uz, -ex, ex);
+                double vx = ox - s * ux, vy = oy - s * uy, vz = oz - s * uz;
+                yield vx * vx + vy * vy + vz * vz < (radius + r) * (radius + r);
+            }
             case BOX -> Math.abs(dot(0, ox, oy, oz)) < ex + r && Math.abs(dot(1, ox, oy, oz)) < ey + r
                     && Math.abs(dot(2, ox, oy, oz)) < ez + r;
         };
@@ -263,6 +317,17 @@ public final class ColliderTarget {
                 out[1] = cy + oy * scale;
                 out[2] = cz + oz * scale;
             }
+            case CAPSULE -> {
+                double ux = axes[3], uy = axes[4], uz = axes[5];
+                double s = Math.clamp(ox * ux + oy * uy + oz * uz, -ex, ex);
+                double sx = cx + s * ux, sy = cy + s * uy, sz = cz + s * uz;
+                double vx = px - sx, vy = py - sy, vz = pz - sz;
+                double length = Math.sqrt(vx * vx + vy * vy + vz * vz);
+                double scale = length < 1e-12 ? 0 : radius / length;
+                out[0] = sx + vx * scale;
+                out[1] = sy + vy * scale;
+                out[2] = sz + vz * scale;
+            }
             case BOX -> {
                 double lx = CollisionQuery.clamp(dot(0, ox, oy, oz), -ex, ex);
                 double ly = CollisionQuery.clamp(dot(1, ox, oy, oz), -ey, ey);
@@ -272,6 +337,143 @@ public final class ColliderTarget {
                 out[2] = cz + lx * axes[2] + ly * axes[5] + lz * axes[8];
             }
         }
+    }
+
+    /** Whether a sphere of radius {@code r} swept from {@code a} to {@code b} (world space) touches this volume. */
+    public boolean intersectsSweep(double ax, double ay, double az, double bx, double by, double bz, double r) {
+        if (!Double.isFinite(ax) || !Double.isFinite(ay) || !Double.isFinite(az)
+                || !Double.isFinite(bx) || !Double.isFinite(by) || !Double.isFinite(bz)
+                || !Double.isFinite(r) || r < 0) {
+            return false;
+        }
+        double sax = ax - cx, say = ay - cy, saz = az - cz;
+        double sbx = bx - cx, sby = by - cy, sbz = bz - cz;
+        return switch (shape) {
+            case PLANE -> {
+                double nx = axes[3], ny = axes[4], nz = axes[5];
+                double da = sax * nx + say * ny + saz * nz;
+                double db = sbx * nx + sby * ny + sbz * nz;
+                yield Math.min(da, db) < r;
+            }
+            case SPHERE -> {
+                double reach = radius + r;
+                yield pointSegmentDistSq(0, 0, 0, sax, say, saz, sbx, sby, sbz) <= reach * reach;
+            }
+            case CAPSULE -> {
+                double reach = radius + r;
+                if (ex <= 1e-12) {
+                    yield pointSegmentDistSq(0, 0, 0, sax, say, saz, sbx, sby, sbz) <= reach * reach;
+                }
+                double hx = axes[3] * ex, hy = axes[4] * ex, hz = axes[5] * ex;
+                yield segmentCapsuleIntersects(sax, say, saz, sbx, sby, sbz, hx, hy, hz, reach);
+            }
+            case BOX -> segmentRoundedBoxIntersects(
+                    dot(0, sax, say, saz), dot(1, sax, say, saz), dot(2, sax, say, saz),
+                    dot(0, sbx, sby, sbz), dot(1, sbx, sby, sbz), dot(2, sbx, sby, sbz),
+                    ex, ey, ez, r);
+        };
+    }
+
+    private static double pointSegmentDistSq(double px, double py, double pz,
+                                             double ax, double ay, double az,
+                                             double bx, double by, double bz) {
+        double dx = bx - ax, dy = by - ay, dz = bz - az;
+        double x = ax - px, y = ay - py, z = az - pz;
+        double lenSq = dx * dx + dy * dy + dz * dz;
+        double t = lenSq == 0 ? 0 : Math.clamp(-(x * dx + y * dy + z * dz) / lenSq, 0, 1);
+        double fx = Math.fma(t, dx, x), fy = Math.fma(t, dy, y), fz = Math.fma(t, dz, z);
+        return fx * fx + fy * fy + fz * fz;
+    }
+
+    private static boolean segmentCapsuleIntersects(double ax, double ay, double az,
+                                                    double bx, double by, double bz,
+                                                    double hx, double hy, double hz, double reach) {
+        double limit = reach * reach;
+        if (pointSegmentDistSq(ax, ay, az, -hx, -hy, -hz, hx, hy, hz) <= limit
+                || pointSegmentDistSq(bx, by, bz, -hx, -hy, -hz, hx, hy, hz) <= limit
+                || pointSegmentDistSq(-hx, -hy, -hz, ax, ay, az, bx, by, bz) <= limit
+                || pointSegmentDistSq(hx, hy, hz, ax, ay, az, bx, by, bz) <= limit) {
+            return true;
+        }
+        double dx = bx - ax, dy = by - ay, dz = bz - az;
+        double ex = 2 * hx, ey = 2 * hy, ez = 2 * hz;
+        double px = ax + hx, py = ay + hy, pz = az + hz;
+        double cx = dy * ez - dz * ey, cy = dz * ex - dx * ez, cz = dx * ey - dy * ex;
+        double det = cx * cx + cy * cy + cz * cz;
+        if (det == 0) return false;
+        double dLen = dx * dx + dy * dy + dz * dz;
+        double eLen = ex * ex + ey * ey + ez * ez;
+        double de = dx * ex + dy * ey + dz * ez;
+        double dp = dx * px + dy * py + dz * pz;
+        double ep = ex * px + ey * py + ez * pz;
+        double s = (de * ep - dp * eLen) / det;
+        double t = (dLen * ep - de * dp) / det;
+        if (s <= 0 || s >= 1 || t <= 0 || t >= 1) return false;
+        double fx = Math.fma(s, dx, px) - t * ex;
+        double fy = Math.fma(s, dy, py) - t * ey;
+        double fz = Math.fma(s, dz, pz) - t * ez;
+        return fx * fx + fy * fy + fz * fz <= limit;
+    }
+
+    private static boolean segmentRoundedBoxIntersects(double ax, double ay, double az,
+                                                       double bx, double by, double bz,
+                                                       double hx, double hy, double hz, double r) {
+        if ((ax > hx + r && bx > hx + r) || (ax < -(hx + r) && bx < -(hx + r))
+                || (ay > hy + r && by > hy + r) || (ay < -(hy + r) && by < -(hy + r))
+                || (az > hz + r && bz > hz + r) || (az < -(hz + r) && bz < -(hz + r))) {
+            return false;
+        }
+        double dx = bx - ax, dy = by - ay, dz = bz - az;
+        if (r == 0) {
+            double entry = Math.max(0, Math.max(slabEntry(ax, dx, hx),
+                    Math.max(slabEntry(ay, dy, hy), slabEntry(az, dz, hz))));
+            double exit = Math.min(1, Math.min(slabExit(ax, dx, hx),
+                    Math.min(slabExit(ay, dy, hy), slabExit(az, dz, hz))));
+            return entry <= exit;
+        }
+        double rSq = r * r;
+        double slope = dx * boxExcess(ax, hx) + dy * boxExcess(ay, hy) + dz * boxExcess(az, hz);
+        if (slope >= 0) return pointBoxDistSq(ax, ay, az, hx, hy, hz) <= rSq;
+
+        double entryX = slabEntry(ax, dx, hx), exitX = slabExit(ax, dx, hx);
+        double entryY = slabEntry(ay, dy, hy), exitY = slabExit(ay, dy, hy);
+        double entryZ = slabEntry(az, dz, hz), exitZ = slabExit(az, dz, hz);
+        double t = 0;
+        while (t < 1) {
+            double next = Math.min(nextCrossing(t, entryX, exitX),
+                    Math.min(nextCrossing(t, entryY, exitY), nextCrossing(t, entryZ, exitZ)));
+            double x = Math.fma(next, dx, ax), y = Math.fma(next, dy, ay), z = Math.fma(next, dz, az);
+            double nextSlope = dx * boxExcess(x, hx) + dy * boxExcess(y, hy) + dz * boxExcess(z, hz);
+            if (nextSlope >= 0) {
+                double minT = Math.fma(-slope / (nextSlope - slope), next - t, t);
+                return pointBoxDistSq(Math.fma(minT, dx, ax), Math.fma(minT, dy, ay), Math.fma(minT, dz, az), hx, hy, hz) <= rSq;
+            }
+            slope = nextSlope;
+            t = next;
+        }
+        return pointBoxDistSq(bx, by, bz, hx, hy, hz) <= rSq;
+    }
+
+    private static double slabEntry(double start, double delta, double half) {
+        return delta == 0 ? Double.NEGATIVE_INFINITY : ((delta > 0 ? -half : half) - start) / delta;
+    }
+
+    private static double slabExit(double start, double delta, double half) {
+        return delta == 0 ? Double.POSITIVE_INFINITY : ((delta > 0 ? half : -half) - start) / delta;
+    }
+
+    private static double nextCrossing(double t, double entry, double exit) {
+        if (entry > t) return Math.min(1, entry);
+        return exit > t ? Math.min(1, exit) : 1;
+    }
+
+    private static double pointBoxDistSq(double x, double y, double z, double hx, double hy, double hz) {
+        double ex = boxExcess(x, hx), ey = boxExcess(y, hy), ez = boxExcess(z, hz);
+        return ex * ex + ey * ey + ez * ez;
+    }
+
+    private static double boxExcess(double v, double half) {
+        return v - Math.clamp(v, -half, half);
     }
 
     private double dot(int axis, double x, double y, double z) {

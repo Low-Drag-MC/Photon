@@ -199,8 +199,13 @@ public class KilaEditorScenario implements UIScenario {
                     ctx.check("and the row is gone", labelStarting(ctx, "A material reads") == null, "hidden", "shown");
                 })
 
-                .waitUntil("the library has a file-backed provider", ctx -> fixtureEntry() != null)
+                .waitUntil("the library has a file-backed provider", ctx -> {
+                    // a provider only rescans its folder while its panel is on screen, which a saved layout may not do
+                    fixtureProvider().checkAndUpdateResourceProvider();
+                    return fixtureEntry() != null;
+                })
                 .step("show the material panel", ctx -> {
+                    EditorViews.show(editor(ctx).resourceView);
                     editor(ctx).resourceView.selectResourceInstance(MaterialResource.INSTANCE);
                     var container = ctx.query().type(ResourceContainer.class).list().stream()
                             .map(ref -> (ResourceContainer<?>) ref.as(ResourceContainer.class))
@@ -436,12 +441,17 @@ public class KilaEditorScenario implements UIScenario {
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static void showFileProvider(ResourceContainer<?> container) {
-        var provider = MaterialResource.INSTANCE.getResourceInstance().listAllResourceEntries().stream()
-                .map(ResourceInstance.ResourceEntry::provider)
-                .filter(FileResourceProvider.class::isInstance)
+        ((ResourceContainer) container).selectProvider(fixtureProvider());
+    }
+
+    private static FileResourceProvider<IMaterial> fixtureProvider() {
+        var folder = fixtureFile().getParentFile().getAbsoluteFile();
+        return MaterialResource.INSTANCE.getResourceInstance().listWritableProviders().stream()
+                .filter(provider -> provider instanceof FileResourceProvider<IMaterial> file
+                        && file.resourceLocation != null && file.resourceLocation.getAbsoluteFile().equals(folder))
+                .map(provider -> (FileResourceProvider<IMaterial>) provider)
                 .findFirst()
-                .orElseThrow(() -> new IllegalStateException("no file-backed material provider is loaded"));
-        ((ResourceContainer) container).selectProvider(provider);
+                .orElseThrow(() -> new IllegalStateException("no file-backed material provider reads " + folder));
     }
 
     @Nullable

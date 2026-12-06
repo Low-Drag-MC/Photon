@@ -128,7 +128,7 @@ public class DynamicMeshScenario implements UIScenario {
         })
 
         // both layouts, set up exactly as the model base mesh is: the attribute pointers of
-        // PhotonInstancedDrawState.MODEL over what TileParticleRenderer.modelMeshBuffer writes
+        // PhotonInstancedDrawState.MODEL over what TileParticleRenderer.ModelBuffers writes
         .step("a foreign GL buffer backs the geometry attributes", ctx -> {
             if (!RenderSystem.isOnRenderThread()) {
                 ctx.check("this step needs the render thread", false, "render thread", "another thread");

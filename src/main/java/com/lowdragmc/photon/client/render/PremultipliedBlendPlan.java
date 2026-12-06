@@ -26,11 +26,8 @@ import org.jetbrains.annotations.Nullable;
  * <p>Additive is the case worth getting right, because it is what most VFX use: coverage must stay
  * untouched ({@code ZERO / ONE}) so glow adds to the backdrop instead of hiding it.
  *
- * <p><b>26.1 shape.</b> 1.21 applied this as imperative {@code RenderSystem.blendFuncSeparate} calls
- * per material per draw. Here blending is a property of the {@code RenderPipeline}, so the translation
- * rewrites the {@link PhotonPipelines.ParticlePipelineKey} instead — the premultiplied variant is
- * simply another key, which gets its own cached pipeline for free and costs no extra state changes at
- * draw time.
+ * <p>1.21 applied this as {@code RenderSystem.blendFuncSeparate} calls per draw; here the layer pass draws a
+ * material's pipeline as its {@code PassForm#LAYER} form, the blend rewritten by {@link #premultiply}.
  *
  * <p>The two accumulation paths differ in what they do about the unreproducible blends.
  * {@link FXCompositeMode#LATE} routes those jobs back to the in-place path via {@link #isLayerSafe} —
@@ -63,36 +60,27 @@ public final class PremultipliedBlendPlan {
                 && !PhotonParticleManager.isEditorSceneRendering();
     }
 
-    /** True while a bake is generating geometry for a standalone layer. @see #accumulating() */
-    private static boolean accumulating;
-
-    /**
-     * Whether pipeline keys built right now must accumulate into a transparent layer.
-     *
-     * <p>Read by {@code MaterialSetting.pipelineKey} rather than passed down, for the reason 1.21 gave
-     * when it read the same answer off the active pipeline: a new renderer cannot forget to opt in and
-     * silently punch a hole in the layer's coverage. Render thread only, set around a bake.
-     */
-    public static boolean accumulating() {
-        return accumulating;
-    }
-
-    public static void setAccumulating(boolean value) {
-        accumulating = value;
-    }
-
     private PremultipliedBlendPlan() {
     }
 
+    /** A blend as a pipeline draws with it: the factors (none = blending off) and the GL equation. */
+    public record Blend(@Nullable BlendFunction function, int equation) {
+    }
+
+    /** {@link #isLayerSafe(BlendFunction, int)} for a material's key. */
+    public static boolean isLayerSafe(PhotonPipelines.ParticlePipelineKey key) {
+        return isLayerSafe(key.blend(), key.blendEquation());
+    }
+
     /**
-     * Whether {@code key} survives {@link #premultiply} unchanged — i.e. the authored look is
-     * reproduced exactly, not approximated. False for anything that reads the destination colour.
+     * Whether a draw blending by {@code blend} and {@code equation} looks the same accumulated into a
+     * transparent layer as drawn onto the scene — i.e. {@link #premultiply} reproduces it rather than
+     * approximates it. False for anything that reads the destination colour.
      *
      * <p>Mirrors the branch structure of {@link #premultiply}; the two must stay in sync, and this is
-     * the routing predicate the drain uses to decide which jobs may join a late-composited layer.
+     * the routing predicate deciding which renderers may join a late-composited layer.
      */
-    public static boolean isLayerSafe(PhotonPipelines.ParticlePipelineKey key) {
-        var blend = key.blend();
+    public static boolean isLayerSafe(@Nullable BlendFunction blend, int equation) {
         // Blending off means "replace the destination". In a standalone layer the destination is
         // transparent black and the alpha channel is coverage, so a fragment whose shader alpha is
         // below 1 ends up SEMI-TRANSPARENT against the scene instead of opaque — and no fixed-function
@@ -102,84 +90,65 @@ public final class PremultipliedBlendPlan {
         if (blend == null) return false;
         if (!isDestinationFree(blend.sourceColor())) return false;
         var dst = blend.destColor();
-        if (key.blendEquation() == PhotonPipelines.BLEND_EQUATION_ADD) {
+        if (equation == PhotonPipelines.BLEND_EQUATION_ADD) {
             return dst == DestFactor.ZERO || dst == DestFactor.ONE_MINUS_SRC_ALPHA || dst == DestFactor.ONE;
         }
-        if (key.blendEquation() == BLEND_EQUATION_REVERSE_SUBTRACT) {
+        if (equation == BLEND_EQUATION_REVERSE_SUBTRACT) {
             return dst == DestFactor.ONE;
         }
         return false;
     }
 
-    /** Whether every key of a job is layer-safe (drawing nothing is trivially safe). */
-    public static boolean areLayerSafe(Iterable<PhotonPipelines.ParticlePipelineKey> keys) {
-        for (var key : keys) {
-            if (!isLayerSafe(key)) return false;
-        }
-        return true;
-    }
-
     /**
-     * {@code key} rewritten for premultiplied accumulation. Returns an equal key when it already
-     * accumulates correctly, so an unaffected pipeline is not duplicated in the cache.
+     * {@code blend}/{@code equation} rewritten for premultiplied accumulation. Returns an equal blend when it
+     * already accumulates correctly, so an unaffected pipeline is not derived again.
      */
-    public static PhotonPipelines.ParticlePipelineKey premultiply(PhotonPipelines.ParticlePipelineKey key) {
-        var blend = key.blend();
+    public static Blend premultiply(@Nullable BlendFunction blend, int equation) {
         if (blend == null) {
             // "Opaque": the fragment replaces whatever was there, and covers the backdrop fully.
             // Colour factors ONE/ZERO make this identical to blending being off.
-            return withBlend(key, new BlendFunction(SourceFactor.ONE, DestFactor.ZERO,
+            return new Blend(new BlendFunction(SourceFactor.ONE, DestFactor.ZERO,
                     SourceFactor.ONE, DestFactor.ZERO), PhotonPipelines.BLEND_EQUATION_ADD);
         }
 
         var srcColor = blend.sourceColor();
         var dstColor = blend.destColor();
-        var equation = key.blendEquation();
 
         if (isDestinationFree(srcColor)) {
             if (equation == PhotonPipelines.BLEND_EQUATION_ADD) {
                 if (dstColor == DestFactor.ZERO) { // replace
-                    return withBlend(key, new BlendFunction(srcColor, DestFactor.ZERO,
+                    return new Blend(new BlendFunction(srcColor, DestFactor.ZERO,
                             SourceFactor.ONE, DestFactor.ZERO), equation);
                 }
                 if (dstColor == DestFactor.ONE_MINUS_SRC_ALPHA) {
                     // "over": coverage accumulates the same way the colour does
-                    return withBlend(key, new BlendFunction(srcColor, DestFactor.ONE_MINUS_SRC_ALPHA,
+                    return new Blend(new BlendFunction(srcColor, DestFactor.ONE_MINUS_SRC_ALPHA,
                             SourceFactor.ONE, DestFactor.ONE_MINUS_SRC_ALPHA), equation);
                 }
                 if (dstColor == DestFactor.ONE) {
-                    return coverageFree(key, srcColor, equation);
+                    return coverageFree(srcColor, equation);
                 }
             } else if (equation == BLEND_EQUATION_REVERSE_SUBTRACT && dstColor == DestFactor.ONE) {
                 // pure subtractive: dst - f(src). Also coverage-free, and exact because the
                 // accumulator is float — the negative contribution survives to the composite.
-                return coverageFree(key, srcColor, equation);
+                return coverageFree(srcColor, equation);
             }
         }
 
-        // Everything else needs the real backdrop, which a transparent accumulator does not have.
-        // Only reachable under a shader pack: the late path filters these out with isLayerSafe and
-        // draws them in place instead. Constant message on purpose — degrade() dedups, but building a
-        // string here would allocate on a path walked per material.
-        IrisCompat.degrade("BLEND", "a material blends against the destination colour (multiply, "
-                + "min/max, or a DST_* factor), which a shader pack's separate FX layer cannot "
-                + "reproduce — it is approximated as additive");
-        return coverageFree(key, isDestinationFree(srcColor) ? srcColor : SourceFactor.SRC_ALPHA,
+        // Everything else needs the real backdrop, which a transparent accumulator does not have. The
+        // late path draws these in place (isLayerSafe); a shader pack has no in-place path.
+        if (IrisCompat.isUsingShaderPack()) {
+            IrisCompat.degrade("BLEND", "a material blends against the destination colour (multiply, "
+                    + "min/max, or a DST_* factor), which a shader pack's separate FX layer cannot "
+                    + "reproduce — it is approximated as additive");
+        }
+        return coverageFree(isDestinationFree(srcColor) ? srcColor : SourceFactor.SRC_ALPHA,
                 PhotonPipelines.BLEND_EQUATION_ADD);
     }
 
     /** Light that adds to the backdrop must not claim coverage, or it would hide what it lights. */
-    private static PhotonPipelines.ParticlePipelineKey coverageFree(
-            PhotonPipelines.ParticlePipelineKey key, SourceFactor srcColor, int equation) {
-        return withBlend(key, new BlendFunction(srcColor, DestFactor.ONE,
-                SourceFactor.ZERO, DestFactor.ONE), equation);
-    }
-
-    private static PhotonPipelines.ParticlePipelineKey withBlend(
-            PhotonPipelines.ParticlePipelineKey key, @Nullable BlendFunction blend, int equation) {
-        // the material half (fade, lights) is the material's, not the blend's: carried through untouched
-        return new PhotonPipelines.ParticlePipelineKey(blend, equation, key.cull(), key.depthTest(),
-                key.depthMask(), key.mode(), key.wireframe(), key.softParticles(), key.litParticles());
+    private static Blend coverageFree(SourceFactor srcColor, int equation) {
+        return new Blend(new BlendFunction(srcColor, DestFactor.ONE, SourceFactor.ZERO, DestFactor.ONE), equation);
     }
 
     private static boolean isDestinationFree(SourceFactor factor) {

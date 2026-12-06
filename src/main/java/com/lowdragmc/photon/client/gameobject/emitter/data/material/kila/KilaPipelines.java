@@ -99,6 +99,9 @@ public final class KilaPipelines {
         if (FAILED.contains(key)) return null;
         var held = PIPELINES.computeIfAbsent(key, k -> new Held(build(layout, k)));
         if (lease.keys.add(key)) held.leases++;
+        // the fringe twin compiles with it: its first draw is the stacked one's
+        var fringe = StackedDistortion.fringeOf(held.pipeline);
+        if (fringe != null) RenderSystem.getDevice().precompilePipeline(fringe);
         if (!RenderSystem.getDevice().precompilePipeline(held.pipeline).isValid()) {
             if (FAILED.add(key)) Photon.LOGGER.error("Failed to compile KilaMaterial variant {} ({}, {})",
                     describe(layout), variant == null ? state.mode() : variant, key.cpuData() ? "cpu data" : "plain");
@@ -122,6 +125,22 @@ public final class KilaPipelines {
     }
 
     private static RenderPipeline build(KilaLayout layout, Key key) {
+        var equation = key.state().blendEquation();
+        var pipeline = PhotonPipelines.withBlendEquation(builder(layout, key, false).build(), equation);
+        if (layout.defines.contains(KilaScreenDistortion.STACK_DEFINE)) {
+            // a fringing distortion adds its fringe apart, drawing again as this twin (StackedDistortion)
+            RenderPipeline fringe = null;
+            if (layout.defines.contains(KilaScreenDistortion.STACK_CHROMA_DEFINE)) {
+                fringe = PhotonPipelines.withBlendEquation(builder(layout, key, true).build(), equation);
+                if (layout.lit) PhotonPipelines.markLit(fringe);
+            }
+            StackedDistortion.mark(pipeline, fringe);
+        }
+        return layout.lit ? PhotonPipelines.markLit(pipeline) : pipeline;
+    }
+
+    /** {@code fringe}: the twin of a fringing stacked distortion, its fringe for its output. */
+    private static RenderPipeline.Builder builder(KilaLayout layout, Key key, boolean fringe) {
         var state = key.state();
         var builder = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET, RenderPipelines.GLOBALS_SNIPPET)
                 .withLocation(Photon.id("pipeline/kila_" + ID.getAndIncrement()))
@@ -131,6 +150,7 @@ public final class KilaPipelines {
                 .withUniform(KilaBlock.NAME, UniformType.UNIFORM_BUFFER)
                 .withSampler("Sampler2");
         layout.defines.forEach(builder::withShaderDefine);
+        if (fringe) builder.withShaderDefine(KilaScreenDistortion.STACK_FRINGE_DEFINE);
         for (var texture : layout.textures) builder.withSampler(texture.name());
         for (var scene : layout.sceneSamplers) builder.withSampler(scene);
         // the depth captures read through soft_particle.glsl's photon_eye_from_ndcz, which only PHOTON_SOFT compiles in
@@ -139,9 +159,7 @@ public final class KilaPipelines {
         PhotonPipelines.applyState(builder, state);
         PhotonPipelines.applyGeometry(builder, key.variant(), state.mode(), layout.defines.contains(DATA_DEFINE),
                 layout.defines.contains(CUSTOM_DATA_DEFINE), key.cpuData());
-        var pipeline = builder.build();
-        if (layout.defines.contains(KilaScreenDistortion.STACK_DEFINE)) StackedDistortion.mark(pipeline);
-        return layout.lit ? PhotonPipelines.markLit(pipeline) : pipeline;
+        return builder;
     }
 
     /** {@code state} as a stacked distortion draws it: adding into the offsets, tested against the scene, never written. */

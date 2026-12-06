@@ -62,8 +62,7 @@ public enum FXCompositeMode implements TranslatableEnum {
     LATE;
 
     /** Readable name in NeoForge's config screen, which otherwise prints the raw constant. The
-     *  editor's own selector is untranslated by design ({@code EnumAccessor.getEnumName}), like every
-     *  other Photon enum. */
+     *  editor's selector reads {@code <class>.<constant>} instead ({@code EnumAccessor.getEnumDisplayKey}). */
     @Override
     public Component getTranslatedName() {
         return Component.translatable("photon.enum.fx_composite_mode." + name().toLowerCase(Locale.ROOT));

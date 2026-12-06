@@ -118,17 +118,25 @@ public class AdditionalDataNode extends ShaderNode {
     }
 
     private static TypeHandle portType(PhotonGpuChannels.Channel channel) {
-        return "vec3".equals(channel.typeName()) ? RenderTypeGraphTypes.VEC3 : TypeHandles.FLOAT;
+        return switch (channel.typeName()) {
+            case "vec4" -> RenderTypeGraphTypes.VEC4;
+            case "vec3" -> RenderTypeGraphTypes.VEC3;
+            default -> TypeHandles.FLOAT;
+        };
     }
 
     private static GlslType glslType(PhotonGpuChannels.Channel channel) {
-        return "vec3".equals(channel.typeName()) ? GlslType.VEC3 : GlslType.FLOAT;
+        return switch (channel.typeName()) {
+            case "vec4" -> GlslType.VEC4;
+            case "vec3" -> GlslType.VEC3;
+            default -> GlslType.FLOAT;
+        };
     }
 
     private static ShaderExpr zeroExpr(GlslType type) {
-        return type == GlslType.VEC3
-                ? new ShaderExpr("vec3(0.0)", GlslType.VEC3)
-                : new ShaderExpr("0.0", GlslType.FLOAT);
+        if (type == GlslType.VEC4) return new ShaderExpr("vec4(0.0)", GlslType.VEC4);
+        if (type == GlslType.VEC3) return new ShaderExpr("vec3(0.0)", GlslType.VEC3);
+        return new ShaderExpr("0.0", GlslType.FLOAT);
     }
 
     /** The editor dropdown over every registered channel, labelled by its lang entry. */

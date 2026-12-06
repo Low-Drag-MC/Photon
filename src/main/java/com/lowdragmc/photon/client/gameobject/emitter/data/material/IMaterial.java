@@ -90,6 +90,15 @@ public interface IMaterial extends IConfigurable, IPersistedSerializable, ILDLRe
     }
 
     /**
+     * What a stencil portal's draws use: they go into the portal's own depth-stencil, so nothing in them can add into
+     * the frame's stacked distortion (1.21 turned stacking off while portals drew).
+     */
+    @Nullable
+    default RenderType getPortalRenderType(MaterialSetting setting, VertexFormat.Mode mode) {
+        return getRenderType(setting, mode);
+    }
+
+    /**
      * What a material thumbnail draws with ({@code MaterialPreviewRenderer}). The same as {@link #getRenderType} unless
      * the material looks different in a preview — 1.21 told it by a {@code MaterialContext} flag on every draw, which
      * 26.1's RenderType-per-state model has no room for, so a material that cares says so here.
@@ -126,6 +135,10 @@ public interface IMaterial extends IConfigurable, IPersistedSerializable, ILDLRe
 
     /** Whether this material reads user custom data; passes then upload the {@code PhotonCustomData} buffer. */
     default boolean usesCustomData() {
+        return false;
+    }
+
+    default boolean usesMeshAttributes() {
         return false;
     }
 
