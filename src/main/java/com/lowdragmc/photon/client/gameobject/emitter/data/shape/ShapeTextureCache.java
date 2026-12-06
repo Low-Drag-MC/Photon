@@ -26,6 +26,8 @@ public final class ShapeTextureCache {
     static final ImageData UNREADABLE = new ImageData(1, 1, new int[1]);
     private static final Map<ResourceLocation, Long> FAILED_AT = new HashMap<>();
     private static long cachedPixels = 0;
+    /** Bumped by {@link #clear}: a decode that began before a resource reload must not cache the old image. */
+    private static long generation;
 
     private ShapeTextureCache() {
     }
@@ -113,15 +115,20 @@ public final class ShapeTextureCache {
 
     @Nullable
     static ImageData get(ResourceLocation location, Function<ResourceLocation, ImageData> decoder, LongSupplier clock) {
+        long decodedIn;
         synchronized (ShapeTextureCache.class) {
             var cached = CACHE.get(location);
-            if (cached != null && (cached.isPresent() || !retryDue(location, clock.getAsLong()))) return cached.orElse(null);
+            if (cached != null && (cached.isPresent() || !retryDue(location, clock.getAsLong()))) {
+                return cached.orElse(null);
+            }
+            decodedIn = generation;
         }
         // decoded outside the lock, so a preload decoding on a worker never stalls a spawn
         var decoded = decoder.apply(location);
         boolean unreadable = decoded == UNREADABLE;
         if (unreadable) decoded = null;
         synchronized (ShapeTextureCache.class) {
+            if (decodedIn != generation) return decoded;
             var cached = CACHE.get(location);
             if (cached != null && cached.isPresent()) return cached.get();
             putInternal(location, decoded);
@@ -149,6 +156,7 @@ public final class ShapeTextureCache {
     }
 
     public static synchronized void clear() {
+        generation++;
         CACHE.clear();
         FAILED_AT.clear();
         cachedPixels = 0;
@@ -162,7 +170,9 @@ public final class ShapeTextureCache {
         long pixels = data == null ? 0 : data.pixelCount();
         while (!CACHE.isEmpty() && (CACHE.size() >= MAX_ENTRIES || cachedPixels + pixels > MAX_PIXELS)) {
             var oldest = CACHE.pollFirstEntry();
-            if (oldest != null && oldest.getValue().isPresent()) {
+            if (oldest == null) break;
+            FAILED_AT.remove(oldest.getKey());
+            if (oldest.getValue().isPresent()) {
                 cachedPixels -= oldest.getValue().get().pixelCount();
             }
         }

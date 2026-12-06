@@ -78,6 +78,16 @@ class GradientModeTest {
     // ---- Blend ----
 
     @Test
+    void copyingAGradientOntoItselfKeepsItsStops() {
+        var gradient = new GradientColor();
+        int rgb = gradient.getRgbP().size(), alpha = gradient.getAP().size();
+        GradientMode.copyStops(gradient, gradient);
+        assertEquals(rgb, gradient.getRgbP().size());
+        assertEquals(alpha, gradient.getAP().size());
+        assertTrue(rgb > 0 && alpha > 0);
+    }
+
+    @Test
     void blendIsExactlyTheLegacyGradientColorSampling() {
         var gc = gradient(new float[][]{{0.1f, 0.2f, 0.9f, 0.4f}, {0.35f, 1, 0, 0.5f}, {0.6f, 0.05f, 0.6f, 1}, {0.9f, 0.7f, 0.3f, 0}},
                 new float[][]{{0, 0.2f}, {0.5f, 1}, {0.8f, 0.4f}});

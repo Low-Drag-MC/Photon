@@ -193,6 +193,7 @@ public enum GradientMode {
 
     /** Copies the stops of {@code from} into {@code into}, keeping {@code into}'s identity. */
     public static void copyStops(GradientColor from, GradientColor into) {
+        if (from == into) return;
         into.getRgbP().clear();
         from.getRgbP().forEach(stop -> into.getRgbP().add(new Vector4f(stop)));
         into.getAP().clear();

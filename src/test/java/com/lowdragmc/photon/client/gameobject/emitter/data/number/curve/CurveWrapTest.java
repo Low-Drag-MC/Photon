@@ -49,6 +49,31 @@ class CurveWrapTest {
     }
 
     @Test
+    void aCurveWithoutSegmentsSamplesTheFlatDefault() {
+        var empty = new ECBCurves(new float[0]);
+        assertEquals(0.5f, empty.getCurveY(0.3f), EPS);
+        assertEquals(0.5f, empty.getCurveY(4f, CurveWrap.Loop, CurveWrap.PingPong), EPS);
+    }
+
+    @Test
+    void anUnknownWrapModeClamps() {
+        var curves = line(0.25f, 0.2f, 0.75f, 0.8f);
+        assertEquals(0.2f, curves.getCurveY(0f, null, null), EPS);
+        assertEquals(0.8f, curves.getCurveY(1f, null, null), EPS);
+
+        var curve = new Curve(0, 1, 0, 1, 0.5f, "", "");
+        curve.setPreWrap(null);
+        curve.setPostWrap(null);
+        curve.afterDeserialize();
+        assertEquals(CurveWrap.Clamp, curve.getPreWrap());
+        assertEquals(CurveWrap.Clamp, curve.getPostWrap());
+        var random = new RandomCurve(0, 1, 0, 1, 0.5f, "", "");
+        random.setPreWrap(null);
+        random.afterDeserialize();
+        assertEquals(CurveWrap.Clamp, random.getPreWrap());
+    }
+
+    @Test
     void wrapStaysInsideTheSpanFarFromIt() {
         for (float x = -50f; x <= 50f; x += 0.37f) {
             for (var mode : new CurveWrap[]{CurveWrap.Loop, CurveWrap.PingPong}) {

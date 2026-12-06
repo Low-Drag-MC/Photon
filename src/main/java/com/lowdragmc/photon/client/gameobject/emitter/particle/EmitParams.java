@@ -112,6 +112,7 @@ public final class EmitParams {
         return this;
     }
 
+    /** Every particle of the emit takes this seed, as with Unity's: emitting more than one, they come out alike. */
     public EmitParams randomSeed(@Nullable Long seed) {
         this.randomSeed = seed;
         return this;

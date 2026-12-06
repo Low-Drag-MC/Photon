@@ -48,6 +48,7 @@ public class FXHelper {
         var count = CACHE.size();
         CACHE.clear();
         FXInstances.clear();
+        FXRuntime.forgetWarnings();
         idCache = null;
         generation.incrementAndGet();
         return count;

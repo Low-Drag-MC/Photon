@@ -45,6 +45,13 @@ public class Curve implements NumberFunction {
     @Persisted
     private CurveWrap preWrap = CurveWrap.Clamp, postWrap = CurveWrap.Clamp;
 
+    /** An unknown wrap name reads back as null: it clamps, as a new curve does. */
+    @Override
+    public void afterDeserialize() {
+        if (preWrap == null) preWrap = CurveWrap.Clamp;
+        if (postWrap == null) postWrap = CurveWrap.Clamp;
+    }
+
     public Curve() {
         this(0, 0, 0, 0, 0, "", "");
     }

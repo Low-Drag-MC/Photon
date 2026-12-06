@@ -22,7 +22,9 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 /**
  * Runs the preloads behind {@link FXHelper#preload}, {@link FXHelper#preloadNow} and
@@ -271,13 +273,24 @@ public final class FXPreloader {
         @Override
         public void work(Runnable job) {
             pending.incrementAndGet();
-            CompletableFuture.runAsync(() -> {
+            background(() -> {
                 try {
                     if (!stale()) job.run();
                 } catch (Throwable e) {
                     Photon.LOGGER.warn("Failed to preload an fx resource", e);
                 }
-            }, Util.backgroundExecutor()).whenComplete((ignored, error) -> RENDER_JOBS.add(this::release));
+                return null;
+            }).whenComplete((ignored, error) -> RENDER_JOBS.add(this::release));
+        }
+
+        /** {@code task} on the background executor, or a failed future once that is shutting down: either way the
+         *  batch hears back and can finish. */
+        private static <T> CompletableFuture<T> background(Supplier<T> task) {
+            try {
+                return CompletableFuture.supplyAsync(task, Util.backgroundExecutor());
+            } catch (RejectedExecutionException e) {
+                return CompletableFuture.failedFuture(e);
+            }
         }
 
         @Override
@@ -293,15 +306,16 @@ public final class FXPreloader {
             var cached = FXHelper.getCachedFX(fxLocation);
             var read = cached != null
                     ? CompletableFuture.<CompoundTag>completedFuture(null)
-                    : CompletableFuture.supplyAsync(() -> {
+                    : background(() -> {
                         var tag = FXHelper.readTag(fxLocation);
                         // the sources its FX instances place too, so placing them reads no file on the render thread
                         if (tag != null) FXInstances.prefetchSources(tag);
                         return tag;
-                    }, Util.backgroundExecutor());
+                    });
             read.whenComplete((tag, error) -> RENDER_JOBS.add(() -> {
                 FX fx = null;
                 try {
+                    if (error != null) Photon.LOGGER.warn("Failed to read fx {} to preload", fxLocation, error);
                     if (!stale()) {
                         fx = cached != null ? cached : tag != null ? FXHelper.publish(fxLocation, tag) : null;
                         if (fx != null) walk(fx, this);
@@ -322,7 +336,7 @@ public final class FXPreloader {
             if (textureManager.getTexture(location, null) != null || !textures.add(location)) return;
             pending.incrementAndGet();
             var resources = Minecraft.getInstance().getResourceManager();
-            CompletableFuture.supplyAsync(() -> new DecodedTexture(location, resources), Util.backgroundExecutor())
+            background(() -> new DecodedTexture(location, resources))
                     .whenComplete((texture, error) -> RENDER_JOBS.add(() -> {
                         try {
                             if (texture == null) return;

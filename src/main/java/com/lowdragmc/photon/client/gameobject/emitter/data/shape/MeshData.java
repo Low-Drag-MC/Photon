@@ -44,21 +44,19 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
     @Getter
     @Persisted
     private IModelSource source = new JsonModelSource();
-    // runtime: sampling geometry derived from the source's mesh. derivedFrom tracks which
-    // PhotonMesh instance the lists were built from — the shared cache hands out a fresh instance
-    // after any invalidation (reload listener, reload button, file polling), so an identity
-    // compare is all the staleness detection needed.
-    @Nullable
-    private volatile PhotonMesh derivedFrom = null;
-    private final List<Vector3f> vertices = new ArrayList<>();
-    private final List<Edge> edges = new ArrayList<>();
-    private final List<Triangle> triangles = new ArrayList<>();
-    @Nullable
-    private SubmeshDomain[] submeshDomains;
-    @Getter
-    private double edgeSumLength;
-    @Getter
-    private double triangleSumArea;
+    /**
+     * The sampling geometry derived from the source's mesh, published whole so a reader (a parallel-sim worker) never
+     * sees a rebuild half done. {@code mesh} is the instance it was built from — the shared cache hands out a fresh one
+     * after any invalidation (reload listener, reload button, file polling), so an identity compare is all the
+     * staleness detection needed.
+     */
+    private record Derived(@Nullable PhotonMesh mesh, List<Vector3f> vertices, List<Edge> edges,
+                           List<Triangle> triangles, double edgeSumLength, double triangleSumArea,
+                           SubmeshDomain[] submeshDomains) {
+        static final Derived EMPTY = new Derived(null, List.of(), List.of(), List.of(), 0, 0, new SubmeshDomain[0]);
+    }
+
+    private volatile Derived derived = Derived.EMPTY;
 
     public MeshData() {
     }
@@ -81,13 +79,7 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
     }
 
     private synchronized void clearDerived() {
-        derivedFrom = null;
-        vertices.clear();
-        edges.clear();
-        triangles.clear();
-        submeshDomains = null;
-        edgeSumLength = 0;
-        triangleSumArea = 0;
+        derived = Derived.EMPTY;
     }
 
     /**
@@ -103,28 +95,31 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
      * <p>⚠️ A parallel-sim worker can read a position while another thread writes it, so a particle
      * spawned on the frame a pose changes can land between the two.</p>
      */
-    private void ensureLoaded() {
+    private Derived derived() {
         var mesh = source.getMesh();
-        if (mesh == derivedFrom) return;
+        var current = derived;
+        if (mesh == current.mesh()) return current;
         synchronized (this) {
-            if (mesh == derivedFrom) return; // rebuilt by a parallel-sim worker meanwhile
-            var previous = derivedFrom;
-            if (previous != null && previous.topology() == mesh.topology()
+            current = derived;
+            if (mesh == current.mesh()) return current; // rebuilt by a parallel-sim worker meanwhile
+            var previous = current.mesh();
+            if (mesh == null) {
+                current = Derived.EMPTY;
+            } else if (previous != null && previous.topology() == mesh.topology()
                     && previous.vertexCount() == mesh.vertexCount()) {
-                refreshPositions(mesh);
+                refreshPositions(current.vertices(), mesh);
+                current = new Derived(mesh, current.vertices(), current.edges(), current.triangles(),
+                        current.edgeSumLength(), current.triangleSumArea(), current.submeshDomains());
             } else {
-                vertices.clear();
-                edges.clear();
-                triangles.clear();
-                submeshDomains = null;
-                rebuildFrom(mesh);
+                current = rebuildFrom(mesh);
             }
-            derivedFrom = mesh;
+            derived = current;
+            return current;
         }
     }
 
     /** Move the existing sampling geometry onto a new pose of the same topology. */
-    private void refreshPositions(PhotonMesh mesh) {
+    private static void refreshPositions(List<Vector3f> vertices, PhotonMesh mesh) {
         var geometry = mesh.geometry();
         for (int vertex = 0; vertex < vertices.size(); vertex++) {
             int off = PhotonMesh.geometryOffset(vertex);
@@ -136,44 +131,54 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
      * ⚠️ Two weights moved when the format started welding, both towards Unity's answer: Vertex
      * emission picks among distinct vertices (no valence bias), Edge counts a shared edge once.
      */
-    private void rebuildFrom(PhotonMesh mesh) {
+    private static Derived rebuildFrom(PhotonMesh mesh) {
         double sumLength = 0;
         double sumArea = 0;
         var geometry = mesh.geometry();
         var indices = mesh.indices();
+        var vertices = new ArrayList<Vector3f>(mesh.vertexCount());
+        var edges = new ArrayList<Edge>();
+        var triangles = new ArrayList<Triangle>();
         // one Vector3f per vertex, shared by every edge and triangle referencing it
         var points = new Vector3f[mesh.vertexCount()];
         for (int v = 0; v < points.length; v++) {
             int off = PhotonMesh.geometryOffset(v);
             points[v] = new Vector3f(geometry[off], geometry[off + 1], geometry[off + 2]);
-            this.vertices.add(points[v]);
+            vertices.add(points[v]);
         }
         var seen = new LongOpenHashSet();
         for (int i = 0; i + 2 < indices.length; i += 3) {
             int a = indices[i], b = indices[i + 1], c = indices[i + 2];
             if (a >= points.length || b >= points.length || c >= points.length) continue;
-            sumLength += addEdgeOnce(seen, points, a, b);
-            sumLength += addEdgeOnce(seen, points, b, c);
-            sumLength += addEdgeOnce(seen, points, c, a);
-            sumArea += addTriangle(points, a, b, c);
+            sumLength += addEdgeOnce(edges, seen, points, a, b);
+            sumLength += addEdgeOnce(edges, seen, points, b, c);
+            sumLength += addEdgeOnce(edges, seen, points, c, a);
+            sumArea += addTriangle(triangles, points, a, b, c);
         }
-        this.edgeSumLength = sumLength;
-        this.triangleSumArea = sumArea;
+        return new Derived(mesh, vertices, edges, triangles, sumLength, sumArea,
+                new SubmeshDomain[Math.max(0, mesh.submeshCount())]);
     }
 
     /** Adds the edge unless an adjoining triangle already contributed it; returns the length added. */
-    private double addEdgeOnce(LongOpenHashSet seen, Vector3f[] points, int a, int b) {
+    private static double addEdgeOnce(List<Edge> edges, LongOpenHashSet seen, Vector3f[] points, int a, int b) {
         long key = a < b ? ((long) a << 32) | b : ((long) b << 32) | a;
         if (!seen.add(key)) {
             return 0;
         }
-        return addEdge(points, a, b);
+        return addEdge(edges, points, a, b);
     }
 
     @Nullable
     public PhotonMesh currentMesh() {
-        ensureLoaded();
-        return derivedFrom;
+        return derived().mesh();
+    }
+
+    public double getEdgeSumLength() {
+        return derived().edgeSumLength();
+    }
+
+    public double getTriangleSumArea() {
+        return derived().triangleSumArea();
     }
 
     public int getSubmeshCount() {
@@ -183,23 +188,21 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
 
     @Nullable
     public SubmeshDomain getSubmeshDomain(int materialIndex) {
-        ensureLoaded();
-        var mesh = derivedFrom;
-        if (mesh == null || mesh.submeshCount() <= 1) return null;
-        int clamped = Math.clamp(materialIndex, 0, mesh.submeshCount() - 1);
-        synchronized (this) {
-            if (submeshDomains == null || submeshDomains.length != mesh.submeshCount()) {
-                submeshDomains = new SubmeshDomain[mesh.submeshCount()];
+        var current = derived();
+        var mesh = current.mesh();
+        var domains = current.submeshDomains();
+        if (mesh == null || domains.length <= 1) return null;
+        int clamped = Math.clamp(materialIndex, 0, domains.length - 1);
+        synchronized (domains) {
+            var cached = domains[clamped];
+            if (cached == null) {
+                domains[clamped] = cached = buildSubmeshDomain(mesh, current.vertices(), clamped);
             }
-            var cached = submeshDomains[clamped];
-            if (cached != null) return cached;
-            cached = buildSubmeshDomain(mesh, clamped);
-            submeshDomains[clamped] = cached;
             return cached;
         }
     }
 
-    private SubmeshDomain buildSubmeshDomain(PhotonMesh mesh, int submeshIndex) {
+    private static SubmeshDomain buildSubmeshDomain(PhotonMesh mesh, List<Vector3f> vertices, int submeshIndex) {
         int start = mesh.submeshIndexStart(submeshIndex);
         int end = mesh.submeshIndexEnd(submeshIndex);
         var indices = mesh.indices();
@@ -216,9 +219,9 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
             if (vSeen.add(a)) vList.add(a);
             if (vSeen.add(b)) vList.add(b);
             if (vSeen.add(c)) vList.add(c);
-            sumLen += addSubEdgeOnce(eSeen, eList, a, b);
-            sumLen += addSubEdgeOnce(eSeen, eList, b, c);
-            sumLen += addSubEdgeOnce(eSeen, eList, c, a);
+            sumLen += addSubEdgeOnce(vertices, eSeen, eList, a, b);
+            sumLen += addSubEdgeOnce(vertices, eSeen, eList, b, c);
+            sumLen += addSubEdgeOnce(vertices, eSeen, eList, c, a);
             var tri = new Triangle(vertices.get(a), vertices.get(b), vertices.get(c), a, b, c);
             if (tri.area > 0) {
                 tList.add(tri);
@@ -228,7 +231,8 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
         return new SubmeshDomain(vList.toIntArray(), eList, tList, sumLen, sumArea);
     }
 
-    private double addSubEdgeOnce(LongOpenHashSet seen, List<Edge> dest, int a, int b) {
+    private static double addSubEdgeOnce(List<Vector3f> vertices, LongOpenHashSet seen, List<Edge> dest, int a,
+                                         int b) {
         long key = a < b ? ((long) a << 32) | b : ((long) b << 32) | a;
         if (!seen.add(key)) return 0;
         var edge = new Edge(vertices.get(a), vertices.get(b), a, b);
@@ -237,7 +241,7 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
     }
 
     public Vector3f sampleNormal(int ia, int ib, int ic, float wa, float wb, float wc, Vector3f out) {
-        var mesh = derivedFrom;
+        var mesh = derived.mesh();
         if (mesh == null) return out.set(0f, 1f, 0f);
         var geom = mesh.geometry();
         int count = mesh.vertexCount();
@@ -268,7 +272,7 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
     }
 
     public void sampleColor(int ia, int ib, int ic, float wa, float wb, float wc, ShapeSampleContext ctx) {
-        var mesh = derivedFrom;
+        var mesh = derived.mesh();
         if (mesh == null) return;
         var colors = mesh.vertexColors();
         if (colors == null) return;
@@ -310,7 +314,7 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
     }
 
     public void sampleUv(int ia, int ib, int ic, float wa, float wb, float wc, int channel, ShapeSampleContext ctx) {
-        var mesh = derivedFrom;
+        var mesh = derived.mesh();
         if (mesh == null) return;
         int count = mesh.vertexCount();
         float u = 0f, v = 0f;
@@ -378,32 +382,30 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
     }
 
     public List<Vector3f> getVertices() {
-        ensureLoaded();
-        return vertices;
+        return derived().vertices();
     }
 
     public List<Edge> getEdges() {
-        ensureLoaded();
-        return edges;
+        return derived().edges();
     }
 
     public List<Triangle> getTriangles() {
-        ensureLoaded();
-        return triangles;
+        return derived().triangles();
     }
 
     @Nullable
     public Vector3f getRandomVertex(float t) {
-        ensureLoaded();
+        var vertices = getVertices();
         if (vertices.isEmpty()) return null;
-        return vertices.get((int) (vertices.size() * t));
+        return vertices.get(Math.clamp((int) (vertices.size() * t), 0, vertices.size() - 1));
     }
 
     @Nullable
     public Edge getRandomEdge(float t) {
-        ensureLoaded();
+        var current = derived();
+        var edges = current.edges();
         if (edges.isEmpty()) return null;
-        var l = t * edgeSumLength;
+        var l = t * current.edgeSumLength();
         var cl = 0d;
         for (Edge edge : edges) {
             if (l <= edge.length + cl) {
@@ -416,9 +418,10 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
 
     @Nullable
     public Triangle getRandomTriangle(float t) {
-        ensureLoaded();
+        var current = derived();
+        var triangles = current.triangles();
         if (triangles.isEmpty()) return null;
-        var a = t * triangleSumArea;
+        var a = t * current.triangleSumArea();
         var ca = 0d;
         for (var triangle : triangles) {
             if (a <= triangle.area + ca) {
@@ -429,7 +432,7 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
         return triangles.getLast();
     }
 
-    private double addEdge(Vector3f[] points, int ia, int ib) {
+    private static double addEdge(List<Edge> edges, Vector3f[] points, int ia, int ib) {
         var ab = new Edge(points[ia], points[ib], ia, ib);
         if (ab.length > 0) {
             edges.add(ab);
@@ -437,7 +440,7 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
         return ab.length;
     }
 
-    private double addTriangle(Vector3f[] points, int ia, int ib, int ic) {
+    private static double addTriangle(List<Triangle> triangles, Vector3f[] points, int ia, int ib, int ic) {
         var abc = new Triangle(points[ia], points[ib], points[ic], ia, ib, ic);
         if (abc.area > 0) {
             triangles.add(abc);

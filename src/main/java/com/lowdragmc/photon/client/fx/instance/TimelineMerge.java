@@ -236,11 +236,11 @@ public final class TimelineMerge {
             woundDown = new boolean[ticks + 1];
             var enabled = chain.stream().allMatch(Link::enabled);
             var states = new ArrayList<State>();
-            for (var link : chain) states.add(new State(link.id()));
+            for (var link : chain) states.add(new State(link.id(), leaves));
             for (int tick = 0; tick <= ticks; tick++) {
                 var on = enabled;
                 for (var state : states) {
-                    on &= state.evaluate(leaves, tick);
+                    on &= state.evaluate(tick);
                     restart[tick] |= state.restarted;
                     woundDown[tick] |= state.woundDown;
                 }
@@ -282,29 +282,36 @@ public final class TimelineMerge {
     /** One object as the outer player resolves it; draining counts as on for good, what still shows being unknown here. */
     private static final class State {
         private final UUID id;
+        /** The tracks that decide it, found once: a clock asks every tick. */
+        private final List<Track> activators = new ArrayList<>();
+        private final List<ControlTrack> controls = new ArrayList<>();
         @Nullable
         private Clip last;
         private boolean draining;
         private boolean restarted;
         private boolean woundDown;
 
-        State(UUID id) {
+        State(UUID id, List<Track> leaves) {
             this.id = id;
-        }
-
-        boolean evaluate(List<Track> leaves, int tick) {
-            boolean hasActivator = false;
-            boolean activatorActive = false;
-            boolean hasControl = false;
-            Clip control = null;
             for (var track : leaves) {
                 if (track instanceof ActivatorTrack && id.equals(track.targetId())) {
-                    hasActivator = true;
-                    activatorActive |= track.clipAt(tick) != null;
-                } else if (track instanceof ControlTrack controls) {
-                    hasControl |= controls.clips().stream().anyMatch(clip -> id.equals(clip.targetId()));
-                    if (control == null) control = controls.clipForObjectAt(id, tick);
+                    activators.add(track);
+                } else if (track instanceof ControlTrack control
+                        && control.clips().stream().anyMatch(clip -> id.equals(clip.targetId()))) {
+                    controls.add(control);
                 }
+            }
+        }
+
+        boolean evaluate(int tick) {
+            boolean activatorActive = false;
+            for (var track : activators) {
+                activatorActive |= track.clipAt(tick) != null;
+            }
+            Clip control = null;
+            for (var track : controls) {
+                control = track.clipForObjectAt(id, tick);
+                if (control != null) break;
             }
             restarted = false;
             woundDown = false;
@@ -318,7 +325,7 @@ public final class TimelineMerge {
                 }
                 last = control;
             }
-            return hasControl ? control != null || draining : !hasActivator || activatorActive;
+            return !controls.isEmpty() ? control != null || draining : activators.isEmpty() || activatorActive;
         }
     }
 }

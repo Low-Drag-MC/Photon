@@ -116,7 +116,7 @@ public class RandomGradientColorConfigurator extends ValueConfigurator<Pair<Grad
     }
 
     protected void applyResource(GradientResource.Gradients gradients) {
-        if (gradients.gradient1 == null || value == null || !accepts(gradients)) return;
+        if (!gradients.isRandomGradient() || value == null || !accepts(gradients)) return;
         if (mode0 != null && mode0.get() != gradients.mode0) mode0.setter().accept(gradients.mode0);
         if (mode1 != null && mode1.get() != gradients.mode1) mode1.setter().accept(gradients.mode1);
         onValueUpdatePassively(Pair.of(gradients.gradient0.copy(), gradients.gradient1.copy()));
@@ -164,7 +164,9 @@ public class RandomGradientColorConfigurator extends ValueConfigurator<Pair<Grad
 
     @Override
     protected boolean canDropObject(@Nonnull Object object) {
-        if (object instanceof GradientResource.Gradients gradients) return accepts(gradients);
+        if (object instanceof GradientResource.Gradients gradients) {
+            return gradients.isRandomGradient() && accepts(gradients);
+        }
         return super.canDropObject(object);
     }
 

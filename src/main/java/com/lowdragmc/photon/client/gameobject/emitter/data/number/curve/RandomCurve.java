@@ -53,6 +53,13 @@ public class RandomCurve implements NumberFunction {
     @Persisted
     private boolean envelope;
 
+    /** An unknown wrap name reads back as null: it clamps, as a new curve does. */
+    @Override
+    public void afterDeserialize() {
+        if (preWrap == null) preWrap = CurveWrap.Clamp;
+        if (postWrap == null) postWrap = CurveWrap.Clamp;
+    }
+
     public RandomCurve() {
         this(0, 0, 0, 0, 0, "", "");
     }

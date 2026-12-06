@@ -33,6 +33,9 @@ import java.util.function.Supplier;
  */
 @OnlyIn(Dist.CLIENT)
 public class TrailParticle implements IParticle {
+    /** Points smoothed into one gap at most: a head that jumps far would otherwise interpolate millions. */
+    private static final int MAX_SMOOTH_STEPS = 256;
+
     public enum UVMode {
         Stretch,
         Tile
@@ -445,9 +448,9 @@ public class TrailParticle implements IParticle {
             float distSq = curr.distanceSquared(next);
             if (distSq > minDistanceSq) {
                 // the gap over minDistance, not its square; per-vertex trails keep the old count
-                int steps = lifetimeMode == TrailLifetimeMode.Window
+                int steps = Math.min(MAX_SMOOTH_STEPS, lifetimeMode == TrailLifetimeMode.Window
                         ? (int) Math.ceil(Math.sqrt(distSq / minDistanceSq))
-                        : (int) (distSq / minDistanceSq);
+                        : (int) (distSq / minDistanceSq));
                 for (int j = 1; j < steps; j++) {
                     float t = j / (float) steps;
                     Vector3f interpPos = catmullRomInterpolate(

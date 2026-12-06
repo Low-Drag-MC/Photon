@@ -824,6 +824,9 @@ public class ParticleEmitter extends Emitter {
     private int pruneSpawnedAt = 64;
 
     public void trackSpawnedRuntime(FXRuntime runtime) {
+        if (hasEnded() && loopsForever(runtime)) {
+            runtime.destroy(false);
+        }
         if (spawnedRuntimes.size() >= pruneSpawnedAt) {
             spawnedRuntimes.removeIf(spawned -> !spawned.isValid());
             pruneSpawnedAt = Math.max(64, spawnedRuntimes.size() * 2);
@@ -1625,7 +1628,7 @@ public class ParticleEmitter extends Emitter {
             if (isLooping() && runtime().autoPrewarm.get()) {
                 prewarmTicks = computeAutoPrewarmTicks();
             } else {
-                prewarmTicks = runtime().prewarm.get();
+                prewarmTicks = Math.max(0, runtime().prewarm.get());
                 if (!isLooping()) {
                     // prewarm >= duration would age a non-looping emitter to death before its first visible frame
                     prewarmTicks = Math.clamp(getLifetime() - 1, 0, prewarmTicks);
@@ -2006,6 +2009,7 @@ public class ParticleEmitter extends Emitter {
         } else {
             // ring-buffered and infinite particles must still play out
             this.windingDown = true;
+            releaseSpawnedRuntimes(false);
         }
         checkStopAction();
     }
@@ -2044,7 +2048,9 @@ public class ParticleEmitter extends Emitter {
             }
         }
         if (ticks == 0f) {
-            playbackState = PlaybackState.Paused;
+            if (playbackState == PlaybackState.Playing) {
+                playbackState = PlaybackState.Paused;
+            }
             return;
         }
         float remaining = ticks;
@@ -2382,6 +2388,7 @@ public class ParticleEmitter extends Emitter {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        releaseSpawnedRuntimes(true);
         registerLights(null);
         collisionScene = null;
         collisionWorld = null;

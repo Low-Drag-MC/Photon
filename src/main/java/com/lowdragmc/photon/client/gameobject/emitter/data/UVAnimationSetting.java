@@ -422,6 +422,12 @@ public class UVAnimationSetting extends ToggleGroup {
         return tag;
     }
 
+    /** Sprites are only written when there are any, so a read restoring none must not keep the current ones. */
+    @Override
+    public void beforeDeserialize() {
+        sprites.clear();
+    }
+
     @Override
     public void deserializeAdditionalNBT(Tag tag, HolderLookup.@NotNull Provider provider) {
         sprites.clear();

@@ -768,6 +768,19 @@ public class Phase3RenderFixesScenario implements UIScenario {
         CameraAnchorObject.syncAncestors(child, other);
         var switched = new Vector3f(anchor.transform().position());
         ctx.check("another camera in the same frame syncs", switched.distance(-4, 0, 0) < 1e-4f, "(-4, 0, 0)", switched);
+        anchor.reset();
+        other.at(3, 3, 3);
+        anchor.updateTick(0.05f);
+        var replayed = new Vector3f(anchor.transform().position());
+        ctx.check("a reset keeps the camera: an editor seek's replayed ticks follow it", replayed.distance(3, 3, 3) < 1e-4f,
+                "(3, 3, 3)", replayed);
+        var unplaced = new CameraAnchorObject();
+        unplaced.setFollowPosition(true);
+        unplaced.setPositionOffset(new Vector3f());
+        unplaced.updateTick(0.05f);
+        var stayed = new Vector3f(unplaced.transform().position());
+        ctx.check("an anchor outside the world never takes the player's camera", stayed.length() < 1e-4f, "(0, 0, 0)",
+                stayed);
     }
 
     private void checkMultiMesh(TestContext ctx) {
@@ -877,6 +890,13 @@ public class Phase3RenderFixesScenario implements UIScenario {
         sheet.setFps(0f);
         var fps = sheet.evaluateFrame(tile, 0f);
         ctx.check("FPS floors it (frame -1 wraps to the last)", Math.abs(fps.u0() - 0.75f) < 1e-5f, 0.75f, fps.u0());
+        // a sheet without sprites saves none: reading it over one that has some must not keep them
+        var registries = Platform.getFrozenRegistry();
+        var read = new UVAnimationSetting();
+        read.getSprites().add(new UVAnimationSetting.SpriteRect(0, 0, 0.5f, 0.5f));
+        read.deserializeNBT(registries, new UVAnimationSetting().serializeNBT(registries));
+        ctx.check("reading a sheet without sprites drops the ones it had", read.getSprites().isEmpty(), 0,
+                read.getSprites().size());
 
         // a block model's atlas UVs are no 0..1 square: the sheet leaves them unless Use Block UV is off
         var block = live(ctx, "block_sheet", c -> {

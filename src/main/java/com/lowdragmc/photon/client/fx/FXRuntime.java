@@ -40,6 +40,7 @@ import java.util.*;
 @Getter
 public class FXRuntime implements IScene {
     public final static UUID ROOT_UUID = new UUID(0, 0);
+    /** The templates already warned about; forgotten with the loaded effects ({@link FXHelper#clearCache}). */
     private static final Set<UUID> WARNED_UNREACHABLE = java.util.concurrent.ConcurrentHashMap.newKeySet();
     public final FXData fxData;
     public final Map<UUID, IFXObject> objects = new LinkedHashMap<>();
@@ -86,6 +87,10 @@ public class FXRuntime implements IScene {
     private List<Map.Entry<FXObject, FXObject>> templateValues = List.of();
     /** Sub-emitter templates that nothing playing ever starts. */
     private Set<UUID> idleSubEmitterTemplates = Set.of();
+
+    static void forgetWarnings() {
+        WARNED_UNREACHABLE.clear();
+    }
 
     public FXRuntime(FXData fxData) {
         this.fxData = fxData;

@@ -74,10 +74,10 @@ public class CameraAnchorObject extends FXObject {
         return copy;
     }
 
+    /** Keeps the camera: an editor seek resets and replays ticks outside the scene's render, and must follow it. */
     @Override
     public void reset() {
         super.reset();
-        this.lastCamera = null;
         this.lastSyncFrame = Long.MIN_VALUE;
     }
 
@@ -102,7 +102,8 @@ public class CameraAnchorObject extends FXObject {
         var cam = lastCamera;
         if (cam == null && PhotonParticleManager.getRenderingManager() == null) {
             var mc = Minecraft.getInstance();
-            if (mc != null && mc.gameRenderer != null) {
+            // the player's camera only stands in for the world's effects, never for an editor scene's
+            if (mc != null && mc.gameRenderer != null && getLevel() == mc.level) {
                 cam = mc.gameRenderer.getMainCamera();
             }
         }

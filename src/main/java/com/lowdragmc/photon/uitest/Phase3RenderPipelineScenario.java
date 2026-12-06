@@ -138,6 +138,8 @@ public class Phase3RenderPipelineScenario implements UIScenario {
     public void define(ScenarioBuilder s) {
         // ---- Setup: register 2x2 color quadrant texture & compile ShaderGraphs ----------------
         s.step("Setup: register synthetic 2x2 quadrant texture and write ShaderGraph materials", ctx -> {
+            // the screen regions the render checks read are laid out for the default field of view
+            LightTestConfig.set(ctx.mc().options.fov(), 70);
             registerQuadrantTexture();
             var dir = new File(LDLib2.getAssetsDir(), "ldlib2/resources/global");
             //noinspection ResultOfMethodCallIgnored
@@ -778,6 +780,10 @@ public class Phase3RenderPipelineScenario implements UIScenario {
             var anchor = new CameraAnchorObject();
             anchor.setName("HudCameraAnchor");
             anchor.setPositionOffset(new Vector3f(0f, 0f, -3f));
+            // an object without a living child leaves the scene: the anchor stays for what it carries
+            var hud = new ParticleEmitter();
+            hud.setName("HudEmitter");
+            hud.transform().parent(anchor.transform());
 
             var emitter = new ParticleEmitter();
             emitter.setName("Phase3RendererEmitter");
@@ -801,7 +807,7 @@ public class Phase3RenderPipelineScenario implements UIScenario {
             emitter.config.uvAnimation.setTimeMode(UVAnimationSetting.TimeMode.FPS);
             emitter.config.uvAnimation.setFps(24f);
 
-            project.getFx().getFxData().objects().addAll(List.of(group, anchor, emitter));
+            project.getFx().getFxData().objects().addAll(List.of(group, anchor, hud, emitter));
             var editor = editorOf(ctx);
             editor.loadProject(project, null);
             editor.inspectorView.inspect(emitter);
@@ -832,9 +838,10 @@ public class Phase3RenderPipelineScenario implements UIScenario {
         .step("EN: inspect CameraAnchor and verify it follows the editor camera", ctx -> {
             var anchor = ctx.<CameraAnchorObject>get("p3_anchor");
             editorOf(ctx).inspectorView.inspect(anchor);
-            var localPos = anchor.transform().localPosition();
-            ctx.check("CameraAnchor follows the FXEditor camera (moved off its authored origin)",
-                    localPos.lengthSquared() > 1e-4f, "not (0,0,0)", localPos);
+            var eye = editorOf(ctx).sceneView.sceneEditor.scene.getRenderer().getEyePos();
+            float distance = anchor.transform().position().distance(eye);
+            ctx.check("CameraAnchor follows the FXEditor camera (its offset away from the scene's eye)",
+                    Math.abs(distance - 3f) < 0.05f, 3f, distance);
         })
         .frames(4)
         .screenshot("ui_en_phase3_camera_anchor")
@@ -863,7 +870,8 @@ public class Phase3RenderPipelineScenario implements UIScenario {
         })
         .screenshot("ui_zh_phase3_uv_anim")
 
-        .teardown("restore English, close editor, stop effects, remove temp files", ctx -> {
+        .teardown("restore English and the field of view, close editor, stop effects, remove temp files", ctx -> {
+            LightTestConfig.restore();
             stopAllExecutors();
             switchLanguage(ctx, "en_us");
             if (ctx.mc().screen instanceof ModularUIScreen) {

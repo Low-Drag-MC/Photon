@@ -573,6 +573,12 @@ public class UnityParticlesFixesScenario implements UIScenario {
             ctx.check("within the tick the count holds", sameTick == 6, 6, sameTick);
             int nextTick = SubEmitterCapacityPool.occupiedByOthers(template, b, 8);
             ctx.check("the next tick counts again", nextTick == 0, 0, nextTick);
+            a.stop(true);
+            int stopped = SubEmitterCapacityPool.occupiedByOthers(template, b, 9);
+            ctx.check("a stopped copy holds nothing", !a.isAlive() && stopped == 0, 0, stopped);
+            a.emit(2);
+            int again = SubEmitterCapacityPool.occupiedByOthers(template, b, 10);
+            ctx.check("...and counts again once it plays again", again == 2, 2, again);
             a.setSubEmitterTemplate(null);
             b.setSubEmitterTemplate(null);
         });

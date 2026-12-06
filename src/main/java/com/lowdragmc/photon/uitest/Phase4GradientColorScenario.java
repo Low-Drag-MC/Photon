@@ -68,6 +68,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
+import org.apache.commons.lang3.tuple.Pair;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -643,6 +644,14 @@ public class Phase4GradientColorScenario implements UIScenario {
         var single = GradientResource.INSTANCE.deserializeResource(GradientResource.INSTANCE.serializeResource(
                 new GradientResource.Gradients(redGreenBlue(1f)), provider), provider);
         ctx.check("a single gradient stays single and Blend", !single.isRandomGradient() && single.mode0 == GradientMode.Blend);
+        var pair = Pair.of(redGreenBlue(1f), new GradientColor(0xFF000000, 0xFFFFFFFF));
+        var configurator = new RandomGradientColorConfigurator("drop", () -> pair, p -> {}, pair, false) {
+            boolean takes(Object object) {
+                return canDropObject(object);
+            }
+        };
+        ctx.check("a random gradient takes a saved random one", configurator.takes(read));
+        ctx.check("a random gradient refuses a single one, which it could not apply", !configurator.takes(single));
     }
 
     private void checkCpuClamp(TestContext ctx) {

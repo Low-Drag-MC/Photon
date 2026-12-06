@@ -149,6 +149,29 @@ class ShapeModuleTest {
     }
 
     @Test
+    void aDecodeThatStartedBeforeAResourceReloadDoesNotCacheTheOldImage() {
+        var location = ResourceLocation.fromNamespaceAndPath("photon", "reloaded_mid_decode");
+        var stale = new ShapeTextureCache.ImageData(1, 1, new int[]{0xFF000001});
+        var fresh = new ShapeTextureCache.ImageData(1, 1, new int[]{0xFF000002});
+        var decodes = new int[1];
+        ShapeTextureCache.clear();
+        try {
+            assertSame(stale, ShapeTextureCache.get(location, loc -> {
+                decodes[0]++;
+                ShapeTextureCache.clear(); // the reload lands while this decode is under way
+                return stale;
+            }, () -> 0L), "the caller still gets what it decoded");
+            assertSame(fresh, ShapeTextureCache.get(location, loc -> {
+                decodes[0]++;
+                return fresh;
+            }, () -> 0L));
+            assertEquals(2, decodes[0], "the image read before the reload was not kept");
+        } finally {
+            ShapeTextureCache.clear();
+        }
+    }
+
+    @Test
     void gltfMixedPrimitiveAttributesVec3NormalizedColorAndFlipV() throws IOException {
         byte[] glb = buildMixedAttributeGlb();
         PhotonMesh mesh = GltfMeshParser.parse(new ByteArrayInputStream(glb), true);

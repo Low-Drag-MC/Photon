@@ -45,13 +45,9 @@ public final class SubEmitterCapacityPool {
         if (tick < 0 || tick != group.countedAt) {
             group.counts.clear();
             group.total = 0;
-            var iter = group.members.iterator();
-            while (iter.hasNext()) {
-                var member = iter.next();
-                if (!member.isAlive()) {
-                    iter.remove();
-                    continue;
-                }
+            for (var member : group.members) {
+                // a copy that is not alive now may play again; the weak set drops it once it is gone
+                if (!member.isAlive()) continue;
                 int amount = member.getParticleAmount();
                 group.counts.put(member, amount);
                 group.total += amount;
