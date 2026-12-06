@@ -1131,9 +1131,10 @@ public class FxInstanceEditorScenario implements UIScenario {
                         ? translatable.getKey() : name.getString();
                 enabled.put(key, leaf.getContent() != null && leaf.getContent() != TreeBuilder.Menu.DISABLED);
             }
-            ctx.check("open source and replace are offered, overrides and revert all are not", enabled.equals(Map.of(
+            ctx.check("open source and replace are offered, overrides, revert all and unpacking are not", enabled.equals(Map.of(
                     "photon.fx_instance.open_source", true, "photon.fx_instance.overrides", false,
-                    "photon.fx_instance.revert_all", false, "photon.fx_instance.replace", true)), "two of four", enabled);
+                    "photon.fx_instance.revert_all", false, "photon.fx_instance.unpack", false,
+                    "photon.fx_instance.unpack_completely", false, "photon.fx_instance.replace", true)), "two of six", enabled);
         }));
 
         s.group("an .fx is placed by the id its path gives", g -> g.step("whatever folder holds the assets", ctx -> {
