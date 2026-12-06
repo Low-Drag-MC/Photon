@@ -293,6 +293,10 @@ public class TimelinePlayer {
         lastControlled.clear();
         lastControlled.addAll(controlled);
 
+        // a restart resets the whole subtree, so it must come before any gate set in this pass, or a child gated
+        // first would be switched back on for a tick
+        var gated = new ArrayList<FXObject>();
+        var states = new ArrayList<TimelineState>();
         for (var id : controlled) {
             if (runtime.isSubEmitterTemplate(id)) {
                 continue;
@@ -353,9 +357,12 @@ public class TimelinePlayer {
                 draining.remove(id);
             }
 
-            var state = TimelineState.resolve(hasActivator, activatorActive, hasControl, controlClip != null,
-                    controlClip == null && draining.contains(id));
-            gate(object, state.tick(), state.render());
+            gated.add(object);
+            states.add(TimelineState.resolve(hasActivator, activatorActive, hasControl, controlClip != null,
+                    controlClip == null && draining.contains(id)));
+        }
+        for (int i = 0; i < gated.size(); i++) {
+            gate(gated.get(i), states.get(i).tick(), states.get(i).render());
         }
 
         if (live) {
