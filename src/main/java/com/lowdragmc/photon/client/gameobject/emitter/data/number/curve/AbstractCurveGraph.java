@@ -10,6 +10,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Menu;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.IGUIContext;
 import com.lowdragmc.lowdraglib2.gui.util.DrawerHelperClient;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.math.curve.ExplicitCubicBezierCurve2;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -54,7 +56,16 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
     protected static final float RING_SIZE = 5;
     private static final IGuiTexture HOVER_RING = ColorPattern.RED.borderTexture(1);
 
-    public final UIElement graphView = new UIElement();
+    /** The plot. Its background comes from the stylesheet ({@code __photon-curve-graph_canvas__}); the grid and curves draw over it. */
+    public final UIElement graphView = new UIElement() {
+        @Override
+        protected void drawBackgroundAdditional(IGUIContext context) {
+            super.drawBackgroundAdditional(context);
+            if (context instanceof GUIContext ctx) {
+                drawGraph(ctx, ctx.mouseX, ctx.mouseY, getPositionX(), getPositionY(), getSizeWidth(), getSizeHeight(), ctx.partialTick);
+            }
+        }
+    };
     protected boolean lockControlPoint = true;
 
     // primary selection: series index + point index (drives the tangent handles; the random graph's two
@@ -81,6 +92,9 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
     /** Formats the coordinate readout; input is the curve-space (x, y) where both spans are [0, 1]. */
     @Setter
     protected BiFunction<Float, Float, String> coordFormatter = (x, y) -> "(%.2f, %.2f)".formatted(x, y);
+    /** The edited curve's wrap modes, which shape what is drawn before the first key and after the last. */
+    @Setter
+    protected Supplier<CurveWrap> preWrap = () -> CurveWrap.Clamp, postWrap = () -> CurveWrap.Clamp;
 
     protected AbstractCurveGraph() {
         getLayout().flexDirection(FlexDirection.ROW);
@@ -91,8 +105,10 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
             layout.heightPercent(100);
             layout.flex(1);
         }).style(style -> style
-                        .backgroundTexture(GuiTexture.of((ctx, gx, gy, gw, gh) -> drawGraph(ctx, ctx.mouseX, ctx.mouseY, gx, gy, gw, gh, ctx.partialTick)))
+                        .backgroundTexture(ColorPattern.BLACK.rectTexture())
                         .overlayTexture(GuiTexture.of((ctx, gx, gy, gw, gh) -> drawGraphOverlay(ctx, ctx.mouseX, ctx.mouseY, gx, gy, gw, gh, ctx.partialTick))))
+                .moveInlineAsDefault()
+                .addClass("__photon-curve-graph_canvas__")
                 .addEventListener(UIEvents.MOUSE_DOWN, this::onGraphMouseDown)
                 .addEventListener(UIEvents.DOUBLE_CLICK, this::onGraphDoubleClick)
                 .addEventListener(UIEvents.DRAG_SOURCE_UPDATE, e -> {
@@ -134,6 +150,10 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
 
     /** The edited curves, one per series. Subclasses call {@link #refreshGraph()} after replacing them. */
     protected abstract List<ECBCurves> allCurves();
+
+    protected float sampleY(ECBCurves curves, float x) {
+        return curves.getCurveY(x, preWrap.get(), postWrap.get());
+    }
 
     /** Extra background drawn between the grid and the curve lines (the random graph fills the A-B area). */
     protected void drawArea(GUIContext graphics, float x, float y, float width, float height) {
@@ -520,7 +540,7 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
             segments.removeFirst();
         } else if (index < segments.size()) {
             segments.get(index - 1).p1 = new Vector2f(segments.get(index).p1);
-            segments.get(index - 1).c1 = new Vector2f(segments.get(index).c0);
+            segments.get(index - 1).c1 = new Vector2f(segments.get(index).c1); // the handle that belongs to the far key
             segments.remove(index);
         } else {
             segments.removeLast();
@@ -666,32 +686,38 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
             index++;
             y = segments.getLast().p1.y();
         }
+        if (index == 0 || index > segments.size()) y = sampleY(value, x);
         var curveY = graphView.getContentY() + height * (1 - y);
         if (Math.abs(event.y - curveY) > CURVE_ADD_PX) return -1;
         if (index == 0) {
             var right = segments.getFirst().p0;
             var rightCP = segments.getFirst().c0;
+            float span = right.x() - x;
             segments.addFirst(new ExplicitCubicBezierCurve2(
                     new Vector2f(x, y),
-                    new Vector2f(x + 0.1f, y),
-                    new Vector2f(right.x() + (right.x() - rightCP.x()), right.y() + (right.y() - rightCP.y())),
+                    new Vector2f(x + span / 3f, y),
+                    new Vector2f(Mth.clamp(right.x() + (right.x() - rightCP.x()), x, right.x()), right.y() + (right.y() - rightCP.y())),
                     right));
         } else if (index > segments.size()) {
             var left = segments.getLast().p1;
             var leftCP = segments.getLast().c1;
+            float span = x - left.x();
             segments.add(new ExplicitCubicBezierCurve2(
                     left,
-                    new Vector2f(left.x() + (left.x() - leftCP.x()), left.y() + (left.y() - leftCP.y())),
-                    new Vector2f(x - 0.1f, y),
+                    new Vector2f(Mth.clamp(left.x() + (left.x() - leftCP.x()), left.x(), x), left.y() + (left.y() - leftCP.y())),
+                    new Vector2f(x - span / 3f, y),
                     new Vector2f(x, y)));
         } else {
             var curve = segments.get(index - 1);
+            float leftSpan = x - curve.p0.x();
+            float rightSpan = curve.p1.x() - x;
             segments.add(index, new ExplicitCubicBezierCurve2(
                     new Vector2f(x, y),
-                    new Vector2f(x + 0.1f, y),
-                    new Vector2f(curve.c1),
+                    new Vector2f(x + rightSpan / 3f, y),
+                    new Vector2f(Mth.clamp(curve.c1.x(), x, curve.p1.x()), curve.c1.y()),
                     new Vector2f(curve.p1)));
-            curve.c1 = new Vector2f(x - 0.1f, y);
+            curve.c0 = new Vector2f(Mth.clamp(curve.c0.x(), curve.p0.x(), x), curve.c0.y());
+            curve.c1 = new Vector2f(x - leftSpan / 3f, y);
             curve.p1 = new Vector2f(x, y);
         }
         return index;
@@ -704,7 +730,6 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
     }
 
     protected void drawGraph(GUIContext graphics, float mouseX, float mouseY, float x, float y, float width, float height, float partialTick) {
-        DrawerHelperClient.drawSolidRect(graphics, x, y, width, height, ColorPattern.BLACK.color);
         for (int i = 0; i < 6; i++) {
             DrawerHelperClient.drawSolidRect(graphics, x + i * width / 6, y, 1, height, ColorPattern.T_GRAY.color);
             DrawerHelperClient.drawSolidRect(graphics, x, y + i * height / 6, width, 1, ColorPattern.T_GRAY.color);
@@ -730,19 +755,9 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
         DrawerHelperClient.drawLines(graphics, points, -1, -1, 0.5f);
         Collections.reverse(points);
         DrawerHelperClient.drawLines(graphics, points, -1, -1, 0.5f);
-        // render outer lines
-        if (curves.getFirst().p0.x() > 0) {
-            DrawerHelperClient.drawLines(graphics, List.of(
-                            toScreen(new Vector2f(0, curves.getFirst().p0.y()), x, y, width, height),
-                            toScreen(curves.getFirst().p0, x, y, width, height)),
-                    ColorPattern.T_RED.color, ColorPattern.T_RED.color, 0.3f);
-        }
-        if (curves.getLast().p1.x() < 1) {
-            DrawerHelperClient.drawLines(graphics, List.of(
-                            toScreen(new Vector2f(1, curves.getLast().p1.y()), x, y, width, height),
-                            toScreen(curves.getLast().p1, x, y, width, height)),
-                    ColorPattern.T_RED.color, ColorPattern.T_RED.color, 0.3f);
-        }
+        // render outer lines: what the wrap modes make of the span past the end keys
+        drawOuterLine(graphics, value, 0, curves.getFirst().p0.x(), x, y, width, height);
+        drawOuterLine(graphics, value, curves.getLast().p1.x(), 1, x, y, width, height);
         // render control lines behind the floating handle elements
         if (armPoint >= 0) {
             if (armPoint > 0 && armPoint - 1 < curves.size()) {
@@ -756,6 +771,20 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
                         ColorPattern.T_GREEN.color, ColorPattern.T_GREEN.color, 0.3f);
             }
         }
+    }
+
+    private void drawOuterLine(GUIContext graphics, ECBCurves value, float from, float to,
+                               float x, float y, float width, float height) {
+        if (!(to > from)) return;
+        int steps = Math.max(1, (int) Math.ceil((to - from) * width));
+        var points = new ArrayList<Vector2f>(steps + 1);
+        for (int i = 0; i <= steps; i++) {
+            float px = from + (to - from) * i / steps;
+            points.add(toScreen(new Vector2f(px, sampleY(value, px)), x, y, width, height));
+        }
+        DrawerHelperClient.drawLines(graphics, points, ColorPattern.T_RED.color, ColorPattern.T_RED.color, 0.3f);
+        Collections.reverse(points);
+        DrawerHelperClient.drawLines(graphics, points, ColorPattern.T_RED.color, ColorPattern.T_RED.color, 0.3f);
     }
 
     /** Overlay above the point/handle elements: the marquee rect and the "(x, y)" coordinate readout. */

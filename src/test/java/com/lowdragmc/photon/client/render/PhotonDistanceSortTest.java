@@ -102,6 +102,36 @@ public class PhotonDistanceSortTest {
         assertArrayEquals(new int[]{1, 2, 0}, order);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 7, 256, 1000, 4096})
+    @DisplayName("near to far: the stable ascending sort, ties in emit order")
+    public void nearToFarIsTheStableAscendingSort(int count) {
+        var random = new Random(0xFACE + count);
+        var buckets = new float[]{0f, 1.5f, 42f, 1000f};
+        var keys = new float[count];
+        for (int i = 0; i < count; i++) {
+            keys[i] = random.nextBoolean() ? buckets[random.nextInt(buckets.length)] : random.nextFloat() * 10_000f;
+        }
+        var expected = new int[count];
+        for (int i = 0; i < count; i++) {
+            expected[i] = i;
+        }
+        IntArrays.mergeSort(expected, (a, b) -> Float.compare(keys[a], keys[b]));
+        System.arraycopy(keys, 0, PhotonDistanceSort.keys(count), 0, count);
+        var order = PhotonDistanceSort.nearToFar(count);
+        assertArrayEquals(expected, Arrays.copyOf(order, count));
+    }
+
+    @Test
+    @DisplayName("order picks the direction")
+    public void orderPicksTheDirection() {
+        var distances = new float[]{1f, 100f, 10f};
+        System.arraycopy(distances, 0, PhotonDistanceSort.keys(3), 0, 3);
+        assertArrayEquals(new int[]{0, 2, 1}, Arrays.copyOf(PhotonDistanceSort.order(3, true), 3));
+        System.arraycopy(distances, 0, PhotonDistanceSort.keys(3), 0, 3);
+        assertArrayEquals(new int[]{1, 2, 0}, Arrays.copyOf(PhotonDistanceSort.order(3, false), 3));
+    }
+
     @Test
     @DisplayName("scratch arrays are reused and stay correct after shrinking")
     public void scratchReuse() {

@@ -28,7 +28,7 @@ public class FacingSceneEyeScenario implements UIScenario {
         var particle = new TileParticle(emitter, emitter.config);
         var at = particle.getWorldPos(0);
         var setting = particle.getRuntime().renderer.getFacingDirection();
-        for (var mode : new FacingMode[]{FacingMode.LOOKAT_XYZ, FacingMode.LOOKAT_Y}) {
+        for (var mode : new FacingMode[]{FacingMode.FACING_CAMERA, FacingMode.LOOKAT_XYZ, FacingMode.LOOKAT_Y}) {
             // eyes on opposite sides: a particle facing the eye turns half a circle
             var east = facing(mode, setting, particle, at, new Vector3f(5, 0, 0));
             var west = facing(mode, setting, particle, at, new Vector3f(-5, 0, 0));

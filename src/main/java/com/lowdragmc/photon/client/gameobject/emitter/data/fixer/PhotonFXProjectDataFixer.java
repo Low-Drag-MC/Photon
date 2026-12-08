@@ -24,10 +24,20 @@ public final class PhotonFXProjectDataFixer {
         // V4 introduces the optional Timeline (additive, no field migration needed)
         var schema4 = builder.addSchema(4, SAME);
         var schema5 = builder.addSchema(5, SAME);
+        var schema6 = builder.addSchema(6, SAME);
+        var schema7 = builder.addSchema(7, SAME);
+        var schema8 = builder.addSchema(8, SAME);
+        var schema9 = builder.addSchema(9, SAME);
+        var schema10 = builder.addSchema(10, SAME);
 
         builder.addFixer(new MaterialToRendererMaterialsFix(schema2));
         builder.addFixer(new UVAnimationTilesFix(schema3));
         builder.addFixer(new ModelLocationToModelSourceFix(schema5));
+        builder.addFixer(new V5ToV6BehaviorFix(schema6));
+        builder.addFixer(new V6ToV7Phase1Fix(schema7));
+        builder.addFixer(new V7ToV8Phase2Fix(schema8));
+        builder.addFixer(new V8ToV9Phase3Fix(schema9));
+        builder.addFixer(new V9ToV10CurveEnvelopeFix(schema10));
         this.dataFixer = builder.build().fixer();
     }
     

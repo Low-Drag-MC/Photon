@@ -30,10 +30,17 @@ public record PhotonViewSettings(boolean shaded, boolean wireframe, boolean bloo
 
     @Nullable
     private static PhotonViewSettings current;
+    /** What the world's view draws with outside any {@link #withCurrent}; {@link #DEFAULT} unless a test asks. */
+    private static PhotonViewSettings world = DEFAULT;
 
     public static PhotonViewSettings current() {
         var settings = current;
-        return settings == null ? DEFAULT : settings;
+        return settings == null ? world : settings;
+    }
+
+    /** The world view's settings from now on; null = {@link #DEFAULT}. */
+    public static void setWorld(@Nullable PhotonViewSettings settings) {
+        world = settings == null ? DEFAULT : settings;
     }
 
     /** Every Photon submit inside {@code submission} carries {@code settings}. Nests. */

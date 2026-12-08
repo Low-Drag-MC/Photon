@@ -39,6 +39,26 @@ public class RandomCurve implements NumberFunction {
     @Getter
     @Persisted
     private float lower, upper;
+    @Setter
+    @Getter
+    @Persisted
+    private CurveWrap preWrap = CurveWrap.Clamp, postWrap = CurveWrap.Clamp;
+    /**
+     * True: a particle keeps its place in the band between the lower and the higher of the two curves, even where
+     * they cross (Photon's original sampling, which older saves keep). False: it blends from curve A to curve B, as
+     * Unity's MinMaxCurve does, so it follows its own curve through a crossing.
+     */
+    @Setter
+    @Getter
+    @Persisted
+    private boolean envelope;
+
+    /** An unknown wrap name reads back as null: it clamps, as a new curve does. */
+    @Override
+    public void afterDeserialize() {
+        if (preWrap == null) preWrap = CurveWrap.Clamp;
+        if (postWrap == null) postWrap = CurveWrap.Clamp;
+    }
 
     public RandomCurve() {
         this(0, 0, 0, 0, 0, "", "");
@@ -52,8 +72,8 @@ public class RandomCurve implements NumberFunction {
         this.xAxis = xAxis;
         this.yAxis = yAxis;
         var y = (upper == lower) ? 0.5f : (defaultValue - lower) / (upper - lower);
-        this.curves0 = new ECBCurves(0, y, 0.1f, y, 0.9f, y, 1, y);
-        this.curves1 = new ECBCurves(0, y, 0.1f, y, 0.9f, y, 1, y);
+        this.curves0 = new ECBCurves(0, y, 1f / 3f, y, 2f / 3f, y, 1, y);
+        this.curves1 = new ECBCurves(0, y, 1f / 3f, y, 2f / 3f, y, 1, y);
     }
 
     public RandomCurve(float min, float max, float lower, float upper, String xAxis, String yAxis, ECBCurves curves0, ECBCurves curves1) {
@@ -76,22 +96,46 @@ public class RandomCurve implements NumberFunction {
         this.yAxis = config.curveConfig().yAxis();
         var y = (upper == lower) ? 0.5f : ((float)config.defaultValue() - lower) / (upper - lower);
         this.curves0.getSegments().clear();
-        this.curves0.getSegments().addAll(new ECBCurves(0, y, 0.1f, y, 0.9f, y, 1, y).getSegments());
+        this.curves0.getSegments().addAll(new ECBCurves(0, y, 1f / 3f, y, 2f / 3f, y, 1, y).getSegments());
         this.curves1.getSegments().clear();
-        this.curves1.getSegments().addAll(new ECBCurves(0, y, 0.1f, y, 0.9f, y, 1, y).getSegments());
+        this.curves1.getSegments().addAll(new ECBCurves(0, y, 1f / 3f, y, 2f / 3f, y, 1, y).getSegments());
     }
 
     @Override
     public Float get(float t, Supplier<Float> lerp) {
-        var a = curves0.getCurveY(t);
-        var b = curves1.getCurveY(t);
-        var randomY = a == b ? a : (Math.min(a, b) + lerp.get() * Math.abs(a - b));
-        return lower + (upper - lower) * randomY;
+        return getFloat(t, lerp);
+    }
+
+    @Override
+    public float getFloat(float t, Supplier<Float> lerp) {
+        return lower + (upper - lower) * sampleY(t, lerp);
+    }
+
+    /** The normalized y (0..1 between lower and upper) at {@code t} for the random draw {@code lerp}. */
+    public float sampleY(float t, Supplier<Float> lerp) {
+        var a = curves0.getCurveY(t, preWrap, postWrap);
+        var b = curves1.getCurveY(t, preWrap, postWrap);
+        // equal curves never drew a random value; seeded streams stay in step
+        if (a == b) return a;
+        return envelope ? Math.min(a, b) + lerp.get() * Math.abs(a - b) : a + lerp.get() * (b - a);
+    }
+
+    public float sampleY0(float t) {
+        return curves0.getCurveY(t, preWrap, postWrap);
+    }
+
+    public float sampleY1(float t) {
+        return curves1.getCurveY(t, preWrap, postWrap);
     }
 
     @Override
     public NumberFunction copy() {
-        return new RandomCurve(min, max, lower, upper, xAxis, yAxis, curves0.copy(), curves1.copy());
+        var copy = new RandomCurve(min, max, lower, upper, xAxis, yAxis, curves0.copy(), curves1.copy());
+        copy.lockControlPoint = this.lockControlPoint;
+        copy.preWrap = this.preWrap;
+        copy.postWrap = this.postWrap;
+        copy.envelope = this.envelope;
+        return copy;
     }
 
     @Override

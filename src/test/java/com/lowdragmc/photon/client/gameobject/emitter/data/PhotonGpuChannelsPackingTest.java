@@ -15,8 +15,9 @@ class PhotonGpuChannelsPackingTest {
     /** {@code #define PHOTON_DATA_TEXELS} per instanced variant in particle.glsl. */
     @Test
     void declaredSlotCountsMatchTheShader() {
-        assertEquals(5, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE));
-        assertEquals(5, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE_MODEL));
+        // a tile's stride is per draw (PhotonDataTexels): what it uploads stops at the last slot it reads
+        assertEquals(11, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE));
+        assertEquals(11, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE_MODEL));
         assertEquals(4, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TRAIL));
         assertEquals(4, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.ARA_TRAIL));
         assertEquals(3, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.BEAM));

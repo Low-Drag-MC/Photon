@@ -153,7 +153,8 @@ public final class KilaSlotPreview implements GuiTexture {
         @Override
         public void prepare() {
             boolean procedural = texture.isProcedural();
-            int flags = uvChain ? texture.flags() & PREVIEW_FLAGS : 0;
+            // an sRGB slot is shown decoded, as the material reads it
+            int flags = (uvChain ? texture.flags() & PREVIEW_FLAGS : 0) | texture.flags() & KilaTexture.FLAG_SRGB;
             texture.channel.weights(scratch);
             try (var stack = MemoryStack.stackPush()) {
                 var bytes = stack.malloc(BLOCK_SIZE);

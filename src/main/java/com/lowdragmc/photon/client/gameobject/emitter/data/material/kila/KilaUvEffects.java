@@ -35,6 +35,8 @@ public class KilaUvEffects extends KilaModule {
     /** rings running out from the centre; 0 = none */
     @Persisted
     public float rippleAmplitude;
+    @Persisted(subPersisted = true)
+    public final KilaLink rippleAmplitudeLink = new KilaLink();
     /** rings per uv unit */
     @Persisted
     public float rippleFrequency = 6;
@@ -82,6 +84,11 @@ public class KilaUvEffects extends KilaModule {
     }
 
     @Override
+    public void links(BiConsumer<KilaLink.Slot, KilaLink> out) {
+        out.accept(KilaLink.Slot.RIPPLE_AMPLITUDE, rippleAmplitudeLink);
+    }
+
+    @Override
     public void buildModuleConfigurator(ConfiguratorGroup group) {
         var swirl = KilaUI.subGroup(group, "kila.uv_effects.twirl_group", false);
         KilaUI.driver(swirl, "kila.uv_effects.twirl", twirl, -64, 64);
@@ -93,7 +100,8 @@ public class KilaUvEffects extends KilaModule {
         KilaUI.number(wave, "kila.uv_effects.wave_speed", () -> waveSpeed, v -> waveSpeed = v, 1, -64, 64);
         KilaUI.choice(wave, "kila.uv_effects.wave_axis", WaveAxis.values(), () -> waveAxis, v -> waveAxis = v);
         var ripple = KilaUI.subGroup(group, "kila.uv_effects.ripple", true);
-        KilaUI.number(ripple, "kila.uv_effects.ripple_amplitude", () -> rippleAmplitude, v -> rippleAmplitude = v, 0, -1, 1);
+        KilaUI.linked(ripple, "kila.uv_effects.ripple_amplitude", () -> rippleAmplitude, v -> rippleAmplitude = v, 0, -1, 1,
+                rippleAmplitudeLink);
         KilaUI.number(ripple, "kila.uv_effects.ripple_frequency", () -> rippleFrequency, v -> rippleFrequency = v, 6, 0, 64);
         KilaUI.number(ripple, "kila.uv_effects.ripple_speed", () -> rippleSpeed, v -> rippleSpeed = v, 1, -64, 64);
     }

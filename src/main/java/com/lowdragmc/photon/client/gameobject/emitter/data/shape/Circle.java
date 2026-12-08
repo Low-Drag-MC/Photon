@@ -6,10 +6,11 @@ import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.utils.Vector3fHelper;
 import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.util.Mth;
-import org.joml.Vector3f;
 import oshi.util.tuples.Pair;
 
 import java.util.ArrayList;
@@ -37,6 +38,12 @@ public class Circle implements IShape {
 
     @Override
     public void nextPosVel(TileParticle particle, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale) {
+        sample(particle, emitter, position, rotation, scale, null);
+    }
+
+    @Override
+    public void sample(TileParticle particle, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale,
+                       @Nullable ShapeSampleContext context) {
         var random = particle.getRandomSource();
         var outer = radius;
         var inner = (1 - radiusThickness) * radius;
@@ -44,11 +51,16 @@ public class Circle implements IShape {
         var bound = outer * outer;
         var r = outer == inner ? outer : Math.sqrt(origin + random.nextDouble() * (bound - origin));
 
-        var theta = arc * Mth.TWO_PI * shapeArc.sampleArcFraction(particle, emitter, random) / 360;
+        var theta = arc * Mth.TWO_PI * shapeArc.sampleArcFraction(particle, emitter, random, arc) / 360;
+        float bx = (float) (r * Math.cos(theta));
+        float bz = (float) (r * Math.sin(theta));
+        if (context != null) {
+            float u = radius > 1e-6f ? 0.5f + 0.5f * (bx / radius) : 0.5f;
+            float v = radius > 1e-6f ? 0.5f + 0.5f * (bz / radius) : 0.5f;
+            context.setUv(u, v, false);
+        }
 
-        var pos = new Vector3f((float) (r * Math.cos(theta)),
-                0f,
-                (float) (r * Math.sin(theta))).mul(scale);
+        var pos = new Vector3f(bx, 0f, bz).mul(scale);
 
         particle.setSimPos(Vector3fHelper.rotateYXY(new Vector3f(pos), rotation).add(position).add(particle.getSimPosWithoutNoise()), true);
         // radius 0 spawns at the center — normalize would be NaN, use zero velocity instead

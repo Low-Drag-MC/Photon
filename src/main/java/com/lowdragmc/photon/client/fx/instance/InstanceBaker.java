@@ -1,7 +1,11 @@
 package com.lowdragmc.photon.client.fx.instance;
 
+import com.lowdragmc.photon.client.gameobject.emitter.data.fixer.LegacyCurves;
+import com.mojang.serialization.Dynamic;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
@@ -56,16 +60,20 @@ public final class InstanceBaker {
     /**
      * One instance as read: what it was placed from, and what of its record did not apply.
      *
-     * @param unreadable source ids it placed that the containing FX could not read back as objects; they are not
-     *                   missing on purpose, so they are not saved as removed
+     * @param applied       per source id, the changes its object took, each with the value the object was given
+     * @param unreadable    source ids it placed that the containing FX could not read back as objects; they are not
+     *                      missing on purpose, so they are not saved as removed
+     * @param pendingStamps {@link InstanceTags#PENDING_STAMPS} entries (targets are placed ids) that no placed
+     *                      instance took; an instance that could not be placed keeps them, as they may be its own
      */
     public record Placement(UUID instance, @Nullable Identifier fx, Status status,
                             @Nullable InstanceTemplate template, @Nullable CompoundTag saved,
-                            InstanceRecord unused, Map<UUID, List<NbtPatch.Change>> applied, Set<UUID> unreadable) {
+                            InstanceRecord unused, Map<UUID, List<NbtPatch.Change>> applied, Set<UUID> unreadable,
+                            List<InstanceRecord.Modification> pendingStamps) {
 
         public Placement(UUID instance, @Nullable Identifier fx, Status status, @Nullable InstanceTemplate template,
                          @Nullable CompoundTag saved, InstanceRecord unused, Map<UUID, List<NbtPatch.Change>> applied) {
-            this(instance, fx, status, template, saved, unused, applied, Set.of());
+            this(instance, fx, status, template, saved, unused, applied, Set.of(), List.of());
         }
 
         public boolean isPlaced() {
@@ -81,16 +89,20 @@ public final class InstanceBaker {
         }
 
         public Placement withUnused(InstanceRecord unused) {
-            return new Placement(instance, fx, status, template, saved, unused, applied, unreadable);
+            return new Placement(instance, fx, status, template, saved, unused, applied, unreadable, pendingStamps);
         }
 
         public Placement withUnreadable(Set<UUID> unreadable) {
-            return new Placement(instance, fx, status, template, saved, unused, applied, Set.copyOf(unreadable));
+            return new Placement(instance, fx, status, template, saved, unused, applied, Set.copyOf(unreadable), pendingStamps);
         }
 
         /** The same placement from {@code template}, which places exactly what the one it was placed from did. */
         public Placement withTemplate(InstanceTemplate template) {
-            return new Placement(instance, fx, status, template, saved, unused, applied, unreadable);
+            return new Placement(instance, fx, status, template, saved, unused, applied, unreadable, pendingStamps);
+        }
+
+        public Placement withPendingStamps(List<InstanceRecord.Modification> pendingStamps) {
+            return new Placement(instance, fx, status, template, saved, unused, applied, unreadable, List.copyOf(pendingStamps));
         }
     }
 
@@ -144,10 +156,21 @@ public final class InstanceBaker {
         private final Set<Identifier> dependencies = new LinkedHashSet<>();
         private final List<String> problems = new ArrayList<>();
         private final Set<UUID> taken = new HashSet<>();
+        /** by placed id */
+        private final Map<UUID, List<NbtPatch.Change>> pendingStamps = new LinkedHashMap<>();
 
         Bake(CompoundTag fxData, Templates templates) {
             this.fxData = fxData;
             this.templates = templates;
+            var pending = fxData.getListOrEmpty(InstanceTags.PENDING_STAMPS);
+            for (int i = 0; i < pending.size(); i++) {
+                var entry = pending.getCompoundOrEmpty(i);
+                var change = NbtPatch.Change.read(entry);
+                var target = InstanceIds.parse(entry.getStringOr("target", ""));
+                if (change != null && target != null) {
+                    pendingStamps.computeIfAbsent(target, key -> new ArrayList<>()).add(change);
+                }
+            }
         }
 
         Result run() {
@@ -165,6 +188,7 @@ public final class InstanceBaker {
                     instance(object);
                 }
             }
+            keepWaitingStamps();
             var list = new ListTag();
             for (var object : outer) {
                 list.add(object);
@@ -254,11 +278,26 @@ public final class InstanceBaker {
                     continue;
                 }
                 var copy = remapper.apply(source);
-                var modifications = byTarget.get(sourceId);
-                if (modifications != null) {
-                    var changes = modifications.stream().map(InstanceRecord.Modification::change).toList();
-                    var result = NbtPatch.apply(InstanceTags.data(copy), changes);
-                    copy.put(InstanceTags.DATA, result.tag());
+                var own = byTarget.getOrDefault(sourceId, List.of());
+                var modifications = new ArrayList<InstanceRecord.Modification>();
+                var patchedCurves = new ArrayList<List<String>>();
+                for (var modification : own) {
+                    var path = modification.change().path();
+                    if (isPatchedCurveMark(modification.change())) {
+                        patchedCurves.add(path.subList(0, path.size() - 1));
+                    } else {
+                        modifications.add(modification);
+                    }
+                }
+                // after the instance's own changes, one of which may replace the whole module the stamp is a key of
+                for (var stamp : pendingStamps.getOrDefault(InstanceIds.xor(instance, sourceId), List.of())) {
+                    if (own.stream().noneMatch(m -> isUnder(m.change().path(), stamp.path()))) {
+                        modifications.add(new InstanceRecord.Modification(sourceId, stamp));
+                    }
+                }
+                if (!modifications.isEmpty()) {
+                    var result = NbtPatch.apply(InstanceTags.data(copy),
+                            modifications.stream().map(InstanceRecord.Modification::change).toList());
                     var took = new ArrayList<NbtPatch.Change>();
                     for (var modification : modifications) {
                         if (result.unused().contains(modification.change())) {
@@ -267,6 +306,7 @@ public final class InstanceBaker {
                             took.add(modification.change());
                         }
                     }
+                    copy.put(InstanceTags.DATA, normalizePatchedCurves(result.tag(), patchedCurves, took));
                     if (!took.isEmpty()) applied.put(sourceId, took);
                 }
                 // a top-level object may save no parent at all; placed, it hangs under the instance
@@ -303,6 +343,20 @@ public final class InstanceBaker {
             placedAfter.put(instance, placed);
             placements.put(instance, new Placement(instance, fx, Status.PLACED, template, saved,
                     new InstanceRecord(unusedModified, unusedRemoved, unusedAdded), Map.copyOf(applied)));
+        }
+
+        /** A pending stamp whose target no placed instance places stays with every instance that could not be placed. */
+        private void keepWaitingStamps() {
+            var waiting = new ArrayList<InstanceRecord.Modification>();
+            pendingStamps.forEach((target, changes) -> {
+                if (placements.values().stream().noneMatch(placement -> placement.isPlaced()
+                        && placement.template().contains(InstanceIds.xor(target, placement.instance())))) {
+                    changes.forEach(change -> waiting.add(new InstanceRecord.Modification(target, change)));
+                }
+            });
+            if (!waiting.isEmpty()) {
+                placements.replaceAll((id, placement) -> placement.isPlaced() ? placement : placement.withPendingStamps(waiting));
+            }
         }
 
         /** Every template object left out: a removed top and everything under it. */
@@ -350,6 +404,53 @@ public final class InstanceBaker {
             }
             return out;
         }
+    }
+
+    /**
+     * The mark is consumed by the bake, never applied: kept, it would normalize again on every read, undoing
+     * handle edits made since.
+     */
+    private static boolean isPatchedCurveMark(NbtPatch.Change change) {
+        var path = change.path();
+        return !change.remove() && !path.isEmpty() && LegacyCurves.PATCHED_KEY.equals(path.getLast());
+    }
+
+    private static boolean isUnder(List<String> path, List<String> ancestor) {
+        return path.size() >= ancestor.size() && path.subList(0, ancestor.size()).equals(ancestor);
+    }
+
+    /**
+     * Normalizes each segment of {@code curves} (see {@link LegacyCurves#PATCHED_KEY}) that {@code took} changed
+     * a value of; the rest of a curve is the source's, already in the current form, and may have been edited in
+     * it. A change the normalizing rewrote is replaced in {@code took} by the value the object was given.
+     */
+    static CompoundTag normalizePatchedCurves(CompoundTag data, List<List<String>> curves, List<NbtPatch.Change> took) {
+        if (curves.isEmpty()) return data;
+        var segments = new LinkedHashSet<List<String>>();
+        for (var change : took) {
+            var path = change.path();
+            for (var curve : curves) {
+                int n = curve.size();
+                if (path.size() == n + 3 && isUnder(path, curve) && LegacyCurves.isSegmentListKey(path.get(n))) {
+                    segments.add(List.copyOf(path.subList(0, n + 2)));
+                }
+            }
+        }
+        var fixes = new ArrayList<NbtPatch.Change>();
+        for (var at : segments) {
+            if (NbtPatch.get(data, at) instanceof ListTag segment) {
+                var fixed = (Tag) LegacyCurves.normalizeSegment(new Dynamic<>(NbtOps.INSTANCE, segment)).getValue();
+                if (fixed != segment) fixes.add(NbtPatch.Change.set(at, fixed));
+            }
+        }
+        if (fixes.isEmpty()) return data;
+        var normalized = NbtPatch.apply(data, fixes).tag();
+        took.replaceAll(change -> {
+            if (change.remove() || fixes.stream().noneMatch(fix -> NbtPatch.overlaps(fix.path(), change.path()))) return change;
+            var now = NbtPatch.get(normalized, change.path());
+            return now == null || NbtPatch.same(now, change.value()) ? change : NbtPatch.Change.set(change.path(), now.copy());
+        });
+        return normalized;
     }
 
     static String describe(List<Identifier> cycle) {

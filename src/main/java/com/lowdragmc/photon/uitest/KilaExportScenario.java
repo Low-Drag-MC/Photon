@@ -25,7 +25,9 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.ShaderGraphMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDissolve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDistortion;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaColorLink;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDriver;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLink;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaFresnel;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLayer;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMainTexture;
@@ -37,6 +39,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaScr
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaParallax;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaUvEffects;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaVertexOffset;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.export.KilaGraphExport;
@@ -251,6 +254,46 @@ public class KilaExportScenario implements UIScenario {
                 m.dissolve.setEnable(true);
                 m.dissolve.progress.value = 0.3f;
             }),
+            pair("links", m -> {
+                m.main.texture.texture = KilaTextures.NOISE_CELLS;
+                m.colorLink.bind(KilaColorLink.Source.VERTEX_COLOR, KilaColorLink.Mode.MULTIPLY);
+                m.emission = new HDRColor(0.2f, 0.1f, 0f, 1f, 1f);
+                m.emissionLink.bind(KilaColorLink.Source.VERTEX_COLOR, KilaColorLink.Mode.MULTIPLY);
+                m.alphaSharpenLink.bind(KilaLink.Source.VERTEX_G, 0.5f);
+                m.mask1.setEnable(true);
+                m.mask1.strengthLink.bind(KilaLink.Source.VERTEX_R, -0.4f);
+                m.mask1.powerLink.bind(KilaLink.Source.LIFE, 1);
+                m.colorAdjust.setEnable(true);
+                m.colorAdjust.hueLink.bind(KilaLink.Source.VERTEX_B, 60);
+                m.colorAdjust.saturationLink.bind(KilaLink.Source.VERTEX_A, -0.3f);
+                m.fresnel.setEnable(true);
+                m.fresnel.powerLink.bind(KilaLink.Source.VERTEX_R, 1);
+                m.fresnel.colorLink.bind(KilaColorLink.Source.VERTEX_COLOR, KilaColorLink.Mode.REPLACE);
+            }),
+            pair("links_dissolve", m -> {
+                m.main.texture.texture = KilaTextures.NOISE_FLOW;
+                m.dissolve.setEnable(true);
+                m.dissolve.progress.value = 0.4f;
+                m.dissolve.softnessLink.bind(KilaLink.Source.VERTEX_G, 0.1f);
+                m.dissolve.edgeColorLink.bind(KilaColorLink.Source.VERTEX_COLOR, KilaColorLink.Mode.MULTIPLY);
+                m.ramp.setEnable(true);
+                m.ramp.intensityLink.bind(KilaLink.Source.VERTEX_B, 0.5f);
+            }),
+            pair("distortion_layers", m -> {
+                m.main.texture.texture = KilaTextures.NOISE_CELLS;
+                m.distortion.setEnable(true);
+                m.distortion.strength.value = 0.06f;
+                m.distortion.mask = KilaDistortion.Mask.TEXTURE;
+                m.distortion.maskTexture.tiling(1, 1);
+                m.distortion.second.enable = true;
+                m.distortion.second.weight = 1.5f;
+                m.distortion.second.main = false;
+                m.distortion.second.mask1 = true;
+                m.distortion.third.enable = true;
+                m.distortion.third.texture.noise(KilaTexture.Noise.GRADIENT, 3);
+                m.distortion.third.amount.set(0.5f, 1);
+                m.mask1.setEnable(true);
+            }),
             pair("distortion_noise_u", m -> {
                 m.main.texture.texture = KilaTextures.RING;
                 m.distortion.setEnable(true);
@@ -268,6 +311,24 @@ public class KilaExportScenario implements UIScenario {
                 m.uvEffects.waveAmplitude.value = 0.05f;
                 m.uvEffects.waveAxis = KilaUvEffects.WaveAxis.V;
                 m.uvEffects.rippleAmplitude = 0.02f;
+            }),
+            // the view ray decides where it reads, so each draws at one spot
+            new Case("parallax", true, m -> {
+                m.main.texture.texture = KilaTextures.NOISE_CELLS;
+                m.parallax.setEnable(true);
+                m.parallax.height.texture = KilaTextures.NOISE_CELLS;
+                m.parallax.depth.value = 0.4f;
+                m.parallax.refine = 2;
+            }),
+            new Case("parallax_offset_clip", true, m -> {
+                m.main.texture.texture = KilaTextures.RING;
+                m.parallax.setEnable(true);
+                m.parallax.mode = KilaParallax.Mode.OFFSET;
+                m.parallax.height.texture = KilaTextures.NOISE_PERLIN;
+                m.parallax.height.tiling(2, 2);
+                m.parallax.invert = true;
+                m.parallax.depth.value = -0.5f;
+                m.parallax.clipEdges = true;
             }),
             pair("pixelate_boil", m -> {
                 m.main.texture.texture = KilaTextures.NOISE_CLOUD;
@@ -357,6 +418,28 @@ public class KilaExportScenario implements UIScenario {
                 m.screenDistortion.keepForeground = false;
                 m.screenDistortion.texture.noise(KilaTexture.Noise.SIMPLE, 10);
             }),
+            pair("screen_encoding", m -> {
+                m.main.texture.texture = KilaTextures.WHITE;
+                m.color = new HDRColor(0.9f, 1f, 0.8f, 1f, 1f);
+                m.screenDistortion.setEnable(true);
+                m.screenDistortion.texture.texture = KilaTextures.NOISE_CLOUD;
+                m.screenDistortion.strength.value = 0.04f;
+                m.screenDistortion.neutral = 0.35f;
+                m.screenDistortion.gainX = 1.5f;
+                m.screenDistortion.gainY = -0.5f;
+                m.screenDistortion.textureAlpha = true;
+                m.screenDistortion.offsetU.value = 0.3f;
+                m.screenDistortion.offsetV.bind(KilaDriver.Source.VERTEX_G, 0.2f);
+            }),
+            pair("screen_noise_gain", m -> {
+                m.main.texture.texture = KilaTextures.WHITE;
+                m.color = new HDRColor(0.6f, 0.9f, 1f, 1f, 1f);
+                m.screenDistortion.setEnable(true);
+                m.screenDistortion.keepForeground = false;
+                m.screenDistortion.texture.noise(KilaTexture.Noise.SIMPLE, 10);
+                m.screenDistortion.gainX = 0;
+                m.screenDistortion.gainY = 2;
+            }),
             pair("drivers", m -> {
                 m.main.texture.texture = KilaTextures.NOISE_CELLS;
                 m.alpha.value = 0.5f;
@@ -434,6 +517,19 @@ public class KilaExportScenario implements UIScenario {
                 m.mask1.setEnable(true);
                 m.mask1.texture.noise(KilaTexture.Noise.GRADIENT, 5);
             }),
+            pair("flow_map_layers", m -> {
+                m.main.texture.texture = KilaTextures.NOISE_CELLS;
+                m.distortion.setEnable(true);
+                m.distortion.mode = KilaDistortion.Mode.FLOW_MAP;
+                m.distortion.texture.texture = KilaTextures.FLOW_SWIRL;
+                m.distortion.strength.value = 0.2f;
+                m.distortion.mask = KilaDistortion.Mask.U;
+                m.distortion.second.enable = true;
+                m.distortion.second.texture.noise(KilaTexture.Noise.SIMPLE, 3);
+                m.distortion.third.enable = true;
+                m.distortion.third.texture.texture = KilaTextures.NOISE_CLOUD;
+                m.distortion.third.weight = 0.5f;
+            }),
             pair("shading_sphere", m -> {
                 m.main.texture.texture = KilaTextures.SOFT_CIRCLE;
                 m.shading.setEnable(true);
@@ -492,6 +588,16 @@ public class KilaExportScenario implements UIScenario {
                 m.screenDistortion.setEnable(true);
                 m.screenDistortion.source = KilaScreenDistortion.Source.NORMAL;
                 m.screenDistortion.strength.value = 0.08f;
+            }),
+            pair("screen_normal_gain", m -> {
+                m.main.texture.texture = KilaTextures.SOFT_CIRCLE;
+                m.color = new HDRColor(1f, 0.9f, 0.8f, 1f, 1f);
+                m.shading.setEnable(true);
+                m.screenDistortion.setEnable(true);
+                m.screenDistortion.source = KilaScreenDistortion.Source.NORMAL;
+                m.screenDistortion.strength.value = 0.08f;
+                m.screenDistortion.gainX = -1;
+                m.screenDistortion.gainY = 2;
             }));
 
     private static void layer(KilaMaterial m, KilaLayer.Blend blend, boolean color, boolean alpha, float strength) {
@@ -507,7 +613,8 @@ public class KilaExportScenario implements UIScenario {
 
     @Override
     public void configure(ScenarioOptions options) {
-        options.tags("photon", "render").requiresWorld(true);
+        // ~480 steps, a material pair each ~1.2 s on a 4K window: past the 120 s default on both backends
+        options.tags("photon", "render").requiresWorld(true).scenarioTimeoutMs(300_000);
     }
 
     @Override
@@ -639,9 +746,11 @@ public class KilaExportScenario implements UIScenario {
         if (!KilaGraphExport.export(material).skipped().isEmpty() || material.usesCustomData()) return false;
         var random = new boolean[]{material.alpha.source == KilaDriver.Source.RANDOM
                 || material.intensity.source == KilaDriver.Source.RANDOM};
+        material.surfaceLinks((slot, link) -> random[0] |= link.source == KilaLink.Source.RANDOM);
         for (var module : material.modules()) {
             if (!module.isEnable()) continue;
             module.drivers((param, driver) -> random[0] |= driver.source == KilaDriver.Source.RANDOM);
+            module.links((slot, link) -> random[0] |= link.source == KilaLink.Source.RANDOM);
         }
         return !random[0];
     }

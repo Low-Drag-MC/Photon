@@ -156,11 +156,22 @@ public final class FXInstanceInspector {
         if (placed) {
             menu.leaf("photon.fx_instance.overrides", () -> FXInstanceOverridesDialog.show(editor, instance));
             menu.leaf("photon.fx_instance.revert_all", afterwards.apply(() -> instances.revertAll(instance)));
+            menu.leaf("photon.fx_instance.unpack", () -> unpack(instances, instance, false, afterwards));
+            menu.leaf("photon.fx_instance.unpack_completely", () -> unpack(instances, instance, true, afterwards));
         } else {
             menu.disabledLeaf("photon.fx_instance.overrides");
             menu.disabledLeaf("photon.fx_instance.revert_all");
+            menu.disabledLeaf("photon.fx_instance.unpack");
+            menu.disabledLeaf("photon.fx_instance.unpack_completely");
         }
         menu.leaf("photon.fx_instance.replace", () -> FXInstanceStyle.pickFx(editor, fx -> instances.replace(instance, fx)));
+    }
+
+    /** a dialog may ask first, which taking the focus back would close */
+    private static void unpack(FXInstanceEditing instances, FXInstanceObject instance, boolean completely,
+                               UnaryOperator<Runnable> afterwards) {
+        if (instances.unpack(instance, completely)) afterwards.apply(() -> {
+        }).run();
     }
 
     /**

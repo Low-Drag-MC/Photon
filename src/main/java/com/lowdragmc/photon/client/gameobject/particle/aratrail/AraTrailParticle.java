@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.particle.aratrail;
 
+import com.lowdragmc.photon.client.gameobject.particle.MemRandom;
 import com.lowdragmc.lowdraglib2.math.Transform;
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
@@ -19,7 +20,6 @@ import org.joml.*;
 
 import javax.annotation.Nullable;
 import java.lang.Math;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -41,7 +41,7 @@ public class AraTrailParticle implements IParticle {
     @Getter
     private final ElasticArray<Point> points = new ElasticArray<>(Point.class);
     @Getter
-    private final ConcurrentHashMap<Object, Float> memRandom = new ConcurrentHashMap<>();
+    private final MemRandom memRandom = new MemRandom();
     @Getter @Setter
     protected boolean isRemoved;
     @Getter @Setter
@@ -121,9 +121,9 @@ public class AraTrailParticle implements IParticle {
 
     @Override
     public float getMemRandom(Object object, Function<RandomSource, Float> randomFunc) {
-        var value = memRandom.get(object);
-        if (value == null) return memRandom.computeIfAbsent(object, o -> randomFunc.apply(randomSource));
-        return value;
+        float value = memRandom.get(object);
+        if (!Float.isNaN(value)) return value;
+        return memRandom.computeIfAbsent(object, o -> randomFunc.apply(randomSource));
     }
 
     public Vector3f getVelocity() {

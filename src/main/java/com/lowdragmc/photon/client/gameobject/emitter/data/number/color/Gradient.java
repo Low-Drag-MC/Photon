@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.gameobject.emitter.data.number.color;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
+import com.lowdragmc.lowdraglib2.syncdata.annotation.SkipPersistedValue;
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunctionConfig;
@@ -27,6 +28,9 @@ public class Gradient implements NumberFunction {
     @Getter
     @Persisted
     private final GradientColor gradientColor;
+    @Getter
+    @Persisted
+    private GradientMode mode = GradientMode.Blend;
 
     public Gradient() {
         this.gradientColor = new GradientColor();
@@ -52,30 +56,51 @@ public class Gradient implements NumberFunction {
         this.gradientColor = gradientColor;
     }
 
+    public Gradient(GradientColor gradientColor, GradientMode mode) {
+        this.gradientColor = gradientColor;
+        setMode(mode);
+    }
+
+    public Gradient setMode(GradientMode mode) {
+        this.mode = GradientMode.orBlend(mode);
+        return this;
+    }
+
+    // Blend is never written, so a save from before the modes re-saves unchanged; a missing key is Blend
+    @SkipPersistedValue(field = "mode")
+    private boolean skipBlendMode(GradientMode mode) {
+        return mode == GradientMode.Blend;
+    }
+
+    @Override
+    public void beforeDeserialize() {
+        mode = GradientMode.Blend;
+    }
+
     @Override
     public Integer get(RandomSource randomSource, float t) {
-        return gradientColor.getColor(t);
+        return mode.getColor(gradientColor, t);
     }
 
     @Override
     public Integer get(float t, Supplier<Float> lerp) {
-        return gradientColor.getColor(t);
+        return mode.getColor(gradientColor, t);
     }
 
     @Override
     public NumberFunction copy() {
-        return new Gradient(gradientColor.copy());
+        return new Gradient(gradientColor.copy(), mode);
     }
 
     @Override
     public void createConfigurator(NumberFunctionConfigurator configurator) {
         configurator.inlineContainer.addChildren(new GradientColorConfigurator("", gradientColor::copy, gradientColor -> {
-            this.gradientColor.getAP().clear();
-            this.gradientColor.getAP().addAll(gradientColor.getAP());
-            this.gradientColor.getRgbP().clear();
-            this.gradientColor.getRgbP().addAll(gradientColor.getRgbP());
+            GradientMode.copyStops(gradientColor, this.gradientColor);
             configurator.updateValue(this);
-        }, getGradientColor(), true));
+        }, getGradientColor(), true, false, new GradientMode.Binding(this::getMode, mode -> {
+            setMode(mode);
+            configurator.updateValue(this);
+        })));
     }
 
 }

@@ -15,6 +15,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialRenderState;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.render.PhotonPipelines;
+import com.lowdragmc.photon.client.render.PhotonRenderTypes;
 import com.lowdragmc.photon.client.render.PremultipliedBlendPlan;
 import com.lowdragmc.photon.gui.editor.resource.MaterialResource;
 import lombok.EqualsAndHashCode;
@@ -134,25 +135,26 @@ public class MaterialSetting implements IConfigurable, IPersistedSerializable {
     }
 
     // blend/cull/depth are pipeline state, so this setting contributes the pipeline key — built from the
-    // EFFECTIVE state, so a material that brings its own render state is followed on every draw path
+    // EFFECTIVE state, so a material that brings its own render state is followed on every draw path. Always the key
+    // as authored: drawing into the deferred layer is the pass's business (PassForm.LAYER), not the material's.
     public PhotonPipelines.ParticlePipelineKey pipelineKey(PrimitiveTopology mode) {
-        var key = authoredPipelineKey(mode);
-        // Drawing into a transparent layer rather than onto the scene changes what the alpha half of the
-        // blend must do — see PremultipliedBlendPlan. Consulted here, at the one place every material's
-        // pipeline is chosen, so no draw path can bypass it.
-        return PremultipliedBlendPlan.accumulating()
-                ? PremultipliedBlendPlan.premultiply(key) : key;
-    }
-
-    /**
-     * The key as authored, whatever the bake is accumulating into: what deciding whether to accumulate at all
-     * must look at ({@code RendererSetting.Runtime.effectiveStage}), or the group baked before would decide it.
-     */
-    public PhotonPipelines.ParticlePipelineKey authoredPipelineKey(PrimitiveTopology mode) {
         // back faces first culls each pass; a strip has no reversed winding to show its back faces with
         boolean backPass = isBackFacesFirst() && (mode == PrimitiveTopology.QUADS || mode == PrimitiveTopology.TRIANGLES);
         return new PhotonPipelines.ParticlePipelineKey(getEffectiveBlendMode().toBlendFunction(),
                 isEffectiveCull() || backPass, isEffectiveDepthTest(), isEffectiveDepthMask(), mode, false);
+    }
+
+    /**
+     * Whether the slot looks the same accumulated into a transparent layer
+     * ({@link PremultipliedBlendPlan#isLayerSafe}). A third party's render type is judged by the pipeline it draws
+     * with, which need not blend as this setting says; Photon's own follow {@link #pipelineKey}.
+     */
+    public boolean isLayerSafe() {
+        var renderType = getRenderType(PrimitiveTopology.QUADS);
+        if (renderType != null && PhotonRenderTypes.drawInfo(renderType) == null) {
+            return PremultipliedBlendPlan.isLayerSafe(PremultipliedBlendPlan.blendOf(renderType.pipeline()));
+        }
+        return PremultipliedBlendPlan.isLayerSafe(pipelineKey(PrimitiveTopology.QUADS));
     }
 
     /** The RenderType this material slot draws with (material + this setting's pipeline state +
@@ -161,6 +163,12 @@ public class MaterialSetting implements IConfigurable, IPersistedSerializable {
     public RenderType getRenderType(
             PrimitiveTopology mode) {
         return material.getRenderType(this, mode);
+    }
+
+    /** {@link IMaterial#getPortalRenderType}. */
+    @Nullable
+    public RenderType getPortalRenderType(PrimitiveTopology mode) {
+        return material.getPortalRenderType(this, mode);
     }
 
     @Override

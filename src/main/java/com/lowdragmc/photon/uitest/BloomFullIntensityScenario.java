@@ -97,6 +97,8 @@ public class BloomFullIntensityScenario implements UIScenario {
         config.setStartLifetime(NumberFunction.constant(400));
         config.setStartSpeed(NumberFunction.constant(0));
         config.setStartSize(new NumberFunction3(20, 20, 20));
+        // a quad bigger than the view: new configs cap a particle at half the viewport (Unity's Max Particle Size)
+        config.renderer.setMaxParticleSize(0f);
         config.setStartColor(NumberFunction.color(0xFFFF00FF));
         config.setMaxParticles(1);
         config.shape.setScale(new NumberFunction3(0, 0, 0));

@@ -19,6 +19,7 @@ import com.lowdragmc.photon.gui.editor.resource.ShaderGraphResource;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.StringTag;
@@ -190,12 +191,16 @@ public final class FXPackExporter {
                 continue;
             }
             if (shipsWithTheGame(resource)) continue;
-            var tag = FXHelper.readTag(id);
+            var tag = FXHelper.readTag(id, false);
             if (tag == null) {
                 warnings.add("FX instance source %s could not be read, so it is not packed".formatted(id));
                 continue;
             }
-            // as read: its version says what shape it has, so it is not stamped like a fresh serialization
+            // a versioned source is packed fixed; an unversioned one as it is, since the recipient reads
+            // it as a pre-versioning file and fixes it the same way
+            if (tag.get("version") instanceof IntTag) {
+                tag = FXHelper.applyVersionFixes(tag);
+            }
             tag = tag.copy();
             walk(tag);
             var bytes = new ByteArrayOutputStream();
@@ -395,6 +400,21 @@ public final class FXPackExporter {
         var bytes = readPackableAsset(location);
         if (bytes != null) {
             files.put(location, bytes);
+        }
+        if (location.getPath().endsWith(".png")) {
+            packOptionalAsset(location.withSuffix(".mcmeta"));
+        }
+    }
+
+    /** Pack an optional sidecar (e.g. {@code .png.mcmeta}) when present and author-supplied; silent when absent. */
+    private void packOptionalAsset(Identifier location) {
+        if (!handledAssets.add(location)) return;
+        var resource = Minecraft.getInstance().getResourceManager().getResource(location).orElse(null);
+        if (resource == null || shipsWithTheGame(resource)) return;
+        try (var in = resource.open()) {
+            files.put(location, in.readAllBytes());
+        } catch (IOException e) {
+            warnings.add("failed to read asset %s (%s)".formatted(location, e.getMessage()));
         }
     }
 

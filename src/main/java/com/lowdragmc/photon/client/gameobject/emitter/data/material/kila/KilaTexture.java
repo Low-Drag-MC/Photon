@@ -71,6 +71,8 @@ public class KilaTexture implements IPersistedSerializable {
     /** Mirrored repeat, folded in the shader: no backend's sampler state has it on both. */
     public static final int FLAG_MIRROR_U = 128;
     public static final int FLAG_MIRROR_V = 256;
+    /** A scalar slot read decoded to linear. */
+    public static final int FLAG_SRGB = 512;
 
     @Persisted
     public Identifier texture;
@@ -115,6 +117,9 @@ public class KilaTexture implements IPersistedSerializable {
     public Wrap wrapV = Wrap.REPEAT;
     @Persisted
     public boolean nearest;
+    /** A scalar slot reads its texture decoded from sRGB to linear, as a Unity Linear project does with an sRGB mask. */
+    @Persisted
+    public boolean srgb;
 
     public KilaTexture() {
         this(KilaTextures.WHITE);
@@ -137,6 +142,7 @@ public class KilaTexture implements IPersistedSerializable {
         if (wrapV == Wrap.CLIP) flags |= FLAG_CLIP_V;
         if (wrapU == Wrap.MIRROR) flags |= FLAG_MIRROR_U;
         if (wrapV == Wrap.MIRROR) flags |= FLAG_MIRROR_V;
+        if (srgb && !isProcedural()) flags |= FLAG_SRGB;
         return flags;
     }
 

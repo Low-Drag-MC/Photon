@@ -20,6 +20,12 @@ out vec3 kilaViewNormal;
 // eye-relative, so the fragment adds the camera back at full precision
 out vec3 kilaRelPos;
 #endif
+#ifdef KILA_PROJECTION_BOX
+// the decal box of the particle drawing this vertex: centre eye-relative, world rotation, the particle's size
+flat out vec3 kilaBoxCentre;
+flat out vec4 kilaBoxRotation;
+flat out vec3 kilaBoxSize;
+#endif
 
 // drivable parameters, each base + scale * source, resolved per vertex — ⚠️ groups MIRRORED FROM KilaParam
 #ifdef KILA_P0
@@ -43,9 +49,45 @@ out vec4 kilaP5;
 #ifdef KILA_P6
 out vec4 kilaP6;
 #endif
+#ifdef KILA_P7
+out vec4 kilaP7;
+#endif
 
-// ⚠️ codes MIRRORED FROM KilaDriver.Source. The records are read only when a driver asks for them (KILA_DATA,
-// KILA_CUSTOM_DATA): a record buffer the program reads must be declared, and a declared one bound.
+// numbers linked to particle data, scale * source (KilaLinkScale/KilaLinkSrc in the block), packed in the order the
+// layout met them — ⚠️ groups MIRRORED FROM KilaLink.Slot.GROUPS
+#ifdef KILA_LINKS0
+out vec4 kilaLink0;
+#endif
+#ifdef KILA_LINKS1
+out vec4 kilaLink1;
+#endif
+#ifdef KILA_LINKS2
+out vec4 kilaLink2;
+#endif
+#ifdef KILA_LINKS3
+out vec4 kilaLink3;
+#endif
+#ifdef KILA_LINKS4
+out vec4 kilaLink4;
+#endif
+#ifdef KILA_LINKS5
+out vec4 kilaLink5;
+#endif
+#ifdef KILA_CUSTOM0
+out vec4 kilaCustom0;
+#endif
+#ifdef KILA_CUSTOM1
+out vec4 kilaCustom1;
+#endif
+#ifdef KILA_CUSTOM2
+out vec4 kilaCustom2;
+#endif
+#ifdef KILA_CUSTOM3
+out vec4 kilaCustom3;
+#endif
+
+// ⚠️ codes MIRRORED FROM KilaLink.Source. The records are read only when a driver or link asks for them
+// (KILA_DATA, KILA_CUSTOM_DATA): a record buffer the program reads must be declared, and a declared one bound.
 float kila_source(int code, ParticleData data) {
     if (code == 0) return 0.0;
     if (code <= 4) return data.Color[code - 1];
@@ -94,6 +136,48 @@ void main() {
 #ifdef KILA_P6
     kilaP6 = kila_drive(KilaBase6, KilaScale6, KilaSrc6, data);
 #endif
+#ifdef KILA_P7
+    kilaP7 = kila_drive(KilaBase7, KilaScale7, KilaSrc7, data);
+#endif
+#ifdef KILA_LINKS0
+    kilaLink0 = kila_drive(vec4(0.0), KilaLinkScale0, KilaLinkSrc0, data);
+#endif
+#ifdef KILA_LINKS1
+    kilaLink1 = kila_drive(vec4(0.0), KilaLinkScale1, KilaLinkSrc1, data);
+#endif
+#ifdef KILA_LINKS2
+    kilaLink2 = kila_drive(vec4(0.0), KilaLinkScale2, KilaLinkSrc2, data);
+#endif
+#ifdef KILA_LINKS3
+    kilaLink3 = kila_drive(vec4(0.0), KilaLinkScale3, KilaLinkSrc3, data);
+#endif
+#ifdef KILA_LINKS4
+    kilaLink4 = kila_drive(vec4(0.0), KilaLinkScale4, KilaLinkSrc4, data);
+#endif
+#ifdef KILA_LINKS5
+    kilaLink5 = kila_drive(vec4(0.0), KilaLinkScale5, KilaLinkSrc5, data);
+#endif
+#ifdef KILA_CUSTOM0
+    kilaCustom0 = photon_custom_data(0);
+#endif
+#ifdef KILA_CUSTOM1
+    kilaCustom1 = photon_custom_data(1);
+#endif
+#ifdef KILA_CUSTOM2
+    kilaCustom2 = photon_custom_data(2);
+#endif
+#ifdef KILA_CUSTOM3
+    kilaCustom3 = photon_custom_data(3);
+#endif
+#ifdef KILA_PROJECTION_BOX
+    kilaBoxCentre = photon_data_world_position() - KilaCameraPos;
+#ifdef KILA_PROJECTION_PARTICLE
+    kilaBoxRotation = photon_data_rotation();
+#else
+    kilaBoxRotation = photon_data_emitter_rotation();
+#endif
+    kilaBoxSize = photon_data_size();
+#endif
 
     vec3 position = data.Position;
 // PHOTON_INSTANCED comes from photon:particle.glsl
@@ -117,7 +201,7 @@ void main() {
 #ifdef KILA_VERTEX_NOISE
     float push = kila_noise(offsetUv, KilaVertexNoise);
 #else
-    float push = dot(textureLod(KILA_TEX_VERTEX, kila_wrap(offsetUv, flags), 0.0), KilaVertexChannel);
+    float push = dot(kila_texel(textureLod(KILA_TEX_VERTEX, kila_wrap(offsetUv, flags), 0.0), flags), KilaVertexChannel);
 #endif
     if (KilaVertexShape.x > 0.5) push = push * 2.0 - 1.0;
     if (KilaVertexShape.y > 0.0) {

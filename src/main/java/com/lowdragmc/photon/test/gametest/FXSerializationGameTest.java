@@ -133,7 +133,7 @@ public final class FXSerializationGameTest {
                 return;
             }
             var sampled = new float[4];
-            loaded.sampleInto(sampled, 0f, () -> 0f);
+            loaded.sampleInto(sampled, 0f, index -> () -> 0f, null);
             // the upgrade is value-preserving: 0x80/255, 0x40/255, 0x20/255 at alpha 1
             var expected = new float[]{0x80 / 255f, 0x40 / 255f, 0x20 / 255f, 1f};
             for (int i = 0; i < expected.length; i++) {

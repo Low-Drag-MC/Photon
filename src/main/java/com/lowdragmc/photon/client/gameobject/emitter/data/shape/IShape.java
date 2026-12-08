@@ -17,6 +17,8 @@ import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
+import net.minecraft.util.Mth;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 import oshi.util.tuples.Pair;
 
@@ -42,6 +44,11 @@ public interface IShape extends IConfigurable, IPersistedSerializable, ILDLRegis
     }
 
     void nextPosVel(TileParticle particle, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale);
+
+    default void sample(TileParticle particle, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale,
+                        @Nullable ShapeSampleContext context) {
+        nextPosVel(particle, emitter, position, rotation, scale);
+    }
 
     // drawn through LDLib2's immediate path with the vanilla lines render type
     default void drawGuideLines(PoseStack poseStack, RenderUtils.ImmediateDraw draw, float partialTicks, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale) {

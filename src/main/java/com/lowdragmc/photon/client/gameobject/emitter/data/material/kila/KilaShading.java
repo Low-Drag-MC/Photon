@@ -57,6 +57,14 @@ public class KilaShading extends KilaModule {
     /** above 0 the light wraps further round the dark side */
     @Persisted
     public float wrap = 0.3f;
+    @Persisted(subPersisted = true)
+    public final KilaLink bumpStrengthLink = new KilaLink();
+    @Persisted(subPersisted = true)
+    public final KilaLink ambientLink = new KilaLink();
+    @Persisted(subPersisted = true)
+    public final KilaLink wrapLink = new KilaLink();
+    @Persisted(subPersisted = true)
+    public final KilaColorLink lightColorLink = new KilaColorLink();
 
     private final Vector3f worldLight = new Vector3f();
 
@@ -117,6 +125,18 @@ public class KilaShading extends KilaModule {
     }
 
     @Override
+    public void links(java.util.function.BiConsumer<KilaLink.Slot, KilaLink> out) {
+        if (bump != Bump.NONE) out.accept(KilaLink.Slot.BUMP_STRENGTH, bumpStrengthLink);
+        if (model == Model.LAMBERT) out.accept(KilaLink.Slot.SHADING_WRAP, wrapLink);
+        out.accept(KilaLink.Slot.SHADING_AMBIENT, ambientLink);
+    }
+
+    @Override
+    public void colorLinks(java.util.function.BiConsumer<KilaColorLink.Slot, KilaColorLink> out) {
+        out.accept(KilaColorLink.Slot.KEY_LIGHT, lightColorLink);
+    }
+
+    @Override
     public void textures(java.util.function.Consumer<KilaTexture> out) {
         if (bump == Bump.HEIGHT) out.accept(height);
         if (bump == Bump.NORMAL_MAP) out.accept(normalMap);
@@ -129,8 +149,8 @@ public class KilaShading extends KilaModule {
         KilaUI.showWhen(group, KilaUI.number(group, "kila.shading.bulge", () -> bulge, v -> bulge = v, 1, 0, 1),
                 () -> normal == Normal.SPHERE);
         KilaUI.choice(group, "kila.shading.bump", Bump.values(), () -> bump, v -> bump = v);
-        KilaUI.showWhen(group, KilaUI.number(group, "kila.shading.bump_strength", () -> bumpStrength,
-                v -> bumpStrength = v, 1, 0, 16), () -> bump != Bump.NONE);
+        KilaUI.showWhen(group, KilaUI.linked(group, "kila.shading.bump_strength", () -> bumpStrength,
+                v -> bumpStrength = v, 1, 0, 16, bumpStrengthLink), () -> bump != Bump.NONE);
         var heightGroup = KilaUI.subGroup(group, "kila.shading.height", false);
         KilaUI.texture(heightGroup, "kila.shading.height_texture", height, KilaUI.TextureKind.SCALAR, true, true);
         KilaUI.showWhen(group, heightGroup, () -> bump == Bump.HEIGHT);
@@ -144,9 +164,9 @@ public class KilaShading extends KilaModule {
         KilaUI.showWhen(group, KilaUI.add(group, new KilaTextureField("kila.shading.six_way_negative", sixWayNegative,
                 KilaUI.TextureKind.COLOR, false), "kila.shading.six_way_negative"), () -> model == Model.SIX_WAY);
         KilaUI.vec3(group, "kila.shading.light_direction", () -> lightDirection, v -> lightDirection = v);
-        KilaUI.hdr(group, "kila.shading.light_color", () -> lightColor, v -> lightColor = v, false);
-        KilaUI.number(group, "kila.shading.ambient", () -> ambient, v -> ambient = v, 0.35f, 0, 1);
-        KilaUI.showWhen(group, KilaUI.number(group, "kila.shading.wrap", () -> wrap, v -> wrap = v, 0.3f, 0, 1),
+        KilaUI.linkedColor(group, "kila.shading.light_color", () -> lightColor, v -> lightColor = v, false, lightColorLink);
+        KilaUI.linked(group, "kila.shading.ambient", () -> ambient, v -> ambient = v, 0.35f, 0, 1, ambientLink);
+        KilaUI.showWhen(group, KilaUI.linked(group, "kila.shading.wrap", () -> wrap, v -> wrap = v, 0.3f, 0, 1, wrapLink),
                 () -> model == Model.LAMBERT);
     }
 }

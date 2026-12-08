@@ -91,12 +91,22 @@ public class KilaMaterial extends ShaderInstanceMaterial {
     private static final String[] BASE = new String[KilaParam.GROUPS];
     private static final String[] SCALE = new String[KilaParam.GROUPS];
     private static final String[] SOURCE = new String[KilaParam.GROUPS];
+    private static final String[] LINK_SCALE = new String[KilaLink.Slot.GROUPS];
+    private static final String[] LINK_SOURCE = new String[KilaLink.Slot.GROUPS];
+    private static final String[] COLOR_LINK = new String[KilaColorLink.Slot.GROUPS];
 
     static {
         for (int group = 0; group < KilaParam.GROUPS; group++) {
             BASE[group] = "KilaBase" + group;
             SCALE[group] = "KilaScale" + group;
             SOURCE[group] = "KilaSrc" + group;
+        }
+        for (int group = 0; group < KilaLink.Slot.GROUPS; group++) {
+            LINK_SCALE[group] = "KilaLinkScale" + group;
+            LINK_SOURCE[group] = "KilaLinkSrc" + group;
+        }
+        for (int group = 0; group < KilaColorLink.Slot.GROUPS; group++) {
+            COLOR_LINK[group] = "KilaColorLink" + group;
         }
     }
     public static final String PREVIEW_CORNER_ID = "kila_preview_corner";
@@ -153,6 +163,18 @@ public class KilaMaterial extends ShaderInstanceMaterial {
     /** how far the uv jumps every step */
     @Persisted
     public float boil;
+    @Persisted(subPersisted = true)
+    public final KilaColorLink colorLink = new KilaColorLink();
+    @Persisted(subPersisted = true)
+    public final KilaColorLink backColorLink = new KilaColorLink();
+    @Persisted(subPersisted = true)
+    public final KilaColorLink emissionLink = new KilaColorLink();
+    @Persisted(subPersisted = true)
+    public final KilaLink additiveLink = new KilaLink();
+    @Persisted(subPersisted = true)
+    public final KilaLink alphaClipLink = new KilaLink();
+    @Persisted(subPersisted = true)
+    public final KilaLink alphaSharpenLink = new KilaLink();
 
     // modules
     @Persisted(subPersisted = true)
@@ -171,6 +193,8 @@ public class KilaMaterial extends ShaderInstanceMaterial {
     public final KilaDistortion distortion = new KilaDistortion();
     @Persisted(subPersisted = true)
     public final KilaUvEffects uvEffects = new KilaUvEffects();
+    @Persisted(subPersisted = true)
+    public final KilaParallax parallax = new KilaParallax();
     @Persisted(subPersisted = true)
     public final KilaProjection projection = new KilaProjection();
     @Persisted(subPersisted = true)
@@ -199,11 +223,11 @@ public class KilaMaterial extends ShaderInstanceMaterial {
     public final KilaSimpleModules.Lit lit = new KilaSimpleModules.Lit();
 
     private final List<KilaModule> modules = List.of(main, layer, layer2, mask1, mask2, dissolve, distortion, uvEffects,
-            projection, screenDistortion, ramp, fresnel, shading, matcap, vertexOffset, depth, volume, cameraFade,
+            parallax, projection, screenDistortion, ramp, fresnel, shading, matcap, vertexOffset, depth, volume, cameraFade,
             colorAdjust, pixelate, lit);
     // when the samplers do not all fit, the later ones give way first
     private final List<KilaModule> keepOrder = List.of(main, layer, mask1, mask2, dissolve, distortion, uvEffects,
-            projection, screenDistortion, ramp, fresnel, shading, vertexOffset, depth, volume, cameraFade, colorAdjust,
+            parallax, projection, screenDistortion, ramp, fresnel, shading, vertexOffset, depth, volume, cameraFade, colorAdjust,
             pixelate, lit, layer2, matcap);
 
     /** Not saved: authoring only. */
@@ -222,10 +246,24 @@ public class KilaMaterial extends ShaderInstanceMaterial {
     private final float[][] base = new float[KilaParam.GROUPS][4];
     private final float[][] scale = new float[KilaParam.GROUPS][4];
     private final int[][] source = new int[KilaParam.GROUPS][4];
+    private final float[][] linkScale = new float[KilaLink.Slot.GROUPS][4];
+    private final int[][] linkSource = new int[KilaLink.Slot.GROUPS][4];
+    private final float[][] colorModes = new float[KilaColorLink.Slot.GROUPS][4];
+    /** the layout {@link #pack} is filling, which places each linked number */
+    @Nullable
+    private KilaLayout uploading;
     // allocation-free walks: these run per draw
     private final BiConsumer<KilaParam, KilaDriver> stager = this::stage;
+    private final BiConsumer<KilaLink.Slot, KilaLink> linkStager = this::stageLink;
+    private final BiConsumer<KilaColorLink.Slot, KilaColorLink> colorStager = (slot, link) ->
+            colorModes[slot.group][slot.component] = link.isLinked() ? link.mode.ordinal() + 1 : 0;
     private long textureHash;
     private final Consumer<KilaTexture> textureHasher = texture -> textureHash = textureHash * 31 + texture.structureHash();
+    // a link's slot is part of the variant, and so is the record its source reads
+    private final BiConsumer<KilaLink.Slot, KilaLink> linkHasher = (slot, link) ->
+            textureHash = textureHash * 31 + (link.isDriven() ? 1 : 0) + DriverScan.needs(link) * 2;
+    private final BiConsumer<KilaColorLink.Slot, KilaColorLink> colorHasher = (slot, link) ->
+            textureHash = textureHash * 31 + link.structure();
     /** what the pass has to provide; the layout has a scan of its own, so neither interrupts the other */
     private final DriverScan scan = new DriverScan();
     private final DriverScan layoutScan = new DriverScan();
@@ -236,6 +274,23 @@ public class KilaMaterial extends ShaderInstanceMaterial {
         return modules;
     }
 
+    public void surfaceLinks(BiConsumer<KilaLink.Slot, KilaLink> out) {
+        if (!slotRenderState && blend == BlendMode.Preset.PREMULTIPLIED) out.accept(KilaLink.Slot.ADDITIVE, additiveLink);
+        out.accept(KilaLink.Slot.ALPHA_CLIP, alphaClipLink);
+        out.accept(KilaLink.Slot.ALPHA_SHARPEN, alphaSharpenLink);
+    }
+
+    /** A tint that follows the particle colour already carries it, so it is not multiplied in a second time. */
+    public VertexColor vertexColorApplied() {
+        return colorLink.source == KilaColorLink.Source.VERTEX_COLOR ? VertexColor.IGNORE : vertexColor;
+    }
+
+    public void surfaceColorLinks(BiConsumer<KilaColorLink.Slot, KilaColorLink> out) {
+        out.accept(KilaColorLink.Slot.TINT, colorLink);
+        out.accept(KilaColorLink.Slot.BACK, backColorLink);
+        out.accept(KilaColorLink.Slot.EMISSION, emissionLink);
+    }
+
     // ---- variant ----------------------------------------------------------------------------------
 
     /** The layout of the current settings, as the scene draws it. */
@@ -244,8 +299,13 @@ public class KilaMaterial extends ShaderInstanceMaterial {
     }
 
     /** The layout of the current settings, rebuilt only when something that changes the variant changed. */
-    KilaLayout layout(boolean preview) {
-        syncStacking(preview);
+    KilaLayout layout(boolean unstacked) {
+        syncStacking(unstacked);
+        return settledLayout();
+    }
+
+    /** The layout for the stacking as it stands, which {@link #layout(boolean)} settles first (test hook). */
+    KilaLayout settledLayout() {
         long structure = structure();
         int slot = screenDistortion.stacking ? 1 : 0;
         var layout = layouts[slot];
@@ -280,12 +340,16 @@ public class KilaMaterial extends ShaderInstanceMaterial {
         if (cameraOffset != 0) builder.define("KILA_CAMERA_OFFSET").float1("KilaCameraOffset", 0);
         // x = steps per second, y = how far the uv jumps each step
         if (frameRate > 0) builder.define("KILA_TIME_STEP").vec4("KilaTimeStep", 12, 0, 0, 0);
+        surfaceLinks(builder::link);
+        surfaceColorLinks(builder::colorLink);
         return builder;
     }
 
     private long structure() {
         textureHash = (cameraOffset != 0 ? 2 : 1) + (frameRate > 0 ? 4 : 0);
         textureHash = textureHash * 31 + needs(KilaParam.ALPHA, alpha) * 4L + needs(KilaParam.INTENSITY, intensity);
+        surfaceLinks(linkHasher);
+        surfaceColorLinks(colorHasher);
         for (var module : modules) {
             textureHash = textureHash * 31 + (module.isEnable() ? 1 : 0);
             if (!module.isEnable()) continue;
@@ -295,6 +359,8 @@ public class KilaMaterial extends ShaderInstanceMaterial {
             layoutScan.reset();
             module.drivers(layoutScan);
             textureHash = textureHash * 31 + layoutScan.needs();
+            module.links(linkHasher);
+            module.colorLinks(colorHasher);
         }
         return textureHash;
     }
@@ -322,8 +388,8 @@ public class KilaMaterial extends ShaderInstanceMaterial {
     }
 
     /** Stacked only where the frame can be bent, and not while a debug view replaces the output. */
-    private void syncStacking(boolean preview) {
-        screenDistortion.stacking = screenDistortion.isEnable() && screenDistortion.stack && !preview
+    private void syncStacking(boolean unstacked) {
+        screenDistortion.stacking = screenDistortion.isEnable() && screenDistortion.stack && !unstacked
                 && debugView == DebugView.OFF && StackedDistortion.available();
     }
 
@@ -334,7 +400,18 @@ public class KilaMaterial extends ShaderInstanceMaterial {
     @Override
     @Nullable
     public RenderType getRenderType(MaterialSetting setting, PrimitiveTopology mode) {
-        var layout = layout(false);
+        return sceneRenderType(setting, mode, false);
+    }
+
+    @Override
+    @Nullable
+    public RenderType getPortalRenderType(MaterialSetting setting, PrimitiveTopology mode) {
+        return sceneRenderType(setting, mode, true);
+    }
+
+    @Nullable
+    private RenderType sceneRenderType(MaterialSetting setting, PrimitiveTopology mode, boolean unstacked) {
+        var layout = layout(unstacked);
         var key = setting.pipelineKey(mode);
         // the slot's depth test would hide the projection behind the terrain it paints
         if (slotRenderState && active(projection, layout)) key = KilaPipelines.untested(key);
@@ -491,7 +568,7 @@ public class KilaMaterial extends ShaderInstanceMaterial {
 
     /** Everything {@code layout}'s program reads, into {@code values}. */
     void pack(KilaValues values, KilaLayout layout, boolean preview) {
-        syncStacking(preview);
+        screenDistortion.stacking = stacked(layout);
         values.clear();
         layout.seed(values);
         // the thumbnail drops the intensity
@@ -503,7 +580,7 @@ public class KilaMaterial extends ShaderInstanceMaterial {
         values.set("KilaEmission", glow.x, glow.y, glow.z, 0f);
         values.set("KilaSurface", alphaClip, alphaSharpen, worldLight ? 1f : 0f, fog ? 1f : 0f);
         // the slot's blend wants what a TextureMaterial gives it: straight colour
-        values.set("KilaSurfaceModes", vertexColor.ordinal(),
+        values.set("KilaSurfaceModes", vertexColorApplied().ordinal(),
                 slotRenderState ? BlendMode.Preset.ALPHA.ordinal() : blend.ordinal(), 0, 0);
         values.set("KilaOutput", additive, 0f, 0f, 0f);
         values.set("KilaPreview", preview ? previewValue() : -1f);
@@ -516,13 +593,24 @@ public class KilaMaterial extends ShaderInstanceMaterial {
             Arrays.fill(scale[group], 0);
             Arrays.fill(source[group], 0);
         }
+        for (int group = 0; group < KilaLink.Slot.GROUPS; group++) {
+            Arrays.fill(linkScale[group], 0);
+            Arrays.fill(linkSource[group], 0);
+        }
+        for (var modes : colorModes) Arrays.fill(modes, 0);
+        uploading = layout;
         stage(KilaParam.ALPHA, alpha);
         stage(KilaParam.INTENSITY, intensity);
+        surfaceLinks(linkStager);
+        surfaceColorLinks(colorStager);
         for (var module : modules) {
             if (!active(module, layout)) continue;
             module.drivers(stager);
+            module.links(linkStager);
+            module.colorLinks(colorStager);
             module.apply(values, preview, scratch);
         }
+        uploading = null;
         for (int group = 0; group < KilaParam.GROUPS; group++) {
             if (!layout.groups[group]) continue;
             var b = base[group];
@@ -532,6 +620,32 @@ public class KilaMaterial extends ShaderInstanceMaterial {
             values.set(SCALE[group], s[0], s[1], s[2], s[3]);
             values.set(SOURCE[group], c[0], c[1], c[2], c[3]);
         }
+        for (int group = 0; group < layout.linkGroups; group++) {
+            var s = linkScale[group];
+            var c = linkSource[group];
+            values.set(LINK_SCALE[group], s[0], s[1], s[2], s[3]);
+            values.set(LINK_SOURCE[group], c[0], c[1], c[2], c[3]);
+        }
+        if (layout.colorLinks) {
+            // the thumbnail has no particle colour to follow
+            for (int group = 0; group < KilaColorLink.Slot.GROUPS; group++) {
+                // only the groups a linked colour reads are declared
+                if (!values.has(COLOR_LINK[group])) continue;
+                var m = colorModes[group];
+                if (preview) {
+                    values.set(COLOR_LINK[group], 0f, 0f, 0f, 0f);
+                } else {
+                    values.set(COLOR_LINK[group], m[0], m[1], m[2], m[3]);
+                }
+            }
+        }
+    }
+
+    private void stageLink(KilaLink.Slot slot, KilaLink link) {
+        int index = uploading == null ? -1 : uploading.linkIndex[slot.ordinal()];
+        if (index < 0) return;
+        linkScale[index / 4][index % 4] = link.scale;
+        linkSource[index / 4][index % 4] = link.code();
     }
 
     private void stage(KilaParam param, KilaDriver driver) {
@@ -548,33 +662,57 @@ public class KilaMaterial extends ShaderInstanceMaterial {
 
     // ---- what the pass has to provide -------------------------------------------------------------
 
-    /** What a set of drivers reads. */
+    /** What a set of drivers and links reads. */
     private static final class DriverScan implements BiConsumer<KilaParam, KilaDriver> {
         long mask;
         boolean custom;
+        boolean particleData;
+        final BiConsumer<KilaLink.Slot, KilaLink> links = (slot, link) -> link(link);
+        final BiConsumer<KilaColorLink.Slot, KilaColorLink> colors = (slot, link) -> {
+            custom |= link.readsCustomData();
+            particleData |= link.readsCustomData();
+        };
 
         void reset() {
             mask = 0;
             custom = false;
+            particleData = false;
         }
 
         int needs() {
             return (mask != 0 ? 1 : 0) | (custom ? 2 : 0);
         }
 
+        /** What {@code link} alone needs: 1 = the data record, 2 = the custom one. */
+        static int needs(KilaLink link) {
+            return (link.channelMask() != 0 ? 1 : 0) | (link.readsCustomData() ? 2 : 0);
+        }
+
         @Override
         public void accept(KilaParam param, KilaDriver driver) {
-            mask |= driver.channelMask();
-            custom |= driver.readsCustomData();
+            link(driver);
+        }
+
+        void link(KilaLink link) {
+            mask |= link.channelMask();
+            custom |= link.readsCustomData();
+            particleData |= link.source.isParticleData();
         }
     }
 
     private void scanActive(KilaLayout layout, DriverScan into) {
         into.accept(KilaParam.ALPHA, alpha);
         into.accept(KilaParam.INTENSITY, intensity);
+        surfaceLinks(into.links);
+        surfaceColorLinks(into.colors);
         for (var module : modules) {
-            if (active(module, layout)) module.drivers(into);
+            if (!active(module, layout)) continue;
+            module.drivers(into);
+            module.links(into.links);
+            module.colorLinks(into.colors);
         }
+        // a box posed by each particle reads where the particle is and how it is turned
+        if (active(projection, layout)) into.mask |= projection.channelMask();
     }
 
     private void scanDrivers() {
@@ -598,19 +736,36 @@ public class KilaMaterial extends ShaderInstanceMaterial {
     @Override
     public int[] requiredCustomChannels() {
         var needed = new int[4];
-        BiConsumer<KilaParam, KilaDriver> collect = (param, driver) -> {
-            if (driver.readsCustomData()) {
-                int stream = Math.clamp(driver.stream, 0, 3);
-                needed[stream] = Math.max(needed[stream], Math.clamp(driver.channel, 0, 3) + 1);
-            }
+        BiConsumer<KilaParam, KilaDriver> collect = (param, driver) -> need(needed, driver);
+        BiConsumer<KilaLink.Slot, KilaLink> collectLink = (slot, link) -> need(needed, link);
+        BiConsumer<KilaColorLink.Slot, KilaColorLink> collectColor = (slot, link) -> {
+            if (link.readsCustomData()) needed[link.stream()] = 4;
         };
         collect.accept(KilaParam.ALPHA, alpha);
         collect.accept(KilaParam.INTENSITY, intensity);
+        // the surface's own links (alpha clip, tint, emission...) read streams too
+        surfaceLinks(collectLink);
+        surfaceColorLinks(collectColor);
         var layout = layout(false);
         for (var module : modules) {
-            if (active(module, layout)) module.drivers(collect);
+            if (!active(module, layout)) continue;
+            module.drivers(collect);
+            module.links(collectLink);
+            module.colorLinks(collectColor);
         }
         return needed;
+    }
+
+    private static void need(int[] needed, KilaLink link) {
+        if (!link.readsCustomData()) return;
+        int stream = Math.clamp(link.stream, 0, 3);
+        needed[stream] = Math.max(needed[stream], Math.clamp(link.channel, 0, 3) + 1);
+    }
+
+    /** Whether a parameter follows per-particle data, which only some draws carry (the rest read 0). */
+    public boolean readsParticleData() {
+        scanDrivers();
+        return scan.particleData;
     }
 
     @Override
@@ -805,8 +960,8 @@ public class KilaMaterial extends ShaderInstanceMaterial {
         BooleanSupplier own = () -> !slotRenderState;
         KilaUI.showWhen(render, KilaUI.choice(render, "kila.render.blend", BlendMode.Preset.values(), () -> blend,
                 v -> blend = v), own);
-        KilaUI.showWhen(render, KilaUI.number(render, "kila.render.additive", () -> additive, v -> additive = v, 0, 0, 1),
-                () -> !slotRenderState && blend == BlendMode.Preset.PREMULTIPLIED);
+        KilaUI.showWhen(render, KilaUI.linked(render, "kila.render.additive", () -> additive, v -> additive = v, 0, 0, 1,
+                additiveLink), () -> !slotRenderState && blend == BlendMode.Preset.PREMULTIPLIED);
         KilaUI.showWhen(render, KilaUI.bool(render, "kila.render.double_sided", () -> doubleSided, v -> doubleSided = v), own);
         KilaUI.showWhen(render, KilaUI.bool(render, "kila.render.back_first", () -> backFacesFirst, v -> backFacesFirst = v),
                 () -> !slotRenderState && doubleSided);
@@ -815,17 +970,18 @@ public class KilaMaterial extends ShaderInstanceMaterial {
         KilaUI.number(render, "kila.render.camera_offset", () -> cameraOffset, v -> cameraOffset = v, 0, -8, 8);
 
         var surface = KilaUI.subGroup(father, "kila.surface", false);
-        KilaUI.hdr(surface, "kila.surface.color", () -> color, v -> color = v, true);
+        KilaUI.linkedColor(surface, "kila.surface.color", () -> color, v -> color = v, true, colorLink);
         KilaUI.driver(surface, "kila.surface.intensity", intensity, 0, 64);
         KilaUI.driver(surface, "kila.surface.alpha", alpha, 0, 1);
-        KilaUI.hdr(surface, "kila.surface.emission", () -> emission, v -> emission = v, false);
+        KilaUI.linkedColor(surface, "kila.surface.emission", () -> emission, v -> emission = v, false, emissionLink);
         var more = KilaUI.subGroup(surface, "kila.surface.more", true);
         KilaUI.choice(more, "kila.surface.vertex_color", VertexColor.values(), () -> vertexColor, v -> vertexColor = v);
         KilaUI.bool(more, "kila.surface.world_light", () -> worldLight, v -> worldLight = v);
         KilaUI.bool(more, "kila.surface.fog", () -> fog, v -> fog = v);
-        KilaUI.number(more, "kila.surface.alpha_clip", () -> alphaClip, v -> alphaClip = v, 0.01f, 0, 1);
-        KilaUI.number(more, "kila.surface.alpha_sharpen", () -> alphaSharpen, v -> alphaSharpen = v, 1, 0.05f, 16);
-        KilaUI.hdr(more, "kila.surface.back_color", () -> backColor, v -> backColor = v, false);
+        KilaUI.linked(more, "kila.surface.alpha_clip", () -> alphaClip, v -> alphaClip = v, 0.01f, 0, 1, alphaClipLink);
+        KilaUI.linked(more, "kila.surface.alpha_sharpen", () -> alphaSharpen, v -> alphaSharpen = v, 1, 0.05f, 16,
+                alphaSharpenLink);
+        KilaUI.linkedColor(more, "kila.surface.back_color", () -> backColor, v -> backColor = v, false, backColorLink);
         KilaUI.number(more, "kila.surface.frame_rate", () -> frameRate, v -> frameRate = v, 0, 0, 60);
         KilaUI.showWhen(more, KilaUI.number(more, "kila.surface.boil", () -> boil, v -> boil = v, 0, 0, 0.2f),
                 () -> frameRate > 0);

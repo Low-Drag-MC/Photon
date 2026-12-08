@@ -70,4 +70,33 @@ public final class PhotonDistanceSort {
         }
         return result;
     }
+
+    /**
+     * The near-to-far order over the same keys — the {@code *_REVERSE} sort modes ({@code SortMode.nearestFirst}).
+     * Equal keys keep their index order here too, so it is the stable ascending sort.
+     */
+    public static int[] nearToFar(int count) {
+        if (packed.length < count) {
+            packed = new long[Math.max(count, packed.length * 2)];
+        }
+        var distances = keys;
+        var sortable = packed;
+        for (int i = 0; i < count; i++) {
+            sortable[i] = ((long) Float.floatToRawIntBits(distances[i]) << 32) | i;
+        }
+        Arrays.sort(sortable, 0, count);
+        if (order.length < count) {
+            order = new int[Math.max(count, order.length * 2)];
+        }
+        var result = order;
+        for (int i = 0; i < count; i++) {
+            result[i] = (int) (sortable[i] & 0xFFFFFFFFL);
+        }
+        return result;
+    }
+
+    /** {@link #farToNear}, or {@link #nearToFar} when the nearest draws first. */
+    public static int[] order(int count, boolean nearestFirst) {
+        return nearestFirst ? nearToFar(count) : farToNear(count);
+    }
 }

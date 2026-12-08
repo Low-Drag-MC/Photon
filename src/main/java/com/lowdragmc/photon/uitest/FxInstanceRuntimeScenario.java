@@ -32,17 +32,24 @@ import com.lowdragmc.photon.client.fx.timeline.SignalTrack;
 import com.lowdragmc.photon.client.fx.timeline.SpeedTrack;
 import com.lowdragmc.photon.client.fx.timeline.TimelineSoundInstance;
 import com.lowdragmc.photon.client.fx.timeline.Track;
+import com.lowdragmc.photon.client.fx.timeline.property.ConfigPropertyType;
+import com.lowdragmc.photon.client.fx.timeline.property.ConfigValueType;
 import com.lowdragmc.photon.client.fx.timeline.property.PositionPropertyType;
 import com.lowdragmc.photon.client.fx.timeline.property.ScalePropertyType;
 import com.lowdragmc.photon.client.gameobject.EmptyFXObject;
 import com.lowdragmc.photon.client.gameobject.FXInstanceObject;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
+import com.lowdragmc.photon.client.gameobject.emitter.data.ForceOverLifetimeSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.fixer.LegacyCurves;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.ECBCurves;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.gui.editor.FXProject;
 import com.lowdragmc.photon.gui.editor.view.timeline.PhotonTrackTypes;
 import net.minecraft.nbt.ByteTag;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.FloatTag;
 import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
@@ -97,6 +104,11 @@ public class FxInstanceRuntimeScenario implements UIScenario {
     private static final UUID GHOST2 = id("ghost2");
     private static final UUID O = id("O");
     private static final UUID I2 = id("I2");
+    private static final UUID LP = id("LP");
+    private static final UUID LQ = id("LQ");
+    private static final UUID LM = id("LM");
+    private static final UUID L_EMIT = id("l_emit");
+    private static final UUID M_EMIT = id("m_emit");
 
     private record Fired(UUID instance, String name, double time) {
     }
@@ -301,7 +313,9 @@ public class FxInstanceRuntimeScenario implements UIScenario {
                     stop(ctx);
                 })
 
-                .step("a placed object of a type this game lacks is not taken as removed", FxInstanceRuntimeScenario::checkUnreadable);
+                .step("a placed object of a type this game lacks is not taken as removed", FxInstanceRuntimeScenario::checkUnreadable)
+                .step("an upgraded V5 effect with instances saves what it read and reads the same again",
+                        FxInstanceRuntimeScenario::checkLegacyUpgrade);
 
         s.teardown("stop the effect and delete the fixtures", ctx -> {
             stop(ctx);
@@ -404,6 +418,7 @@ public class FxInstanceRuntimeScenario implements UIScenario {
             writePausing();
             writeLayered();
             writeUnreadable();
+            writeLegacy();
 
             var rich = emitter("rich", id("rich"), true);
             rich.config.noise.setEnable(true);
@@ -501,6 +516,47 @@ public class FxInstanceRuntimeScenario implements UIScenario {
         write("unreadable_outer", List.of(instance("U", U, "unreadable_src", record), added), List.of());
     }
 
+    /**
+     * legacy_src and legacy_outer as V5 wrote them. legacy_src: l_emit, its force module on without a mode, its
+     * startSpeed a curve. legacy_outer: LP drags a startSpeed segment value by value, LQ switches the force module
+     * off, LM's source is missing, and the timeline switches the force module of LQ's l_emit and of LM's m_emit on.
+     */
+    private static void writeLegacy() throws IOException {
+        var emit = emitter("l_emit", L_EMIT, true);
+        emit.config.forceOverLifetime.setEnable(true);
+        emit.config.setStartSpeed(new Curve(0, 10, 0, 10, "t", "v", new ECBCurves(0, 0, 0.3f, 0.2f, 0.6f, 0.8f, 1, 1)));
+        var source = new FX();
+        source.getFxData().objects().add(emit);
+        var tag = source.serializeNBT(Platform.getFrozenRegistry());
+        legacyConfig(tag).getCompoundOrEmpty("forceOverLifetime").remove("mode");
+        writeTag("legacy_src", tag, 5);
+
+        var off = new CompoundTag();
+        off.putBoolean("_enable", false);
+        var dragged = new InstanceRecord(List.of(
+                set(L_EMIT, FloatTag.valueOf(0.5f), "config", "startSpeed", "data", "curves", "0", "6"),
+                set(L_EMIT, FloatTag.valueOf(0.05f), "config", "startSpeed", "data", "curves", "0", "2")), List.of(), List.of());
+        var switchedOff = new InstanceRecord(List.of(set(L_EMIT, off, "config", "forceOverLifetime")), List.of(), List.of());
+        var tracks = new ArrayList<Track>();
+        for (var target : List.of(InstanceIds.xor(LQ, L_EMIT), InstanceIds.xor(LM, M_EMIT))) {
+            var track = (AnimationTrack) PhotonTrackTypes.ANIMATION.create().targetId(target);
+            var property = new ConfigPropertyType("forceOverLifetime.enable", ConfigValueType.BOOL, "forceOverLifetime.enable")
+                    .create(emit);
+            property.putKey(0, 0, 1);
+            track.properties().add(property);
+            tracks.add(track);
+        }
+        var outer = new FX();
+        outer.getFxData().objects().addAll(List.of(instance("LP", LP, "legacy_src", dragged),
+                instance("LQ", LQ, "legacy_src", switchedOff), instance("LM", LM, "legacy_absent", null)));
+        outer.getFxData().timeline().tracks().addAll(tracks);
+        writeTag("legacy_outer", outer.serializeNBT(Platform.getFrozenRegistry()), 5);
+    }
+
+    private static CompoundTag legacyConfig(CompoundTag fx) {
+        return InstanceTags.data(InstanceTags.objects(fx.getCompoundOrEmpty("fxData")).getFirst()).getCompoundOrEmpty("config");
+    }
+
     /** An object of a type this game does not have. */
     private static CompoundTag unreadable(String name, UUID id, UUID parent, UUID child) {
         var transform = new CompoundTag();
@@ -543,7 +599,11 @@ public class FxInstanceRuntimeScenario implements UIScenario {
     }
 
     private static void writeTag(String name, CompoundTag tag) throws IOException {
-        tag.putInt("version", FXProject.VERSION);
+        writeTag(name, tag, FXProject.VERSION);
+    }
+
+    private static void writeTag(String name, CompoundTag tag, int version) throws IOException {
+        tag.putInt("version", version);
         var file = new File(LDLib2.getAssetsDir(), Photon.MOD_ID + "/fx/" + dir + "/" + name + FX.SUFFIX);
         Files.createDirectories(file.getParentFile().toPath());
         NbtIo.writeCompressed(tag, file.toPath());
@@ -880,6 +940,66 @@ public class FxInstanceRuntimeScenario implements UIScenario {
                 "the rename", record.modified());
         ctx.check("and the added object's anchor under it", record.added().equals(List.of(new InstanceRecord.Added(GHOST, id("ur_added")))),
                 "under the ghost", record.added());
+    }
+
+    private static void checkLegacyUpgrade(TestContext ctx) {
+        var fx = FXHelper.getFX(fx("legacy_outer"));
+        ctx.require("the V5 effect loads", fx != null);
+        var objects = objects(fx);
+        var lp = (FXInstanceObject) objects.get(LP);
+        var lq = (FXInstanceObject) objects.get(LQ);
+        var lm = (FXInstanceObject) objects.get(LM);
+        ctx.require("its instances are there", lp != null && lq != null && lm != null);
+        ctx.require("LP and LQ are placed", lp.getPlacement() != null && lp.getPlacement().isPlaced()
+                && lq.getPlacement() != null && lq.getPlacement().isPlaced());
+        ctx.check("LP's dragged curve applied, its mark taken, nothing left unused", lp.getPlacement().unused().isPristine(),
+                "none unused", lp.getPlacement().unused());
+        ctx.check("LQ's module switched off as V5 saved it holds against what the module saves now",
+                lq.getPlacement().unused().isPristine(), "none unused", lq.getPlacement().unused());
+
+        var qForce = ((ParticleEmitter) objects.get(InstanceIds.xor(LQ, L_EMIT))).config.forceOverLifetime;
+        ctx.check("LQ's force module is off and, switched on by the timeline, pushes as V5 did",
+                !qForce.isEnable() && qForce.getMode() == ForceOverLifetimeSetting.Mode.Velocity,
+                "off, Velocity", qForce.isEnable() + ", " + qForce.getMode());
+        var pEmit = objects.get(InstanceIds.xor(LP, L_EMIT)).serializeWrapper();
+        ctx.require("LP's emitter saves", pEmit != null);
+        var segment = NbtPatch.get(InstanceTags.data(pEmit), List.of("config", "startSpeed", "data", "curves", "0"));
+        ctx.require("its startSpeed is a curve", segment instanceof ListTag list && list.size() == 8);
+        var values = (ListTag) segment;
+        ctx.check("LP's segment has its end where LP put it and its handles at thirds of it",
+                values.getFloatOr(6, Float.NaN) == 0.5f && Math.abs(values.getFloatOr(2, Float.NaN) - 0.5f / 3f) < 1e-6f
+                        && Math.abs(values.getFloatOr(4, Float.NaN) - 1f / 3f) < 1e-6f, "0.5 / 0.1667 / 0.3333", values);
+        var placementM = lm.getPlacement();
+        ctx.check("LM's source is missing and the stamp for its object waits with it",
+                placementM != null && placementM.status() == InstanceBaker.Status.MISSING && placementM.pendingStamps().size() == 1
+                        && placementM.pendingStamps().getFirst().target().equals(InstanceIds.xor(LM, M_EMIT)),
+                "missing, 1 stamp", placementM);
+
+        var saved = fx.getFxData().serializeNBT(Platform.getFrozenRegistry());
+        var markSaved = saved.toString().contains(LegacyCurves.PATCHED_KEY);
+        ctx.check("the curve mark is not saved", !markSaved, "absent", markSaved ? "saved" : "absent");
+        var stamps = saved.getListOrEmpty(InstanceTags.PENDING_STAMPS);
+        ctx.check("only LM's stamp is saved as pending", stamps.size() == 1
+                && InstanceIds.xor(LM, M_EMIT).toString().equals(stamps.getCompoundOrEmpty(0).getStringOr("target", "")), "LM^m_emit", stamps);
+        var ids = InstanceTags.objects(saved).stream().map(InstanceTags::id).toList();
+        ctx.check("only the effect's own objects are written", ids.equals(List.of(LP, LQ, LM)), List.of(LP, LQ, LM), ids);
+
+        var again = new FX();
+        again.setFxLocation(fx("legacy_outer"));
+        var root = new CompoundTag();
+        root.put("fxData", saved);
+        again.deserializeNBT(Platform.getFrozenRegistry(), root);
+        var readAgain = objects(again);
+        var lpAgain = (FXInstanceObject) readAgain.get(LP);
+        var lqAgain = (FXInstanceObject) readAgain.get(LQ);
+        ctx.check("read again, nothing is unused", lpAgain != null && lpAgain.getPlacement().unused().isPristine()
+                && lqAgain != null && lqAgain.getPlacement().unused().isPristine(), "none unused",
+                lpAgain == null || lqAgain == null ? "missing" : lpAgain.getPlacement().unused() + " / " + lqAgain.getPlacement().unused());
+        var qForceAgain = ((ParticleEmitter) readAgain.get(InstanceIds.xor(LQ, L_EMIT))).config.forceOverLifetime;
+        ctx.check("LQ's force module still pushes as V5 did", qForceAgain.getMode() == ForceOverLifetimeSetting.Mode.Velocity,
+                ForceOverLifetimeSetting.Mode.Velocity, qForceAgain.getMode());
+        var savedAgain = again.getFxData().serializeNBT(Platform.getFrozenRegistry());
+        ctx.check("and saved again it is the same file", saved.equals(savedAgain), saved, savedAgain);
     }
 
     private static void deleteTree(File root) {

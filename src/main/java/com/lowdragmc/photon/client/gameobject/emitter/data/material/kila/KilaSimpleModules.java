@@ -3,6 +3,8 @@ package com.lowdragmc.photon.client.gameobject.emitter.data.material.kila;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 
+import java.util.function.BiConsumer;
+
 /** The modules that are a handful of uniforms each. */
 public final class KilaSimpleModules {
     private KilaSimpleModules() {
@@ -85,6 +87,14 @@ public final class KilaSimpleModules {
         public float contrast = 1;
         @Persisted
         public float brightness = 1;
+        @Persisted(subPersisted = true)
+        public final KilaLink hueLink = new KilaLink();
+        @Persisted(subPersisted = true)
+        public final KilaLink saturationLink = new KilaLink();
+        @Persisted(subPersisted = true)
+        public final KilaLink contrastLink = new KilaLink();
+        @Persisted(subPersisted = true)
+        public final KilaLink brightnessLink = new KilaLink();
         /** levels per channel; below 2 is off */
         @Persisted
         public int posterize;
@@ -115,11 +125,21 @@ public final class KilaSimpleModules {
         }
 
         @Override
+        public void links(BiConsumer<KilaLink.Slot, KilaLink> out) {
+            out.accept(KilaLink.Slot.HUE, hueLink);
+            out.accept(KilaLink.Slot.SATURATION, saturationLink);
+            out.accept(KilaLink.Slot.CONTRAST, contrastLink);
+            out.accept(KilaLink.Slot.BRIGHTNESS, brightnessLink);
+        }
+
+        @Override
         public void buildModuleConfigurator(ConfiguratorGroup group) {
-            KilaUI.number(group, "kila.color_adjust.hue", () -> hue, v -> hue = v, 0, -180, 180);
-            KilaUI.number(group, "kila.color_adjust.saturation", () -> saturation, v -> saturation = v, 1, 0, 4);
-            KilaUI.number(group, "kila.color_adjust.contrast", () -> contrast, v -> contrast = v, 1, 0, 4);
-            KilaUI.number(group, "kila.color_adjust.brightness", () -> brightness, v -> brightness = v, 1, 0, 16);
+            KilaUI.linked(group, "kila.color_adjust.hue", () -> hue, v -> hue = v, 0, -180, 180, hueLink);
+            KilaUI.linked(group, "kila.color_adjust.saturation", () -> saturation, v -> saturation = v, 1, 0, 4,
+                    saturationLink);
+            KilaUI.linked(group, "kila.color_adjust.contrast", () -> contrast, v -> contrast = v, 1, 0, 4, contrastLink);
+            KilaUI.linked(group, "kila.color_adjust.brightness", () -> brightness, v -> brightness = v, 1, 0, 16,
+                    brightnessLink);
             KilaUI.integer(group, "kila.color_adjust.posterize", () -> posterize, v -> posterize = v, 0, 0, 64);
         }
     }

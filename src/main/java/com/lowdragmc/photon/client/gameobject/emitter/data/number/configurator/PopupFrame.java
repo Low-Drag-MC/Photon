@@ -1,0 +1,238 @@
+package com.lowdragmc.photon.client.gameobject.emitter.data.number.configurator;
+
+import com.lowdragmc.lowdraglib2.gui.texture.Icons;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.data.Vertical;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.DialogSizeStore;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Selector;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
+import com.lowdragmc.lowdraglib2.gui.util.WindowDragHelper;
+import dev.vfyjxf.taffy.style.FlexDirection;
+import dev.vfyjxf.taffy.style.TaffyPosition;
+import com.lowdragmc.lowdraglib2.gui.texture.GuiTexture;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector2f;
+
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+
+/**
+ * The frame of a floating editor popup (the curve and gradient editors): a header to drag it by, resizing from
+ * its edges and corners, kept inside the screen, and opened where and as large as that kind of popup was last
+ * left. Sizes persist across sessions in LDLib2's {@link DialogSizeStore}; positions last for the session.
+ */
+public final class PopupFrame {
+    /** Width (px) of the band along the popup's border that resizes it. */
+    public static final float EDGE = 3;
+    /** Height of the header's title line. */
+    public static final float HEADER = 10;
+    private static final Map<String, Vector2f> POSITIONS = new HashMap<>();
+    private static final Set<WindowDragHelper.ResizeHandle> ALL_HANDLES = EnumSet.allOf(WindowDragHelper.ResizeHandle.class);
+    private static final Set<WindowDragHelper.ResizeHandle> BELOW_TOP = EnumSet.complementOf(EnumSet.of(
+            WindowDragHelper.ResizeHandle.TOP, WindowDragHelper.ResizeHandle.TOP_LEFT, WindowDragHelper.ResizeHandle.TOP_RIGHT));
+
+    public final UIElement popup;
+    public final UIElement header;
+    public final Label title;
+    private final String key;
+    private final float minWidth, minHeight;
+    /** The content decides the height (gradients): the size the user drags to is the least it gets. */
+    private final boolean contentHeight;
+    @Nullable
+    private Object drag;
+    private float height;
+
+    private record Move(float left, float top) {
+    }
+
+    private record Resize(WindowDragHelper.DragResize start) {
+    }
+
+    /**
+     * @param key           what the size and position are remembered by, one per kind of popup
+     * @param title         translation key of the header text
+     * @param contentHeight true when the content sizes the popup's height and the user's height is only a minimum
+     */
+    public PopupFrame(UIElement popup, String key, String title, float minWidth, float minHeight, boolean contentHeight) {
+        this.popup = popup;
+        this.key = key;
+        this.minWidth = minWidth;
+        this.minHeight = minHeight;
+        this.contentHeight = contentHeight;
+
+        this.title = new Label();
+        this.title.textStyle(style -> style.textAlignVertical(Vertical.CENTER).adaptiveWidth(true)).setText(title);
+        this.title.layout(layout -> layout.height(HEADER));
+        this.title.addClass("__photon-popup_title__").moveInlineAsDefault();
+        // over the popup's top padding, so the content keeps its own flow whatever its direction
+        this.header = new UIElement().addClass("__photon-popup_header__");
+        this.header.layout(layout -> {
+            layout.positionType(TaffyPosition.ABSOLUTE);
+            layout.left(0);
+            layout.top(0);
+            layout.widthPercent(100);
+            layout.height(HEADER + 2);
+            layout.paddingLeft(4);
+            layout.paddingTop(2);
+            layout.flexDirection(FlexDirection.ROW);
+        }).style(style -> style.tooltips("photon.popup.drag_hint")).addChild(this.title).moveInlineAsDefault();
+        popup.addChildAt(header, 0);
+        popup.layout(layout -> layout.paddingTop(HEADER + 4));
+        popup.style(style -> style.overlayTexture(GuiTexture.of(this::drawResizeCue)));
+
+        header.addEventListener(UIEvents.MOUSE_DOWN, this::onHeaderDown);
+        header.addEventListener(UIEvents.DRAG_SOURCE_UPDATE, this::onDragUpdate);
+        header.addEventListener(UIEvents.DRAG_END, e -> endDrag());
+        popup.addEventListener(UIEvents.MOUSE_DOWN, this::onEdgeDown, true);
+        popup.addEventListener(UIEvents.DRAG_SOURCE_UPDATE, this::onDragUpdate);
+        popup.addEventListener(UIEvents.DRAG_END, e -> endDrag());
+        popup.addEventListener(UIEvents.LAYOUT_CHANGED, e -> {
+            if (e.target == popup) fitToScreen();
+        });
+    }
+
+    /**
+     * Adds the popup to {@code root}, where and as large as this kind was last left, or at {@code anchor}'s top-left
+     * with the default size the first time.
+     */
+    public void open(UIElement root, UIElement anchor, float defaultWidth, float defaultHeight) {
+        var size = DialogSizeStore.get(key);
+        var width = size != null ? size.x : defaultWidth;
+        var height = size != null ? size.y : defaultHeight;
+        var position = POSITIONS.get(key);
+        var left = position != null ? position.x : anchor.getPositionX() - root.getLayoutX();
+        var top = position != null ? position.y : anchor.getPositionY() - root.getLayoutY();
+        popup.layout(layout -> {
+            layout.positionType(TaffyPosition.ABSOLUTE);
+            layout.maxWidthAuto();
+            layout.maxHeightAuto();
+        });
+        apply(left, top, Math.max(minWidth, width), Math.max(minHeight, height));
+        root.addChild(popup);
+    }
+
+    /** Closes the popup when it loses focus, unless {@code keepOpen} or the focus went to a dropdown inside it. */
+    public void closeOnBlur(BooleanSupplier keepOpen, Runnable close) {
+        popup.setEnforceFocus(e -> {
+            if (!keepOpen.getAsBoolean() && !toOwnDropdown(e, close)) close.run();
+        });
+    }
+
+    /**
+     * Whether the focus went to a dropdown opened from inside the popup. When that dropdown closes, the popup takes
+     * the focus back if the mouse is on either of them, and closes if the click that shut the dropdown was elsewhere.
+     */
+    private boolean toOwnDropdown(UIEvent blur, Runnable close) {
+        var target = blur.relatedTarget;
+        if (target == null) return false;
+        var owned = popup.selfAndAllChildren()
+                .filter(e -> e instanceof Selector<?> selector
+                        && (selector.dialog == target || selector.dialog.isAncestorOf(target)))
+                .map(e -> ((Selector<?>) e).dialog)
+                .findFirst().orElse(null);
+        if (owned == null) return false;
+        owned.addEventListener(UIEvents.REMOVED, event -> {
+            if (event.target != owned) return;
+            owned.removeEventListener(UIEvents.REMOVED, event.currentListener);
+            var mui = popup.getModularUI();
+            if (mui == null) return;
+            var focused = mui.getFocusedElement();
+            if (focused != null && (focused == popup || popup.isAncestorOf(focused))) return;
+            if (popup.isSelfOrChildHover() || owned.isSelfOrChildHover()) {
+                popup.focus();
+            } else {
+                close.run();
+            }
+        });
+        return true;
+    }
+
+    private void onHeaderDown(UIEvent e) {
+        if (e.button != 0) return;
+        drag = new Move(popup.getLayoutX(), popup.getLayoutY());
+        header.startDrag(drag, Icons.MOVE).setDragTexture(-6, -6, 12, 12);
+        e.stopPropagation();
+    }
+
+    private void onEdgeDown(UIEvent e) {
+        if (e.button != 0) return;
+        var handle = WindowDragHelper.detectResizeHandle(popup, e.x, e.y, EDGE, handles());
+        if (handle == null) return;
+        drag = new Resize(new WindowDragHelper.DragResize(popup.getLayoutX(), popup.getLayoutY(),
+                popup.getSizeWidth(), popup.getSizeHeight(), handle));
+        var icon = handle.icon;
+        popup.startDrag(drag, icon).setDragTexture(-icon.spriteSize.width / 2f, -icon.spriteSize.height / 2f,
+                icon.spriteSize.width, icon.spriteSize.height);
+        e.stopPropagation();
+    }
+
+    private void onDragUpdate(UIEvent e) {
+        if (e.dragHandler == null || e.dragHandler.draggingObject != drag || drag == null) return;
+        var delta = popup.getLocalMouseNormal(e.x - e.dragStartX, e.y - e.dragStartY);
+        if (drag instanceof Move(var left, var top)) {
+            apply(left + delta.x, top + delta.y, popup.getSizeWidth(), requestedHeight());
+        } else if (drag instanceof Resize(var start)) {
+            var rect = WindowDragHelper.computeResizeRect(start, delta.x, delta.y,
+                    new Vector2f(minWidth, minHeight), new Vector2f(Float.MAX_VALUE));
+            apply(rect.x, rect.y, rect.z, rect.w);
+        }
+        e.stopPropagation();
+    }
+
+    private void endDrag() {
+        if (drag == null) return;
+        var resized = drag instanceof Resize;
+        drag = null;
+        POSITIONS.put(key, new Vector2f(popup.getLayoutX(), popup.getLayoutY()));
+        if (resized) DialogSizeStore.put(key, popup.getSizeWidth(), requestedHeight());
+    }
+
+    /** The height the user asked for: the laid-out one, or the minimum a content-sized popup was given. */
+    private float requestedHeight() {
+        return contentHeight ? height : popup.getSizeHeight();
+    }
+
+    private void apply(float left, float top, float width, float height) {
+        this.height = height;
+        popup.layout(layout -> {
+            layout.left(left);
+            layout.top(top);
+            layout.width(width);
+            if (contentHeight) {
+                layout.heightAuto();
+                layout.minHeight(height);
+            } else {
+                layout.height(height);
+            }
+        });
+    }
+
+    private void fitToScreen() {
+        var mui = popup.getModularUI();
+        if (mui == null) return;
+        if (popup.getSizeWidth() > mui.getScreenWidth() + 0.5f) {
+            popup.layout(layout -> layout.width(Math.max(minWidth, mui.getScreenWidth())));
+        }
+        if (!contentHeight && popup.getSizeHeight() > mui.getScreenHeight() + 0.5f) {
+            popup.layout(layout -> layout.height(Math.max(minHeight, mui.getScreenHeight())));
+        }
+        popup.adaptPositionToScreen();
+    }
+
+    /** A popup its content sizes cannot be shortened from the top: the drag would only move it. */
+    private Set<WindowDragHelper.ResizeHandle> handles() {
+        return contentHeight ? BELOW_TOP : ALL_HANDLES;
+    }
+
+    /** The resize cursor under the mouse — LDLib2's own, drawn after the frame so nothing covers it. */
+    private void drawResizeCue(GUIContext context, float x, float y, float width, float height) {
+        if (drag != null || !popup.isHover()) return;
+        WindowDragHelper.drawResizeIcon(context, popup, EDGE, handles());
+    }
+}

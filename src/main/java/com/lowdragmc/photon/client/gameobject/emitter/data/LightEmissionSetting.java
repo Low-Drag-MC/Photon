@@ -16,6 +16,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRConst
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRGradient;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRRandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRRandomGradient;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRGradientRandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
@@ -45,7 +46,7 @@ public class LightEmissionSetting extends ToggleGroup {
     protected boolean useParticleColor = true;
 
     @Configurable(name = "LightEmissionSetting.color", tips = "photon.emitter.config.lightEmission.color")
-    @NumberFunctionConfig(types = {HDRConstantColor.class, HDRRandomColor.class, HDRGradient.class, HDRRandomGradient.class}, defaultValue = -1)
+    @NumberFunctionConfig(types = {HDRConstantColor.class, HDRRandomColor.class, HDRGradient.class, HDRRandomGradient.class, HDRGradientRandomColor.class}, defaultValue = -1)
     protected NumberFunction color = new HDRConstantColor();
 
     @Configurable(name = "LightEmissionSetting.intensity", tips = "photon.emitter.config.lightEmission.intensity")
@@ -133,12 +134,11 @@ public class LightEmissionSetting extends ToggleGroup {
 
     public static class Runtime {
         private final LightEmissionSetting config;
-        // per-module keys for the particle's memoized randoms
-        private final Object pickKey = new Object();
-        private final Object colorKey = new Object();
-        private final Object intensityKey = new Object();
-        private final Object rangeKey = new Object();
-        private final Object volumetricKey = new Object();
+        private final String pickKey = "light-pick";
+        private final String colorKey = "light-color";
+        private final String intensityKey = "light-intensity";
+        private final String rangeKey = "light-range";
+        private final String volumetricKey = "light-volumetric";
         private final Vector4f sample = new Vector4f();
         public final RuntimeValue<Boolean> enable;
         public final RuntimeValue<NumberFunction> color;
@@ -165,8 +165,8 @@ public class LightEmissionSetting extends ToggleGroup {
                     if (!(element instanceof TileParticle particle) || particle.getDelay() > 0 || !particle.isAlive()) continue;
                     if (particle.getMemRandom(pickKey) > config.ratio) continue;
                     float t = particle.getT(partialTick);
-                    float intensity = this.intensity.get().get(t, () -> particle.getMemRandom(intensityKey)).floatValue();
-                    float range = this.range.get().get(t, () -> particle.getMemRandom(rangeKey)).floatValue();
+                    float intensity = this.intensity.get().getFloat(t, () -> particle.getMemRandom(intensityKey));
+                    float range = this.range.get().getFloat(t, () -> particle.getMemRandom(rangeKey));
                     var rgba = particle.getRealColor(partialTick);
                     if (config.alphaAffectsIntensity) intensity *= rgba.w;
                     if (config.sizeAffectsRange) {
@@ -187,7 +187,7 @@ public class LightEmissionSetting extends ToggleGroup {
                     if (config.spot.isEnable()) config.spot.aim(light, particle);
                     if (config.volumetric.isEnable()) {
                         light.volumetric(Math.max(0f, config.volumetric.getStrength()
-                                .get(t, () -> particle.getMemRandom(volumetricKey)).floatValue()));
+                                .getFloat(t, () -> particle.getMemRandom(volumetricKey))));
                     }
                     budget--;
                 }

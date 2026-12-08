@@ -9,6 +9,7 @@ import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.util.Mth;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 import oshi.util.tuples.Pair;
 
@@ -38,6 +39,12 @@ public class Cylinder implements IShape {
 
     @Override
     public void nextPosVel(TileParticle particle, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale) {
+        sample(particle, emitter, position, rotation, scale, null);
+    }
+
+    @Override
+    public void sample(TileParticle particle, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale,
+                       @Nullable ShapeSampleContext context) {
         var random = particle.getRandomSource();
         var outer = radius;
         var inner = (1 - radiusThickness) * radius;
@@ -45,10 +52,15 @@ public class Cylinder implements IShape {
         var bound = outer * outer;
         var r = outer == inner ? outer : Math.sqrt(origin + random.nextDouble() * (bound - origin));
 
-        var theta = arc * Mth.TWO_PI * shapeArc.sampleArcFraction(particle, emitter, random) / 360;
+        var theta = arc * Mth.TWO_PI * shapeArc.sampleArcFraction(particle, emitter, random, arc) / 360;
+        float y = random.nextFloat() - 0.5f;
+        if (context != null) {
+            float u = (float) (theta / Mth.TWO_PI);
+            context.setUv(u, 0.5f - y, false);
+        }
 
         var pos = new Vector3f((float) (r * Math.cos(theta)),
-                random.nextFloat() * 1 - 0.5f,
+                y,
                 (float) (r * Math.sin(theta))).mul(scale);
         var radialDirection = new Vector3f((float) Math.cos(theta), 0, (float) Math.sin(theta));
 

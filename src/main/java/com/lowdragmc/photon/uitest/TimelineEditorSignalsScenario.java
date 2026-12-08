@@ -100,6 +100,7 @@ public class TimelineEditorSignalsScenario implements UIScenario {
         project.getFx().getFxData().timeline().tracks().add(signals);
         var editor = editor(ctx);
         editor.loadProject(project, null);
+        EditorViews.show(editor.timelineView);
         ctx.put("editor", editor);
 
         var fired = new ConcurrentHashMap<String, Integer>();

@@ -52,10 +52,10 @@ public class RandomCurveGraph extends AbstractCurveGraph<Pair<ECBCurves, ECBCurv
             float x0 = i * 1f / count;
             float x1 = (i + 1) * 1f / count;
 
-            var p0 = toScreen(new Vector2f(x0, value.getA().getCurveY(x0)), x, y, width, height);
-            var p1 = toScreen(new Vector2f(x1, value.getA().getCurveY(x1)), x, y, width, height);
-            var p2 = toScreen(new Vector2f(x1, value.getB().getCurveY(x1)), x, y, width, height);
-            var p3 = toScreen(new Vector2f(x0, value.getB().getCurveY(x0)), x, y, width, height);
+            var p0 = toScreen(new Vector2f(x0, sampleY(value.getA(), x0)), x, y, width, height);
+            var p1 = toScreen(new Vector2f(x1, sampleY(value.getA(), x1)), x, y, width, height);
+            var p2 = toScreen(new Vector2f(x1, sampleY(value.getB(), x1)), x, y, width, height);
+            var p3 = toScreen(new Vector2f(x0, sampleY(value.getB(), x0)), x, y, width, height);
 
             graphics.fillTriangle(RenderPipelines.GUI, p0, p1, p2, ColorPattern.T_WHITE.color);
             graphics.fillTriangle(RenderPipelines.GUI, p2, p3, p0, ColorPattern.T_WHITE.color);

@@ -4,6 +4,8 @@ import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
+import com.lowdragmc.lowdraglib2.syncdata.annotation.SkipPersistedValue;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientMode;
 
 import java.util.function.BiConsumer;
 
@@ -30,6 +32,12 @@ public class KilaDissolve extends KilaModule {
     public final KilaDriver edgeWidth = new KilaDriver(0.08f);
     @Persisted
     public HDRColor edgeColor = new HDRColor(1f, 0.45f, 0.12f, 1f, 3f);
+    @Persisted(subPersisted = true)
+    public final KilaColorLink edgeColorLink = new KilaColorLink();
+    @Persisted(subPersisted = true)
+    public final KilaLink softnessLink = new KilaLink();
+    @Persisted(subPersisted = true)
+    public final KilaLink directionWeightLink = new KilaLink();
     @Persisted
     public Edge edge = Edge.ADD;
     @Persisted
@@ -40,6 +48,8 @@ public class KilaDissolve extends KilaModule {
     /** left = where it burns through, right = where it meets what is left; its alpha fades the band into the rest */
     @Persisted(subPersisted = true)
     public final GradientColor edgeGradientColors = new GradientColor(0xFFFFF4C8, 0xFFFFA030, 0xFFB02800, 0x001A0600);
+    @Persisted
+    public GradientMode edgeGradientMode = GradientMode.Blend;
     @Persisted
     public Direction direction = Direction.NONE;
     @Persisted
@@ -53,7 +63,17 @@ public class KilaDissolve extends KilaModule {
     @Persisted(subPersisted = true)
     public final KilaDriver offsetV = new KilaDriver(0);
 
-    private final KilaBakedGradient bakedEdge = new KilaBakedGradient(edgeGradientColors);
+    private final KilaBakedGradient bakedEdge = new KilaBakedGradient(edgeGradientColors, () -> edgeGradientMode);
+
+    @SkipPersistedValue(field = "edgeGradientMode")
+    private boolean skipBlendEdgeGradientMode(GradientMode mode) {
+        return mode == GradientMode.Blend;
+    }
+
+    @Override
+    public void beforeDeserialize() {
+        edgeGradientMode = GradientMode.Blend;
+    }
 
     @Override
     public String id() {
@@ -97,7 +117,7 @@ public class KilaDissolve extends KilaModule {
         texture.uploadSource(values, "KilaDissolve", scratch);
         values.set("KilaDissolveParams", softness, sharpen, directionWeight, directionInvert ? 1f : 0f);
         var color = edgeColor.toVector4fOpaque();
-        values.set("KilaDissolveEdgeColor", color.x, color.y, color.z, edgeTint ? 1f : 0f);
+        values.set("KilaDissolveEdgeColor", color.x, color.y, color.z, edgeTinted() ? 1f : 0f);
         if (direction == Direction.TEXTURE) {
             var dir = directionTexture;
             values.set("KilaDissolveDirST", dir.tiling.x, dir.tiling.y, dir.offset.x, dir.offset.y);
@@ -121,21 +141,39 @@ public class KilaDissolve extends KilaModule {
     }
 
     @Override
+    public void links(BiConsumer<KilaLink.Slot, KilaLink> out) {
+        out.accept(KilaLink.Slot.DISSOLVE_SOFTNESS, softnessLink);
+        if (direction != Direction.NONE) out.accept(KilaLink.Slot.DISSOLVE_DIRECTION, directionWeightLink);
+    }
+
+    /** an edge colour that follows the particle colour already carries it */
+    public boolean edgeTinted() {
+        return edgeTint && edgeColorLink.source != KilaColorLink.Source.VERTEX_COLOR;
+    }
+
+    @Override
+    public void colorLinks(BiConsumer<KilaColorLink.Slot, KilaColorLink> out) {
+        out.accept(KilaColorLink.Slot.DISSOLVE_EDGE, edgeColorLink);
+    }
+
+    @Override
     public void buildModuleConfigurator(ConfiguratorGroup group) {
         KilaUI.driver(group, "kila.dissolve.progress", progress, 0, 1);
         KilaUI.texture(group, "kila.dissolve.texture", texture, KilaUI.TextureKind.SCALAR, true, true);
-        KilaUI.number(group, "kila.dissolve.softness", () -> softness, v -> softness = v, 0.05f, 0, 1);
+        KilaUI.linked(group, "kila.dissolve.softness", () -> softness, v -> softness = v, 0.05f, 0, 1, softnessLink);
         KilaUI.number(group, "kila.dissolve.sharpen", () -> sharpen, v -> sharpen = v, 1, 0.05f, 16);
         KilaUI.driver(group, "kila.dissolve.edge_width", edgeWidth, 0, 1);
-        KilaUI.hdr(group, "kila.dissolve.edge_color", () -> edgeColor, v -> edgeColor = v, false);
+        KilaUI.linkedColor(group, "kila.dissolve.edge_color", () -> edgeColor, v -> edgeColor = v, false, edgeColorLink);
         KilaUI.choice(group, "kila.dissolve.edge", Edge.values(), () -> edge, v -> edge = v);
         KilaUI.bool(group, "kila.dissolve.edge_tint", () -> edgeTint, v -> edgeTint = v);
         KilaUI.bool(group, "kila.dissolve.edge_gradient", () -> edgeGradient, v -> edgeGradient = v);
         KilaUI.showWhen(group, KilaUI.gradient(group, "kila.dissolve.edge_gradient_colors", edgeGradientColors::copy,
-                v -> KilaBakedGradient.copy(v, edgeGradientColors)), () -> edgeGradient);
+                v -> KilaBakedGradient.copy(v, edgeGradientColors),
+                new GradientMode.Binding(() -> edgeGradientMode, v -> edgeGradientMode = GradientMode.orBlend(v))), () -> edgeGradient);
         var dir = KilaUI.subGroup(group, "kila.dissolve.direction", true);
         KilaUI.choice(dir, "kila.dissolve.direction.mode", Direction.values(), () -> direction, v -> direction = v);
-        KilaUI.number(dir, "kila.dissolve.direction.weight", () -> directionWeight, v -> directionWeight = v, 0.5f, 0, 1);
+        KilaUI.linked(dir, "kila.dissolve.direction.weight", () -> directionWeight, v -> directionWeight = v, 0.5f, 0, 1,
+                directionWeightLink);
         KilaUI.bool(dir, "kila.dissolve.direction.invert", () -> directionInvert, v -> directionInvert = v);
         var textured = new ConfiguratorGroup().hideTitle().setCollapse(false);
         KilaUI.texture(textured, "kila.dissolve.direction.texture", directionTexture, KilaUI.TextureKind.SCALAR, false);

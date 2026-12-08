@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.gameobject.emitter.data.number.color;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
+import com.lowdragmc.lowdraglib2.syncdata.annotation.SkipPersistedValue;
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunctionConfig;
@@ -27,6 +28,10 @@ public class RandomGradient implements NumberFunction {
     @Getter
     @Persisted
     private final GradientColor gradientColor0, gradientColor1;
+    /** One per gradient, as each of Unity's two gradients has its own. */
+    @Getter
+    @Persisted
+    private GradientMode mode0 = GradientMode.Blend, mode1 = GradientMode.Blend;
 
     public RandomGradient() {
         this.gradientColor0 = new GradientColor();
@@ -41,6 +46,38 @@ public class RandomGradient implements NumberFunction {
     public RandomGradient(GradientColor a, GradientColor b) {
         this.gradientColor0 = a;
         this.gradientColor1 = b;
+    }
+
+    public RandomGradient(GradientColor a, GradientMode modeA, GradientColor b, GradientMode modeB) {
+        this(a, b);
+        setMode0(modeA);
+        setMode1(modeB);
+    }
+
+    public RandomGradient setMode0(GradientMode mode) {
+        this.mode0 = GradientMode.orBlend(mode);
+        return this;
+    }
+
+    public RandomGradient setMode1(GradientMode mode) {
+        this.mode1 = GradientMode.orBlend(mode);
+        return this;
+    }
+
+    @SkipPersistedValue(field = "mode0")
+    private boolean skipBlendMode0(GradientMode mode) {
+        return mode == GradientMode.Blend;
+    }
+
+    @SkipPersistedValue(field = "mode1")
+    private boolean skipBlendMode1(GradientMode mode) {
+        return mode == GradientMode.Blend;
+    }
+
+    @Override
+    public void beforeDeserialize() {
+        mode0 = GradientMode.Blend;
+        mode1 = GradientMode.Blend;
     }
 
     public void loadConfig(NumberFunctionConfig config) {
@@ -61,30 +98,31 @@ public class RandomGradient implements NumberFunction {
 
     @Override
     public Integer get(float t, Supplier<Float> lerp) {
-        int color0 = gradientColor0.getColor(t);
-        int color1 = gradientColor1.getColor(t);
+        int color0 = mode0.getColor(gradientColor0, t);
+        int color1 = mode1.getColor(gradientColor1, t);
         return ColorUtils.blendRGBColor(color0, color1, lerp.get());
     }
 
     @Override
     public NumberFunction copy() {
-        return new RandomGradient(gradientColor0.copy(), gradientColor1.copy());
+        return new RandomGradient(gradientColor0.copy(), mode0, gradientColor1.copy(), mode1);
     }
 
     @Override
     public void createConfigurator(NumberFunctionConfigurator configurator) {
         configurator.inlineContainer.addChildren(new RandomGradientColorConfigurator("", () -> Pair.of(gradientColor0.copy(), gradientColor1.copy()), gradientColors -> {
-            this.gradientColor0.getAP().clear();
-            this.gradientColor0.getAP().addAll(gradientColors.getLeft().getAP());
-            this.gradientColor0.getRgbP().clear();
-            this.gradientColor0.getRgbP().addAll(gradientColors.getLeft().getRgbP());
-
-            this.gradientColor1.getAP().clear();
-            this.gradientColor1.getAP().addAll(gradientColors.getRight().getAP());
-            this.gradientColor1.getRgbP().clear();
-            this.gradientColor1.getRgbP().addAll(gradientColors.getRight().getRgbP());
+            GradientMode.copyStops(gradientColors.getLeft(), this.gradientColor0);
+            GradientMode.copyStops(gradientColors.getRight(), this.gradientColor1);
             configurator.updateValue(this);
-        }, Pair.of(gradientColor0.copy(), gradientColor1.copy()), true));
+        }, Pair.of(gradientColor0.copy(), gradientColor1.copy()), true, false,
+                new GradientMode.Binding(this::getMode0, mode -> {
+                    setMode0(mode);
+                    configurator.updateValue(this);
+                }),
+                new GradientMode.Binding(this::getMode1, mode -> {
+                    setMode1(mode);
+                    configurator.updateValue(this);
+                })));
     }
 
 }

@@ -10,6 +10,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.RandomConstant
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
+import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import org.joml.Vector3f;
 import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
 import lombok.Getter;
@@ -60,10 +61,12 @@ public class InheritVelocitySetting extends ToggleGroup {
             return mode.get();
         }
 
+        public Vector3f getVelocity(IParticle particle, IParticleEmitter emitter) {
+            return emitter.getVelocity().mul(multiply.get().getFloat(particle.getT(), () -> particle.getMemRandom("inheritVelocity")));
+        }
+
         public Vector3f getVelocity(IParticleEmitter emitter) {
-            // per-EMITTER memRandom (not per-particle): this method has no particle context, so a
-            // RandomConstant multiplier samples once per emitter lifetime — known limitation
-            return emitter.getVelocity().mul(multiply.get().get(emitter.getT(), () -> emitter.getMemRandom(this)).floatValue());
+            return emitter.getVelocity().mul(multiply.get().getFloat(emitter.getT(), () -> emitter.getMemRandom(this)));
         }
 
         public void clear() {

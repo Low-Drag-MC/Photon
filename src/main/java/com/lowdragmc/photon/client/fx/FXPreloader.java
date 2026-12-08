@@ -23,9 +23,11 @@ import javax.annotation.Nullable;
 import java.io.FileNotFoundException;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 /**
  * Runs the preloads behind {@link FXHelper#preload}, {@link FXHelper#preloadNow} and
@@ -171,6 +173,8 @@ public final class FXPreloader {
 
         void render(Runnable job);
 
+        void work(Runnable job);
+
         void fx(Identifier fxLocation);
     }
 
@@ -183,6 +187,11 @@ public final class FXPreloader {
         @Override
         public void onRenderThread(Runnable job) {
             sink.render(job);
+        }
+
+        @Override
+        public void offThread(Runnable job) {
+            sink.work(job);
         }
 
         @Override
@@ -212,6 +221,11 @@ public final class FXPreloader {
             } catch (Throwable e) {
                 Photon.LOGGER.warn("Failed to preload an fx resource", e);
             }
+        }
+
+        @Override
+        public void work(Runnable job) {
+            render(job);
         }
 
         @Override
@@ -266,6 +280,29 @@ public final class FXPreloader {
         }
 
         @Override
+        public void work(Runnable job) {
+            pending.incrementAndGet();
+            background(() -> {
+                try {
+                    if (!stale()) job.run();
+                } catch (Throwable e) {
+                    Photon.LOGGER.warn("Failed to preload an fx resource", e);
+                }
+                return null;
+            }).whenComplete((ignored, error) -> RENDER_JOBS.add(this::release));
+        }
+
+        /** {@code task} on the background executor, or a failed future once that is shutting down: either way the
+         *  batch hears back and can finish. */
+        private static <T> CompletableFuture<T> background(Supplier<T> task) {
+            try {
+                return CompletableFuture.supplyAsync(task, Util.backgroundExecutor());
+            } catch (RejectedExecutionException e) {
+                return CompletableFuture.failedFuture(e);
+            }
+        }
+
+        @Override
         public void fx(Identifier fxLocation) {
             if (effects.add(fxLocation)) {
                 load(fxLocation);
@@ -278,12 +315,12 @@ public final class FXPreloader {
             var cached = FXHelper.getCachedFX(fxLocation);
             var read = cached != null
                     ? CompletableFuture.<CompoundTag>completedFuture(null)
-                    : CompletableFuture.supplyAsync(() -> {
+                    : background(() -> {
                         var tag = FXHelper.readTag(fxLocation);
                         // the sources its FX instances place too, so placing them reads no file on the render thread
                         if (tag != null) FXInstances.prefetchSources(tag);
                         return tag;
-                    }, Util.backgroundExecutor());
+                    });
             read.whenComplete((tag, error) -> RENDER_JOBS.add(() -> {
                 FX fx = null;
                 try {
@@ -308,7 +345,7 @@ public final class FXPreloader {
             if (isLoaded(textureManager, location) || !textures.add(location)) return;
             pending.incrementAndGet();
             var resources = Minecraft.getInstance().getResourceManager();
-            CompletableFuture.supplyAsync(() -> decode(resources, location), Util.backgroundExecutor())
+            background(() -> decode(resources, location))
                     .whenComplete((contents, error) -> RENDER_JOBS.add(() -> {
                         try {
                             if (contents == null) return;

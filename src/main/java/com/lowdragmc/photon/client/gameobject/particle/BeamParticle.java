@@ -18,7 +18,6 @@ import net.minecraft.util.RandomSource;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 /**
@@ -43,6 +42,7 @@ public class BeamParticle implements IParticle {
     @Setter @Getter
     protected boolean isRemoved;
 
+    @Getter
     protected BeamConfig config;
     /** The owning emitter's per-instance runtime layer (timeline overrides + moved value behaviour). */
     @Getter
@@ -50,7 +50,7 @@ public class BeamParticle implements IParticle {
     @Getter
     protected IParticleEmitter emitter;
     @Getter
-    protected ConcurrentHashMap<Object, Float> memRandom = new ConcurrentHashMap<>();
+    protected final MemRandom memRandom = new MemRandom();
     @Getter
     public RandomSource randomSource;
 
@@ -157,11 +157,11 @@ public class BeamParticle implements IParticle {
     }
 
     public float getRealWidth(float pPartialTicks) {
-        return runtime.width.get().get(getT(pPartialTicks), () -> getMemRandom("width")).floatValue();
+        return runtime.width.get().getFloat(getT(pPartialTicks), () -> getMemRandom("width"));
     }
 
     public float getRealEmit(float pPartialTicks) {
-        return runtime.emitRate.get().get(getT(pPartialTicks), () -> getMemRandom("emit")).floatValue();
+        return runtime.emitRate.get().getFloat(getT(pPartialTicks), () -> getMemRandom("emit"));
     }
 
     public Vector3f getRealEnd(Vector3f from) {
@@ -211,9 +211,9 @@ public class BeamParticle implements IParticle {
 
     @Override
     public float getMemRandom(Object object, Function<RandomSource, Float> randomFunc) {
-        var value = memRandom.get(object);
-        if (value == null) return memRandom.computeIfAbsent(object, o -> randomFunc.apply(randomSource));
-        return value;
+        float value = memRandom.get(object);
+        if (!Float.isNaN(value)) return value;
+        return memRandom.computeIfAbsent(object, o -> randomFunc.apply(randomSource));
     }
 
 }

@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.number.curve;
 
 import com.lowdragmc.lowdraglib2.Platform;
+import com.lowdragmc.lowdraglib2.configurator.ui.BooleanConfigurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.ValueConfigurator;
 import com.lowdragmc.lowdraglib2.gui.texture.DynamicTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
@@ -9,7 +10,9 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
+import com.lowdragmc.lowdraglib2.gui.ui.style.StyleOrigin;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.configurator.PopupFrame;
 import com.lowdragmc.photon.gui.editor.resource.CurveResource;
 import com.lowdragmc.photon.gui.editor.resource.ResourceDialogs;
 import org.jetbrains.annotations.Nullable;
@@ -29,6 +32,7 @@ public class RandomCurveConfigurator extends ValueConfigurator<RandomCurve> {
     public final UIElement dialog = new UIElement();
     public final RandomCurveGraph curveGraph = new RandomCurveGraph();
     public final UIElement curvePreview = new UIElement();
+    public final PopupFrame frame;
     // keep the floating editor open while a resource load/save dialog is on top
     protected boolean keepOpen = false;
 
@@ -74,18 +78,27 @@ public class RandomCurveConfigurator extends ValueConfigurator<RandomCurve> {
                 .addClass("configurator_preview_bg")
                 .addChildren(new UIElement()
                         .layout(layout -> layout.heightPercent(100))
-                        .style(style -> style.backgroundTexture(DynamicTexture.of(() -> new RandomCurveTexture(value.getCurves0(), value.getCurves1()))))
+                        .style(style -> style.backgroundTexture(DynamicTexture.of(() -> new RandomCurveTexture(value::sampleY0, value::sampleY1))))
                         .addEventListener(UIEvents.MOUSE_DOWN, this::onClick)));
 
         this.curveGraph.setValue(new Pair<>(value.getCurves0(), value.getCurves1()), false);
+        this.curveGraph.setPreWrap(() -> value.getPreWrap());
+        this.curveGraph.setPostWrap(() -> value.getPostWrap());
 
-        this.dialog.style(style -> style.zIndex(1).backgroundTexture(Sprites.BORDER));
+        this.dialog.style(style -> {
+            style.zIndex(1);
+            style.setPipelineState(StyleOrigin.DEFAULT);
+            style.backgroundTexture(Sprites.BORDER);
+            style.setPipelineState(StyleOrigin.INLINE);
+        }).addClass("panel_bg");
         this.dialog.layout(layout -> {
             layout.positionType(TaffyPosition.ABSOLUTE);
-            layout.widthPercent(100);
-            layout.height(100);
             layout.paddingAll(4);
+            layout.gapAll(2);
+        }).addChildren(new UIElement().layout(layout -> {
             layout.flexDirection(FlexDirection.ROW);
+            layout.widthPercent(100);
+            layout.flex(1);
         }).addChildren(new UIElement().layout(layout -> {
             layout.heightPercent(100);
             layout.width(40);
@@ -93,13 +106,29 @@ public class RandomCurveConfigurator extends ValueConfigurator<RandomCurve> {
         }).addChildren(upperBound, lowerBound), curveGraph.layout(layout -> {
             layout.heightPercent(100);
             layout.flex(1);
-        }), createResourceButtons());
+        }), createResourceButtons()), createOptionRow());
         this.dialog.setFocusable(true);
-        this.dialog.setEnforceFocus(e -> {
-            if (!keepOpen) hide();
-        });
-        this.dialog.addEventListener(UIEvents.LAYOUT_CHANGED, e -> dialog.adaptPositionToScreen());
         this.dialog.moveInlineAsDefault().addClass("panel_bg");
+        this.frame = new PopupFrame(dialog, "photon.random_curve_popup", "photon.popup.random_curve", 200, 110, false);
+        this.frame.closeOnBlur(() -> keepOpen, this::hide);
+    }
+
+    /** The wrap modes and how a particle picks its value between the two curves, under the graph. */
+    protected UIElement createOptionRow() {
+        var row = CurveConfigurator.createWrapRow(() -> value.getPreWrap(), wrap -> {
+            value.setPreWrap(wrap);
+            updateValue();
+        }, () -> value.getPostWrap(), wrap -> {
+            value.setPostWrap(wrap);
+            updateValue();
+        });
+        var envelope = new BooleanConfigurator("photon.curve.envelope", () -> value.isEnvelope(), on -> {
+            value.setEnvelope(on);
+            updateValue();
+        }, false, true);
+        envelope.setTips("photon.curve.envelope.tips");
+        envelope.setPastable(type -> false, pasted -> {});
+        return row.addChild(envelope);
     }
 
     protected UIElement createResourceButtons() {
@@ -179,14 +208,7 @@ public class RandomCurveConfigurator extends ValueConfigurator<RandomCurve> {
         }
         var mui = getModularUI();
         if (mui != null) {
-            var root = mui.ui.rootElement;
-            root.addChild(dialog.layout(layout -> {
-                var x = curvePreview.getPositionX();
-                var y = curvePreview.getPositionY();
-                layout.left( x - root.getLayoutX());
-                layout.top( y - root.getLayoutY());
-                layout.width(Math.max(curvePreview.getSizeWidth(), 300));
-            }));
+            frame.open(mui.ui.rootElement, curvePreview, Math.max(curvePreview.getSizeWidth(), 300), 150);
             this.dialog.focus();
         }
     }

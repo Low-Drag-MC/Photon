@@ -105,6 +105,8 @@ public class KilaStackPackScenario implements UIScenario {
                     .step("wait for " + setup.tag(), ctx -> {
                         if (!IrisCompat.isUsingShaderPack() && ++waited[0] < LOAD_WAIT_FRAMES) ctx.repeat(setup.tag());
                     })
+                    // settling, not a speed check: a freshly loaded pack draws its first frames slowly
+                    .timeoutMs(30_000)
                     .frames(120)
                     .screenshot("sp_base_" + setup.tag());
             for (var round : ROUNDS) {
@@ -222,7 +224,8 @@ public class KilaStackPackScenario implements UIScenario {
         ctx.log("horizon at y " + horizon + " (" + tag + ")");
         var inside = new ScreenshotCompare.Region(quad.left() + 4, Math.max(quad.top(), horizon) + 4,
                 quad.right() - 4, quad.bottom() - 4);
-        // packs jitter TAA: weigh changes inside the quad against a box beside it
+        // packs jitter TAA: weigh changes inside the quad against a box beside it. And their eye adaptation is still
+        // settling when the base is taken, brightening every capture after it: that drift is measured beside too
         var beside = beside(inside, window.getWidth());
 
         String mode = ctx.get("mode_" + tag);
@@ -235,12 +238,12 @@ public class KilaStackPackScenario implements UIScenario {
         var stillPlain = capture(ctx, "still_plain_" + tag);
         var movingStack = capture(ctx, "moving_stack_" + tag);
         var movingPlain = capture(ctx, "moving_plain_" + tag);
-        int stillStackIn = stillStack.diff(base, 12, inside).count();
-        int stillStackBeside = stillStack.diff(base, 12, beside).count();
-        int stillPlainIn = stillPlain.diff(base, 12, inside).count();
-        int movingStackIn = movingStack.diff(base, 12, inside).count();
-        int movingStackBeside = movingStack.diff(base, 12, beside).count();
-        int movingPlainIn = movingPlain.diff(base, 12, inside).count();
+        int stillStackIn = stillStack.diff(base, 12, inside, beside).count();
+        int stillStackBeside = stillStack.diff(base, 12, beside, beside).count();
+        int stillPlainIn = stillPlain.diff(base, 12, inside, beside).count();
+        int movingStackIn = movingStack.diff(base, 12, inside, beside).count();
+        int movingStackBeside = movingStack.diff(base, 12, beside, beside).count();
+        int movingPlainIn = movingPlain.diff(base, 12, inside, beside).count();
 
         ctx.check("the stacked haze bends the frame (" + tag + ")", movingStackIn > movingStackBeside * 2 + 2000,
                 "> " + (movingStackBeside * 2 + 2000) + " px", movingStackIn + " px");
@@ -249,8 +252,8 @@ public class KilaStackPackScenario implements UIScenario {
                     stillStackIn < stillStackBeside * 3 / 2 + 300,
                     "< " + (stillStackBeside * 3 / 2 + 300) + " px", stillStackIn + " px");
         } else {
-            int apart = movingStack.diff(movingPlain, 12, inside).count();
-            int apartBeside = movingStack.diff(movingPlain, 12, beside).count();
+            int apart = movingStack.diff(movingPlain, 12, inside, beside).count();
+            int apartBeside = movingStack.diff(movingPlain, 12, beside, beside).count();
             ctx.check("off the after-pack path a stacked haze draws as an unstacked one (" + tag + ")",
                     apart < apartBeside * 3 / 2 + movingPlainIn / 10 + 50,
                     "< " + (apartBeside * 3 / 2 + movingPlainIn / 10 + 50) + " px", apart + " px");

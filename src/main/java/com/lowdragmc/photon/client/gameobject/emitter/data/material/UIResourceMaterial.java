@@ -62,6 +62,13 @@ public final class UIResourceMaterial implements IMaterial {
     }
 
     @Override
+    public RenderType getPortalRenderType(
+            MaterialSetting setting,
+            PrimitiveTopology mode) {
+        return getRawMaterial().getPortalRenderType(setting, mode);
+    }
+
+    @Override
     public RenderType getPreviewRenderType(
             MaterialSetting setting,
             PrimitiveTopology mode) {
@@ -92,6 +99,11 @@ public final class UIResourceMaterial implements IMaterial {
     @Override
     public boolean usesCustomData() {
         return getInternalMaterial().usesCustomData();
+    }
+
+    @Override
+    public boolean usesMeshAttributes() {
+        return getInternalMaterial().usesMeshAttributes();
     }
 
     @Override

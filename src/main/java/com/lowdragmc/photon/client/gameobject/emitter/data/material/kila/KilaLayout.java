@@ -5,6 +5,7 @@ import com.lowdragmc.photon.client.shadergraph.PhotonShaderCompiler;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -61,6 +62,11 @@ public final class KilaLayout {
     public final boolean world;
     /** Whether the dynamic lights reach it. */
     public final boolean lit;
+    /** Per {@link KilaLink.Slot}: where in the {@code kilaLink<group>} varyings it travels, or -1 while not linked. */
+    public final int[] linkIndex;
+    public final int linkGroups;
+    /** Whether a colour follows particle data, which uploads {@code KilaColorLink<group>}. */
+    public final boolean colorLinks;
 
     private KilaLayout(Builder builder, List<KilaModule> dropped) {
         var defines = new TreeSet<>(builder.defines);
@@ -74,6 +80,21 @@ public final class KilaLayout {
             uniforms.add(new Uniform("KilaScale" + group, KilaBlock.Type.VEC4, new float[4]));
             uniforms.add(new Uniform("KilaSrc" + group, KilaBlock.Type.IVEC4, new float[4]));
         }
+        linkIndex = new int[KilaLink.Slot.values().length];
+        Arrays.fill(linkIndex, -1);
+        for (int i = 0; i < builder.links.size(); i++) {
+            var slot = builder.links.get(i);
+            linkIndex[slot.ordinal()] = i;
+            defines.add("KILA_LINK_" + slot.name() + " kilaLink" + i / 4 + "." + "xyzw".charAt(i % 4));
+        }
+        linkGroups = (builder.links.size() + 3) / 4;
+        for (int group = 0; group < linkGroups; group++) {
+            // a linked number adds scale * source, resolved per vertex and carried to the fragment stage
+            defines.add("KILA_LINKS" + group);
+            uniforms.add(new Uniform("KilaLinkScale" + group, KilaBlock.Type.VEC4, new float[4]));
+            uniforms.add(new Uniform("KilaLinkSrc" + group, KilaBlock.Type.IVEC4, new float[4]));
+        }
+        colorLinks = builder.defines.contains("KILA_COLOR_LINKS");
         this.block = new KilaBlock(uniforms.stream().map(u -> new KilaBlock.Member(u.name(), u.type())).toList());
         // part of the variant's identity like any define: two variants reading different values are different programs
         defines.add(block.define());
@@ -136,6 +157,7 @@ public final class KilaLayout {
         private final List<String> aliases = new ArrayList<>();
         private final boolean[] groups = new boolean[KilaParam.GROUPS];
         private boolean lights;
+        private final List<KilaLink.Slot> links = new ArrayList<>();
 
         public Builder define(String define) {
             defines.add(define);
@@ -193,6 +215,21 @@ public final class KilaLayout {
             return this;
         }
 
+        /** A linked number takes the next free {@code kilaLink} component. */
+        public Builder link(KilaLink.Slot slot, KilaLink link) {
+            if (link.isDriven() && !links.contains(slot)) links.add(slot);
+            return this;
+        }
+
+        /** A linked colour reads {@code vertexColor} or a whole custom-data stream in the fragment stage. */
+        public Builder colorLink(KilaColorLink.Slot slot, KilaColorLink link) {
+            if (!link.isLinked()) return this;
+            // only the group the colour reads: a block member the program does not read still costs a slot
+            define("KILA_COLOR_LINKS").vec4("KilaColorLink" + slot.group);
+            if (link.readsCustomData()) define("KILA_CUSTOM" + link.stream());
+            return define("KILA_CLINK_" + slot.name() + " " + link.expression());
+        }
+
         /** A slot that maps in world space. */
         public Builder world() {
             return define("KILA_WORLD_UV");
@@ -248,7 +285,7 @@ public final class KilaLayout {
 
         private Snapshot mark() {
             return new Snapshot(new TreeSet<>(defines), new LinkedHashMap<>(uniforms), sceneSamplers.size(),
-                    textures.size(), aliases.size(), groups.clone(), lights);
+                    textures.size(), aliases.size(), groups.clone(), lights, links.size());
         }
 
         private void reset(Snapshot snapshot) {
@@ -261,10 +298,11 @@ public final class KilaLayout {
             aliases.subList(snapshot.aliases(), aliases.size()).clear();
             System.arraycopy(snapshot.groups(), 0, groups, 0, groups.length);
             lights = snapshot.lights();
+            links.subList(snapshot.links(), links.size()).clear();
         }
 
         private record Snapshot(TreeSet<String> defines, Map<String, Uniform> uniforms, int sceneSamplers,
-                                int textures, int aliases, boolean[] groups, boolean lights) {
+                                int textures, int aliases, boolean[] groups, boolean lights, int links) {
         }
 
         /** Declare every module in order; one that would overflow the samplers is left out, and reported. */
@@ -273,6 +311,8 @@ public final class KilaLayout {
             for (var module : modules) {
                 var snapshot = mark();
                 module.declare(this);
+                module.links(this::link);
+                module.colorLinks(this::colorLink);
                 if (samplerCount() > SAMPLER_BUDGET || textures.size() > MAX_TEXTURES) {
                     reset(snapshot);
                     dropped.add(module);

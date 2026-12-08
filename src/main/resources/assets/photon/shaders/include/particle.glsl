@@ -20,8 +20,16 @@ in vec4 iUV;
 in int iLight;
 
 // additional GPU data records (photon_data_*()); custom shaders read their own tail attributes after iLight.
-// Record = 5 texels — MIRRORED FROM PhotonGpuChannels (keep in lockstep).
-#define PHOTON_DATA_TEXELS 5
+// Slot layout MIRRORED FROM PhotonGpuChannels (keep in lockstep); the record stride is set per draw.
+// What 1.21 set per draw as free-standing uniforms — MIRRORED FROM PhotonInstanceUniforms. Declared on every
+// tile/model pipeline and bound by every such draw.
+layout(std140) uniform PhotonInstanceInfo {
+    int PhotonDataTexels;   // the record stride this draw uploaded: a group uploads only up to the last slot it reads
+    int PhotonUvAnimMask;   // bit 0: the texture-sheet frame drives UV0 (photon_next_uv follows the sheet only then)
+    int PhotonInstanceBase; // unused by the quad (one draw a group)
+    int PhotonHasMeshAttr;  // unused by the quad
+};
+#define PHOTON_DATA_TEXELS PhotonDataTexels
 // user custom data (photon_custom_data()). Constant stride — MIRRORED FROM
 // AdditionalGPUDataSetting.MAX_CUSTOM_DATA (keep in lockstep).
 #define PHOTON_CUSTOM_TEXELS 4
@@ -62,9 +70,26 @@ in vec4 iRot;
 in vec4 iColor;
 in int iLight;
 
-// Record = 5 texels — MIRRORED FROM PhotonGpuChannels.
-#define PHOTON_DATA_TEXELS 5
+// Slot layout MIRRORED FROM PhotonGpuChannels, the record stride set per draw — MIRRORED FROM PhotonInstanceUniforms.
+layout(std140) uniform PhotonInstanceInfo {
+    // the record stride this draw uploaded
+    int PhotonDataTexels;
+    // bitmask of UV0..UV3 remapped by PhotonData slot 5 (uv_frame); 0 when UV animation is off
+    int PhotonUvAnimMask;
+    // A multi-mesh draw of instances [base, base + count) re-points the instance attributes, not
+    // gl_InstanceID, so the records are read at gl_InstanceID + PhotonInstanceBase.
+    int PhotonInstanceBase;
+    // 1 while PhotonMeshAttr holds the mesh's own attributes (else a stand-in that is never read)
+    int PhotonHasMeshAttr;
+};
+#define PHOTON_DATA_TEXELS PhotonDataTexels
 #define PHOTON_CUSTOM_TEXELS 4
+
+#ifdef PHOTON_MESH_ATTR
+// the mesh's own per-vertex attributes (COLOR_0, TEXCOORD_1..3), 3 RGBA32F texels a vertex — declared only by a
+// program that reads them (photon_mesh_*()), under the define the pipeline sets with the binding
+uniform samplerBuffer PhotonMeshAttr;
+#endif
 
 #elif defined(TRAIL_INSTANCE)
 
@@ -146,16 +171,20 @@ in vec3 Normal;
 
 #ifdef PHOTON_CPU_DATA
 // CPU tile path: a particle's record is (gl_VertexID - PhotonRecordBase) / PhotonVertsPerParticle — every particle
-// writes as many vertices, and a sort moves a particle's vertices and its record together (Emitter.sortQuads).
-// gl_VertexID counts from the start of the frame's shared vertex buffer, so the run's base vertex comes off it.
-// Tile record layout — MIRRORED FROM PhotonGpuChannels / AdditionalGPUDataSetting.MAX_CUSTOM_DATA; the block
-// MIRRORED FROM PhotonWorldRenderState.CPU_DATA_BLOCK_SIZE. The records themselves follow PHOTON_DATA /
-// PHOTON_CUSTOM_DATA below.
+// writes as many vertices (a multi-mesh queue pads to its largest sub-mesh), and a sort moves a particle's vertices
+// and its record together (Emitter.sortQuads). gl_VertexID counts from the start of the frame's shared vertex
+// buffer, so the run's base vertex comes off it. Tile record layout — MIRRORED FROM PhotonGpuChannels /
+// AdditionalGPUDataSetting.MAX_CUSTOM_DATA; the block MIRRORED FROM PhotonWorldRenderState.cpuDataBlock. The
+// records themselves follow PHOTON_DATA / PHOTON_CUSTOM_DATA below.
 layout(std140) uniform PhotonCpuData {
     int PhotonVertsPerParticle;
     int PhotonRecordBase;
+    // the record stride this draw uploaded: a group uploads only up to the last slot it reads
+    int PhotonDataTexels;
+    // bit 0: the texture-sheet frame drives UV0 (photon_next_uv follows the sheet only then)
+    int PhotonUvAnimMask;
 };
-#define PHOTON_DATA_TEXELS 5
+#define PHOTON_DATA_TEXELS PhotonDataTexels
 #define PHOTON_CUSTOM_TEXELS 4
 #endif
 
@@ -163,6 +192,8 @@ layout(std140) uniform PhotonCpuData {
 
 #ifdef PHOTON_CPU_DATA
 #define PHOTON_RECORD_INDEX ((gl_VertexID - PhotonRecordBase) / max(PhotonVertsPerParticle, 1))
+#elif defined(PARTICLE_MODEL_INSTANCE)
+#define PHOTON_RECORD_INDEX (gl_InstanceID + PhotonInstanceBase)
 #else
 #define PHOTON_RECORD_INDEX gl_InstanceID
 #endif
@@ -172,6 +203,34 @@ uniform samplerBuffer PhotonData;
 #endif
 #ifdef PHOTON_CUSTOM_DATA
 uniform samplerBuffer PhotonCustomData;
+#endif
+
+// A record slot, vec4(0) when the draw uploaded no records: whatever reads a slot needs no binding of its own, and
+// what only a record can drive (the texture-sheet frame, a custom-data VAT phase) has its records uploaded.
+#ifdef PHOTON_DATA
+#define PHOTON_DATA_SLOT(slot) texelFetch(PhotonData, PHOTON_RECORD_INDEX * PHOTON_DATA_TEXELS + (slot))
+#else
+#define PHOTON_DATA_SLOT(slot) vec4(0.0)
+#endif
+#ifdef PHOTON_CUSTOM_DATA
+#define PHOTON_CUSTOM_SLOT(i) texelFetch(PhotonCustomData, PHOTON_RECORD_INDEX * PHOTON_CUSTOM_TEXELS + (i))
+#else
+#define PHOTON_CUSTOM_SLOT(i) vec4(0.0)
+#endif
+
+#ifdef PARTICLE_INSTANCE
+// iRot.w == 2 (never a unit quaternion's w) marks a quad carried as two world-space half axes (a stretched
+// parallelogram): iScale = X axis, iRot.xyz = Y axis. MIRRORED FROM TileParticleRenderer.AXES_MARKER.
+bool photon_explicitAxes() {
+    return iRot.w == 2.0;
+}
+
+mat3 photon_axesBasis() {
+    vec3 n = cross(iScale, iRot.xyz);
+    float n2 = dot(n, n);
+    n = n2 > 1e-20 ? n * inversesqrt(n2) : vec3(0.0, 0.0, 1.0);
+    return mat3(iScale, iRot.xyz, n);
+}
 #endif
 
 /**
@@ -189,6 +248,10 @@ uniform samplerBuffer PhotonCustomData;
 vec3 photon_unpack_normal(float encoded) {
     // ⚠️ NOT named `packed`: that is a reserved word in GLSL, and the compiler reports it as
     // "abstract parameters not allowed" plus a cascade of undefined variables
+    // a negative value is the same normal, flagged (VertexAnimationBake: a vertex that snaps between frames)
+    if (encoded < 0.0) {
+        encoded = -encoded - 1.0;
+    }
     float qy = mod(encoded, 4096.0);
     float qx = floor(encoded / 4096.0);
     vec2 e = vec2(qx, qy) / 4095.0 * 2.0 - 1.0;
@@ -262,20 +325,24 @@ ParticleData getParticleData() {
 
 #ifdef PARTICLE_INSTANCE
 
-    mat3 rotMat = quatToMat(iRot);
-    data.Position = (rotMat * vec3(aPos.xy * iSize, aPos.z)) * iScale + iPos;
+    bool photonAxes = photon_explicitAxes();
+    mat3 rotMat = photonAxes ? photon_axesBasis() : quatToMat(iRot);
+    data.Position = photonAxes ? rotMat * aPos + iPos
+            : (rotMat * vec3(aPos.xy * iSize, aPos.z)) * iScale + iPos;
     data.Color = iColor;
     data.UV = mix(iUV.xy, iUV.zw, aPos.xy * 0.5 + 0.5);
     // vanilla UV2 order is (block, sky); java packs sky<<20 | block<<4
     data.LightUV = ivec2(iLight & 0xFFFF, (iLight >> 16) & 0xFFFF);
-    data.Normal = normalize(rotMat * vec3(0, 0, 1));
+    data.Normal = photonAxes ? rotMat[2] : normalize(rotMat * vec3(0, 0, 1));
     // The quad's uv is axis-aligned: u runs along local +X, v along local +Y. Which WAY each runs is read
     // off the packed frame rather than assumed — the uploader packs iUV as (u0, v1, u1, v0) ("flip v"), so
     // v normally decreases with +Y, and a mirrored sprite frame reverses either axis.
     float uDir = (iUV.z < iUV.x) ? -1.0 : 1.0;
     float vDir = (iUV.w < iUV.y) ? -1.0 : 1.0;
     // cross(N, T) = uDir * +Y while dP/dv = vDir * +Y, so the handedness is just their product.
-    data.Tangent = vec4(normalize(rotMat * vec3(uDir, 0, 0)), uDir * vDir);
+    vec3 photonTangent = rotMat * vec3(uDir, 0, 0);
+    data.Tangent = vec4(dot(photonTangent, photonTangent) > 1e-20 ? normalize(photonTangent) : vec3(uDir, 0.0, 0.0),
+            uDir * vDir);
     // object space: the local billboard corner (aPos.xy = centered quad coord), facing +z pre-rotation
     data.ObjectPosition = aPos;
     data.ObjectNormal = vec3(0.0, 0.0, 1.0);
@@ -289,19 +356,32 @@ ParticleData getParticleData() {
     // was baked against
     // ⚠️ fetched inline rather than through photon_data_random()/photon_data_t(), which are declared
     // further down this file than getParticleData — slot 0 xy, LOCKSTEP with those accessors
-    vec4 photonVatData = texelFetch(PhotonData, gl_InstanceID * PHOTON_DATA_TEXELS);
-    float photonVatRaw = PhotonVatParams.x
-            + photonVatData.x * PhotonVatParams.y
-            + photonVatData.y * PhotonVatParams.z;
+    int photonVatFlags = int(PhotonVatParams.w + 0.5);
+    bool photonVatInterp = (photonVatFlags & 1) != 0;
+    bool photonVatClamp = (photonVatFlags & 2) != 0;
+    bool photonVatCustom = (photonVatFlags & 4) != 0;
+    float photonVatRaw;
+    if (photonVatCustom) {
+        // the phase driven by the first custom-data stream, whose records the emitter then uploads
+        photonVatRaw = PhotonVatParams.x + PHOTON_CUSTOM_SLOT(0).x * PhotonVatParams.z;
+    } else {
+        vec4 photonVatData = PHOTON_DATA_SLOT(0);
+        photonVatRaw = PhotonVatParams.x
+                + photonVatData.x * PhotonVatParams.y
+                + photonVatData.y * PhotonVatParams.z;
+    }
     // MIRRORED FROM VertexAnimationBake.cursor/frameAt/blendAt; the end row means frame + 1 always exists
-    float photonVatPhase = PhotonVatParams.w > 1.5 ? clamp(photonVatRaw, 0.0, 1.0) : fract(photonVatRaw);
+    float photonVatPhase = photonVatClamp ? clamp(photonVatRaw, 0.0, 1.0) : fract(photonVatRaw);
     float photonVatCursor = photonVatPhase * float(PhotonVatSize.y);
     int photonVatFrame = clamp(int(photonVatCursor), 0, PhotonVatSize.y - 1);
     float photonVatBlend = photonVatCursor - float(photonVatFrame);
-    if (mod(PhotonVatParams.w, 2.0) < 0.5) {
+    if (!photonVatInterp) {
         photonVatBlend = step(1.0, photonVatBlend);
     }
     vec4 photonVatTexel = texelFetch(PhotonVat, photonVatFrame * PhotonVatSize.x + gl_VertexID);
+    if (photonVatTexel.w < 0.0) {
+        photonVatBlend = step(0.5, photonVatBlend);
+    }
     vec3 photonPos = photonVatTexel.xyz;
     vec3 photonNormal = photon_unpack_normal(photonVatTexel.w);
     if (photonVatBlend > 0.0) {
@@ -318,7 +398,13 @@ ParticleData getParticleData() {
     // aPos is already in centered model space (PhotonMesh convention); the model pivot is folded into
     // iPos on the CPU (TileParticleRenderer.fillInstancesModel), so the mesh buffer holds only the mesh
     data.Position = (rotMat * (photonPos * iScale)) + iPos;
-    data.UV = aUV;
+    vec2 photonModelUv0 = aUV.xy;
+    if ((PhotonUvAnimMask & 1) != 0) {
+        // slot 5 = uv_frame, LOCKSTEP with photon_data_uv_frame() further down
+        vec4 uvRect = PHOTON_DATA_SLOT(5);
+        photonModelUv0 = mix(uvRect.xy, uvRect.zw, photonModelUv0);
+    }
+    data.UV = photonModelUv0;
     // vanilla UV2 order is (block, sky); java packs sky<<20 | block<<4
     data.LightUV = ivec2(iLight & 0xFFFF, (iLight >> 16) & 0xFFFF);
     // object space: the mesh's own centered model-space vertex + normal
@@ -356,14 +442,22 @@ ParticleData getParticleData() {
     vec3 pPrev = texelFetch(PhotonPoints, (c - 1) * 3).xyz;
     vec3 pNext2 = texelFetch(PhotonPoints, (c + 2) * 3).xyz;
     vec3 seg = pN.xyz - pC.xyz;
-    vec3 nCurr = normalize(cross(seg, pC.xyz));
-    vec3 nPrev = (pPrev == pC.xyz) ? nCurr : normalize(cross(pC.xyz - pPrev, pPrev));
-    vec3 nNext = (pNext2 == pN.xyz) ? nCurr : normalize(cross(pNext2 - pN.xyz, pN.xyz));
+    vec3 sCurr = cross(seg, pC.xyz);
+    vec3 sPrev = (pPrev == pC.xyz) ? sCurr : cross(pC.xyz - pPrev, pPrev);
+    vec3 sNext = (pNext2 == pN.xyz) ? sCurr : cross(pNext2 - pN.xyz, pN.xyz);
+    // a segment pointing straight at the camera has no side of its own: it borrows a neighbour's, as the CPU strip does
+    vec3 nCurr = dot(sCurr, sCurr) > 1.0e-30 ? normalize(sCurr)
+            : dot(sPrev, sPrev) > 1.0e-30 ? normalize(sPrev)
+            : dot(sNext, sNext) > 1.0e-30 ? normalize(sNext)
+            : photon_any_perpendicular(dot(seg, seg) > 1.0e-30 ? normalize(seg) : vec3(0.0, 1.0, 0.0));
+    vec3 nPrev = dot(sPrev, sPrev) > 1.0e-30 ? normalize(sPrev) : nCurr;
+    vec3 nNext = dot(sNext, sNext) > 1.0e-30 ? normalize(sNext) : nCurr;
     // averaged like the CPU path: (a + b) / 2, NOT renormalized
     vec3 avg = mix((nPrev + nCurr) * 0.5, (nCurr + nNext) * 0.5, aPos.x);
     data.Position = mix(pC.xyz, pN.xyz, aPos.x) + avg * (mix(pC.w, pN.w, aPos.x) * aPos.y);
     vec3 fnVec = (aPos.x < 0.5 || pNext2 == pN.xyz) ? seg : (pNext2 - pN.xyz);
-    data.Normal = normalize(cross(avg, fnVec));
+    vec3 face = cross(avg, fnVec);
+    data.Normal = dot(face, face) > 1.0e-30 ? normalize(face) : vec3(0.0, 1.0, 0.0);
     data.Color = mix(texelFetch(PhotonPoints, c * 3 + 1), texelFetch(PhotonPoints, (c + 1) * 3 + 1), aPos.x);
     float uC = texelFetch(PhotonPoints, c * 3 + 2).x;
     float uN = texelFetch(PhotonPoints, (c + 1) * 3 + 2).x;
@@ -492,7 +586,8 @@ mat4 photon_objectToWorld() {
     // NOTE the asymmetry: iSize applies BEFORE the rotation, iScale AFTER (mirrors getParticleData()).
     // M . diag(d) scales COLUMN i by d[i]; diag(s) . M scales every column componentwise by s.
     mat3 R = quatToMat(iRot);
-    mat3 L = mat3(R[0] * iSize.x * iScale, R[1] * iSize.y * iScale, R[2] * iScale);
+    mat3 L = photon_explicitAxes() ? photon_axesBasis()
+            : mat3(R[0] * iSize.x * iScale, R[1] * iSize.y * iScale, R[2] * iScale);
     return mat4(vec4(L[0], 0.0), vec4(L[1], 0.0), vec4(L[2], 0.0), vec4(iPos, 1.0));
 #elif defined(PARTICLE_MODEL_INSTANCE)
     // world = quatToMat(iRot) * (aPos * iScale) + iPos = R . diag(iScale) . aPos + iPos
@@ -513,6 +608,10 @@ mat4 photon_worldToObject() {
     vec3 rs = photon_safeRcp(iScale);
     vec3 rz = photon_safeRcp(vec3(iSize, 1.0));
     mat3 Li = mat3(Rt[0] * rs.x * rz, Rt[1] * rs.y * rz, Rt[2] * rs.z * rz);
+    if (photon_explicitAxes()) {
+        mat3 basis = photon_axesBasis();
+        Li = abs(determinant(basis)) > 1e-12 ? inverse(basis) : mat3(0.0);
+    }
     return mat4(vec4(Li[0], 0.0), vec4(Li[1], 0.0), vec4(Li[2], 0.0), vec4(-(Li * iPos), 1.0));
 #elif defined(PARTICLE_MODEL_INSTANCE)
     // L = R . diag(iScale)  ->  L^-1 = diag(1/iScale) . R^T
@@ -531,12 +630,6 @@ mat4 photon_worldToObject() {
 // CPU tile path with PHOTON_CPU_DATA by gl_VertexID (VERTEX STAGE ONLY — the shadergraph routes these
 // through a varying). Channels a variant doesn't support, and the plain CPU path, read 0.
 // ---------------------------------------------------------------------------
-#ifdef PHOTON_DATA
-#define PHOTON_DATA_SLOT(slot) texelFetch(PhotonData, PHOTON_RECORD_INDEX * PHOTON_DATA_TEXELS + (slot))
-#else
-#define PHOTON_DATA_SLOT(slot) vec4(0.0)
-#endif
-
 #if defined(PARTICLE_INSTANCE) || defined(PARTICLE_MODEL_INSTANCE) || defined(PHOTON_CPU_DATA)
 
 float photon_data_random()          { return PHOTON_DATA_SLOT(0).x; }
@@ -554,6 +647,13 @@ float photon_data_point_t()         { return 0.0; }
 float photon_data_point_life()      { return 0.0; }
 vec3  photon_data_beam_direction()  { return vec3(0.0); }
 float photon_data_beam_length()     { return 0.0; }
+float photon_data_uv_blend()        { return PHOTON_DATA_SLOT(4).w; }
+vec4  photon_data_uv_frame()        { return PHOTON_DATA_SLOT(5); }
+vec4  photon_data_uv_frame_next()   { return PHOTON_DATA_SLOT(6); }
+vec3  photon_data_world_position()  { return PHOTON_DATA_SLOT(7).xyz; }
+vec3  photon_data_size()            { return PHOTON_DATA_SLOT(8).xyz; }
+vec4  photon_data_rotation()        { return PHOTON_DATA_SLOT(9); }
+vec4  photon_data_emitter_rotation(){ return PHOTON_DATA_SLOT(10); }
 
 #elif defined(TRAIL_INSTANCE) || defined(ARA_TRAIL_INSTANCE) || defined(ARA_TRAIL_TUBE_INSTANCE)
 
@@ -573,6 +673,13 @@ float photon_data_point_t()         { return mix(PHOTON_DATA_SLOT(3).x, PHOTON_D
 float photon_data_point_life()      { return mix(PHOTON_DATA_SLOT(3).z, PHOTON_DATA_SLOT(3).w, aPos.x); }
 vec3  photon_data_beam_direction()  { return vec3(0.0); }
 float photon_data_beam_length()     { return 0.0; }
+float photon_data_uv_blend()        { return 0.0; }
+vec4  photon_data_uv_frame()        { return vec4(0.0, 0.0, 1.0, 1.0); }
+vec4  photon_data_uv_frame_next()   { return vec4(0.0, 0.0, 1.0, 1.0); }
+vec3  photon_data_world_position()  { return vec3(0.0); }
+vec3  photon_data_size()            { return vec3(0.0); }
+vec4  photon_data_rotation()        { return vec4(0.0, 0.0, 0.0, 1.0); }
+vec4  photon_data_emitter_rotation(){ return vec4(0.0, 0.0, 0.0, 1.0); }
 
 #elif defined(BEAM_INSTANCE)
 
@@ -592,6 +699,13 @@ float photon_data_point_life()      { return 0.0; }
 // derived from the base beam attributes, nothing uploaded
 vec3  photon_data_beam_direction()  { return iEnd - iStart.xyz; }
 float photon_data_beam_length()     { return length(iEnd - iStart.xyz); }
+float photon_data_uv_blend()        { return 0.0; }
+vec4  photon_data_uv_frame()        { return vec4(0.0, 0.0, 1.0, 1.0); }
+vec4  photon_data_uv_frame_next()   { return vec4(0.0, 0.0, 1.0, 1.0); }
+vec3  photon_data_world_position()  { return vec3(0.0); }
+vec3  photon_data_size()            { return vec3(0.0); }
+vec4  photon_data_rotation()        { return vec4(0.0, 0.0, 0.0, 1.0); }
+vec4  photon_data_emitter_rotation(){ return vec4(0.0, 0.0, 0.0, 1.0); }
 
 #else
 
@@ -610,7 +724,50 @@ float photon_data_point_t()         { return 0.0; }
 float photon_data_point_life()      { return 0.0; }
 vec3  photon_data_beam_direction()  { return vec3(0.0); }
 float photon_data_beam_length()     { return 0.0; }
+float photon_data_uv_blend()        { return 0.0; }
+vec4  photon_data_uv_frame()        { return vec4(0.0, 0.0, 1.0, 1.0); }
+vec4  photon_data_uv_frame_next()   { return vec4(0.0, 0.0, 1.0, 1.0); }
+vec3  photon_data_world_position()  { return vec3(0.0); }
+vec3  photon_data_size()            { return vec3(0.0); }
+vec4  photon_data_rotation()        { return vec4(0.0, 0.0, 0.0, 1.0); }
+vec4  photon_data_emitter_rotation(){ return vec4(0.0, 0.0, 0.0, 1.0); }
 
+#endif
+
+// The next texture-sheet frame at this vertex. When the sheet does not drive UV0 (bit 0 of
+// PhotonUvAnimMask clear) UV0 is the plain uv, and so is its "next frame".
+#if defined(PARTICLE_INSTANCE) || defined(PHOTON_CPU_DATA)
+// Where this vertex sits inside the current frame, carried over to the next one. Read back from the uv
+// rather than the corner, so a quad whose u runs backwards (Unity's stretched billboard) keeps doing so.
+vec2 photon_frame_to_next(vec2 uv) {
+    vec4 cur = PHOTON_DATA_SLOT(5);
+    vec4 nxt = PHOTON_DATA_SLOT(6);
+    vec2 span = cur.zw - cur.xy;
+    vec2 localUv = vec2(
+        abs(span.x) > 1e-6 ? (uv.x - cur.x) / span.x : uv.x,
+        abs(span.y) > 1e-6 ? (uv.y - cur.y) / span.y : uv.y
+    );
+    return mix(nxt.xy, nxt.zw, localUv);
+}
+#endif
+#if defined(PARTICLE_INSTANCE)
+vec2 photon_next_uv() {
+    vec2 uv = mix(iUV.xy, iUV.zw, aPos.xy * 0.5 + 0.5);
+    return (PhotonUvAnimMask & 1) == 0 ? uv : photon_frame_to_next(uv);
+}
+#elif defined(PARTICLE_MODEL_INSTANCE)
+vec2 photon_next_uv() {
+    if ((PhotonUvAnimMask & 1) == 0) return aUV.xy;
+    vec4 nxt = PHOTON_DATA_SLOT(6);
+    return mix(nxt.xy, nxt.zw, aUV.xy);
+}
+#elif defined(PHOTON_CPU_DATA)
+vec2 photon_next_uv() {
+    return (PhotonUvAnimMask & 1) == 0 ? UV0 : photon_frame_to_next(UV0);
+}
+#else
+// no texture sheet on these paths: the next frame is the vertex's own uv
+vec2 photon_next_uv() { return getParticleData().UV; }
 #endif
 
 // ---------------------------------------------------------------------------
@@ -626,4 +783,45 @@ vec4 photon_custom_data(int i) {
 }
 #else
 vec4 photon_custom_data(int i) { return vec4(0.0); }
+#endif
+
+// ---------------------------------------------------------------------------
+// the mesh's own extra attributes, model instancing only — PhotonMeshAttr under PHOTON_MESH_ATTR (VERTEX STAGE
+// ONLY). A mesh without them reads white and zero uvs, as does every other path.
+// ---------------------------------------------------------------------------
+#ifdef PARTICLE_MODEL_INSTANCE
+vec2 photon_remap_mesh_uv(vec2 uv, int bit) {
+    if ((PhotonUvAnimMask & bit) != 0) {
+        vec4 uvRect = PHOTON_DATA_SLOT(5);
+        return mix(uvRect.xy, uvRect.zw, uv);
+    }
+    return uv;
+}
+#endif
+#if defined(PARTICLE_MODEL_INSTANCE) && defined(PHOTON_MESH_ATTR)
+vec4 photon_mesh_color() {
+    return PhotonHasMeshAttr != 0 ? texelFetch(PhotonMeshAttr, gl_VertexID * 3) : vec4(1.0);
+}
+vec2 photon_mesh_uv1() {
+    vec2 raw = PhotonHasMeshAttr != 0 ? texelFetch(PhotonMeshAttr, gl_VertexID * 3 + 1).xy : vec2(0.0);
+    return photon_remap_mesh_uv(raw, 2);
+}
+vec2 photon_mesh_uv2() {
+    vec2 raw = PhotonHasMeshAttr != 0 ? texelFetch(PhotonMeshAttr, gl_VertexID * 3 + 1).zw : vec2(0.0);
+    return photon_remap_mesh_uv(raw, 4);
+}
+vec2 photon_mesh_uv3() {
+    vec2 raw = PhotonHasMeshAttr != 0 ? texelFetch(PhotonMeshAttr, gl_VertexID * 3 + 2).xy : vec2(0.0);
+    return photon_remap_mesh_uv(raw, 8);
+}
+#elif defined(PARTICLE_MODEL_INSTANCE)
+vec4 photon_mesh_color() { return vec4(1.0); }
+vec2 photon_mesh_uv1() { return photon_remap_mesh_uv(vec2(0.0), 2); }
+vec2 photon_mesh_uv2() { return photon_remap_mesh_uv(vec2(0.0), 4); }
+vec2 photon_mesh_uv3() { return photon_remap_mesh_uv(vec2(0.0), 8); }
+#else
+vec4 photon_mesh_color() { return vec4(1.0); }
+vec2 photon_mesh_uv1() { return vec2(0.0); }
+vec2 photon_mesh_uv2() { return vec2(0.0); }
+vec2 photon_mesh_uv3() { return vec2(0.0); }
 #endif

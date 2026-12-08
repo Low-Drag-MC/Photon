@@ -1,70 +1,61 @@
 package com.lowdragmc.photon.test.gametest;
 
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
-import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
-import com.lowdragmc.photon.client.render.FXCompositeMode;
-import com.lowdragmc.photon.client.render.PhotonStage;
 import com.lowdragmc.photon.client.render.PremultipliedBlendPlan;
+import com.mojang.blaze3d.PrimitiveTopology;
 import net.minecraft.core.Holder;
 import net.minecraft.gametest.framework.TestEnvironmentDefinition;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.event.RegisterGameTestsEvent;
 
 /**
- * Whether a late-composited renderer really goes into the late layer is decided by its materials' blends as
- * authored. The premultiplied variant of a blend is what it becomes once it is in the layer: an opaque or multiply
- * blend premultiplies into one that is safe there, so a decision read off it would depend on whether the group
- * baked before this one left the bake accumulating.
+ * Whether a late-composited renderer may go into the late layer is decided by its materials' blends as authored, and
+ * the layer pass draws exactly those blends as their premultiplied form ({@code PassForm.LAYER}). For every preset:
+ * the ones that read or replace the destination are not layer-safe, and every one that is keeps its colour factors in
+ * the layer — the look is reproduced, only the coverage the composite reads changes. The stage a renderer then takes
+ * needs its render types, which only a client builds: the {@code pass_forms} uitest checks it.
  */
 public final class BlendStageGameTest {
 
-    private static final String STAGE_IGNORES_THE_BAKE_BEFORE = "fx_stage_ignores_the_bake_before";
+    private static final String LAYER_STAGE_BY_AUTHORED_BLEND = "fx_layer_stage_by_authored_blend";
 
     private BlendStageGameTest() {}
 
     public static void registerFunctions() {
-        PhotonGameTests.registerFunction(STAGE_IGNORES_THE_BAKE_BEFORE, helper -> {
-            var accumulating = PremultipliedBlendPlan.accumulating();
-            try {
-                for (var preset : BlendMode.Preset.values()) {
-                    // reading the destination or replacing it has no equivalent in a transparent layer
-                    var expected = preset == BlendMode.Preset.OPAQUE || preset == BlendMode.Preset.MULTIPLY
-                            ? RendererSetting.Layer.Translucent.stage : PhotonStage.DEFERRED;
-                    for (var before : new boolean[]{false, true}) {
-                        PremultipliedBlendPlan.setAccumulating(before);
-                        var stage = late(preset).effectiveStage();
-                        if (stage != expected) {
-                            helper.fail(Component.literal("a late " + preset + " renderer baked after "
-                                    + (before ? "an accumulating" : "an in-place") + " group goes to " + stage
-                                    + ", not " + expected));
-                            return;
-                        }
-                    }
+        PhotonGameTests.registerFunction(LAYER_STAGE_BY_AUTHORED_BLEND, helper -> {
+            for (var preset : BlendMode.Preset.values()) {
+                // reading the destination or replacing it has no equivalent in a transparent layer
+                var expected = preset != BlendMode.Preset.OPAQUE && preset != BlendMode.Preset.MULTIPLY;
+                var key = material(preset).pipelineKey(PrimitiveTopology.QUADS);
+                if (PremultipliedBlendPlan.isLayerSafe(key) != expected) {
+                    helper.fail(Component.literal("a " + preset + " blend is " + (expected ? "not " : "")
+                            + "layer-safe"));
+                    return;
                 }
-            } finally {
-                PremultipliedBlendPlan.setAccumulating(accumulating);
+                if (!expected) continue;
+                // only the coverage (alpha) changes: the colour blends as authored, op included
+                var layer = PremultipliedBlendPlan.premultiply(key.blend());
+                if (key.blend() == null || !layer.color().equals(key.blend().color())) {
+                    helper.fail(Component.literal("a layer-safe " + preset + " material blends " + key.blend()
+                            + " but draws " + layer + " in the layer"));
+                    return;
+                }
             }
             helper.succeed();
         });
     }
 
-    private static RendererSetting.Runtime late(BlendMode.Preset preset) {
-        var emitter = new ParticleEmitter();
-        var renderer = emitter.config.renderer;
-        renderer.setLayer(RendererSetting.Layer.Translucent);
-        renderer.setCompositeMode(FXCompositeMode.LATE);
+    private static MaterialSetting material(BlendMode.Preset preset) {
         var material = new MaterialSetting(new TextureMaterial());
         material.setBlend(preset.create());
-        renderer.getMaterials().clear();
-        renderer.getMaterials().add(material);
-        return emitter.config.defaultRenderRuntime;
+        return material;
     }
 
     public static void register(RegisterGameTestsEvent event,
                                 Holder<TestEnvironmentDefinition<?>> environment) {
-        PhotonGameTests.registerFunctionTest(event, STAGE_IGNORES_THE_BAKE_BEFORE, PhotonGameTests.defaultTestData(environment));
+        PhotonGameTests.registerFunctionTest(event, LAYER_STAGE_BY_AUTHORED_BLEND,
+                PhotonGameTests.defaultTestData(environment));
     }
 }

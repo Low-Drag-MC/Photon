@@ -67,10 +67,8 @@ public final class PhotonSceneCapture {
 
     // ---- the 26.1 depth convention, for legacy custom shaders ----------------------------------------
 
-    @Nullable
-    private static GpuTexture legacyDepth;
-    @Nullable
-    private static GpuTextureView legacyDepthView;
+    private static final LegacyCopy LEGACY_SCENE = new LegacyCopy("Photon legacy scene depth");
+    private static final LegacyCopy LEGACY_INTERIOR = new LegacyCopy("Photon legacy portal interior depth");
     @Nullable
     private static RenderPipeline legacyDepthPipeline;
     @Nullable
@@ -80,30 +78,51 @@ public final class PhotonSceneCapture {
 
     /** {@code 1 - depth} in R32F for legacy shaders; pairs with {@code PhotonEngineUniforms.legacySlice()}. */
     public static GpuTextureView legacyDepth(GpuTextureView depthCapture) {
-        var source = depthCapture.texture();
-        var w = source.getWidth(0);
-        var h = source.getHeight(0);
-        if (legacyDepth == null || legacyDepth.getWidth(0) != w || legacyDepth.getHeight(0) != h) {
-            if (legacyDepthView != null) legacyDepthView.close();
-            if (legacyDepth != null) legacyDepth.close();
-            var device = RenderSystem.getDevice();
-            legacyDepth = device.createTexture(() -> "Photon legacy scene depth",
-                    GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT, GpuFormat.R32_FLOAT,
-                    w, h, 1, 1);
-            legacyDepthView = device.createTextureView(legacyDepth);
+        return LEGACY_SCENE.convert(depthCapture);
+    }
+
+    /** {@link #legacyDepth} of a portal's interior, apart from the scene's: one stage reads both. */
+    public static GpuTextureView legacyInteriorDepth(GpuTextureView interior) {
+        return LEGACY_INTERIOR.convert(interior);
+    }
+
+    private static final class LegacyCopy {
+        private final String label;
+        @Nullable
+        private GpuTexture texture;
+        @Nullable
+        private GpuTextureView view;
+
+        LegacyCopy(String label) {
+            this.label = label;
         }
-        if (legacyDepthPipeline == null) {
-            legacyDepthPipeline = PhotonFullscreenPass.builder(Photon.id("core/photon_legacy_depth"))
-                    .withLocation(Photon.id("pipeline/legacy_depth"))
-                    .withBindGroupLayout(BindGroupLayout.builder()
-                            .withSampler("InSampler").build())
-                    .withColorTargetState(PhotonFullscreenPass.opaqueTarget(GpuFormat.R32_FLOAT))
-                    .build();
+
+        GpuTextureView convert(GpuTextureView depth) {
+            var source = depth.texture();
+            var w = source.getWidth(0);
+            var h = source.getHeight(0);
+            if (texture == null || view == null || texture.getWidth(0) != w || texture.getHeight(0) != h) {
+                if (view != null) view.close();
+                if (texture != null) texture.close();
+                var device = RenderSystem.getDevice();
+                texture = device.createTexture(() -> label,
+                        GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT, GpuFormat.R32_FLOAT,
+                        w, h, 1, 1);
+                view = device.createTextureView(texture);
+            }
+            if (legacyDepthPipeline == null) {
+                legacyDepthPipeline = PhotonFullscreenPass.builder(Photon.id("core/photon_legacy_depth"))
+                        .withLocation(Photon.id("pipeline/legacy_depth"))
+                        .withBindGroupLayout(BindGroupLayout.builder()
+                                .withSampler("InSampler").build())
+                        .withColorTargetState(PhotonFullscreenPass.opaqueTarget(GpuFormat.R32_FLOAT))
+                        .build();
+            }
+            var nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+            PhotonFullscreenPass.draw(label, legacyDepthPipeline, view, null,
+                    pass -> pass.bindTexture("InSampler", depth, nearest));
+            return view;
         }
-        var nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        PhotonFullscreenPass.draw("Photon legacy scene depth", legacyDepthPipeline, legacyDepthView, null,
-                pass -> pass.bindTexture("InSampler", depthCapture, nearest));
-        return legacyDepthView;
     }
 
     /** {@link #standInDepth()} in the legacy convention (far = 1). */

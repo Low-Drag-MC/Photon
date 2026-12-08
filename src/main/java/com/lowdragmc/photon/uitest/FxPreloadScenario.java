@@ -1,5 +1,7 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.photon.client.render.FXCompositeMode;
+import com.lowdragmc.photon.client.gameobject.emitter.data.PortalRole;
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.editor.resource.FilePath;
 import com.lowdragmc.lowdraglib2.Platform;
@@ -142,6 +144,19 @@ public class FxPreloadScenario implements UIScenario {
                 })
                 .step("stop the sync effect", FxPreloadScenario::stop)
 
+                // portals draw as the forms of every pass they may land in, around the stencil steps between them
+                .step("preload the portals", ctx -> ctx.put("portalPreload", FXHelper.preload(fx("portal"))))
+                .timeoutMs(60_000)
+                .waitUntil("the portal preload completes", ctx -> ctx.<CompletableFuture<FX>>get("portalPreload").isDone()
+                        && FXPreloader.pendingJobs() == 0)
+                .step("play the preloaded portals", ctx -> play(ctx, "portal"))
+                .ticks(30)
+                .step("playing them compiled and loaded nothing", ctx -> {
+                    checkNothingLoaded(ctx, "portal");
+                    checkDrew(ctx, "portal");
+                })
+                .step("stop the portals", FxPreloadScenario::stop)
+
                 .step("keep an effect preloaded", ctx -> FXHelper.keepPreloaded(fx("kept")))
                 .timeoutMs(60_000)
                 .waitUntil("the kept effect is preloaded right away", ctx -> FXHelper.getCachedFX(fx("kept")) != null
@@ -269,6 +284,17 @@ public class FxPreloadScenario implements UIScenario {
             write("sync", particles("sync_custom", new CustomShaderMaterial(Photon.id("circle")), true),
                     particles("sync_texture", new TextureMaterial(texture("j")), false),
                     particles("sync_kila", KilaPresets.PORTAL.create(), true));
+            write("portal",
+                    portal(particles("portal_mask", new TextureMaterial(texture("a")), false),
+                            PortalRole.HIDDEN_MASK, "late", FXCompositeMode.LATE),
+                    portal(particles("portal_inside", new TextureMaterial(texture("b")), true),
+                            PortalRole.INSIDE, "late", FXCompositeMode.LATE),
+                    portal(particles("portal_stacked", KilaPresets.JET_EXHAUST.create(), false),
+                            PortalRole.INSIDE, "late", FXCompositeMode.LATE),
+                    portal(particles("portal_mask_in_place", new TextureMaterial(texture("c")), true),
+                            PortalRole.MASK, "in_place", FXCompositeMode.VANILLA),
+                    portal(particles("portal_outside", KilaPresets.FIRE.create(), true),
+                            PortalRole.OUTSIDE, "in_place", FXCompositeMode.VANILLA));
             write("kept", particles("kept_custom", new CustomShaderMaterial(Photon.id("circle")), false),
                     particles("kept_texture", new TextureMaterial(texture("k")), true),
                     particles("kept_kila", KilaPresets.HEAT_HAZE.create(), true));
@@ -307,6 +333,15 @@ public class FxPreloadScenario implements UIScenario {
         config.emission.setEmissionRate(NumberFunction.constant(0.5f));
         config.renderer.setUseGPUInstance(instanced);
         setMaterial(config.renderer.getMaterials(), material);
+        return emitter;
+    }
+
+    private static ParticleEmitter portal(ParticleEmitter emitter, PortalRole role, String group, FXCompositeMode mode) {
+        emitter.config.renderer.setCompositeMode(mode);
+        var portal = emitter.config.renderer.getPortal();
+        portal.setEnable(true);
+        portal.setRole(role);
+        portal.setGroup(group);
         return emitter;
     }
 

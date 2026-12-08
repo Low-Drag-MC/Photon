@@ -72,6 +72,11 @@ public final class KilaValues implements AutoCloseable {
         for (int i = 0; i < values.length; i++) put(field, i, values[i]);
     }
 
+    /** Whether the block has {@code name}: for values only some variants declare, without the undeclared warning. */
+    public boolean has(String name) {
+        return block.field(name) != null;
+    }
+
     @Nullable
     private KilaBlock.Field field(String name) {
         var field = block.field(name);

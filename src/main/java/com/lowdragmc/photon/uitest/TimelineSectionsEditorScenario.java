@@ -390,6 +390,7 @@ public class TimelineSectionsEditorScenario implements UIScenario {
         editor.sceneView.particleManager.pause();
         editor.closeCurrentProject(false, null);
         editor.loadProject(project, null);
+        EditorViews.show(editor.timelineView);
         ctx.put("editor", editor);
     }
 

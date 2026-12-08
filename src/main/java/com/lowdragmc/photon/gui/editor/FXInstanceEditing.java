@@ -14,17 +14,24 @@ import com.lowdragmc.photon.client.fx.instance.InstanceTags;
 import com.lowdragmc.photon.client.fx.instance.InstanceTemplate;
 import com.lowdragmc.photon.client.fx.instance.InstanceWriter;
 import com.lowdragmc.photon.client.fx.instance.NbtPatch;
+import com.lowdragmc.photon.client.fx.instance.TimelineMerge;
+import com.lowdragmc.photon.client.fx.timeline.Timeline;
 import com.lowdragmc.photon.client.fx.timeline.Track;
+import com.lowdragmc.photon.client.fx.timeline.TrackGroup;
+import com.lowdragmc.photon.client.gameobject.EmptyFXObject;
 import com.lowdragmc.photon.client.gameobject.FXInstanceObject;
 import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.utils.ValueIONbt;
+import com.lowdragmc.photon.gui.editor.view.timeline.PhotonTrackTypes;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -873,6 +880,214 @@ public final class FXInstanceEditing {
         }
         var was = before.children().getOrDefault(parent, List.of()).indexOf(child);
         return was < 0 ? Integer.MAX_VALUE : 1_000_000 + was;
+    }
+
+    // ---- unpacking -------------------------------------------------------------------------------------
+
+    private record Unpacked(FXInstanceObject instance, IFXObject empty, TimelineMerge.Plan plan) {
+    }
+
+    private record Pending(FXInstanceObject instance, InstanceTemplate template) {
+        boolean places(IFXObject object) {
+            return template.contains(InstanceIds.xor(object.id(), instance.id()));
+        }
+    }
+
+    /**
+     * Unity's Unpack: {@code instance} becomes an empty object with its id and name, what it placed stays where it is
+     * as objects of this effect, and its own timeline joins this one as a group, moved to the tick its clock started.
+     * The instances its source placed become instances of this effect, or with {@code completely} are unpacked too.
+     * When the merged timeline cannot play as the instance's did, the author is told how and asked first.
+     *
+     * @return whether it was unpacked at once; false when it cannot be, or a dialog asks first
+     */
+    public boolean unpack(FXInstanceObject instance, boolean completely) {
+        var runtime = editor.runtime;
+        var placement = instance.getPlacement();
+        if (runtime == null || role(instance) != Role.INSTANCE || placement == null || !placement.isPlaced()) return false;
+        var planned = new Timeline();
+        planned.tracks().addAll(runtime.fxData.timeline().tracks());
+        planned.sections().addAll(runtime.fxData.timeline().sections());
+        var steps = new ArrayList<Unpacked>();
+        var promoted = new LinkedHashMap<FXInstanceObject, InstanceBaker.Placement>();
+        var unpacking = Collections.newSetFromMap(new IdentityHashMap<FXInstanceObject, Boolean>());
+        var notes = new ArrayList<Component>();
+        if (!placement.unused().isPristine() || !placement.unreadable().isEmpty() || !placement.pendingStamps().isEmpty()) {
+            notes.add(Component.translatable("photon.fx_instance.unpack.dropped", instance.getName()));
+        }
+        var queue = new ArrayDeque<Pending>();
+        queue.add(new Pending(instance, placement.template()));
+        while (!queue.isEmpty()) {
+            var next = queue.poll();
+            var each = next.instance();
+            unpacking.add(each);
+            var plan = TimelineMerge.plan(planned, each.getTimeline(), chain(each), outside(each, unpacking), each.getName(),
+                    () -> (TrackGroup) PhotonTrackTypes.GROUP.create());
+            if (plan.group() != null) planned.tracks().add(plan.group());
+            plan.findings().forEach(finding -> notes.add(describe(each, finding)));
+            steps.add(new Unpacked(each, emptyFor(each), plan));
+            var inner = new ArrayList<FXInstanceObject>();
+            placedInstances(each, next, List.of(), inner);
+            for (var placed : inner) {
+                var promotion = placementOf(placed);
+                if (completely && promotion.isPlaced()) {
+                    queue.add(new Pending(placed, promotion.template()));
+                    continue;
+                }
+                promoted.put(placed, promotion);
+                if (!promotion.isPlaced()) {
+                    notes.add(Component.translatable("photon.fx_instance.unpack.missing", placed.getName(),
+                            String.valueOf(placed.getFx()), each.getName()));
+                }
+            }
+        }
+        var history = completely ? "photon.fx_instance.unpack_completely" : "photon.fx_instance.unpack";
+        Runnable apply = () -> pushUnpack(steps, promoted, history);
+        if (notes.isEmpty()) {
+            apply.run();
+            return true;
+        }
+        var message = Component.translatable("photon.fx_instance.unpack.inexact", instance.getName());
+        for (var note : notes) message.append("\n• ").append(note);
+        message.append("\n\n").append(Component.translatable("photon.fx_instance.unpack.ask"));
+        Dialog.showCheckBox(history, message, confirmed -> {
+            if (confirmed) apply.run();
+        }).show(editor);
+        return false;
+    }
+
+    private void pushUnpack(List<Unpacked> steps, Map<FXInstanceObject, InstanceBaker.Placement> promoted, String history) {
+        var runtime = editor.runtime;
+        if (runtime == null) return;
+        var timeline = runtime.fxData.timeline();
+        var before = new IdentityHashMap<FXInstanceObject, InstanceBaker.Placement>();
+        promoted.keySet().forEach(placed -> before.put(placed, placed.getPlacement()));
+        editor.historyView.pushHistory(Component.translatable(history), EditAction.of(
+                () -> {
+                    for (var step : steps) {
+                        exchange(step.instance(), step.empty());
+                        if (step.plan().group() != null) timeline.tracks().add(step.plan().group());
+                        timeline.markers().addAll(step.plan().markers());
+                    }
+                    promoted.forEach(FXInstanceObject::setPlacement);
+                    unpacked();
+                },
+                () -> {
+                    before.forEach(FXInstanceObject::setPlacement);
+                    for (var step : steps.reversed()) {
+                        timeline.markers().removeAll(step.plan().markers());
+                        if (step.plan().group() != null) timeline.tracks().remove(step.plan().group());
+                        exchange(step.empty(), step.instance());
+                    }
+                    unpacked();
+                }));
+    }
+
+    private void unpacked() {
+        changed();
+        editor.timelineView.rebuild();
+        editor.reloadEffect();
+    }
+
+    private void exchange(IFXObject from, IFXObject to) {
+        var runtime = Objects.requireNonNull(editor.runtime);
+        var objects = runtime.fxData.objects();
+        var at = objects.indexOf(from);
+        var ticksAt = new ArrayList<>(runtime.objects.values()).indexOf(from);
+        var parent = from.transform().parent();
+        var index = from.transform().getSiblingIndex();
+        var children = new ArrayList<>(from.transform().children());
+        children.forEach(child -> child.parent(null, false));
+        editor.hierarchyView.removeSceneObject(from);
+        to.transform().parent(parent, false);
+        editor.hierarchyView.addSceneObject(to);
+        to.transform().setSiblingIndex(index);
+        children.forEach(child -> child.parent(to.transform(), false));
+        if (at >= 0 && objects.remove(to)) objects.add(Math.min(at, objects.size()), to);
+        // the runtime emits, and so ticks, in this order: parents before what hangs under them
+        if (ticksAt >= 0) {
+            var order = new ArrayList<>(runtime.objects.values());
+            order.remove(to);
+            order.add(Math.min(ticksAt, order.size()), to);
+            runtime.objects.clear();
+            order.forEach(object -> runtime.objects.put(object.id(), object));
+        }
+    }
+
+    private static IFXObject emptyFor(FXInstanceObject instance) {
+        var data = currentData(instance);
+        data.remove(InstanceTags.FX);
+        data.remove(InstanceTags.OVERRIDES);
+        data.remove(InstanceTags.TIMELINE);
+        data.getCompound(InstanceTags.TRANSFORM).ifPresent(transform -> {
+            transform.remove(InstanceTags.PARENT);
+            transform.remove(InstanceTags.CHILDREN);
+        });
+        var empty = new EmptyFXObject();
+        ValueIONbt.fromTag(empty, Platform.getFrozenRegistry(), data);
+        return empty;
+    }
+
+    /**
+     * The instances {@code unpacked}'s source placed that none of the instances it placed places in turn, e.g. one
+     * its source added inside one of them: unpacked, nothing places them any more.
+     */
+    private static void placedInstances(IFXObject at, Pending unpacked, List<Pending> placers, List<FXInstanceObject> out) {
+        for (var child : at.transform().children()) {
+            if (!(child.sceneObject() instanceof IFXObject object)) continue;
+            var inner = placers;
+            if (object instanceof FXInstanceObject placed && unpacked.places(placed)) {
+                if (placers.stream().noneMatch(placer -> placer.places(placed))) out.add(placed);
+                var template = templateOf(placed);
+                if (template != null) {
+                    inner = new ArrayList<>(placers);
+                    inner.add(new Pending(placed, template));
+                }
+            }
+            placedInstances(object, unpacked, inner, out);
+        }
+    }
+
+    @Nullable
+    private static InstanceTemplate templateOf(FXInstanceObject instance) {
+        var fx = instance.getFx();
+        return fx != null && FXInstances.templates().lookup(fx) instanceof InstanceBaker.Found found ? found.template() : null;
+    }
+
+    /** What an instance that was placed along with another's content is placed from on its own. */
+    private static InstanceBaker.Placement placementOf(FXInstanceObject instance) {
+        var template = templateOf(instance);
+        var status = template == null ? InstanceBaker.Status.MISSING : InstanceBaker.Status.PLACED;
+        return new InstanceBaker.Placement(instance.id(), instance.getFx(), status, template, null, InstanceRecord.EMPTY,
+                Map.of());
+    }
+
+    private static List<TimelineMerge.Link> chain(IFXObject object) {
+        var out = new ArrayList<TimelineMerge.Link>();
+        for (var at = object.transform(); at != null; at = at.parent()) {
+            if (at.sceneObject() instanceof IFXObject each) out.add(new TimelineMerge.Link(each.id(), each.isEnabled()));
+        }
+        return out;
+    }
+
+    private static List<TimelineMerge.Outside> outside(IFXObject object, Set<FXInstanceObject> unpacking) {
+        var out = new ArrayList<TimelineMerge.Outside>();
+        for (var at = object.transform().parent(); at != null; at = at.parent()) {
+            if (at.sceneObject() instanceof FXInstanceObject instance && !unpacking.contains(instance)
+                    && !instance.getTimeline().isEmpty()) {
+                out.add(new TimelineMerge.Outside(instance.getName(), instance.getTimeline()));
+            }
+        }
+        return out;
+    }
+
+    private static Component describe(FXInstanceObject instance, TimelineMerge.Finding finding) {
+        return Component.translatable("photon.fx_instance.unpack." + finding.note().name().toLowerCase(java.util.Locale.ROOT),
+                instance.getName(), ticks(finding.tick()), finding.detail());
+    }
+
+    private static String ticks(double tick) {
+        return tick == Math.rint(tick) ? String.valueOf((long) tick) : String.format(java.util.Locale.ROOT, "%.2f", tick);
     }
 
     private static void setTimeline(FXInstanceObject instance, List<Track> tracks) {

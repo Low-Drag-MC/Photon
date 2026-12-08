@@ -175,6 +175,93 @@ public final class BoxCast {
         return true;
     }
 
+    /**
+     * Earliest contact of a sphere (center {@code c}, radius {@code r}) moving by {@code d} with a solid capsule
+     * centered at {@code a}, along unit axis {@code u} with segment half-length {@code halfLen} and radius {@code capRadius}.
+     */
+    public static boolean sphereVsCapsule(double cx, double cy, double cz, double r,
+                                          double dx, double dy, double dz,
+                                          double ax, double ay, double az,
+                                          double ux, double uy, double uz,
+                                          double halfLen, double capRadius,
+                                          double tol, Hit out) {
+        if (halfLen <= STATIC) {
+            return sphereVsSphere(cx, cy, cz, r, dx, dy, dz, ax, ay, az, capRadius, tol, out);
+        }
+        double reach = r + capRadius;
+        double dLenSq = dx * dx + dy * dy + dz * dz;
+        if (dLenSq < STATIC) return false;
+        double dLen = Math.sqrt(dLenSq);
+
+        double ox = cx - ax, oy = cy - ay, oz = cz - az;
+        double oDotU = ox * ux + oy * uy + oz * uz;
+        double s0 = Math.clamp(oDotU, -halfLen, halfLen);
+        double vx0 = ox - s0 * ux, vy0 = oy - s0 * uy, vz0 = oz - s0 * uz;
+        double dist0 = Math.sqrt(vx0 * vx0 + vy0 * vy0 + vz0 * vz0);
+        if (dist0 < reach) {
+            if (reach - dist0 > tol || dist0 < STATIC) return false;
+            double approach0 = vx0 * dx + vy0 * dy + vz0 * dz;
+            if (approach0 >= -1e-9 * dLen * dist0) return false;
+            out.set(0, vx0 / dist0, vy0 / dist0, vz0 / dist0);
+            return true;
+        }
+
+        double bestT = Double.POSITIVE_INFINITY;
+        double bestNx = 0, bestNy = 0, bestNz = 0;
+
+        double dDotU = dx * ux + dy * uy + dz * uz;
+        double opx = ox - oDotU * ux, opy = oy - oDotU * uy, opz = oz - oDotU * uz;
+        double dpx = dx - dDotU * ux, dpy = dy - dDotU * uy, dpz = dz - dDotU * uz;
+        double qa = dpx * dpx + dpy * dpy + dpz * dpz;
+        if (qa > STATIC) {
+            double opDotDp = opx * dpx + opy * dpy + opz * dpz;
+            if (opDotDp < 0) {
+                double qb = 2 * opDotDp;
+                double qc = (opx * opx + opy * opy + opz * opz) - reach * reach;
+                double disc = qb * qb - 4 * qa * qc;
+                if (disc >= 0) {
+                    double tCyl = (-qb - Math.sqrt(disc)) / (2 * qa);
+                    if (tCyl >= 0 && tCyl <= 1) {
+                        double sHit = oDotU + dDotU * tCyl;
+                        if (Math.abs(sHit) <= halfLen) {
+                            double nx = opx + dpx * tCyl;
+                            double ny = opy + dpy * tCyl;
+                            double nz = opz + dpz * tCyl;
+                            double nLen = Math.sqrt(nx * nx + ny * ny + nz * nz);
+                            if (nLen >= STATIC && (nx * dx + ny * dy + nz * dz) < -1e-9 * dLen * nLen) {
+                                bestT = tCyl;
+                                bestNx = nx / nLen;
+                                bestNy = ny / nLen;
+                                bestNz = nz / nLen;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        double capX = ax + halfLen * ux, capY = ay + halfLen * uy, capZ = az + halfLen * uz;
+        if (sphereVsSphere(cx, cy, cz, r, dx, dy, dz, capX, capY, capZ, capRadius, tol, out) && out.t < bestT) {
+            bestT = out.t;
+            bestNx = out.nx;
+            bestNy = out.ny;
+            bestNz = out.nz;
+        }
+        capX = ax - halfLen * ux;
+        capY = ay - halfLen * uy;
+        capZ = az - halfLen * uz;
+        if (sphereVsSphere(cx, cy, cz, r, dx, dy, dz, capX, capY, capZ, capRadius, tol, out) && out.t < bestT) {
+            bestT = out.t;
+            bestNx = out.nx;
+            bestNy = out.ny;
+            bestNz = out.nz;
+        }
+
+        if (!(bestT <= 1)) return false;
+        out.set(bestT, bestNx, bestNy, bestNz);
+        return true;
+    }
+
     /** A ray from {@code o} along {@code d} against a box; one starting inside hits at t = 0, like vanilla's clip. */
     public static boolean rayVsBox(double ox, double oy, double oz, double dx, double dy, double dz,
                                    double minX, double minY, double minZ, double maxX, double maxY, double maxZ,

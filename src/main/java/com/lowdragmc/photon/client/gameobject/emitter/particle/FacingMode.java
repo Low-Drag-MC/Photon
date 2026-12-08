@@ -10,6 +10,10 @@ import org.joml.Quaternionf;
  */
 public enum FacingMode {
     DEFAULT,
+    FACING_CAMERA,
+    WORLD,
+    LOCAL,
+    VELOCITY,
     ROTATE_Y,
     LOOKAT_XYZ,
     LOOKAT_Y,

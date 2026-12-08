@@ -10,6 +10,7 @@
     "GlobalSettingsUniformMixin",
     "ParticleEngineMixin",
     "ShaderManagerMixin",
+    "SharedZipFileAccessMixin",
     "accessor.FilePackResourcesAccessor",
     "accessor.DeviceCachesAccessor",
     "accessor.GpuDeviceAccessor",
