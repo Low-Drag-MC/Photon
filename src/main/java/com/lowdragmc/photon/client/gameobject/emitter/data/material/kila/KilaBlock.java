@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * One variant's std140 {@code KilaMaterial} block, built from what its modules declare (26.1 has no free uniforms).
+ * One variant's std140 {@code KilaMaterial} block, built from what its modules declare (a pipeline has no free uniforms).
  * Vectors first, scalars last, so nothing is padded; the members reach GLSL as {@link #MEMBERS_DEFINE}.
  */
 public final class KilaBlock {

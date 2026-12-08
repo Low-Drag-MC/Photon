@@ -1,10 +1,13 @@
 package com.lowdragmc.photon.client.fx.instance;
 
+import com.lowdragmc.photon.client.gameobject.emitter.data.fixer.LegacyCurves;
 import net.minecraft.nbt.ByteTag;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.FloatTag;
 import net.minecraft.nbt.IntTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
@@ -376,6 +379,62 @@ class InstanceWriterTest {
         assertEquals(List.of(new InstanceRecord.Added(id("a1"), id("Q")), new InstanceRecord.Added(id("a1"), id("added"))),
                 recordOf(file, P).added());
         assertEquals(List.of(id("a3")), recordOf(file, id("Q")).removed());
+    }
+
+    /** Saved, an upgraded instance's curve is its values as baked: read again, nothing normalizes it any more. */
+    @Test
+    void theCurveMarkIsUsedOnceAndAHandleEditedSinceStays() {
+        var templates = Fixtures.templates(new Sources().put(A, InstanceBakerTest.sourceWithCurve()), new Problems());
+        var upgraded = templates.bake(List.of(), fxData(instance("P", null, A, InstanceBakerTest.draggedSegment().write())));
+        var file = write(upgraded, live(upgraded));
+        var record = recordOf(file, P);
+        assertTrue(record.modified().stream().noneMatch(m -> m.change().path().contains(LegacyCurves.PATCHED_KEY)),
+                "the mark is not written back: " + record);
+        var read = templates.bake(List.of(), file);
+        assertEquals(upgraded.fxData(), read.fxData(), "reading what was saved gives the same objects");
+        assertEquals(file, write(read, live(read)));
+
+        var live = live(read);
+        var segment = config(find(live, placed(P, "a2"))).getCompoundOrEmpty("startSpeed").getCompoundOrEmpty("data")
+                .getListOrEmpty("curves").getListOrEmpty(0);
+        segment.set(2, FloatTag.valueOf(0.02f));
+        var again = templates.bake(List.of(), write(read, live));
+        var handle = config(byId(again.fxData()).get(placed(P, "a2"))).getCompoundOrEmpty("startSpeed").getCompoundOrEmpty("data")
+                .getListOrEmpty("curves").getListOrEmpty(0).getFloatOr(2, 0f);
+        assertEquals(0.02f, handle, "a handle moved after the upgrade is not put back at a third");
+    }
+
+    @Test
+    void pendingStampsAreWrittenBackWhileAnInstanceTheyMayBeForCannotBePlaced() {
+        var m = id("M");
+        var forM = new InstanceRecord.Modification(placed(m, "m1"),
+                NbtPatch.Change.set(List.of("config", "delayMode"), StringTag.valueOf("Particle")));
+        var forP = new InstanceRecord.Modification(placed(P, "a2"),
+                NbtPatch.Change.set(List.of("config", "delayMode"), StringTag.valueOf("Particle")));
+        var pending = new ListTag();
+        for (var stamp : List.of(forP, forM)) {
+            var entry = stamp.change().write();
+            entry.putString("target", stamp.target().toString());
+            pending.add(entry);
+        }
+        var saved = fxData(instance("P", null, A, null), instance("M", null, fx("absent"), null));
+        saved.put(InstanceTags.PENDING_STAMPS, pending);
+        var templates = templates();
+
+        var read = templates.bake(List.of(), saved);
+        var file = write(read, live(read));
+        var written = file.getListOrEmpty(InstanceTags.PENDING_STAMPS);
+        assertEquals(1, written.size(), written.toString());
+        assertEquals(forM.target().toString(), written.getCompoundOrEmpty(0).getStringOr("target", ""));
+        assertEquals(forM.change(), NbtPatch.Change.read(written.getCompoundOrEmpty(0)));
+        assertEquals(NbtPatch.Change.set(List.of("config", "delayMode"), StringTag.valueOf("Particle")),
+                only(recordOf(file, P)).change(), "P's took its own, which its record now says");
+        var again = templates.bake(List.of(), file);
+        assertEquals(file, write(again, live(again)), "and it reads and saves the same again");
+
+        var withoutM = live(read);
+        withoutM.remove(find(withoutM, m));
+        assertFalse(write(read, withoutM).contains(InstanceTags.PENDING_STAMPS), "without it, nothing waits");
     }
 
     @Test

@@ -263,7 +263,8 @@ public class TrailEmitter extends Emitter {
             if (extractRenderer == null) {
                 extractRenderer = new TrailParticleRenderer();
             }
-            var tails = trailParticle.getTails().size();
+            // this frame's render tails (a Window-lifetime trail is cut to the frame here)
+            var tails = TrailParticleRenderer.prepareAll(Collections.singleton(trailParticle), partialTicks);
             if (bakeInstancedGroup(settings, out, camera, rendererRuntime(), setting,
                     PhotonPipelines.InstancedVariant.TRAIL,
                     BaseMesh.quads(PhotonWorldRenderState.segmentQuad(), 6),
@@ -303,7 +304,7 @@ public class TrailEmitter extends Emitter {
         trailParticle.setRemoved(true);
         super.remove(force);
         if (force) {
-            trailParticle.getTails().clear();
+            trailParticle.clearHistory();
             if (runtime != null) {
                 runtime.clearRenderOverride(); // free the per-instance override pass's GL on force removal
             }

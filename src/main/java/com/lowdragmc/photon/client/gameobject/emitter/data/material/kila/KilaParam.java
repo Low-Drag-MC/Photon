@@ -33,9 +33,12 @@ public enum KilaParam {
     CONTACT_WIDTH(6, 1),
     /** the particle's random number, which a randomised flipbook picks its row and start from */
     FLIPBOOK_SEED(6, 2),
-    LAYER2_STRENGTH(6, 3);
+    LAYER2_STRENGTH(6, 3),
+    SCREEN_OFFSET_U(7, 0),
+    SCREEN_OFFSET_V(7, 1),
+    PARALLAX_DEPTH(7, 2);
 
-    public static final int GROUPS = 7;
+    public static final int GROUPS = 8;
 
     public final int group;
     public final int component;

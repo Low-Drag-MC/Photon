@@ -1,11 +1,15 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data;
 
+import com.lowdragmc.lowdraglib2.configurator.IConfigurable;
 import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
+import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.configurator.ui.SelectorConfigurator;
 import com.lowdragmc.photon.client.gameobject.RuntimeValue;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -15,11 +19,29 @@ import java.util.Objects;
 @Getter
 @Setter
 @EqualsAndHashCode(callSuper = true, onlyExplicitlyIncluded = true)
-public class InstancedRendererSetting extends RendererSetting {
+public class InstancedRendererSetting extends RendererSetting implements IConfigurable {
 
     @Configurable(name = "ParticleRendererSetting.useGPUInstance")
     @EqualsAndHashCode.Include
     private boolean useGPUInstance = true;
+
+    /** Depth and age orders need the tile renderer; these passes would fall back to distance anyway. */
+    @Override
+    public void buildConfigurator(ConfiguratorGroup father) {
+        IConfigurable.super.buildConfigurator(father);
+        restrictSortModes(father);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void restrictSortModes(ConfiguratorGroup group) {
+        for (var configurator : group.getConfigurators()) {
+            var field = configurator.getSourceField();
+            if (configurator instanceof SelectorConfigurator<?> selector && field != null
+                    && field.getDeclaringClass() == RendererSetting.class && field.getName().equals("vertexSortingMode")) {
+                ((SelectorConfigurator<SortMode>) selector).selector.setCandidates(List.of(SortMode.NONE, SortMode.DISTANCE));
+            }
+        }
+    }
 
     /** Slot-based per-emitter render override (see {@link RendererSetting.Runtime}) + the {@code useGPUInstance} slot. */
     public static class Runtime extends RendererSetting.Runtime {

@@ -16,8 +16,10 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.Color;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.Gradient;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.RandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.RandomGradient;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientRandomColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfig;
+import com.lowdragmc.photon.client.gameobject.particle.TrailLifetimeMode;
 import com.lowdragmc.photon.client.gameobject.particle.TrailParticle;
 import com.mojang.blaze3d.vertex.*;
 import lombok.Getter;
@@ -52,6 +54,10 @@ public class TrailConfig implements IConfigurable, IPersistedSerializable {
     protected int time = 20;
     @Setter
     @Getter
+    @Configurable(name = "TrailConfig.lifetimeMode", tips = "photon.emitter.trail.config.lifetimeMode")
+    protected TrailLifetimeMode lifetimeMode = TrailLifetimeMode.Window;
+    @Setter
+    @Getter
     @Configurable(name = "TrailConfig.minVertexDistance", tips = "photon.emitter.trail.config.minVertexDistance")
     @ConfigNumber(range = {0f, Float.MAX_VALUE})
     protected float minVertexDistance = 0.05f;
@@ -79,7 +85,7 @@ public class TrailConfig implements IConfigurable, IPersistedSerializable {
     @Setter
     @Getter
     @Configurable(name = "TrailConfig.colorOverTrail", tips = "photon.emitter.trail.config.colorOverTrail")
-    @NumberFunctionConfig(types = {Color.class, RandomColor.class, Gradient.class, RandomGradient.class}, defaultValue = -1)
+    @NumberFunctionConfig(types = {Color.class, RandomColor.class, Gradient.class, RandomGradient.class, GradientRandomColor.class}, defaultValue = -1)
     protected NumberFunction colorOverTrail = new Gradient();
     @Getter
     @Configurable(name = "ParticleConfig.renderer", subConfigurable = true, tips = "photon.emitter.config.renderer")

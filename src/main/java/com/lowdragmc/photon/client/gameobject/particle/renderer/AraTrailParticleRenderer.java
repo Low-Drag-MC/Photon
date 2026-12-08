@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
+import com.lowdragmc.photon.client.AutoCloseCleaner;
 import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
 import com.lowdragmc.photon.client.gameobject.emitter.aratrail.AraTrailAdditionalGPUDataSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.aratrail.AraTrailConfig;
@@ -11,7 +12,6 @@ import com.lowdragmc.photon.client.gameobject.particle.aratrail.AraTrailParticle
 import com.lowdragmc.photon.client.gameobject.particle.aratrail.ElasticArray;
 import com.lowdragmc.photon.client.render.PhotonCameraUtils;
 import com.lowdragmc.photon.client.render.PhotonReversedIndices;
-import com.lowdragmc.photon.client.AutoCloseCleaner;
 import com.lowdragmc.photon.client.render.PhotonWorldRenderState;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -162,7 +162,7 @@ public class AraTrailParticleRenderer {
         // sub-points via its life-cull, and segment-over-time tapers advance smoothly), and (2) for the
         // flat smoothness<=1 path, geometrically retract the oldest point toward the next as it dies so its
         // last segment shrinks to zero instead of vanishing. All reverted after the mesh build.
-        float elapsedTicks = partialTicks * particle.emitter.timeScale();
+        float elapsedTicks = partialTicks * particle.emitter.simulationTimeScale();
         float ageAmt = elapsedTicks / 20f;   // life (seconds) elapsed since last tick
         if (savedLivesPool.length < points.size()) {
             savedLivesPool = new float[Math.max(points.size(), savedLivesPool.length * 2)];
@@ -427,7 +427,8 @@ public class AraTrailParticleRenderer {
         // Add vertex to buffer
         buffer.addVertex(pos.x, pos.y, pos.z)
                 .setUv(uv.x, uv.y)
-                .setColor(color.x, color.y, color.z, color.w)
+                .setColor(TileParticleRenderer.vertexColor(color.x), TileParticleRenderer.vertexColor(color.y),
+                        TileParticleRenderer.vertexColor(color.z), TileParticleRenderer.vertexColor(color.w))
                 .setLight(LightCoordsUtil.FULL_BRIGHT)
                 .setNormal(normal.x, normal.y, normal.z);
     }
@@ -515,7 +516,7 @@ public class AraTrailParticleRenderer {
             float timeColorG = ColorUtils.green(timeColor);
             float timeColorB = ColorUtils.blue(timeColor);
             float timeColorA = ColorUtils.alpha(timeColor);
-            float timeThickness = runtime.thicknessOverTime.get().get(normalizedLife, () -> particle.getMemRandom("trails-thicknessOverTime")).floatValue();
+            float timeThickness = runtime.thicknessOverTime.get().getFloat(normalizedLife, () -> particle.getMemRandom("trails-thicknessOverTime"));
 
             for (int i = trail.size() - 1; i >= 0; --i)
             {
@@ -803,7 +804,7 @@ public class AraTrailParticleRenderer {
                 collectSpanBase = collectPointCount;
                 collectSpanCount = 0;
                 walkSpan(trail, start, end, localCamPosition, this::collectPoint);
-                emitSpanInstances(instances, trail, partialTicks, setting);
+                emitSpanInstances(instances, trail, camera, partialTicks, setting);
             });
         }
         collectPointBuffer = null;
@@ -978,7 +979,7 @@ public class AraTrailParticleRenderer {
     }
 
     /** Emits one instance per consecutive point pair of the just-collected span. */
-    private void emitSpanInstances(FloatBuffer buffer, AraTrailParticle trail, float partialTicks,
+    private void emitSpanInstances(FloatBuffer buffer, AraTrailParticle trail, Camera camera, float partialTicks,
                                    AraTrailAdditionalGPUDataSetting setting) {
         if (collectSpanCount < 2) return;
         // cross-ribbon v pair, per particle — mirrors appendFlatTrail's +side / -side uv.y
@@ -1000,10 +1001,10 @@ public class AraTrailParticleRenderer {
                 setting.setSegmentValues(spanPointT[w], spanPointT[w + 1], spanPointLife[w], spanPointLife[w + 1]);
             }
             if (setting.hasAttribs()) {
-                setting.uploadAttribs(trail, buffer, partialTicks);
+                setting.uploadAttribs(trail, buffer, camera, partialTicks);
             }
             if (collectDataBuffer != null) {
-                setting.uploadDataRecord(trail, collectDataBuffer, partialTicks);
+                setting.uploadDataRecord(trail, collectDataBuffer, camera, partialTicks);
             }
             if (collectCustomBuffer != null) {
                 setting.uploadCustomRecord(trail, collectCustomBuffer, partialTicks);

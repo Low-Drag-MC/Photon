@@ -383,6 +383,26 @@ public final class KilaPresets {
         m.dissolve.edgeWidth.value = 0;
     });
 
+    /** Molten seams sunk into the ground: the cell edges read as deep cracks between cooled plates, hottest at the bottom. */
+    public static final Preset LAVA_CRACK = new Preset("lava_crack", Category.GROUND, m -> {
+        m.worldLight = false;
+        m.color = new HDRColor(1f, 1f, 1f, 1f, 2f);
+        m.main.texture.texture = KilaTextures.NOISE_CELLS;
+        m.main.texture.tiling(2, 2);
+        m.parallax.setEnable(true);
+        m.parallax.height.texture = KilaTextures.NOISE_CELLS;
+        m.parallax.height.tiling(2, 2);
+        m.parallax.invert = true;
+        m.parallax.depth.value = 0.06f;
+        m.parallax.refine = 2;
+        m.ramp.setEnable(true);
+        m.mask1.setEnable(true);
+        m.mask1.power = 0.5f;
+        m.projection.setEnable(true);
+        m.projection.depth = 2;
+        m.projection.size = 1;
+    });
+
     /** Light through water, projected onto the ground in world space so it stays put, its cells bent by a flow map. */
     public static final Preset CAUSTICS = new Preset("caustics", Category.GROUND, m -> {
         m.blend = BlendMode.Preset.ADDITIVE;
@@ -512,7 +532,7 @@ public final class KilaPresets {
     public static final List<Preset> ALL = List.of(GLOW, SPARKS, DISSOLVE, SLASH, SHOCKWAVE,
             FIRE, SMOKE, EXPLOSION_SMOKE, LIT_SMOKE, FOG_BALL,
             MAGIC_CIRCLE, PORTAL, LIGHTNING, CHARGE_ORB, ENERGY_TRAIL,
-            GROUND_CIRCLE, SCORCH_MARK, CAUSTICS, SCAN_PULSE,
+            GROUND_CIRCLE, SCORCH_MARK, LAVA_CRACK, CAUSTICS, SCAN_PULSE,
             ENERGY_SHIELD, CRYSTAL, HOLOGRAM, DEBRIS,
             HEAT_HAZE, JET_EXHAUST,
             TOON_FIRE, PIXEL_SPELL);

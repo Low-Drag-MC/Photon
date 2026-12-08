@@ -12,7 +12,9 @@ import java.util.List;
 import java.util.Set;
 
 /**
-  * Declared samplers or texel buffers the compiled shaders lack (26.3 already rejects the opposite).
+ * Declared samplers or texel buffers the compiled shaders lack, and ones they read undeclared. 26.3's pipeline
+ * builder reflects the compiled shaders and already refuses the latter ("Unable to find shader defined uniform"), so a
+ * compiled pipeline has none: what is left to show is the unused declarations, the same on both backends.
  */
 final class PipelineChecks {
     private PipelineChecks() {
@@ -63,5 +65,21 @@ final class PipelineChecks {
             return null;
         }
         return new HashSet<>(compiled.uniformIndices().keySet());
+    }
+
+    /**
+     * Samplers (texel buffers included) the compiled shaders read that {@code pipeline} never declared: on 26.3 none
+     * once it compiles (see above), so this guards that contract. Empty when the pipeline does not compile (see
+     * {@link #problems}).
+     */
+    static List<String> undeclaredSamplers(RenderPipeline pipeline) {
+        var undeclared = new ArrayList<String>();
+        var live = live(pipeline);
+        if (live == null) return undeclared;
+        var declared = declared(pipeline);
+        for (var name : live) {
+            if (!declared.contains(name)) undeclared.add(name);
+        }
+        return undeclared;
     }
 }

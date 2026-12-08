@@ -309,6 +309,54 @@ class NbtPatchTest {
         }
     }
 
+    /** A whole module an older version saved, read back by code that saves more keys: the object took it. */
+    @Test
+    void aCompoundHoldsWhereTheDataSaysAtLeastWhatItSays() {
+        var data = sample();
+        var module = new CompoundTag();
+        module.putBoolean("_enable", false);
+        module.putString("mode", "Velocity");
+        module.put("force", constant(2));
+        var element = new CompoundTag();
+        element.putInt("v", 1);
+        element.putInt("added", 0);
+        var elements = new ListTag();
+        elements.add(element);
+        module.put("elements", elements);
+        data.put("module", module);
+
+        var older = new CompoundTag();
+        older.putBoolean("_enable", false);
+        assertTrue(NbtPatch.holds(data, NbtPatch.Change.set(List.of("module"), older)));
+        var force = constant(2);
+        force.getCompoundOrEmpty("data").remove("value");
+        older.put("force", force);
+        var olderElement = new CompoundTag();
+        olderElement.putInt("v", 1);
+        var olderElements = new ListTag();
+        olderElements.add(olderElement);
+        older.put("elements", olderElements);
+        assertTrue(NbtPatch.holds(data, NbtPatch.Change.set(List.of("module"), older)), "nested, in compounds and list elements");
+
+        var on = older.copy();
+        on.putBoolean("_enable", true);
+        assertFalse(NbtPatch.holds(data, NbtPatch.Change.set(List.of("module"), on)), "a value it does not have");
+        var gone = older.copy();
+        gone.putInt("renamed", 1);
+        assertFalse(NbtPatch.holds(data, NbtPatch.Change.set(List.of("module"), gone)), "a key it no longer saves");
+        var deeper = older.copy();
+        deeper.getCompoundOrEmpty("force").putString("type", "curve");
+        assertFalse(NbtPatch.holds(data, NbtPatch.Change.set(List.of("module"), deeper)), "a nested value it does not have");
+        var longer = older.copy();
+        longer.getListOrEmpty("elements").add(olderElement.copy());
+        assertFalse(NbtPatch.holds(data, NbtPatch.Change.set(List.of("module"), longer)), "a list of another length");
+        var retyped = older.copy();
+        retyped.putInt("force", 2);
+        assertFalse(NbtPatch.holds(data, NbtPatch.Change.set(List.of("module"), retyped)), "a value of another type");
+        assertFalse(NbtPatch.holds(data, NbtPatch.Change.set(List.of("module", "absent"), new CompoundTag())),
+                "an empty compound still needs its key");
+    }
+
     @Test
     void changesSurviveWritingAndReading() {
         var set = NbtPatch.Change.set(List.of("a", "0", "b"), constant(3));

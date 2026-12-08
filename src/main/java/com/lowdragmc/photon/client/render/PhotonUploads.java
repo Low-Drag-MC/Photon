@@ -101,7 +101,7 @@ public final class PhotonUploads {
         }
     }
 
-    /** {@link #records(FloatBuffer, int[], int, int)} into a texel buffer. */
+    /** {@code count} records of {@code staging} in {@code order} (as {@link #stageRecords}) into a texel buffer. */
     public static GpuBuffer texels(String label, FloatBuffer staging, @Nullable int[] order, int count,
                                    int recordFloats) {
         if (order == null || recordFloats <= 0) {

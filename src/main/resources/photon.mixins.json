@@ -11,6 +11,7 @@
     "LevelRendererMixin",
     "ParticleEngineMixin",
     "ShaderManagerMixin",
+    "SharedZipFileAccessMixin",
     "WorldSceneRendererMixin",
     "accessor.FilePackResourcesAccessor",
     "accessor.PipelineCacheAccessor",

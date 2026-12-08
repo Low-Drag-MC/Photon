@@ -6,6 +6,7 @@ import com.lowdragmc.kilagraph.rendertype.runtime.DynamicShaderSourceRegistry;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.LitParticles;
+import com.lowdragmc.photon.client.render.pass.PassForms;
 import com.lowdragmc.photon.client.shadergraph.PhotonShaderCompiler;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
@@ -186,13 +187,24 @@ public final class PhotonPipelines {
     }
 
     /**
-     * Forget a pipeline nothing draws again: its marks, and the program the device compiled for it, which the
-     * device otherwise keeps until the next resource reload. It must not be drawn afterwards. Render thread.
+     * What a pipeline derived from {@code base} ({@code PassForms}) draws the way {@code base} does: its lights, its
+     * wireframe overlay's scene capture. A stacked distortion's mark is the form's to decide.
+     */
+    public static void inheritTraits(RenderPipeline base, RenderPipeline derived) {
+        if (isLit(base)) markLit(derived);
+        if (isWireframe(base)) WIREFRAME_PIPELINES.add(derived);
+    }
+
+    /**
+     * Forget a pipeline nothing draws again: its marks, the forms passes derived from it, and the program the device
+     * compiled for it, which the device otherwise keeps until the next resource reload. It must not be drawn
+     * afterwards. Render thread.
      */
     public static void release(RenderPipeline pipeline) {
         LIT_PIPELINES.remove(pipeline);
         WIREFRAME_PIPELINES.remove(pipeline);
         StackedDistortion.unmark(pipeline);
+        PassForms.release(pipeline);
         PhotonPipelineReleases.release(pipeline);
         var reversed = REVERSED_WINDING.remove(pipeline);
         if (reversed != null && reversed != pipeline) PhotonPipelineReleases.release(reversed);
@@ -208,11 +220,28 @@ public final class PhotonPipelines {
         return REVERSED_WINDING.computeIfAbsent(pipeline, base -> {
             var fragment = PhotonShaderSources.reversedWinding(base.getShaders().get(ShaderType.FRAGMENT));
             if (fragment == null) return base;
-            return base.toBuilder()
-                    .withLocation(base.getLocation().withSuffix("/reversed_winding"))
+            return copyOf(base, base.getLocation().withSuffix("/reversed_winding"))
                     .withFragmentShader(fragment)
                     .build();
         });
+    }
+
+    /**
+     * A builder of {@code base} at {@code location}. {@code toBuilder} counts the active colour targets up to the last
+     * one set, so an unused slot past it would be dropped: every slot is set again, unused ones included.
+     */
+    public static RenderPipeline.Builder copyOf(RenderPipeline base, Identifier location) {
+        var builder = base.toBuilder().withLocation(location);
+        var targets = base.getColorTargetStates();
+        for (int i = 0; i < targets.size(); i++) {
+            var target = targets.get(i);
+            if (target != null) {
+                builder.withColorTargetState(i, target);
+            } else {
+                builder.withUnusedColorTargetState(i);
+            }
+        }
+        return builder;
     }
 
     private PhotonPipelines() {
@@ -317,6 +346,36 @@ public final class PhotonPipelines {
         return new ColorTargetState(Optional.ofNullable(blend), HDR_FORMAT, ColorTargetState.WRITE_ALL);
     }
 
+    /** Third parties' pipelines as Photon's targets draw them; see {@link #adopt}. */
+    private static final Map<RenderPipeline, RenderPipeline> ADOPTED = new ConcurrentHashMap<>();
+
+    /**
+     * A third party's pipeline drawing into Photon's targets: itself, its colour targets in {@link #HDR_FORMAT} — a
+     * Vulkan pipeline is built for the attachment formats it draws into. Blend, depth, stencil and layout stay as
+     * authored. Derived once, and kept: a render type's pipeline is never released.
+     */
+    public static RenderPipeline adopt(RenderPipeline foreign) {
+        return ADOPTED.computeIfAbsent(foreign, PhotonPipelines::retarget);
+    }
+
+    private static RenderPipeline retarget(RenderPipeline foreign) {
+        var targets = foreign.getColorTargetStates();
+        var matches = true;
+        for (var target : targets) {
+            if (target != null && target.format() != HDR_FORMAT) matches = false;
+        }
+        if (matches) return foreign;
+        var builder = copyOf(foreign, foreign.getLocation().withSuffix("/photon_target"));
+        for (int i = 0; i < targets.size(); i++) {
+            var target = targets.get(i);
+            if (target != null) {
+                builder.withColorTargetState(i, new ColorTargetState(target.blendFunction(), HDR_FORMAT,
+                        target.writeMask()));
+            }
+        }
+        return builder.build();
+    }
+
     /** What {@code photon:lit_particle.glsl} reads under {@link #LIT_DEFINE}. Register the result with
      *  {@link #markLit}. */
     public static void declareLights(RenderPipeline.Builder builder, LayoutBuilder layout) {
@@ -368,7 +427,8 @@ public final class PhotonPipelines {
             return;
         }
         applyInstancedGeometry(builder, geometry.layout());
-        applyInstanced(builder, layout, geometry.variant(), geometry.data(), geometry.customData());
+        applyInstanced(builder, layout, geometry.variant(), geometry.data(), geometry.customData(),
+                geometry.meshAttr());
     }
 
     /** Reverse-Z: nearer is greater. */
@@ -409,9 +469,27 @@ public final class PhotonPipelines {
     /** Side buffers the variant's vertex stage reads; a VAT pose always reads the records. */
     private static void applyInstanced(RenderPipeline.Builder builder, LayoutBuilder layout,
                                        InstancedVariant variant, boolean data, boolean customData) {
+        applyInstanced(builder, layout, variant, data, customData, false);
+    }
+
+    /**
+     * Everything an instanced variant's vertex stage reads besides the material's own uniforms, each declared exactly
+     * when the source compiles its read in — the drain binds by the same rules. {@code meshAttr}: the program reads the
+     * mesh's own attributes ({@code photon_mesh_*}) and the mesh carries them.
+     */
+    private static void applyInstanced(RenderPipeline.Builder builder, LayoutBuilder layout,
+                                       InstancedVariant variant, boolean data, boolean customData,
+                                       boolean meshAttr) {
         variant.defines.forEach(builder::withShaderDefine);
         if (variant.usesPoints) {
             layout.texel("PhotonPoints");
+        }
+        if (variant.usesInstanceInfo()) {
+            layout.uniform(PhotonInstanceUniforms.BLOCK);
+        }
+        if (meshAttr && variant.kind == PhotonGpuChannels.Kind.TILE_MODEL) {
+            builder.withShaderDefine(MESH_ATTR_DEFINE);
+            layout.texel(MESH_ATTR);
         }
         if (variant.usesVat()) {
             layout.texel("PhotonVat").uniform(PhotonVatUniforms.UBO_NAME);
@@ -514,6 +592,12 @@ public final class PhotonPipelines {
             return defines.contains(VAT_DEFINE);
         }
 
+        /** Whether the vertex stage reads the {@code PhotonInstanceInfo} block — the tile and model variants, whose
+         *  record stride, texture-sheet channels and first record are per draw. */
+        public boolean usesInstanceInfo() {
+            return kind == PhotonGpuChannels.Kind.TILE || kind == PhotonGpuChannels.Kind.TILE_MODEL;
+        }
+
         InstancedVariant(List<String> defines, boolean usesPoints, boolean usesCustomData,
                          boolean positionAtRecordHead, PhotonGpuChannels.Kind kind,
                          PhotonInstanceLayouts.Layout layout) {
@@ -526,13 +610,33 @@ public final class PhotonPipelines {
         }
     }
 
-    /** A variant at the stride the emitter wrote, plus whether the pass uploaded the data records. */
+    /**
+     * A variant at the stride the emitter wrote, plus whether the pass uploaded the data records, and whether the
+     * model mesh carries its own attributes ({@link #MESH_ATTR}) — which only a program reading them keeps
+     * ({@link #withMeshAttr}), so the rest share one pipeline whatever the mesh.
+     */
     public record InstancedGeometryKey(InstancedVariant variant, PhotonInstanceLayouts.Layout layout,
-                                       boolean data, boolean customData) {
+                                       boolean data, boolean customData, boolean meshAttr) {
+        public InstancedGeometryKey(InstancedVariant variant, PhotonInstanceLayouts.Layout layout,
+                                    boolean data, boolean customData) {
+            this(variant, layout, data, customData, false);
+        }
+
         public static InstancedGeometryKey of(InstancedVariant variant) {
             return new InstancedGeometryKey(variant, variant.layout, false, false);
         }
+
+        /** This key for a program that does ({@code reads}) or does not read the mesh's own attributes. */
+        public InstancedGeometryKey withMeshAttr(boolean reads) {
+            var keep = meshAttr && reads;
+            return keep == meshAttr ? this : new InstancedGeometryKey(variant, layout, data, customData, keep);
+        }
     }
+
+    /** The mesh's own extra attributes of a model variant, 3 RGBA32F texels a vertex — {@code particle.glsl}. */
+    public static final String MESH_ATTR = "PhotonMeshAttr";
+    /** Compiles {@link #MESH_ATTR}'s reads in — MIRRORED IN {@code particle.glsl}. */
+    public static final String MESH_ATTR_DEFINE = "PHOTON_MESH_ATTR";
 
     private record InstancedKey(InstancedGeometryKey geometry, Identifier fragmentShader, ParticlePipelineKey key) {
     }
@@ -547,7 +651,8 @@ public final class PhotonPipelines {
                                                       @Nullable Identifier fragmentShader,
                                                       ParticlePipelineKey key) {
         var fragment = fragmentShader != null ? fragmentShader : Photon.id("core/hdr_particle");
-        return INSTANCED_VARIANTS.computeIfAbsent(new InstancedKey(geometry, fragment, key), ik -> {
+        // Photon's own programs never read the mesh's attributes
+        return INSTANCED_VARIANTS.computeIfAbsent(new InstancedKey(geometry.withMeshAttr(false), fragment, key), ik -> {
             var k = ik.key();
             var g = ik.geometry();
             var layout = new LayoutBuilder(SNIPPET_NAMES)
@@ -583,7 +688,8 @@ public final class PhotonPipelines {
      * and depth-writing, so the mask depth doubles as a custom depth.
      */
     public static RenderPipeline mask(@Nullable InstancedGeometryKey geometry, PrimitiveTopology mode) {
-        return MASK_VARIANTS.computeIfAbsent(new MaskKey(geometry, mode), mk -> {
+        var maskGeometry = geometry == null ? null : geometry.withMeshAttr(false);
+        return MASK_VARIANTS.computeIfAbsent(new MaskKey(maskGeometry, mode), mk -> {
             var layout = new LayoutBuilder(SNIPPET_NAMES)
                     .sampler("Sampler0")
                     .uniform(PhotonMaskUniforms.UBO_NAME);
@@ -643,7 +749,11 @@ public final class PhotonPipelines {
                                              @Nullable InstancedGeometryKey geometry,
                                              ParticlePipelineKey key, @Nullable CpuData cpu) {
         var cpuData = geometry == null ? cpu : null;
-        return GRAPH_VARIANTS.computeIfAbsent(new GraphKey(compiled.contentHash(), geometry, key, cpuData), gk -> {
+        // the mesh's own attributes are a function of the source like the rest: the content hash keys whether it
+        // reads them, the geometry whether the mesh has them
+        var graphGeometry = geometry == null ? null
+                : geometry.withMeshAttr(compiled.vertexSource().contains("photon_mesh_"));
+        return GRAPH_VARIANTS.computeIfAbsent(new GraphKey(compiled.contentHash(), graphGeometry, key, cpuData), gk -> {
             var k = gk.key();
             var shaderId = DynamicShaderSourceRegistry.shaderId(compiled.contentHash());
             var builder = RenderPipeline.builder()
@@ -805,10 +915,12 @@ public final class PhotonPipelines {
         LIT_PIPELINES.remove(pipeline);
         WIREFRAME_PIPELINES.remove(pipeline);
         StackedDistortion.unmark(pipeline);
+        PassForms.release(pipeline);
     }
 
     public static RenderPipeline instancedCustomShader(InstancedGeometryKey geometry, CustomShaderKey key) {
-        return INSTANCED_CUSTOM_VARIANTS.computeIfAbsent(new InstancedCustomKey(geometry, key), ik -> {
+        return INSTANCED_CUSTOM_VARIANTS.computeIfAbsent(new InstancedCustomKey(geometry.withMeshAttr(false), key),
+                ik -> {
             var k = ik.key();
             var g = ik.geometry();
             var builder = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)

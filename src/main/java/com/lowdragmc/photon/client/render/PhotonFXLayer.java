@@ -27,8 +27,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>Two features need exactly this and nothing else:
  * <ul>
- *   <li>{@link FXCompositeMode#LATE} — the layer is held back until after clouds and weather, so they
- *       cannot paint over FX that never wrote depth;</li>
+ *   <li>{@link FXCompositeMode#LATE} — the layer tests against the opaque-only depth and is merged after the
+ *       level render, so water and glass cannot slice the FX behind them;</li>
  *   <li>a shader pack — the layer is handed to the pack's own translucent target, which is what a
  *       pack's {@code gbuffers_*_translucent} program would have written.</li>
  * </ul>

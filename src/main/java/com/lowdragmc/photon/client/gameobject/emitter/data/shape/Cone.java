@@ -2,14 +2,18 @@ package com.lowdragmc.photon.client.gameobject.emitter.data.shape;
 
 import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigNumber;
 import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
+import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
+import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.utils.Vector3fHelper;
 import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.util.Mth;
-import org.joml.Vector3f;
 import oshi.util.tuples.Pair;
 
 import java.util.ArrayList;
@@ -19,6 +23,19 @@ import java.util.List;
 @LDLRegisterClient(name = "cone", registry = "photon:shape")
 public class Cone implements IShape {
 
+    public enum EmitFrom {
+        Base,
+        Volume
+    }
+
+    @Setter
+    @Configurable(name = "Cone.emitFrom", tips = "photon.emitter.config.shape.cone.emitFrom")
+    private EmitFrom emitFrom = EmitFrom.Base;
+    @Getter
+    @Setter
+    @Configurable(name = "Cone.length", tips = "photon.emitter.config.shape.cone.length")
+    @ConfigNumber(range = {0, 1000}, wheel = 0.2)
+    private float length = 5f;
     @Getter
     @Setter
     @Configurable(name = "angle")
@@ -41,8 +58,46 @@ public class Cone implements IShape {
     @Configurable(name = "ShapeArcSetting", subConfigurable = true, tips = "photon.emitter.config.shape.arc")
     private final ShapeArcSetting shapeArc = new ShapeArcSetting();
 
+    public EmitFrom getEmitFrom() {
+        return emitFrom == null ? EmitFrom.Base : emitFrom;
+    }
+
+    @Override
+    public void buildConfigurator(ConfiguratorGroup father) {
+        int startIndex = father.getConfigurators().size();
+        IShape.super.buildConfigurator(father);
+        Configurator lengthRow = null;
+        var configurators = father.getConfigurators();
+        for (int i = startIndex; i < configurators.size(); i++) {
+            var row = configurators.get(i);
+            var field = row.getSourceField();
+            if (field != null && "length".equals(field.getName())) {
+                lengthRow = row;
+                break;
+            }
+        }
+        if (lengthRow != null) {
+            var finalLength = lengthRow;
+            EmitFrom[] last = {getEmitFrom()};
+            finalLength.setDisplay(last[0] == EmitFrom.Volume);
+            father.addEventListener(UIEvents.TICK, e -> {
+                var cur = getEmitFrom();
+                if (last[0] != cur) {
+                    last[0] = cur;
+                    finalLength.setDisplay(cur == EmitFrom.Volume);
+                }
+            });
+        }
+    }
+
     @Override
     public void nextPosVel(TileParticle particle, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale) {
+        sample(particle, emitter, position, rotation, scale, null);
+    }
+
+    @Override
+    public void sample(TileParticle particle, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale,
+                       @Nullable ShapeSampleContext context) {
         var random = particle.getRandomSource();
         var outer = radius;
         var inner = (1 - radiusThickness) * radius;
@@ -50,19 +105,31 @@ public class Cone implements IShape {
         var bound = outer * outer;
         var r = outer == inner ? outer : Math.sqrt(origin + random.nextDouble() * (bound - origin));
 
-        var theta = arc * Mth.TWO_PI * shapeArc.sampleArcFraction(particle, emitter, random) / 360;
+        var theta = arc * Mth.TWO_PI * shapeArc.sampleArcFraction(particle, emitter, random, arc) / 360;
+        float bx = (float) (r * Math.cos(theta));
+        float bz = (float) (r * Math.sin(theta));
+        if (context != null) {
+            float u = radius > 1e-6f ? 0.5f + 0.5f * (bx / radius) : 0.5f;
+            float v = radius > 1e-6f ? 0.5f + 0.5f * (bz / radius) : 0.5f;
+            context.setUv(u, v, false);
+        }
 
-        var pos = new Vector3f((float) (r * Math.cos(theta)),
-                0f,
-                (float) (r *  Math.sin(theta))).mul(scale);
-
-        var speed = new Vector3f(0, 1, 0)
+        var dir = new Vector3f(0, 1, 0)
                 // radius 0 makes r/radius 0/0 (NaN) — treat the tilt fraction as 0 (straight up)
                 .rotateAxis((float) ((radius > 0 ? r / radius : 0) * Math.toRadians(angle)), 0, 0, -1)
-                .rotateAxis((float) theta, 0, -1, 0);
+                .rotateAxis((float) theta, 0, -1, 0)
+                .normalize();
+
+        var pos = new Vector3f(bx, 0f, bz);
+        if (getEmitFrom() == EmitFrom.Volume && Float.isFinite(length) && length > 0f) {
+            // up to the flat top the guide draws, also along a tilted direction
+            float travel = length * random.nextFloat() / Math.max(dir.y, 0.01f);
+            pos.fma(travel, dir);
+        }
+        pos.mul(scale);
 
         particle.setSimPos(Vector3fHelper.rotateYXY(new Vector3f(pos), rotation).add(position).add(particle.getSimPosWithoutNoise()), true);
-        particle.setInternalVelocity(Vector3fHelper.rotateYXY(speed.normalize().mul(0.05f), rotation));
+        particle.setInternalVelocity(Vector3fHelper.rotateYXY(new Vector3f(dir).mul(0.05f), rotation));
     }
 
     @Override
@@ -76,10 +143,12 @@ public class Cone implements IShape {
 
         int segments = Math.max(8, (int) (arc / 15)); // 每15度一个线段，最少8个
 
-        float emissionHeight = 2.0f; // 发射线的高度，可以根据需要调整
-
-        float topOuterRadius = (float) (outer + emissionHeight * Math.tan(Math.toRadians(angle)));
-        float topInnerRadius = (float) (inner + emissionHeight * Math.tan(Math.toRadians(angle)));
+        float emissionHeight = getEmitFrom() == EmitFrom.Volume && Float.isFinite(length)
+                ? Math.max(0.01f, length)
+                : 2.0f;
+        float safeAngle = Float.isFinite(angle) ? Math.clamp(angle, 0f, 89.5f) : 25f;
+        float topOuterRadius = (float) (outer + emissionHeight * Math.tan(Math.toRadians(safeAngle)));
+        float topInnerRadius = (float) (inner + emissionHeight * Math.tan(Math.toRadians(safeAngle)));
 
         for (int i = 0; i < segments; i++) {
             float theta1 = i * arcRad / segments;

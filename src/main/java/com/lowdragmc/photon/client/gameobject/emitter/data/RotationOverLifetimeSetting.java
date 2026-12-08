@@ -34,6 +34,21 @@ import javax.annotation.Nullable;
 @Getter
 public class RotationOverLifetimeSetting extends ToggleGroup {
 
+    @Override
+    public boolean skipDisableSerialize() {
+        // keeps settings (and the mode an upgrade stamped) while the module is off
+        return false;
+    }
+
+    /** AngularVelocity integrates deg/s each step (Unity); AbsoluteAngle sets angle offset directly (legacy V1–V6). */
+    public enum Mode {
+        AngularVelocity,
+        AbsoluteAngle
+    }
+
+    @Configurable(name = "RotationOverLifetimeSetting.mode", tips = "photon.emitter.config.rotationOverLifetime.mode")
+    protected Mode mode = Mode.AngularVelocity;
+
     @Configurable(name = "RotationOverLifetimeSetting.space", tips = "photon.emitter.config.rotationOverLifetime.space")
     @ConfigSelector(subConfiguratorBuilder = "buildSpaceConfigurator")
     protected ValueSpace space = ValueSpace.Local;
@@ -66,6 +81,7 @@ public class RotationOverLifetimeSetting extends ToggleGroup {
     public static class Runtime {
         private final RotationOverLifetimeSetting config;
         public final RuntimeValue<Boolean> enable;
+        public final RuntimeValue<Mode> mode;
         public final RuntimeValue<ValueSpace> space; // slot only (enum → no timeline binding)
         public final RuntimeValue<NumberFunction> roll;
         public final RuntimeValue<NumberFunction> pitch;
@@ -74,6 +90,7 @@ public class RotationOverLifetimeSetting extends ToggleGroup {
         public Runtime(RotationOverLifetimeSetting config) {
             this.config = config;
             this.enable = new RuntimeValue<>(config::isEnable);
+            this.mode = new RuntimeValue<>(config::getMode);
             this.space = new RuntimeValue<>(() -> config.space);
             this.roll = new RuntimeValue<>(() -> config.roll);
             this.pitch = new RuntimeValue<>(() -> config.pitch);
@@ -82,6 +99,11 @@ public class RotationOverLifetimeSetting extends ToggleGroup {
 
         public boolean isEnable() {
             return enable.get();
+        }
+
+        public Mode getMode() {
+            var m = mode.get();
+            return m == null ? Mode.AngularVelocity : m;
         }
 
         public boolean isLocal() {
@@ -109,13 +131,14 @@ public class RotationOverLifetimeSetting extends ToggleGroup {
         public Vector3f getRotation(IParticle particle, float partialTicks) {
             var t = particle.getT(partialTicks);
             return new Vector3f(
-                    yaw.get().get(t, () -> particle.getMemRandom("rol2")).floatValue(),
-                    pitch.get().get(t, () -> particle.getMemRandom("rol1")).floatValue(),
-                    roll.get().get(t, () -> particle.getMemRandom("rol0")).floatValue()).mul(Mth.TWO_PI / 360);
+                    yaw.get().getFloat(t, () -> particle.getMemRandom("rol2")),
+                    pitch.get().getFloat(t, () -> particle.getMemRandom("rol1")),
+                    roll.get().getFloat(t, () -> particle.getMemRandom("rol0"))).mul(Mth.TWO_PI / 360);
         }
 
         public void clear() {
             enable.clear();
+            mode.clear();
             space.clear();
             roll.clear();
             pitch.clear();

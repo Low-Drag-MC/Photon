@@ -27,13 +27,16 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDissolve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDistortion;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaColorLink;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDriver;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLink;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLayer;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLayout;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaModule;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaPipelines;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaPresets;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaProjection;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaScreenDistortion;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
@@ -101,7 +104,15 @@ public class KilaMaterialScenario implements UIScenario {
 
     private enum Path {CPU, INSTANCED, BEAM, TEXTURE_CPU}
 
-    private record Round(String tag, Path path, float dissolve) {
+    /** {@code srgb} set: the dissolve reads a flat 0.49 grey, which an sRGB slot decodes to 0.20, under progress 0.35. */
+    private record Round(String tag, Path path, float dissolve, @Nullable Boolean srgb) {
+        Round(String tag, Path path, float dissolve) {
+            this(tag, path, dissolve, null);
+        }
+
+        boolean shown() {
+            return srgb == null ? dissolve < 0.5f : !srgb;
+        }
     }
 
     private static final List<Round> ROUNDS = List.of(
@@ -111,7 +122,10 @@ public class KilaMaterialScenario implements UIScenario {
             new Round("inst_gone", Path.INSTANCED, 1),
             new Round("beam_shown", Path.BEAM, 0),
             new Round("beam_gone", Path.BEAM, 1),
-            new Round("texture_cpu", Path.TEXTURE_CPU, 0));
+            new Round("texture_cpu", Path.TEXTURE_CPU, 0),
+            new Round("grey_raw", Path.INSTANCED, 0.35f, false),
+            new Round("grey_srgb", Path.INSTANCED, 0.35f, true),
+            new Round("grey_srgb_cpu", Path.CPU, 0.35f, true));
 
     @Override
     public void define(ScenarioBuilder s) {
@@ -220,6 +234,85 @@ public class KilaMaterialScenario implements UIScenario {
         flow.distortion.mask1 = true;
         flow.distortion.texture.texture = KilaTextures.FLOW_SWIRL;
         configs.put("flow map on every target", flow);
+        var layered = new KilaMaterial();
+        layered.layer.setEnable(true);
+        layered.dissolve.setEnable(true);
+        layered.distortion.setEnable(true);
+        layered.distortion.second.enable = true;
+        layered.distortion.second.texture.texture = KilaTextures.NOISE_CLOUD;
+        layered.distortion.third.enable = true;
+        layered.distortion.third.texture.noise(KilaTexture.Noise.VORONOI, 5);
+        layered.distortion.third.dissolve = false;
+        layered.distortion.mask = KilaDistortion.Mask.TEXTURE;
+        configs.put("three distortion noises + fade texture", layered);
+        var swapped = new KilaMaterial();
+        swapped.layer.setEnable(true);
+        swapped.distortion.setEnable(true);
+        swapped.distortion.second.enable = true;
+        swapped.distortion.second.texture.noise(KilaTexture.Noise.SIMPLE, 3);
+        swapped.distortion.third.enable = true;
+        swapped.distortion.third.texture.texture = KilaTextures.NOISE_CLOUD;
+        configs.put("procedural second distortion + textured third", swapped);
+        var layeredFlow = new KilaMaterial();
+        layeredFlow.mask1.setEnable(true);
+        layeredFlow.distortion.setEnable(true);
+        layeredFlow.distortion.mode = KilaDistortion.Mode.FLOW_MAP;
+        layeredFlow.distortion.second.enable = true;
+        layeredFlow.distortion.second.main = false;
+        layeredFlow.distortion.second.mask1 = true;
+        layeredFlow.distortion.mask = KilaDistortion.Mask.TEXTURE;
+        layeredFlow.distortion.maskTexture.noise(KilaTexture.Noise.SIMPLE, 3);
+        configs.put("two flow maps + procedural fade", layeredFlow);
+        var numbers = new KilaMaterial();
+        for (var module : numbers.modules()) {
+            if (module != numbers.screenDistortion && module != numbers.projection && module != numbers.parallax
+                    && module != numbers.vertexOffset && module != numbers.layer2) {
+                module.setEnable(true);
+            }
+        }
+        numbers.depth.contactWidth.value = 0.5f;
+        int[] next = {0};
+        java.util.function.BiConsumer<KilaLink.Slot, KilaLink> bindAll = (slot, link) -> {
+            int i = next[0]++;
+            if (i % 3 == 0) link.bindCustom(i % 4, i % 4, 0.1f);
+            else link.bind(i % 3 == 1 ? KilaLink.Source.LIFE : KilaLink.Source.VERTEX_G, 0.1f);
+        };
+        numbers.surfaceLinks(bindAll);
+        for (var module : numbers.modules()) module.links(bindAll);
+        configs.put("every number linked", numbers);
+        var colors = new KilaMaterial();
+        colors.dissolve.setEnable(true);
+        colors.fresnel.setEnable(true);
+        colors.depth.setEnable(true);
+        colors.shading.setEnable(true);
+        int[] stream = {0};
+        java.util.function.BiConsumer<KilaColorLink.Slot, KilaColorLink> linkAll = (slot, link) -> {
+            if (stream[0] % 2 == 0) link.bind(KilaColorLink.Source.VERTEX_COLOR, KilaColorLink.Mode.MULTIPLY);
+            else link.bindCustom(stream[0] % 4, KilaColorLink.Mode.REPLACE);
+            stream[0]++;
+        };
+        colors.surfaceColorLinks(linkAll);
+        for (var module : colors.modules()) module.colorLinks(linkAll);
+        configs.put("every colour linked", colors);
+        var edgeOnly = new KilaMaterial();
+        edgeOnly.dissolve.setEnable(true);
+        edgeOnly.dissolve.edgeColorLink.bindCustom(3, KilaColorLink.Mode.MULTIPLY);
+        configs.put("one colour link in group 0", edgeOnly);
+        var crowded = new KilaMaterial();
+        crowded.modules().forEach(module -> module.setEnable(true));
+        crowded.main.flipbook = true;
+        crowded.main.randomRow = true;
+        crowded.blend = BlendMode.Preset.PREMULTIPLIED;
+        crowded.dissolve.direction = KilaDissolve.Direction.U;
+        crowded.depth.soft = true;
+        int[] crowd = {0};
+        crowded.surfaceLinks(bindAll);
+        for (var module : crowded.modules()) module.links(bindAll);
+        crowded.surfaceColorLinks((slot, link) -> link.bindCustom(crowd[0]++ % 4, KilaColorLink.Mode.MULTIPLY));
+        for (var module : crowded.modules()) {
+            module.colorLinks((slot, link) -> link.bindCustom(crowd[0]++ % 4, KilaColorLink.Mode.REPLACE));
+        }
+        configs.put("everything on, every number and colour linked: the most varyings", crowded);
         var dispersion = new KilaMaterial();
         dispersion.main.dispersion = true;
         dispersion.main.dispersionAmount.bind(KilaDriver.Source.LIFE, 0.05f);
@@ -337,7 +430,7 @@ public class KilaMaterialScenario implements UIScenario {
         var glass = new KilaMaterial();
         glass.shading.setEnable(true);
         glass.screenDistortion.setEnable(true);
-        glass.screenDistortion.source = com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaScreenDistortion.Source.NORMAL;
+        glass.screenDistortion.source = KilaScreenDistortion.Source.NORMAL;
         glass.screenDistortion.chromatic = 0.4f;
         configs.put("screen distortion by the normal + colour fringe", glass);
         var fringe = new KilaMaterial();
@@ -353,10 +446,44 @@ public class KilaMaterialScenario implements UIScenario {
         var stackNormal = new KilaMaterial();
         stackNormal.shading.setEnable(true);
         stackNormal.screenDistortion.setEnable(true);
-        stackNormal.screenDistortion.source = com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaScreenDistortion.Source.NORMAL;
+        stackNormal.screenDistortion.source = KilaScreenDistortion.Source.NORMAL;
         stackNormal.screenDistortion.stack = true;
         stackNormal.blend = BlendMode.Preset.PREMULTIPLIED;
         configs.put("stacked screen distortion by the normal, premultiplied", stackNormal);
+        var stackFringe = new KilaMaterial();
+        stackFringe.screenDistortion.setEnable(true);
+        stackFringe.screenDistortion.stack = true;
+        stackFringe.screenDistortion.chromatic = 0.3f;
+        stackFringe.screenDistortion.vectorOnly = true;
+        configs.put("stacked screen distortion, colour fringe + bend only", stackFringe);
+        var encoded = new KilaMaterial();
+        encoded.screenDistortion.setEnable(true);
+        encoded.screenDistortion.texture.texture = KilaTextures.NOISE_PERLIN;
+        encoded.screenDistortion.neutral = 0.3f;
+        encoded.screenDistortion.gainX = 2;
+        encoded.screenDistortion.textureAlpha = true;
+        encoded.screenDistortion.offsetU.bind(KilaDriver.Source.VERTEX_R, 1);
+        encoded.screenDistortion.offsetV.value = 0.25f;
+        configs.put("screen distortion encoded, offset driven", encoded);
+        var encodedNoise = new KilaMaterial();
+        encodedNoise.screenDistortion.setEnable(true);
+        encodedNoise.screenDistortion.stack = true;
+        encodedNoise.screenDistortion.texture.noise(KilaTexture.Noise.SIMPLE, 4);
+        encodedNoise.screenDistortion.gainY = -1;
+        configs.put("stacked screen distortion noise with gains", encodedNoise);
+        var gainedNormal = new KilaMaterial();
+        gainedNormal.shading.setEnable(true);
+        gainedNormal.screenDistortion.setEnable(true);
+        gainedNormal.screenDistortion.source = KilaScreenDistortion.Source.NORMAL;
+        gainedNormal.screenDistortion.gainX = 0.5f;
+        configs.put("screen distortion by the normal with gains", gainedNormal);
+        for (var orientation : new KilaProjection.Orientation[]{KilaProjection.Orientation.EMITTER, KilaProjection.Orientation.PARTICLE}) {
+            var box = new KilaMaterial();
+            box.projection.setEnable(true);
+            box.projection.orientation = orientation;
+            box.main.texture.uvSource = KilaTexture.UvSource.WORLD_XZ;
+            configs.put("projection box turned with the " + orientation.name().toLowerCase() + ", world uv", box);
+        }
         var drawn = new KilaMaterial();
         drawn.frameRate = 12;
         drawn.boil = 0.02f;
@@ -660,6 +787,18 @@ public class KilaMaterialScenario implements UIScenario {
 
     // ---- render rounds -----------------------------------------------------------------------------
 
+    private static KilaMaterial dissolvingQuadMaterial(Round round) {
+        var material = dissolvingQuadMaterial();
+        if (round.srgb() != null) {
+            var grey = material.dissolve.texture;
+            grey.noise = KilaTexture.Noise.TEXTURE;
+            grey.texture = Identifier.withDefaultNamespace("textures/block/light_gray_concrete.png");
+            grey.channel = KilaTexture.Channel.R;
+            grey.srgb = round.srgb();
+        }
+        return material;
+    }
+
     private static KilaMaterial dissolvingQuadMaterial() {
         var material = new KilaMaterial();
         material.main.texture.texture = KilaTextures.WHITE;
@@ -703,7 +842,7 @@ public class KilaMaterialScenario implements UIScenario {
             config.setWidth(NumberFunction.constant(1.5));
             config.renderer.setUseGPUInstance(true);
             config.renderer.getMaterials().clear();
-            config.renderer.getMaterials().add(new MaterialSetting(dissolvingQuadMaterial()));
+            config.renderer.getMaterials().add(new MaterialSetting(dissolvingQuadMaterial(round)));
             config.additionalGPUDataSetting.setEnable(true);
             config.additionalGPUDataSetting.customDataStreams().add(stream(round.dissolve()));
             object = new BeamEmitter(config);
@@ -727,7 +866,7 @@ public class KilaMaterialScenario implements UIScenario {
             config.renderer.getMaterials().clear();
             IMaterial material = round.path() == Path.TEXTURE_CPU
                     ? new TextureMaterial(Identifier.parse("textures/block/white_concrete.png"))
-                    : dissolvingQuadMaterial();
+                    : dissolvingQuadMaterial(round);
             config.renderer.getMaterials().add(new MaterialSetting(material));
             config.additionalGPUDataSetting.setEnable(true);
             config.additionalGPUDataSetting.customDataStreams().add(stream(round.dissolve()));
@@ -774,7 +913,7 @@ public class KilaMaterialScenario implements UIScenario {
                 ctx.check("capture " + round.tag() + " was written", false, "an image", "missing");
                 continue;
             }
-            if (round.dissolve() < 0.5f) {
+            if (round.shown()) {
                 var diff = capture.diff(empty, 24, region);
                 ctx.check("%s is on screen".formatted(round.tag()), diff.count() > MIN_DRAWN_PIXELS,
                         "> " + MIN_DRAWN_PIXELS + " px", diff.count() + " px at " + diff.box());

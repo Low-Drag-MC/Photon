@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
 import com.lowdragmc.photon.client.gameobject.emitter.data.AdditionalGPUDataSetting;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
+import net.minecraft.client.Camera;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.BufferUtils;
 
@@ -12,8 +13,8 @@ import java.nio.FloatBuffer;
  * are written; the {@code PHOTON_CPU_DATA} vertex stage finds its own as
  * {@code (gl_VertexID - PhotonRecordBase) / PhotonVertsPerParticle}.
  * <p>
- * Staging only: the emitter uploads what was written into its own rings and hands them to the draw
- * ({@code Emitter.bakeGroup}). 26.1 sorts a CPU mesh by moving its vertices, not by an index buffer as 1.21 did,
+ * Staging only: the emitter uploads what was written into leased texel buffers and hands them to the draw
+ * ({@code Emitter.bakeGroup}). A CPU mesh is sorted by moving its vertices, not by an index buffer as 1.21 did,
  * so a sort must move these records with the particles — see {@link #permute}.
  */
 public final class CpuParticleRecords {
@@ -30,6 +31,8 @@ public final class CpuParticleRecords {
     private int customFloats;
     private int vertsPerParticle = 4;
     private int count;
+    /** The texture-sheet channels the group's particles drive — {@code PhotonUvAnimMask}. */
+    private int uvAnimMask;
     @Nullable
     private FloatBuffer scratch;
 
@@ -41,6 +44,7 @@ public final class CpuParticleRecords {
         this.dataFloats = setting.dataTexels() * 4;
         this.customFloats = setting.customDataTexels() * 4;
         this.count = 0;
+        this.uvAnimMask = 0;
         if (writeData) dataStaging = staging(dataStaging, particleCapacity * dataFloats);
         if (writeCustom) customStaging = staging(customStaging, particleCapacity * customFloats);
     }
@@ -58,12 +62,25 @@ public final class CpuParticleRecords {
         return count;
     }
 
+    /** The data record's stride, which the {@code PhotonCpuData} block hands the vertex stage. */
+    public int dataTexels() {
+        return Math.max(1, dataFloats / 4);
+    }
+
+    public void setUvAnimMask(int uvAnimMask) {
+        this.uvAnimMask = uvAnimMask;
+    }
+
+    public int uvAnimMask() {
+        return uvAnimMask;
+    }
+
     /** Append one particle's records — call exactly once per particle whose vertices were written. */
-    public void write(IParticle particle, float partialTicks) {
+    public void write(IParticle particle, Camera camera, float partialTicks) {
         if (setting == null) return;
         if (writeData && dataStaging != null) ensure(dataStaging, dataFloats, true);
         if (writeCustom && customStaging != null) ensure(customStaging, customFloats, false);
-        if (writeData && dataStaging != null) setting.uploadDataRecord(particle, dataStaging, partialTicks);
+        if (writeData && dataStaging != null) setting.uploadDataRecord(particle, dataStaging, camera, partialTicks);
         if (writeCustom && customStaging != null) setting.uploadCustomRecord(particle, customStaging, partialTicks);
         count++;
     }

@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.emitter;
 
+import com.lowdragmc.photon.client.gameobject.particle.MemRandom;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.lowdragmc.lowdraglib2.utils.virtuallevel.DummyWorld;
 import com.lowdragmc.photon.Photon;
@@ -8,6 +9,7 @@ import com.lowdragmc.photon.client.collision.CollisionScene;
 import com.lowdragmc.photon.client.collision.CollisionWorld;
 import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.lowdragmc.photon.client.gameobject.FXObject;
+import com.lowdragmc.photon.client.gameobject.SortingGroupObject;
 import com.lowdragmc.photon.client.gameobject.emitter.data.AdditionalGPUDataSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
@@ -15,8 +17,13 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialRenderTypes;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.CpuParticleRecords;
+import com.lowdragmc.photon.client.gameobject.particle.renderer.ParticleSorter;
+import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.render.*;
-import com.lowdragmc.photon.client.render.PremultipliedBlendPlan;
+import com.lowdragmc.photon.client.render.pass.PassForm;
+import com.lowdragmc.photon.client.render.pass.PassState;
+import com.lowdragmc.photon.client.render.portal.PortalPart;
+import com.lowdragmc.photon.client.render.portal.PortalStencil;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
@@ -24,10 +31,12 @@ import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
 import lombok.Getter;
+import net.minecraft.client.renderer.oit.OitStage;
 import net.minecraft.client.Camera;
-import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.AABB;
@@ -56,6 +65,10 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
     // runtime
     @Nullable
     protected Vector3f previousPosition;
+    protected final Vector3f tickStartPosition = new Vector3f();
+    protected final Vector3f tickEndPosition = new Vector3f();
+    protected float tickTotalDt = 1f;
+    protected float tickSubstepElapsed = 0f;
     protected Vector3f velocity = new Vector3f();
     @Getter
     protected float t;
@@ -63,7 +76,7 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
      *  it by a fractional {@code dt}; {@link #getAge()} exposes the rounded value for display/emission. */
     protected float ageF = 0;
     @Getter
-    protected ConcurrentHashMap<Object, Float> memRandom = new ConcurrentHashMap<>();
+    protected final MemRandom memRandom = new MemRandom();
     private final ConcurrentHashMap<BlockPos, Integer> lightCache = new ConcurrentHashMap<>();
     /** True while particles update on worker threads: {@link #getLightColor} must not touch the level. */
     private volatile boolean parallelLightPhase = false;
@@ -87,10 +100,24 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
         if (!isAlive()) {
             return;
         }
+        var currentPos = transform.position();
         if (previousPosition != null) {
-            velocity = transform.position().sub(previousPosition, new Vector3f());
+            tickStartPosition.set(previousPosition);
+            tickEndPosition.set(currentPos);
+            float ts = simulationTimeScale();
+            if (ts > 1e-6f) {
+                velocity = currentPos.sub(previousPosition, new Vector3f()).div(ts);
+            } else {
+                velocity = new Vector3f();
+            }
+        } else {
+            tickStartPosition.set(currentPos);
+            tickEndPosition.set(currentPos);
         }
-        previousPosition = transform.position();
+        // what tick() actually steps: the substeps stop at MAX_SUBSTEPS
+        tickTotalDt = Math.min(simulationTimeScale(), MAX_SUBSTEPS);
+        tickSubstepElapsed = 0f;
+        previousPosition = new Vector3f(currentPos);
 
         if (clearsLightCacheOnTickBegin()) {
             lightCache.clear();
@@ -179,23 +206,35 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
     }
 
     public float getMemRandom(Object object, Function<RandomSource, Float> randomFunc) {
-        var value = memRandom.get(object);
-        if (value == null) return memRandom.computeIfAbsent(object, o -> randomFunc.apply(getRandomSource()));
-        return value;
+        float value = memRandom.get(object);
+        if (!Float.isNaN(value)) return value;
+        return memRandom.computeIfAbsent(object, o -> randomFunc.apply(getRandomSource()));
     }
 
     public void reset() {
         super.reset();
         this.memRandom.clear();
         this.previousPosition = null;
+        this.tickStartPosition.zero();
+        this.tickEndPosition.zero();
+        this.tickTotalDt = 1f;
+        this.tickSubstepElapsed = 0f;
         this.velocity.zero();
         this.t = 0;
         this.ageF = 0;
     }
 
     /** This emitter's own contribution: active AND (still emitting or still showing particles). */
-    private boolean isEmitting() {
+    protected boolean isEmitting() {
         return isActive() && (!removed || getParticleAmount() != 0);
+    }
+
+    /**
+     * Whether the particle engine must retain this emitter on its own. A stopped or dormant
+     * ({@code playOnAwake = false}) emitter is not: only the runtime's keep-alive holds it.
+     */
+    protected boolean isRetained() {
+        return isEmitting();
     }
 
     /**
@@ -205,7 +244,7 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
      */
     @Override
     public boolean isAlive() {
-        return isEmitting() || super.isAlive(); // super = runtime keep-alive || live children
+        return isRetained() || super.isAlive(); // super = runtime keep-alive || live children
     }
 
     @Override
@@ -365,9 +404,23 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
         bakeGroup(settings, out, camera, partialTicks, renderer, mode, baker, null);
     }
 
-    /** Per-particle records for a CPU group with a fixed vertex count per particle; {@code collect} points the baker
-     *  at them, null stops it. */
-    public record CpuRecordSource(AdditionalGPUDataSetting setting, Consumer<CpuParticleRecords> collect) {
+    /**
+     * Per-particle records for a CPU group with a fixed vertex count per particle; {@code collect} points the baker
+     * at them, null stops it. {@code lineUp} has the baker lay its vertices out as it does when collecting, which the
+     * geometry drawn with the records needs.
+     */
+    public record CpuRecordSource(AdditionalGPUDataSetting setting, Consumer<CpuParticleRecords> collect,
+                                  BooleanConsumer lineUp) {
+        private GeometryBaker linedUp(GeometryBaker baker) {
+            return (geometry, camera, partialTicks) -> {
+                lineUp.accept(true);
+                try {
+                    baker.bake(geometry, camera, partialTicks);
+                } finally {
+                    lineUp.accept(false);
+                }
+            };
+        }
     }
 
     /** As above, plus per-particle records for the materials that read particle data (their PHOTON_CPU_DATA
@@ -376,37 +429,40 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
                                    Camera camera, float partialTicks,
                                    RendererSetting.Runtime renderer, PrimitiveTopology mode,
                                    GeometryBaker baker, @Nullable CpuRecordSource recordSource) {
-        bakeGroup(settings, out, camera, partialTicks, renderer, mode, baker, recordSource, false);
+        bakeGroup(settings, out, camera, partialTicks, renderer, mode, baker, recordSource, false, false);
     }
 
     /**
-     * As above; {@code parallel}: the baker may run on a worker thread ({@link PhotonBakeWork.Unit#generate}), when
-     * {@code out} lets it and no material reads particle records.
+     * As above. {@code selfSorted}: the baker writes its particles in draw order itself (a tile pass whose sort mode
+     * orders particles — by depth, by age, or nearest first), so the per-quad distance sort must not undo it.
+     * {@code parallel}: the baker may run on a worker thread ({@link PhotonBakeWork.Unit#generate}), when {@code out}
+     * lets it and no material reads particle records.
      */
     protected final void bakeGroup(PhotonViewSettings settings, List<PhotonWorldRenderState.DrawJob> out,
                                    Camera camera, float partialTicks,
                                    RendererSetting.Runtime renderer, PrimitiveTopology mode,
-                                   GeometryBaker baker, @Nullable CpuRecordSource recordSource, boolean parallel) {
+                                   GeometryBaker baker, @Nullable CpuRecordSource recordSource,
+                                   boolean selfSorted, boolean parallel) {
         // collected once and shared: bakes and sorts are deterministic, so every material sees the same order
         PhotonWorldRenderState.CpuRecords records = null;
         boolean recordsTried = false;
         // the eye in the space the bakers write: Photon bakes camera-relative, and the editor's
         // SceneCamera sits at the origin while the real viewer is elsewhere
         var sortEye = PhotonCameraUtils.facingEye(camera).sub(PhotonCameraUtils.renderOrigin(camera));
-        var sortOrigin = renderer.getVertexSortingMode().sortOrigin(sortEye);
+        var sortMode = renderer.getVertexSortingMode();
+        var sortOrigin = selfSorted ? null : sortMode.sortOrigin(sortEye);
+        var nearestFirst = sortMode.nearestFirst();
         if (settings.shaded()) {
             // the renderer's Layer picks the frame slot Photon opens its own pass at; every
             // material of the group shares it (1.21: the emitter went into one queue as a whole)
             var stage = renderer.effectiveStage();
-            // Deferred groups accumulate into a transparent layer, which changes what every material's
-            // blend must do to the alpha channel. Set around the geometry this group generates, so a
-            // group drawn in place in the same bake is unaffected.
-            PremultipliedBlendPlan.setAccumulating(
-                    PremultipliedBlendPlan.isLayerStage(stage));
+            var order = drawOrder(camera, renderer);
+            // its materials draw as authored: the pass that draws them decides their form (PassState)
+            var portal = PortalPart.of(renderer);
             // every material draws the same geometry: baked, sorted and uploaded once
             var specs = new ArrayList<JobSpec>();
             for (var materialSetting : renderer.getMaterials()) {
-                var renderType = materialSetting.getRenderType(mode);
+                var renderType = renderTypeOf(renderer, materialSetting, mode);
                 if (renderType == null) {
                     continue; // material not ported yet — skip rather than render wrongly
                 }
@@ -420,30 +476,35 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
                 if (recordPipeline != null && !recordsTried) {
                     recordsTried = true;
                     records = bakeRecords(recordSource, renderer.getMaterials(), mode, camera, partialTicks,
-                            sortOrigin, baker);
+                            sortOrigin, nearestFirst, baker);
                 }
-                specs.add(new JobSpec(renderType, stage, renderer.getOrderInLayer(), mask,
-                        materialSetting.isBackFacesFirst(),
-                        recordPipeline == null || records == null ? null : records.with(recordPipeline),
+                specs.add(new JobSpec(renderType, stage, order, mask, materialSetting.isBackFacesFirst(),
+                        recordPipeline == null || records == null ? null : records.with(recordPipeline), portal,
                         renderer.mayJoinOit()));
             }
-            // with records, whole particles move: the records were permuted in the same order (bakeRecords)
-            bakeJobs(out, specs, mode, camera, partialTicks, sortOrigin, baker,
+            // With records, the geometry is laid out as the records were collected (a multi-mesh model pads every
+            // particle to the same vertex count; the padding is degenerate, so a material without records draws it
+            // the same) and whole particles move: the records were permuted in the same order (bakeRecords). Records
+            // are collected and uploaded here, so only a group without them may bake on a worker.
+            var shared = records == null || recordSource == null ? baker : recordSource.linedUp(baker);
+            bakeJobs(out, specs, mode, camera, partialTicks, sortOrigin, nearestFirst, shared,
                     records == null ? 1 : records.vertsPerParticle() / 4, parallel && records == null);
         }
         if (settings.wireframe()) {
             // overlay always on top of everything, whatever layer the emitter itself draws in; an editor overlay is
-            // not content — it never writes the mask
+            // not content — no mask, no portal
             bakeJobs(out, List.of(new JobSpec(MaterialRenderTypes.wireframe(mode),
-                            PhotonStage.AFTER_TRANSLUCENT_PARTICLES, Integer.MAX_VALUE, null, false, null, false)),
-                    mode, camera, partialTicks, null, baker, 1, false);
+                            PhotonStage.AFTER_TRANSLUCENT_PARTICLES, PhotonDrawOrder.OVERLAY, null, false, null, null,
+                            false)),
+                    mode, camera, partialTicks, null, false, baker, 1, false);
         }
     }
 
     /** One material's job of a group. */
-    private record JobSpec(RenderType renderType, PhotonStage stage, int orderInLayer,
+    private record JobSpec(RenderType renderType, PhotonStage stage, PhotonDrawOrder order,
                            @Nullable PhotonWorldRenderState.MaskWrite mask, boolean backFacesFirst,
-                           @Nullable PhotonWorldRenderState.CpuRecords records, boolean oit) {
+                           @Nullable PhotonWorldRenderState.CpuRecords records, @Nullable PortalPart portal,
+                           boolean oit) {
     }
 
     /**
@@ -459,8 +520,8 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
 
     /** The jobs of {@code specs}, drawing one mesh, baked here or on a worker when {@code parallel} and {@code out} lets it. */
     private void bakeJobs(List<PhotonWorldRenderState.DrawJob> out, List<JobSpec> specs, PrimitiveTopology mode,
-                          Camera camera, float partialTicks, @Nullable Vector3fc sortOrigin, GeometryBaker baker,
-                          int quadsPerParticle, boolean parallel) {
+                          Camera camera, float partialTicks, @Nullable Vector3fc sortOrigin, boolean nearestFirst,
+                          GeometryBaker baker, int quadsPerParticle, boolean parallel) {
         if (specs.isEmpty()) {
             return;
         }
@@ -481,7 +542,8 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
                 @Override
                 public void generate() {
                     buffer = new ByteBufferBuilder(64 * 1024);
-                    mesh = bakeMesh(buffer, mode, camera, partialTicks, sortOrigin, baker, quadsPerParticle);
+                    mesh = bakeMesh(buffer, mode, camera, partialTicks, sortOrigin, nearestFirst, baker,
+                            quadsPerParticle);
                 }
 
                 @Override
@@ -490,7 +552,7 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
                         if (buffer != null) buffer.close();
                         return;
                     }
-                    addJobs(into, specs, mesh, Objects.requireNonNull(buffer), camera);
+                    addJobs(into, specs, mesh, Objects.requireNonNull(buffer));
                 }
 
                 @Override
@@ -502,33 +564,38 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
             return;
         }
         var buffer = new ByteBufferBuilder(64 * 1024);
-        var mesh = bakeMesh(buffer, mode, camera, partialTicks, sortOrigin, baker, quadsPerParticle);
+        MeshData mesh;
+        try {
+            mesh = bakeMesh(buffer, mode, camera, partialTicks, sortOrigin, nearestFirst, baker, quadsPerParticle);
+        } catch (RuntimeException | Error e) {
+            buffer.close();
+            throw e;
+        }
         if (mesh == null) {
             buffer.close();
             return;
         }
-        addJobs(out, specs, mesh, buffer, camera);
+        addJobs(out, specs, mesh, buffer);
     }
 
     @Nullable
     private static MeshData bakeMesh(ByteBufferBuilder buffer, PrimitiveTopology mode, Camera camera,
-                                     float partialTicks, @Nullable Vector3fc sortOrigin, GeometryBaker baker,
-                                     int quadsPerParticle) {
+                                     float partialTicks, @Nullable Vector3fc sortOrigin, boolean nearestFirst,
+                                     GeometryBaker baker, int quadsPerParticle) {
         var builder = new BufferBuilder(buffer, mode, PhotonPipelines.PARTICLE_FORMAT);
         baker.bake(builder, camera, partialTicks);
         var mesh = builder.build();
         if (mesh != null && sortOrigin != null) {
-            sortQuads(mesh, sortOrigin, quadsPerParticle);
+            sortQuads(mesh, sortOrigin, quadsPerParticle, nearestFirst);
         }
         return mesh;
     }
 
-    private void addJobs(List<PhotonWorldRenderState.DrawJob> out, List<JobSpec> specs, MeshData mesh,
-                         ByteBufferBuilder buffer, Camera camera) {
-        var distanceSq = transform.position().distanceSquared(PhotonCameraUtils.facingEye(camera));
+    private static void addJobs(List<PhotonWorldRenderState.DrawJob> out, List<JobSpec> specs, MeshData mesh,
+                                ByteBufferBuilder buffer) {
         for (var spec : specs) {
-            out.add(new PhotonWorldRenderState.Job(spec.renderType(), mesh, buffer, spec.stage(), spec.orderInLayer(),
-                    distanceSq, spec.mask(), spec.backFacesFirst(), spec.records(), spec.oit()));
+            out.add(new PhotonWorldRenderState.Job(spec.renderType(), mesh, buffer, spec.stage(), spec.order(),
+                    spec.mask(), spec.backFacesFirst(), spec.records(), spec.portal(), spec.oit()));
         }
     }
 
@@ -554,12 +621,14 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
      * sequential-quad indices, which is every Photon base mesh except the ara tube ring — that one shares
      * vertices between adjacent section edges, so it ships its own index buffer rather than duplicating
      * them (a duplicated ring costs ~1.8x the vertex-shader invocations). {@code reversedIndices}: {@code indices}
-     * wound the other way, for back-faces-first materials.
+     * wound the other way, for back-faces-first materials. {@code meshAttr}: a model mesh's own extra attributes,
+     * when {@code hasMeshAttr}.
      */
     public record BaseMesh(GpuBuffer vertices, int indexCount,
                            @Nullable GpuBuffer indices,
                            @Nullable GpuBuffer vat, @Nullable GpuBufferSlice vatInfo,
-                           @Nullable GpuBuffer reversedIndices) {
+                           @Nullable GpuBuffer reversedIndices,
+                           @Nullable GpuBuffer meshAttr, boolean hasMeshAttr) {
         public static BaseMesh quads(GpuBuffer vertices, int indexCount) {
             return new BaseMesh(vertices, indexCount, null, null, null, null);
         }
@@ -569,9 +638,24 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
             this(vertices, indexCount, indices, null, null, reversedIndices);
         }
 
+        public BaseMesh(GpuBuffer vertices, int indexCount, @Nullable GpuBuffer indices,
+                        @Nullable GpuBuffer vat, @Nullable GpuBufferSlice vatInfo,
+                        @Nullable GpuBuffer reversedIndices) {
+            this(vertices, indexCount, indices, vat, vatInfo, reversedIndices, null, false);
+        }
+
         /** This mesh posed from a baked pose table — {@code MODEL_VAT}/{@code MODEL_VAT_TANGENT}. */
         public BaseMesh withVat(@Nullable GpuBuffer vat, @Nullable GpuBufferSlice vatInfo) {
-            return new BaseMesh(vertices, indexCount, indices, vat, vatInfo, reversedIndices);
+            return new BaseMesh(vertices, indexCount, indices, vat, vatInfo, reversedIndices, meshAttr, hasMeshAttr);
+        }
+
+        /**
+         * A model mesh's own extra attributes ({@code PhotonMeshAttr}), bound where a material reads them;
+         * {@code real} false = none, and the program reads the defaults ({@code PhotonHasMeshAttr}).
+         */
+        public BaseMesh withMeshAttr(@Nullable GpuBuffer meshAttr, boolean real) {
+            return new BaseMesh(vertices, indexCount, indices, vat, vatInfo, reversedIndices, meshAttr,
+                    real && meshAttr != null);
         }
     }
 
@@ -662,21 +746,22 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
     }
 
     /**
-     * The far-to-near instance order for {@code SortMode.DISTANCE}, or null when this group draws in
-     * emit order. The instanced twin of the CPU path's {@link #sortQuads}: instead of permuting
-     * vertices it permutes whole instance records (see {@code PhotonUploads.records(..., order, ...)}),
-     * so one instanced draw blends back-to-front internally.
+     * The instance order for a distance sort, or null when this group draws in emit order (or its fill already
+     * ordered the particles — {@code selfSorted}). The instanced twin of the CPU path's {@link #sortQuads}: instead
+     * of permuting vertices it permutes whole instance records (see {@code PhotonUploads.stageRecords(..., order, ...)}),
+     * so one instanced draw blends in order internally. Far-to-near, or near-to-far for the {@code *_REVERSE} modes.
      * <p>
      * Only variants with {@link PhotonPipelines.InstancedVariant#positionAtRecordHead} qualify — the
      * key is read straight out of the staged record's first three floats, which is also why this needs
-     * no per-variant unpacking. Cross-emitter ordering stays with the drain's {@code DRAW_ORDER}.
+     * no per-variant unpacking. Cross-emitter ordering stays with the frame's {@link PhotonDrawOrder}.
      */
     @Nullable
     private static int[] instanceDrawOrder(PhotonPipelines.InstancedVariant variant,
                                            PhotonInstanceLayouts.Layout layout,
                                            Camera camera, RendererSetting.Runtime renderer,
-                                           Vector3f positionOffset, int count, FloatBuffer records) {
-        if (count < 2 || !variant.positionAtRecordHead) {
+                                           Vector3f positionOffset, int count, boolean selfSorted,
+                                           FloatBuffer records) {
+        if (count < 2 || selfSorted || !variant.positionAtRecordHead) {
             return null;
         }
         // The eye in the space the records were written in. Tile/model write render-origin-relative
@@ -685,7 +770,8 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
         var eye = PhotonCameraUtils.facingEye(camera)
                 .sub(PhotonCameraUtils.renderOrigin(camera))
                 .sub(positionOffset);
-        var sortOrigin = renderer.getVertexSortingMode().sortOrigin(eye);
+        var sortMode = renderer.getVertexSortingMode();
+        var sortOrigin = sortMode.sortOrigin(eye);
         if (sortOrigin == null) {
             return null;
         }
@@ -695,7 +781,43 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
             var base = i * stride;
             keys[i] = sortOrigin.distanceSquared(records.get(base), records.get(base + 1), records.get(base + 2));
         }
-        return PhotonDistanceSort.farToNear(count);
+        return PhotonDistanceSort.order(count, sortMode.nearestFirst());
+    }
+
+    /**
+     * What a tile or model group adds to an instanced bake.
+     *
+     * @param uvAnimMask    the UV channels a texture sheet drives across the group ({@code PhotonUvAnimMask})
+     * @param extraChannels records the group needs whatever its materials ask for — the sheet's frame for a model
+     *                      whose UV0 it remaps
+     * @param selfSorted    the fill already wrote the particles in draw order (a sort mode that orders particles
+     *                      itself), so no distance permutation follows
+     * @param customRecord  upload the custom-data record whatever the materials ask for — a pose table whose phase
+     *                      the first stream drives
+     */
+    public record InstancedOptions(int uvAnimMask, long extraChannels, boolean selfSorted, boolean customRecord) {
+        public static final InstancedOptions NONE = new InstancedOptions(0, 0L, false, false);
+    }
+
+    /** The resolved materials of an instanced group: each one's render type, draw info and material block. */
+    private record InstancedMaterials(List<RenderType> renderTypes, List<PhotonRenderTypes.PhotonDrawInfo> infos,
+                                      List<GpuBufferSlice> slices) {
+    }
+
+    /**
+     * One instanced group's streams for the frame, drawn as one or more ranges ({@link #addMaterialJob}). {@code count}
+     * 0 = nothing alive. {@code geometry}: the records it uploaded, which are exactly what its pipelines declare.
+     * {@code instances}: its instance records staged for the resolve ({@link PhotonUploads#stageRecords}), which uploads
+     * them once however many draws read a range of them.
+     */
+    private record StagedInstances(@Nullable PhotonPipelines.InstancedGeometryKey geometry, int count,
+                                   @Nullable ByteBuffer instances, @Nullable GpuBuffer points,
+                                   @Nullable GpuBuffer data, @Nullable GpuBuffer custom) {
+        static final StagedInstances EMPTY = new StagedInstances(null, 0, null, null, null, null);
+
+        PhotonInstanceLayouts.Layout layout() {
+            return Objects.requireNonNull(geometry).layout();
+        }
     }
 
     /**
@@ -715,7 +837,21 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
                                                Vector3f positionOffset,
                                                InstanceFiller filler) {
         return bakeInstancedGroup(settings, out, camera, renderer, setting, variant, mesh, instanceFloatCapacity,
-                pointFloatCapacity, positionOffset, filler, false);
+                pointFloatCapacity, positionOffset, filler, InstancedOptions.NONE, false);
+    }
+
+    protected final boolean bakeInstancedGroup(PhotonViewSettings settings,
+                                               List<PhotonWorldRenderState.DrawJob> out,
+                                               Camera camera,
+                                               RendererSetting.Runtime renderer,
+                                               AdditionalGPUDataSetting setting,
+                                               PhotonPipelines.InstancedVariant variant,
+                                               BaseMesh mesh,
+                                               int instanceFloatCapacity, int pointFloatCapacity,
+                                               Vector3f positionOffset,
+                                               InstanceFiller filler, InstancedOptions options) {
+        return bakeInstancedGroup(settings, out, camera, renderer, setting, variant, mesh, instanceFloatCapacity,
+                pointFloatCapacity, positionOffset, filler, options, false);
     }
 
     /**
@@ -731,54 +867,26 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
                                                BaseMesh mesh,
                                                int instanceFloatCapacity, int pointFloatCapacity,
                                                Vector3f positionOffset,
-                                               InstanceFiller filler, boolean parallel) {
-        var stage = renderer.effectiveStage();
-        // Deferred groups accumulate into a transparent layer, which changes what every material's
-        // blend must do to the alpha channel. Set before the render types below are asked for — their
-        // keys are where it is read — and around the geometry this group generates, so a group drawn in
-        // place in the same bake is unaffected.
-        PremultipliedBlendPlan.setAccumulating(
-                PremultipliedBlendPlan.isLayerStage(stage));
-        var infos = new ArrayList<PhotonRenderTypes.PhotonDrawInfo>();
-        var slices = new ArrayList<GpuBufferSlice>();
-        for (var materialSetting : renderer.getMaterials()) {
-            var renderType = materialSetting.getRenderType(PrimitiveTopology.QUADS);
-            if (renderType == null) {
-                return false;
-            }
-            var info = PhotonRenderTypes.drawInfo(renderType);
-            if (info == null || info.instanced() == null) {
-                return false;
-            }
-            infos.add(info);
-            var slice = PhotonMaterialUniforms.sliceFor(renderType);
-            // custom-shader types carry no material block — bind the default (vertex stage only)
-            slices.add(slice != null ? slice
-                    : PhotonMaterialUniforms.sliceFor(PhotonMaterialUniforms.Values.DEFAULT));
+                                               InstanceFiller filler, InstancedOptions options, boolean parallel) {
+        var materials = instancedMaterials(renderer);
+        if (materials == null) {
+            return false;
         }
-        // A material reads whatever channels it asks for, with no emitter toggle declaring them,
-        // so the pass auto-enables their union (1.21 PhotonFXRenderPass.drawInstanced does exactly this,
-        // right here — after the path is already decided; it is not part of choosing GPU vs CPU).
-        // ⚠️ A VAT draw reads the random and t out of the same records whether or not any material asked
-        // for them — its pipeline declares PhotonData, and a declared texel buffer must be bound.
-        var materialMask = materialChannelMask(renderer.getMaterials())
-                | (variant.usesVat() ? VAT_PHASE_CHANNELS : 0L);
-        setting.setMaterialMask(materialMask);
-        setting.setCustomDataMaterialUsed(materialsUseCustomData(renderer.getMaterials()));
-        // the user channels ride as an attribute tail in each record; callers size by the base stride
-        var tail = setting.planAttribs(variant.layout.strideFloats());
-        var layout = variant.layout.withInstanceTail(tail, setting.attribFloats());
-        var instanceCapacity = instanceFloatCapacity / variant.layout.strideFloats();
-        var customRecords = setting.hasCustomRecord() && variant.usesCustomData;
+        var materialMask = prepareRecords(renderer, setting, variant.usesVat(), options);
+        var order = drawOrder(camera, renderer);
+        var info = instanceInfo(variant, setting, options.uvAnimMask(), 0, mesh);
         if (parallel && out instanceof PhotonBakeWork.Sink sink && !variant.usesPoints && materialMask == 0L
-                && !customRecords && !setting.hasAttribs()) {
+                && !setting.hasCustomRecord() && !setting.hasAttribs()) {
             // nothing but the instance records: what draws them is known before they are filled
-            var geometryKey = new PhotonPipelines.InstancedGeometryKey(variant, layout, false, false);
-            var pipelines = instancedPipelines(settings.shaded(), infos, geometryKey);
+            var layout = instanceLayout(setting, variant);
+            var geometry = new PhotonPipelines.InstancedGeometryKey(variant, layout, false, false,
+                    mesh.hasMeshAttr());
+            var pipelines = settings.shaded() ? pipelines(materials, geometry) : List.<RenderPipeline>of();
             if (pipelines == null) {
                 return false;
             }
             prepareParallelBake();
+            var instanceCapacity = instanceFloatCapacity / variant.layout.strideFloats();
             sink.defer(new PhotonBakeWork.Unit() {
                 private int count;
                 @Nullable
@@ -792,20 +900,23 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
                 @Override
                 public void generate() {
                     var scratch = SCRATCH.get();
-                    var staging = scratch.instances = staging(scratch.instances, instanceCapacity * layout.strideFloats());
+                    var staging = scratch.instances = staging(scratch.instances,
+                            instanceCapacity * layout.strideFloats());
                     count = filler.fill(staging, null, null, null);
                     if (count > 0) {
                         staging.flip();
-                        var order = instanceDrawOrder(variant, layout, camera, renderer, positionOffset, count, staging);
-                        instances = PhotonUploads.stageRecords(staging, order, count, layout.strideFloats());
+                        var drawOrder = instanceDrawOrder(variant, layout, camera, renderer, positionOffset, count,
+                                options.selfSorted(), staging);
+                        instances = PhotonUploads.stageRecords(staging, drawOrder, count, layout.strideFloats());
                     }
                 }
 
                 @Override
                 public void finish(List<PhotonWorldRenderState.DrawJob> into) {
                     if (instances != null) {
-                        addInstancedJobs(into, settings, camera, renderer, variant, layout, mesh, positionOffset,
-                                infos, slices, pipelines, geometryKey, instances, count, null, null, null);
+                        addGroupJobs(into, settings, renderer, materials, pipelines, mesh,
+                                new StagedInstances(geometry, count, instances, null, null, null), info, order,
+                                positionOffset);
                     }
                 }
 
@@ -816,19 +927,212 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
             });
             return true;
         }
+        var staged = stageInstances(camera, renderer, setting, variant, mesh, materialMask, instanceFloatCapacity,
+                pointFloatCapacity, positionOffset, filler, options.selfSorted());
+        if (staged == null) {
+            return false;
+        }
+        if (staged.count() == 0) {
+            return true; // nothing alive — matches the CPU path's empty bake
+        }
+        // a material deriving its own instanced program may fail to compile one: then the group draws on the CPU
+        var pipelines = settings.shaded() ? pipelines(materials, staged.geometry()) : List.<RenderPipeline>of();
+        if (pipelines == null) {
+            return false;
+        }
+        addGroupJobs(out, settings, renderer, materials, pipelines, mesh, staged, info, order, positionOffset);
+        return true;
+    }
+
+    /** One job per material over all of {@code group}'s records, and the editor's wireframe. */
+    private static void addGroupJobs(List<PhotonWorldRenderState.DrawJob> out, PhotonViewSettings settings,
+                                     RendererSetting.Runtime renderer, InstancedMaterials materials,
+                                     List<RenderPipeline> pipelines, BaseMesh mesh, StagedInstances group,
+                                     @Nullable GpuBufferSlice info, PhotonDrawOrder order, Vector3f positionOffset) {
+        if (settings.shaded()) {
+            for (int m = 0; m < materials.infos().size(); m++) {
+                addMaterialJob(out, renderer, materials, m, pipelines.get(m), mesh, group, 0, group.count(), info,
+                        order, positionOffset);
+            }
+        }
+        if (settings.wireframe()) {
+            addWireframeJob(out, mesh, group, 0, group.count(), info, positionOffset);
+        }
+    }
+
+    /** One sub-mesh of a multi-mesh group: its variant, base mesh and fill. */
+    public record SubMesh(PhotonPipelines.InstancedVariant variant, BaseMesh mesh, int instanceFloatCapacity,
+                          InstanceFiller filler) {
+    }
+
+    /**
+     * A multi-mesh model group: each sub-mesh fills and uploads its own particles once ({@code subMeshes[m]}, null
+     * when it has none or nothing to draw with), then {@code runs} — (sub-mesh, first, count) triples — say what to
+     * draw, in order, for each material. Unsorted that is one range per sub-mesh; sorted, one per run of
+     * consecutive same-mesh particles of the sorted order, which is what keeps the order across sub-meshes. The
+     * fills already wrote the sorted order, so no distance permutation follows. A range draws its slice of the
+     * sub-mesh's instance stream, and reads its records from {@code PhotonInstanceBase} on. False = draw on the CPU.
+     */
+    protected final boolean bakeInstancedMultiMesh(PhotonViewSettings settings,
+                                                   List<PhotonWorldRenderState.DrawJob> out,
+                                                   Camera camera,
+                                                   RendererSetting.Runtime renderer,
+                                                   AdditionalGPUDataSetting setting,
+                                                   @Nullable SubMesh[] subMeshes, int[] runs,
+                                                   int[] uvAnimMasks, InstancedOptions options) {
+        var anyMesh = false;
+        var anyVat = false;
+        for (var sub : subMeshes) {
+            if (sub == null) continue;
+            anyMesh = true;
+            anyVat |= sub.variant().usesVat();
+        }
+        if (!anyMesh) {
+            return true;
+        }
+        var materials = instancedMaterials(renderer);
+        if (materials == null) {
+            return false;
+        }
+        // one record layout for every sub-mesh: a mask that changed per sub-mesh would relayout every draw
+        var materialMask = prepareRecords(renderer, setting, anyVat, options);
+        var order = drawOrder(camera, renderer);
+        var staged = new StagedInstances[subMeshes.length];
+        @SuppressWarnings("unchecked")
+        List<RenderPipeline>[] pipelines = new List[subMeshes.length];
+        for (int m = 0; m < subMeshes.length; m++) {
+            var sub = subMeshes[m];
+            if (sub == null) continue;
+            staged[m] = stageInstances(camera, renderer, setting, sub.variant(), sub.mesh(), materialMask,
+                    sub.instanceFloatCapacity(), 0, NO_OFFSET, sub.filler(), true);
+            if (staged[m] == null) {
+                return false; // a pose table without its records: the whole group goes to the CPU, consistently
+            }
+            if (staged[m].count() == 0 || !settings.shaded()) continue;
+            pipelines[m] = pipelines(materials, staged[m].geometry());
+            if (pipelines[m] == null) {
+                return false;
+            }
+        }
+        if (settings.shaded()) {
+            for (int material = 0; material < materials.infos().size(); material++) {
+                for (int r = 0; r + 2 < runs.length; r += 3) {
+                    int m = runs[r];
+                    var sub = subMeshes[m];
+                    var group = staged[m];
+                    if (sub == null || group == null || group.count() == 0) continue;
+                    int first = runs[r + 1], count = Math.min(runs[r + 2], group.count() - first);
+                    if (count <= 0) continue;
+                    var info = instanceInfo(sub.variant(), setting, uvAnimMasks[m], first, sub.mesh());
+                    addMaterialJob(out, renderer, materials, material, pipelines[m].get(material),
+                            sub.mesh(), group, first, count, info, order, NO_OFFSET);
+                }
+            }
+        }
+        if (settings.wireframe()) {
+            for (int m = 0; m < subMeshes.length; m++) {
+                var sub = subMeshes[m];
+                var group = staged[m];
+                if (sub == null || group == null || group.count() == 0) continue;
+                addWireframeJob(out, sub.mesh(), group, 0, group.count(),
+                        instanceInfo(sub.variant(), setting, uvAnimMasks[m], 0, sub.mesh()), NO_OFFSET);
+            }
+        }
+        return true;
+    }
+
+    private static final Vector3f NO_OFFSET = new Vector3f();
+
+    /**
+     * Every material's render type, draw info and block, or null when one of them can't take an instanced vertex
+     * stage at all — the group then draws on the CPU, so every material renders consistently.
+     */
+    @Nullable
+    private static InstancedMaterials instancedMaterials(RendererSetting.Runtime renderer) {
+        var renderTypes = new ArrayList<RenderType>();
+        var infos = new ArrayList<PhotonRenderTypes.PhotonDrawInfo>();
+        var slices = new ArrayList<GpuBufferSlice>();
+        for (var materialSetting : renderer.getMaterials()) {
+            var renderType = renderTypeOf(renderer, materialSetting, PrimitiveTopology.QUADS);
+            if (renderType == null) {
+                return null;
+            }
+            var info = PhotonRenderTypes.drawInfo(renderType);
+            if (info == null || info.instanced() == null) {
+                return null;
+            }
+            renderTypes.add(renderType);
+            infos.add(info);
+            var slice = PhotonMaterialUniforms.sliceFor(renderType);
+            // custom-shader types carry no material block — bind the default (vertex stage only)
+            slices.add(slice != null ? slice
+                    : PhotonMaterialUniforms.sliceFor(PhotonMaterialUniforms.Values.DEFAULT));
+        }
+        return new InstancedMaterials(renderTypes, infos, slices);
+    }
+
+    /**
+     * Each material's pipeline over {@code geometry}, or null when one fails to compile — a material deriving its own
+     * instanced program may not manage one.
+     */
+    @Nullable
+    private static List<RenderPipeline> pipelines(InstancedMaterials materials,
+                                                  PhotonPipelines.InstancedGeometryKey geometry) {
+        var pipelines = new ArrayList<RenderPipeline>(materials.infos().size());
+        for (var info : materials.infos()) {
+            var pipeline = instancedPipeline(info, geometry);
+            if (pipeline == null) {
+                return null;
+            }
+            pipelines.add(pipeline);
+        }
+        return pipelines;
+    }
+
+    /**
+     * Decide which records the group uploads; returns the channel mask that asks for {@code PhotonData}.
+     * <p>
+     * A material reads whatever channels it asks for, with no emitter toggle declaring them, so the pass
+     * auto-enables their union (1.21 {@code PhotonFXRenderPass.drawInstanced} does exactly this, after the path is
+     * already decided; it is not part of choosing GPU vs CPU). A VAT draw reads the random and t out of the same
+     * records whether or not any material asked for them.
+     */
+    private static long prepareRecords(RendererSetting.Runtime renderer, AdditionalGPUDataSetting setting,
+                                       boolean vat, InstancedOptions options) {
+        var materialMask = materialChannelMask(renderer.getMaterials()) | options.extraChannels()
+                | (vat ? VAT_PHASE_CHANNELS : 0L);
+        setting.setMaterialMask(materialMask);
+        setting.setCustomDataMaterialUsed(materialsUseCustomData(renderer.getMaterials()) || options.customRecord());
+        return materialMask;
+    }
+
+    /**
+     * Fill, order and stage one instanced group's streams for this frame: records staged in the frame's arena and
+     * leased texel buffers, so several groups of one emitter, or one emitter baked for two views, never share one.
+     * Null when the group can't draw instanced after all — a pose table whose records did not line up.
+     */
+    @Nullable
+    private StagedInstances stageInstances(Camera camera, RendererSetting.Runtime renderer,
+                                           AdditionalGPUDataSetting setting,
+                                           PhotonPipelines.InstancedVariant variant, BaseMesh mesh,
+                                           long materialMask, int instanceFloatCapacity, int pointFloatCapacity,
+                                           Vector3f positionOffset, InstanceFiller filler, boolean selfSorted) {
+        var layout = instanceLayout(setting, variant);
+        var instanceCapacity = instanceFloatCapacity / variant.layout.strideFloats();
         var scratch = SCRATCH.get();
         var instanceStaging = scratch.instances = staging(scratch.instances, instanceCapacity * layout.strideFloats());
         var points = variant.usesPoints ? (scratch.points = staging(scratch.points, pointFloatCapacity)) : null;
         var data = materialMask != 0L
                 ? (scratch.data = staging(scratch.data, instanceCapacity * setting.dataTexels() * 4)) : null;
-        var custom = customRecords
+        var custom = setting.hasCustomRecord()
                 ? (scratch.custom = staging(scratch.custom, instanceCapacity * setting.customDataTexels() * 4)) : null;
         var count = filler.fill(instanceStaging, points, data, custom);
         if (count == 0) {
-            return true; // nothing alive — matches the CPU path's empty bake
+            return StagedInstances.EMPTY;
         }
         instanceStaging.flip();
-        var order = instanceDrawOrder(variant, layout, camera, renderer, positionOffset, count, instanceStaging);
+        var order = instanceDrawOrder(variant, layout, camera, renderer, positionOffset, count, selfSorted,
+                instanceStaging);
         var instances = PhotonUploads.stageRecords(instanceStaging, order, count, layout.strideFloats());
         GpuBuffer pointBuffer = null;
         if (points != null) {
@@ -843,8 +1147,9 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
             dataBuffer = PhotonUploads.texels("PhotonData", data, order, count, setting.dataTexels() * 4);
         }
         if (variant.usesVat() && dataBuffer == null) {
-            // a VAT pipeline declares PhotonData; fall back to the CPU path
-            return false;
+            // The phase's random and t come out of PhotonData; without them every particle would pose at the
+            // clip's start. Give the group back to the CPU path, which poses from the same table via poseBaseFor.
+            return null;
         }
         GpuBuffer customBuffer = null;
         if (recordsComplete(custom, count, setting.customDataTexels(), "PhotonCustomData")) {
@@ -852,106 +1157,100 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
             customBuffer = PhotonUploads.texels("PhotonCustomData", custom, order, count,
                     setting.customDataTexels() * 4);
         }
-        // declare exactly the records that were uploaded
-        var geometryKey = new PhotonPipelines.InstancedGeometryKey(variant, layout,
-                dataBuffer != null, customBuffer != null);
-        var pipelines = instancedPipelines(settings.shaded(), infos, geometryKey);
-        if (pipelines == null) {
-            return false;
-        }
-        addInstancedJobs(out, settings, camera, renderer, variant, layout, mesh, positionOffset, infos, slices,
-                pipelines, geometryKey, instances, count, pointBuffer, dataBuffer, customBuffer);
-        return true;
+        // declare exactly the records that were uploaded, and the mesh's own attributes where it has them
+        var geometry = new PhotonPipelines.InstancedGeometryKey(variant, layout, dataBuffer != null,
+                customBuffer != null, mesh.hasMeshAttr());
+        return new StagedInstances(geometry, count, instances, pointBuffer, dataBuffer, customBuffer);
     }
 
-    /**
-     * The pipelines the materials draw with over {@code geometryKey}; null when a material deriving its own failed to
-     * compile one: then the group draws on the CPU. Empty when the view isn't shaded.
-     */
+    /** The record layout of {@code variant}: the user channels ride as an attribute tail; callers size by the base stride. */
+    private static PhotonInstanceLayouts.Layout instanceLayout(AdditionalGPUDataSetting setting,
+                                                               PhotonPipelines.InstancedVariant variant) {
+        var tail = setting.planAttribs(variant.layout.strideFloats());
+        return variant.layout.withInstanceTail(tail, setting.attribFloats());
+    }
+
+    /** The {@code PhotonInstanceInfo} block of a tile/model draw starting at record {@code first}; null for the
+     *  variants that read none. */
     @Nullable
-    private static List<RenderPipeline> instancedPipelines(boolean shaded, List<PhotonRenderTypes.PhotonDrawInfo> infos,
-                                                           PhotonPipelines.InstancedGeometryKey geometryKey) {
-        var pipelines = new ArrayList<RenderPipeline>(infos.size());
-        if (shaded) {
-            for (var info : infos) {
-                var pipeline = instancedPipeline(info, geometryKey);
-                if (pipeline == null) {
-                    return null;
-                }
-                pipelines.add(pipeline);
-            }
+    private static GpuBufferSlice instanceInfo(PhotonPipelines.InstancedVariant variant,
+                                               AdditionalGPUDataSetting setting, int uvAnimMask, int first,
+                                               BaseMesh mesh) {
+        if (!variant.usesInstanceInfo()) {
+            return null;
         }
-        return pipelines;
+        return PhotonInstanceUniforms.sliceFor(new PhotonInstanceUniforms.Values(
+                setting.dataTexels(), uvAnimMask, first, mesh.hasMeshAttr()));
     }
 
-    /** One job per material over the group's records, and the editor's wireframe. */
-    private void addInstancedJobs(List<PhotonWorldRenderState.DrawJob> out, PhotonViewSettings settings, Camera camera,
-                                  RendererSetting.Runtime renderer, PhotonPipelines.InstancedVariant variant,
-                                  PhotonInstanceLayouts.Layout layout, BaseMesh mesh, Vector3f positionOffset,
-                                  List<PhotonRenderTypes.PhotonDrawInfo> infos, List<GpuBufferSlice> slices,
-                                  List<RenderPipeline> pipelines, PhotonPipelines.InstancedGeometryKey geometryKey,
-                                  ByteBuffer instances, int count, @Nullable GpuBuffer pointBuffer,
-                                  @Nullable GpuBuffer dataBuffer, @Nullable GpuBuffer customBuffer) {
-        var stage = renderer.effectiveStage();
-        var geometry = new PhotonWorldRenderState.InstancedGeometry(
+    private static PhotonWorldRenderState.InstancedGeometry geometry(BaseMesh mesh, StagedInstances group,
+                                                                     int first, int count, @Nullable GpuBuffer data,
+                                                                     @Nullable GpuBuffer custom,
+                                                                     @Nullable GpuBufferSlice instanceInfo) {
+        return new PhotonWorldRenderState.InstancedGeometry(
                 mesh.vertices(), mesh.indexCount(), mesh.indices(),
-                instances, count, pointBuffer, dataBuffer, customBuffer, mesh.vat(), mesh.vatInfo(),
-                mesh.reversedIndices());
-        var eye = PhotonCameraUtils.facingEye(camera);
-        var distanceSq = transform.position().distanceSquared(eye);
-        if (settings.shaded()) {
-            for (int m = 0; m < infos.size(); m++) {
-                var info = infos.get(m);
-                // the CustomMask sub-pass alpha-clips against the pass's OWN texture, which is exactly
-                // what this material bound as Sampler0 (1.21 hunted for a TextureMaterial to the same end)
-                var mask = PhotonWorldRenderState.MaskWrite.of(renderer,
-                        info.bindings().textures().get("Sampler0"));
-                var pipeline = pipelines.get(m);
-                var customUniforms = info.bindings().customUniforms();
-                out.add(new PhotonWorldRenderState.InstancedJob(
-                        new PhotonRenderTypes.PhotonDrawInfo.Programs(pipeline),
-                        geometry,
-                        new PhotonWorldRenderState.DrawBindings(
-                                info.bindings().textures(), slices.get(m),
-                                customUniforms == null ? null : customUniforms.slice(),
-                                info.bindings().sceneSamplers(), info.bindings().graph(),
-                                info.bindings().legacyDepth(), info.bindings().binder()),
-                        positionOffset,
-                        stage, renderer.getOrderInLayer(), distanceSq, geometryKey, mask,
-                        renderer.getMaterials().get(m).isBackFacesFirst(), renderer.mayJoinOit()));
-            }
-        }
-        if (settings.wireframe()) {
-            // only a VAT pose needs the records here
-            var wfGeometryKey = new PhotonPipelines.InstancedGeometryKey(variant, layout, false, false);
-            var wfKey = PhotonPipelines.ParticlePipelineKey.wireframe(PrimitiveTopology.QUADS);
-            var wfPipeline = PhotonPipelines.instancedHdrParticle(wfGeometryKey, wfKey);
-            out.add(new PhotonWorldRenderState.InstancedJob(
-                    new PhotonRenderTypes.PhotonDrawInfo.Programs(wfPipeline),
-                    new PhotonWorldRenderState.InstancedGeometry(
-                            mesh.vertices(), mesh.indexCount(), mesh.indices(),
-                            instances, count, pointBuffer,
-                            variant.usesVat() ? dataBuffer : null, null,
-                            mesh.vat(), mesh.vatInfo()),
-                    new PhotonWorldRenderState.DrawBindings(
-                            Map.of("Sampler0", Photon.id("textures/particle/white.png")),
-                            PhotonMaterialUniforms.sliceFor(
-                                    new PhotonMaterialUniforms.Values(0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0)),
-                            null, List.of(),
-                            null, false),
-                    positionOffset,
-                    PhotonStage.AFTER_TRANSLUCENT_PARTICLES, Integer.MAX_VALUE, distanceSq,
-                    wfGeometryKey, null, false, false)); // an editor overlay is not content — it never writes the mask
-        }
+                Objects.requireNonNull(group.instances()), first, count, group.points(), data, custom,
+                mesh.vat(), mesh.vatInfo(), mesh.reversedIndices(), instanceInfo,
+                mesh.hasMeshAttr() ? mesh.meshAttr() : null);
+    }
+
+    private static void addMaterialJob(List<PhotonWorldRenderState.DrawJob> out,
+                                       RendererSetting.Runtime renderer, InstancedMaterials materials, int m,
+                                       RenderPipeline pipeline, BaseMesh mesh, StagedInstances group,
+                                       int first, int count, @Nullable GpuBufferSlice instanceInfo,
+                                       PhotonDrawOrder order, Vector3f positionOffset) {
+        var info = materials.infos().get(m);
+        // the CustomMask sub-pass alpha-clips against the pass's OWN texture, which is exactly
+        // what this material bound as Sampler0 (1.21 hunted for a TextureMaterial to the same end)
+        var mask = PhotonWorldRenderState.MaskWrite.of(renderer,
+                info.bindings().textures().get("Sampler0"));
+        var customUniforms = info.bindings().customUniforms();
+        out.add(new PhotonWorldRenderState.InstancedJob(
+                new PhotonRenderTypes.PhotonDrawInfo.Programs(pipeline), materials.renderTypes().get(m),
+                geometry(mesh, group, first, count, group.data(), group.custom(), instanceInfo),
+                new PhotonWorldRenderState.DrawBindings(
+                        info.bindings().textures(), materials.slices().get(m),
+                        customUniforms == null ? null : customUniforms.slice(),
+                        info.bindings().sceneSamplers(), info.bindings().graph(),
+                        info.bindings().legacyDepth(), info.bindings().binder()),
+                positionOffset, renderer.effectiveStage(), order,
+                Objects.requireNonNull(group.geometry()), mask,
+                renderer.getMaterials().get(m).isBackFacesFirst(), PortalPart.of(renderer), renderer.mayJoinOit()));
+    }
+
+    private static void addWireframeJob(List<PhotonWorldRenderState.DrawJob> out, BaseMesh mesh,
+                                        StagedInstances group, int first, int count,
+                                        @Nullable GpuBufferSlice instanceInfo, Vector3f positionOffset) {
+        var staged = Objects.requireNonNull(group.geometry());
+        var variant = staged.variant();
+        // the overlay's own shader reads no additional data — but a VAT variant's vertex stage still poses from the
+        // table, so its records ride along (the phase may come from either)
+        var vat = variant.usesVat();
+        var custom = vat ? group.custom() : null;
+        var wfGeometryKey = new PhotonPipelines.InstancedGeometryKey(variant, staged.layout(), false,
+                custom != null);
+        var wfKey = PhotonPipelines.ParticlePipelineKey.wireframe(PrimitiveTopology.QUADS);
+        var wfPipeline = PhotonPipelines.instancedHdrParticle(wfGeometryKey, wfKey);
+        out.add(new PhotonWorldRenderState.InstancedJob(
+                new PhotonRenderTypes.PhotonDrawInfo.Programs(wfPipeline), wfKey,
+                geometry(mesh, group, first, count, vat ? group.data() : null, custom, instanceInfo),
+                new PhotonWorldRenderState.DrawBindings(
+                        Map.of("Sampler0", Photon.id("textures/particle/white.png")),
+                        PhotonMaterialUniforms.sliceFor(
+                                new PhotonMaterialUniforms.Values(0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0)),
+                        null, List.of(),
+                        null, false), // wireframe overlay draws Photon's own shader, never a graph
+                positionOffset, PhotonStage.AFTER_TRANSLUCENT_PARTICLES, PhotonDrawOrder.OVERLAY,
+                wfGeometryKey, null, false, null, false)); // an editor overlay is not content — no mask, no portal
     }
 
     /**
      * The pipeline {@code info}'s material draws with over {@code geometry}, or null when a material deriving its
-     * own failed to compile it. {@code info} must have an instanced recipe.
+     * own failed to compile it. {@code info} must have an instanced recipe. Public for the uitests' shader matrix.
      */
     @Nullable
-    private static RenderPipeline instancedPipeline(PhotonRenderTypes.PhotonDrawInfo info,
-                                                    PhotonPipelines.InstancedGeometryKey geometry) {
+    public static RenderPipeline instancedPipeline(PhotonRenderTypes.PhotonDrawInfo info,
+                                                   PhotonPipelines.InstancedGeometryKey geometry) {
         var recipe = Objects.requireNonNull(info.instanced());
         var key = recipe.key();
         if (info.bindings().graph() != null) {
@@ -968,11 +1267,12 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
     // ---- preload (FXHelper.preload) --------------------------------------------------------------------------
 
     /**
-     * Warm what the first bake of a geometry group would build on the spot: each material's render type at the
-     * group's stage, the pipelines it is drawn with — over the CPU geometry, with the per-particle records,
-     * instanced as {@code variant}, into the custom mask — and the textures they bind. Pipelines compile on their
-     * first draw (shaderc on Vulkan) and a texture loads on its first bind; that is the hitch this takes ahead.
-     * Derived the way {@link #bakeGroup} and {@link #bakeInstancedGroup} derive them, so what is warmed is drawn.
+     * Warm what the first bake of a geometry group would build on the spot: each material's render type, the pipelines
+     * it is drawn with — over the CPU geometry, with the per-particle records, instanced as {@code variant}, into the
+     * custom mask, and as every pass it can land in draws them ({@link #passesOf}) — and the textures they bind.
+     * Pipelines compile on their first draw (shaderc on Vulkan) and a texture loads on its first bind; that is the
+     * hitch this takes ahead. Derived the way {@link #bakeGroup} and {@link #bakeInstancedGroup} derive them, so what
+     * is warmed is what is drawn.
      *
      * @param setting the group's additional GPU data, which decides the instanced records and attribute tail
      * @param variant the instanced variant the group draws as, or null when it never draws instanced; a group a
@@ -987,42 +1287,34 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
                                        @Nullable PhotonPipelines.InstancedVariant variant, boolean cpu,
                                        boolean records, boolean mask) {
         context.onRenderThread(() -> {
-            // the stage decides how a material's pipeline key blends (see bakeGroup); put back after, as a preloadNow
-            // may run inside a bake
-            var accumulating = PremultipliedBlendPlan.accumulating();
-            var stage = renderer.effectiveStage();
-            PremultipliedBlendPlan.setAccumulating(PremultipliedBlendPlan.isLayerStage(stage));
-            // a translucent group draws through its OIT variants while improved transparency is on
-            var oit = stage != PhotonStage.AFTER_OPAQUE_FEATURES && renderer.mayJoinOit() && PhotonOit.active();
-            try {
-                var geometry = variant == null ? null : preloadGeometry(renderer, setting, variant);
-                var instanced = geometry != null && instances(renderer, geometry);
-                var onCpu = cpu || !instanced;
-                for (var materialSetting : renderer.getMaterials()) {
-                    materialSetting.getMaterial().preload(context);
-                    var backFacesFirst = materialSetting.isBackFacesFirst();
-                    if (onCpu) {
-                        var info = preloadRenderType(context, materialSetting.getRenderType(mode));
-                        if (info != null) {
-                            precompile(info.programs().main(), backFacesFirst, oit);
-                            if (records && readsParticleRecords(materialSetting)) {
-                                precompile(PhotonRenderTypes.cpuDataPipeline(info), backFacesFirst, oit);
-                            }
-                        }
-                    }
-                    if (instanced) {
-                        var info = preloadRenderType(context, materialSetting.getRenderType(PrimitiveTopology.QUADS));
-                        if (info != null) {
-                            precompile(instancedPipeline(info, geometry), backFacesFirst, oit);
+            var passes = passesOf(renderer);
+            var oit = joinsOit(renderer);
+            var geometry = variant == null ? null : preloadGeometry(renderer, setting, variant);
+            var instanced = geometry != null && instances(renderer, geometry);
+            var onCpu = cpu || !instanced;
+            for (var materialSetting : renderer.getMaterials()) {
+                materialSetting.getMaterial().preload(context);
+                var backFacesFirst = materialSetting.isBackFacesFirst();
+                if (onCpu) {
+                    var info = preloadRenderType(context, renderTypeOf(renderer, materialSetting, mode));
+                    if (info != null) {
+                        precompile(info.programs().main(), passes, backFacesFirst, oit);
+                        if (records && readsParticleRecords(materialSetting)) {
+                            precompile(PhotonRenderTypes.cpuDataPipeline(info), passes, backFacesFirst, oit);
                         }
                     }
                 }
-                if (mask) {
-                    if (onCpu) precompile(PhotonPipelines.mask(null, mode));
-                    if (instanced) precompile(PhotonPipelines.mask(geometry, PrimitiveTopology.QUADS));
+                if (instanced) {
+                    var info = preloadRenderType(context, renderTypeOf(renderer, materialSetting,
+                            PrimitiveTopology.QUADS));
+                    if (info != null) {
+                        precompile(instancedPipeline(info, geometry), passes, backFacesFirst, oit);
+                    }
                 }
-            } finally {
-                PremultipliedBlendPlan.setAccumulating(accumulating);
+            }
+            if (mask) {
+                if (onCpu) precompile(PhotonPipelines.mask(null, mode));
+                if (instanced) precompile(PhotonPipelines.mask(geometry, PrimitiveTopology.QUADS));
             }
         });
     }
@@ -1044,10 +1336,16 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
                 materialMask != 0L, setting.hasCustomRecord() && variant.usesCustomData);
     }
 
+    @Nullable
+    private static RenderType renderTypeOf(RendererSetting.Runtime renderer, MaterialSetting material,
+                                           PrimitiveTopology mode) {
+        return renderer.isPortal() ? material.getPortalRenderType(mode) : material.getRenderType(mode);
+    }
+
     /** Whether every material of the group takes the instanced vertex stage — {@link #bakeInstancedGroup}'s test. */
     private static boolean instances(RendererSetting.Runtime renderer, PhotonPipelines.InstancedGeometryKey geometry) {
         for (var materialSetting : renderer.getMaterials()) {
-            var renderType = materialSetting.getRenderType(PrimitiveTopology.QUADS);
+            var renderType = renderTypeOf(renderer, materialSetting, PrimitiveTopology.QUADS);
             var info = renderType == null ? null : PhotonRenderTypes.drawInfo(renderType);
             if (info == null || info.instanced() == null || instancedPipeline(info, geometry) == null) return false;
         }
@@ -1065,21 +1363,102 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
         return info;
     }
 
-    private static void precompile(@Nullable RenderPipeline pipeline) {
-        precompile(pipeline, false, false);
+    /**
+     * Every pass {@code renderer}'s draws can be drawn in, as what each makes of their pipelines ({@link PassState}): in
+     * place, and in the deferred layer when it may go there or a shader pack takes every draw there; as a portal's, the
+     * form of its part — for the first group's id, which is the one a frame with one portal group opens. A portal group
+     * the view holds in place ({@code PortalPass.route}) still draws in place, so a deferrable portal warms both.
+     */
+    private static List<PassState> passesOf(RendererSetting.Runtime renderer) {
+        var passes = new ArrayList<PassState>();
+        passes.add(PassState.IN_PLACE);
+        if (renderer.effectiveStage() == PhotonStage.DEFERRED || IrisCompat.isUsingShaderPack()) {
+            passes.add(PassState.LAYER);
+        }
+        var portal = PortalPart.of(renderer);
+        if (portal == null) {
+            return passes;
+        }
+        PortalStencil.preload(PhotonPipelines.HDR_FORMAT);
+        var parts = new ArrayList<PassState>();
+        for (var pass : passes) {
+            switch (portal.role()) {
+                // a visible mask draws again over what it opened
+                case MASK -> parts.add(pass);
+                case INSIDE -> parts.add(pass.in(PassForm.PORTAL_INSIDE, 1));
+                // a content with no portal of its group open draws outside unclipped
+                case OUTSIDE -> {
+                    parts.add(pass.in(PassForm.PORTAL_UNCLIPPED, 0));
+                    parts.add(pass.in(PassForm.PORTAL_OUTSIDE, 1));
+                }
+                case HIDDEN_MASK -> {
+                }
+            }
+        }
+        if (portal.role().isMask()) {
+            parts.add(PassState.COVERAGE);
+        }
+        return parts;
     }
 
-    /** {@code oit}: also its order-independent variants ({@link PhotonOit#set}, which compiles them). */
-    private static void precompile(@Nullable RenderPipeline pipeline, boolean backFacesFirst, boolean oit) {
+    /**
+     * Whether a translucent group of {@code renderer} may draw through OIT variants this frame (improved transparency
+     * on, no shader pack): those are what it draws with then, so they are warmed too. A portal's parts never join.
+     */
+    private static boolean joinsOit(RendererSetting.Runtime renderer) {
+        return renderer.effectiveStage() != PhotonStage.AFTER_OPAQUE_FEATURES && renderer.mayJoinOit()
+                && PortalPart.of(renderer) == null && PhotonOit.active();
+    }
+
+    /**
+     * {@code pipeline} as each of {@code passes} draws it; {@code oit}: also its order-independent variants
+     * ({@link PhotonOit#set}, which compiles them), built from the pipeline as authored.
+     */
+    private static void precompile(@Nullable RenderPipeline pipeline, List<PassState> passes,
+                                   boolean backFacesFirst, boolean oit) {
+        if (pipeline == null) return;
+        for (var pass : passes) {
+            var drawn = pass.pipeline(pipeline);
+            precompile(drawn, backFacesFirst);
+            precompile(StackedDistortion.fringeOf(drawn), false);
+        }
+        var variants = oit ? PhotonOit.set(pipeline) : null;
+        if (variants != null && backFacesFirst) {
+            for (var stage : OitStage.values()) {
+                precompile(variants.getPipeline(stage), true);
+            }
+        }
+    }
+
+    private static void precompile(@Nullable RenderPipeline pipeline) {
+        precompile(pipeline, false);
+    }
+
+    private static void precompile(@Nullable RenderPipeline pipeline, boolean backFacesFirst) {
         if (pipeline == null) return;
         PhotonPipelines.compile(pipeline);
-        if (oit) PhotonOit.set(pipeline);
         // a stacked distortion's first draw also builds the pass that bends the frame by it
         if (StackedDistortion.isStacked(pipeline)) StackedDistortion.preload();
         if (backFacesFirst) {
             var back = PhotonPipelines.reversedWinding(pipeline);
             if (back != pipeline) PhotonPipelines.compile(back);
         }
+    }
+
+    /**
+     * Where this emitter's draws sit among their stage's ({@link PhotonDrawOrder}): its renderer's sorting settings,
+     * the sorting groups above it, and how far it and they are from {@code camera}'s eye — depth along the view under
+     * an orthographic projection, as 1.21 measured it.
+     */
+    protected PhotonDrawOrder drawOrder(Camera camera, RendererSetting.Runtime renderer) {
+        var groups = SortingGroupObject.ancestorsOf(this);
+        List<Vector3fc> groupPositions = groups.isEmpty() ? List.of() : new ArrayList<>(groups.size());
+        for (var group : groups) groupPositions.add(group.transform().position());
+        var forward = ParticleSorter.isOrthographic(PhotonCameraUtils.projection(camera))
+                ? new Vector3f(camera.forwardVector()) : null;
+        return PhotonDrawOrder.of(renderer.getSortingLayer(), renderer.getOrderInLayer(), renderer.isSortByDistance(),
+                renderer.getSortingFudge(), PhotonCameraUtils.facingEye(camera), forward, transform.position(), groups,
+                groupPositions, this);
     }
 
     /** Whether a material reads per-particle data, which the CPU path otherwise feeds it as zeros. */
@@ -1093,13 +1472,14 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
 
     /**
      * Bake the group once more just to collect its records in vertex order, sort them with the particles, and
-     * upload them for this frame. Null when they cannot be trusted to line up with the vertices — a particle that
-     * wrote a different number of vertices would shift every record after it — and the materials then read zeros.
+     * upload them. Null when they cannot be trusted to line up with the vertices — a particle that wrote a different
+     * number of vertices would shift every record after it — in which case the materials read zeros, as before.
      */
     @Nullable
     private PhotonWorldRenderState.CpuRecords bakeRecords(CpuRecordSource source, List<MaterialSetting> materials,
                                                           PrimitiveTopology mode, Camera camera, float partialTicks,
-                                                          @Nullable Vector3fc sortOrigin, GeometryBaker baker) {
+                                                          @Nullable Vector3fc sortOrigin, boolean nearestFirst,
+                                                          GeometryBaker baker) {
         if (mode != PrimitiveTopology.QUADS) return null;
         var setting = source.setting();
         setting.setMaterialMask(materialChannelMask(materials));
@@ -1122,7 +1502,7 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
                     return null;
                 }
                 if (sortOrigin != null) {
-                    var order = sortQuads(mesh, sortOrigin, verts / 4);
+                    var order = sortQuads(mesh, sortOrigin, verts / 4, nearestFirst);
                     if (order != null) records.permute(order, particles);
                 }
             }
@@ -1136,16 +1516,18 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
         var customRecords = records.custom();
         var custom = customRecords == null ? null : PhotonUploads.texels("PhotonCustomData", customRecords, null, 0, 0);
         if (data == null && custom == null) return null;
-        return new PhotonWorldRenderState.CpuRecords(null, data, custom, records.vertsPerParticle());
+        return new PhotonWorldRenderState.CpuRecords(null, data, custom, records.vertsPerParticle(),
+                records.dataTexels(), records.uvAnimMask());
     }
 
     /**
-     * Reorder the baked quads far-to-near in place, {@code quadsPerGroup} at a time (a whole particle when CPU records
-     * index by vertex; they move by the returned order). Vertices move rather than indices, so adjacent jobs still
+     * Reorder the baked quads far-to-near (near-to-far for the {@code *_REVERSE} modes) in place,
+     * {@code quadsPerGroup} at a time (a whole particle when CPU records index by vertex; they move by the returned
+     * order). Vertices move rather than indices, so adjacent jobs still
      * merge into one draw. QUADS only. Null when nothing was reordered.
      */
     @Nullable
-    private static int[] sortQuads(MeshData mesh, Vector3fc sortOrigin, int quadsPerGroup) {
+    private static int[] sortQuads(MeshData mesh, Vector3fc sortOrigin, int quadsPerGroup, boolean nearestFirst) {
         var drawState = mesh.drawState();
         if (drawState.primitiveTopology() != PrimitiveTopology.QUADS || quadsPerGroup < 1) {
             return null;
@@ -1170,7 +1552,7 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
             float inverse = 1f / groupVertices;
             keys[group] = sortOrigin.distanceSquared(x * inverse, y * inverse, z * inverse);
         }
-        var order = PhotonDistanceSort.farToNear(groups);
+        var order = PhotonDistanceSort.order(groups, nearestFirst);
         var groupBytes = groupVertices * stride;
         var totalBytes = groups * groupBytes;
         // memAddress0 = the buffer's base, matching the absolute indexing used for the centroids above

@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.render;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.Minecraft;
 import com.mojang.blaze3d.systems.ScissorState;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -27,6 +28,19 @@ public final class PhotonDrawTarget implements AutoCloseable {
         var target = INSTANCES.computeIfAbsent(key, k -> new PhotonDrawTarget(Math.max(1, width), Math.max(1, height)));
         target.lastUsedFrame = frameCounter;
         return target;
+    }
+
+    /**
+     * Compiles the copies an in-place drain into the game's frame makes ({@link #copyFrom}, {@link #compositeTo}),
+     * ahead of its first one: an effect preloaded to draw in place compiles nothing when it plays
+     * ({@link PhotonFramePasses}).
+     */
+    public static void preload() {
+        PhotonFullscreenPass.precompileCopy(PhotonPipelines.HDR_FORMAT);
+        var main = Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTexture();
+        if (main != null) {
+            PhotonFullscreenPass.precompileCopy(main.getFormat());
+        }
     }
 
     /** Frame boundary: drop targets nothing rendered into for a while (closed editors, resizes). */

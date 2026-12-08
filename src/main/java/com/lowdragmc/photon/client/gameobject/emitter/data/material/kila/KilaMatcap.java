@@ -16,6 +16,8 @@ public class KilaMatcap extends KilaModule {
     public Blend blend = Blend.ADD;
     @Persisted
     public float strength = 1;
+    @Persisted(subPersisted = true)
+    public final KilaLink strengthLink = new KilaLink();
 
     @Override
     public String id() {
@@ -39,6 +41,11 @@ public class KilaMatcap extends KilaModule {
     }
 
     @Override
+    public void links(java.util.function.BiConsumer<KilaLink.Slot, KilaLink> out) {
+        out.accept(KilaLink.Slot.MATCAP_STRENGTH, strengthLink);
+    }
+
+    @Override
     public void textures(java.util.function.Consumer<KilaTexture> out) {
         out.accept(texture);
     }
@@ -49,6 +56,6 @@ public class KilaMatcap extends KilaModule {
         KilaUI.add(group, new KilaTextureField("kila.matcap.texture", texture, KilaUI.TextureKind.COLOR, false),
                 "kila.matcap.texture");
         KilaUI.choice(group, "kila.matcap.blend", Blend.values(), () -> blend, v -> blend = v);
-        KilaUI.number(group, "kila.matcap.strength", () -> strength, v -> strength = v, 1, 0, 16);
+        KilaUI.linked(group, "kila.matcap.strength", () -> strength, v -> strength = v, 1, 0, 16, strengthLink);
     }
 }

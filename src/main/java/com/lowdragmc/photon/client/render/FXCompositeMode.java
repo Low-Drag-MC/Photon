@@ -38,7 +38,7 @@ public enum FXCompositeMode implements TranslatableEnum {
      * <p>Trade-off: FX are drawn <i>over</i> translucent surfaces rather than depth-sorted with
      * them, so a distant effect renders in front of a cloud it is actually behind. This is the same
      * bargain Unity/Unreal transparent-queue VFX make, and it is far less objectionable than an
-     * effect being erased by a cloud or sliced by a water surface.
+     * effect sliced by a water surface.
      *
      * <p>Custom post-effects still apply: the drain that would normally run the chain steps aside
      * whenever a layer exists, and {@code PhotonPostFX.onLevelRenderComplete} runs it after the merge
@@ -57,8 +57,7 @@ public enum FXCompositeMode implements TranslatableEnum {
     LATE;
 
     /** Readable name in NeoForge's config screen, which otherwise prints the raw constant. The
-     *  editor's own selector is untranslated by design ({@code EnumAccessor.getEnumName}), like every
-     *  other Photon enum. */
+     *  editor's selector reads {@code <class>.<constant>} instead ({@code EnumAccessor.getEnumDisplayKey}). */
     @Override
     public Component getTranslatedName() {
         return Component.translatable("photon.enum.fx_composite_mode." + name().toLowerCase(Locale.ROOT));

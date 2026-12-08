@@ -45,6 +45,11 @@ public class GroundSnapSetting extends ToggleGroup {
 
     /** Moves a freshly set-up particle onto the ground, or removes it when there is none and it should not live. */
     public void snap(TileParticle particle, IParticleEmitter emitter) {
+        snap(particle, emitter, alignToNormal);
+    }
+
+    /** @param align turn the velocity to the surface; false when snapping again what was already turned */
+    public void snap(TileParticle particle, IParticleEmitter emitter, boolean align) {
         var level = emitter.getLevel();
         if (level == null) return;
         var position = particle.getSimPosWithoutNoise().mulPosition(particle.getSpaceTransform());
@@ -63,7 +68,7 @@ public class GroundSnapSetting extends ToggleGroup {
         var ground = new Vector3f((float) (contact.px + contact.nx * offset), (float) (contact.py + contact.ny * offset),
                 (float) (contact.pz + contact.nz * offset));
         particle.setSimPos(ground.mulPosition(particle.getSpaceTransformInverse()), true);
-        if (alignToNormal) {
+        if (align) {
             // what the shape aimed "up" (away from the probe) now leaves the surface along its normal
             var turn = new Quaternionf().rotationTo(-down.x, -down.y, -down.z,
                     (float) contact.nx, (float) contact.ny, (float) contact.nz);

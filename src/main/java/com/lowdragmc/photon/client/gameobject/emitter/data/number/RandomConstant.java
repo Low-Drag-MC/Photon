@@ -63,6 +63,14 @@ public class RandomConstant implements NumberFunction {
     }
 
     @Override
+    public float getFloat(float t, Supplier<Float> lerp) {
+        var min = Math.min(a.doubleValue(), b.doubleValue());
+        var max = Math.max(a.doubleValue(), b.doubleValue());
+        if (min == max) return (float) max;
+        return (float) (min + lerp.get() * (max - min));
+    }
+
+    @Override
     public NumberFunction copy() {
         return new RandomConstant(a, b);
     }

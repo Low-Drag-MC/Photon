@@ -41,8 +41,10 @@ public final class CustomShaderAdapter {
     private CustomShaderAdapter() {
     }
 
-    /** @param tailInputs tail location → the vertex input name reading it */
-    /** {@code oitFragment}: the fragment stage for order-independent transparency, null when it can't have one. */
+    /**
+     * {@code tailInputs}: tail location → the vertex input name reading it; {@code oitFragment}: the fragment stage
+     * for order-independent transparency, null when it can't have one.
+     */
     public record Result(String vertex, String fragment, Map<Integer, String> tailInputs, boolean changed,
                          List<String> notes, @Nullable String oitFragment) {
     }

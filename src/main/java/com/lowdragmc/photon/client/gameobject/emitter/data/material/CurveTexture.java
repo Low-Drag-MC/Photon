@@ -124,7 +124,7 @@ public class CurveTexture implements AutoCloseable, IConfigurable, ValueIOSerial
         for (int h = 0; h < height && h < curves.size(); h++) {
             var curve = curves.get(h);
             for (int w = 0; w < width; w++) {
-                var y = curve.getCurves().getCurveY(w / (width - 1f));
+                var y = curve.sampleY(w / (width - 1f));
                 var r = Mth.clamp((int) (y * 255), 0, 255);
                 pixels.setPixel(w, h, ARGB.color(255, r, 0, 0));
             }

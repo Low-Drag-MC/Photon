@@ -6,6 +6,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.CustomData;
 import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.aratrail.AraTrailParticle;
+import net.minecraft.client.Camera;
 import org.apache.logging.log4j.util.TriConsumer;
 import org.jetbrains.annotations.Nullable;
 
@@ -91,6 +92,11 @@ public class AraTrailAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
         return EnumSet.of(CustomData.TSource.EMITTER, CustomData.TSource.SELF, CustomData.TSource.LENGTH);
     }
 
+    @Override
+    protected AdditionalGPUDataSetting customDataOwner(IParticle particle) {
+        return particle instanceof AraTrailParticle ara ? ara.config.additionalGPUDataSetting : this;
+    }
+
     @Nullable
     @Override
     protected CustomData.ChannelResolver customResolver(IParticle particle, int streamIndex) {
@@ -115,7 +121,8 @@ public class AraTrailAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
     }
 
     @Override
-    protected void uploadChannel(PhotonGpuChannels.Channel channel, IParticle particle, FloatBuffer target, float partialTicks) {
+    protected void uploadChannel(PhotonGpuChannels.Channel channel, IParticle particle, FloatBuffer target, Camera camera,
+                                 float partialTicks) {
         switch (channel.id()) {
             case "addition_gpu_data.point_t" -> target.put(pointTCurr).put(pointTNext);
             case "addition_gpu_data.point_life" -> target.put(pointLifeCurr).put(pointLifeNext);

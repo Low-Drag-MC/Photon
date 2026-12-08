@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -91,6 +92,7 @@ public final class InstanceWriter {
         CompoundTag run(@Nullable CompoundTag timeline) {
             collectPlaced();
             var list = new ListTag();
+            var pendingStamps = new LinkedHashSet<InstanceRecord.Modification>();
             for (var object : objects) {
                 var id = InstanceTags.id(object);
                 if (id != null && allPlaced.contains(id)) {
@@ -98,11 +100,21 @@ public final class InstanceWriter {
                 }
                 var placement = id == null ? null : placements.get(id);
                 list.add(placement == null ? object : instance(object, placement));
+                if (placement != null && !placement.isPlaced()) pendingStamps.addAll(placement.pendingStamps());
             }
             var fxData = new CompoundTag();
             fxData.put(InstanceTags.OBJECTS, list);
             if (timeline != null) {
                 fxData.put(InstanceTags.TIMELINE, timeline);
+            }
+            if (!pendingStamps.isEmpty()) {
+                var stamps = new ListTag();
+                for (var stamp : pendingStamps) {
+                    var entry = stamp.change().write();
+                    entry.putString("target", stamp.target().toString());
+                    stamps.add(entry);
+                }
+                fxData.put(InstanceTags.PENDING_STAMPS, stamps);
             }
             return fxData;
         }

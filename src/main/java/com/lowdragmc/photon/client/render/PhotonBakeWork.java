@@ -49,7 +49,7 @@ public final class PhotonBakeWork {
         /** On the render thread, in order: the unit's jobs. */
         void finish(List<PhotonWorldRenderState.DrawJob> out);
 
-        /** On the render thread, in place of {@link #finish} when the bake fails: frees what was generated. */
+        /** On the render thread when the bake fails, finished or not: frees what was generated. Idempotent. */
         void discard();
     }
 
@@ -84,9 +84,15 @@ public final class PhotonBakeWork {
             weight += unit.weight();
         }
 
-        /** The bake failed before its units ran: what they hold is freed. */
+        /** The bake failed: what its jobs and units hold is freed. */
         public void discard() {
-            units.forEach(Unit::discard);
+            for (var slot : slots) {
+                if (slot instanceof Unit unit) {
+                    unit.discard();
+                } else {
+                    PhotonWorldRenderState.close((PhotonWorldRenderState.DrawJob) slot);
+                }
+            }
         }
 
         /** Generates the deferred units, on workers when there is enough to share, then fills {@code out} in order. */
@@ -98,23 +104,23 @@ public final class PhotonBakeWork {
         void drainInto(List<PhotonWorldRenderState.DrawJob> out, boolean parallel) {
             var failure = generate(parallel);
             if (failure != null) {
-                units.forEach(Unit::discard);
+                discard();
                 throw rethrow(failure);
             }
-            var finished = 0;
+            int first = out.size();
             try {
                 for (var slot : slots) {
                     if (slot instanceof PhotonWorldRenderState.DrawJob job) {
                         out.add(job);
                     } else {
                         ((Unit) slot).finish(out);
-                        finished++;
                     }
                 }
             } catch (RuntimeException | Error e) {
-                for (int i = finished + 1; i < units.size(); i++) {
-                    units.get(i).discard();
-                }
+                var added = out.subList(first, out.size());
+                added.forEach(PhotonWorldRenderState::close);
+                added.clear();
+                discard();
                 throw e;
             }
         }
@@ -154,16 +160,22 @@ public final class PhotonBakeWork {
                 helpers.add(pool().submit(pull));
             }
             pull.run();
+            // every worker is waited for: a failure frees the buffers they write into
+            var interrupted = false;
             for (var helper : helpers) {
-                try {
-                    helper.get();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    failure.compareAndSet(null, e);
-                } catch (ExecutionException e) {
-                    failure.compareAndSet(null, e.getCause());
+                while (true) {
+                    try {
+                        helper.get();
+                        break;
+                    } catch (InterruptedException e) {
+                        interrupted = true;
+                    } catch (ExecutionException e) {
+                        failure.compareAndSet(null, e.getCause());
+                        break;
+                    }
                 }
             }
+            if (interrupted) Thread.currentThread().interrupt();
             return failure.get();
         }
     }

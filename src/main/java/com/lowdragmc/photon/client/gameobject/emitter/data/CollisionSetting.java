@@ -339,11 +339,11 @@ public class CollisionSetting implements IConfigurable, IPersistedSerializable {
         }
 
         public float getDampen(IParticle particle) {
-            return dampen.get().get(particle.getT(), () -> particle.getMemRandom("collision_dampen")).floatValue();
+            return dampen.get().getFloat(particle.getT(), () -> particle.getMemRandom("collision_dampen"));
         }
 
         public float getLifetimeLoss(IParticle particle) {
-            return lifetimeLoss.get().get(particle.getT(), () -> particle.getMemRandom("collision_lifetime_loss")).floatValue();
+            return lifetimeLoss.get().getFloat(particle.getT(), () -> particle.getMemRandom("collision_lifetime_loss"));
         }
 
         /** The resolved block filter, or null for all blocks. Game thread. */

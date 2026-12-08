@@ -101,10 +101,34 @@ public class ParticleRendererSetting extends RendererSetting implements IConfigu
     protected Vector3f modelPivot = new Vector3f();
     @Persisted
     @EqualsAndHashCode.Include
+    protected boolean normalizeModelPivot = false;
+    @Persisted
+    @EqualsAndHashCode.Include
+    protected Vector3f pivot = new Vector3f();
+    @Persisted
+    @EqualsAndHashCode.Include
     protected float velocityScale = 0.0f;
     @Persisted
     @EqualsAndHashCode.Include
     protected float lengthScale = 2.0f;
+    @Persisted
+    @EqualsAndHashCode.Include
+    protected float cameraVelocityScale = 0.0f;
+    /** Viewport fraction; 0 = no cap. Pre-V9 saves are stamped 0. */
+    @Persisted
+    @EqualsAndHashCode.Include
+    protected float maxParticleSize = 0.5f;
+    @Persisted
+    @EqualsAndHashCode.Include
+    protected boolean freeformStretching = false;
+    @Persisted
+    @EqualsAndHashCode.Include
+    protected boolean rotateWithStretchDirection = true;
+    /** The pre-V9 stretched quad (stamped on every older save): length along X from {@code size.x}, speed
+     *  in blocks per tick, the head one size ahead of the particle. Off = Unity's stretched billboard. */
+    @Persisted
+    @EqualsAndHashCode.Include
+    protected boolean legacyStretch = false;
     @Configurable(name = "ParticleRendererSetting.useGPUInstance")
     @EqualsAndHashCode.Include
     private boolean useGPUInstance = true;
@@ -132,8 +156,15 @@ public class ParticleRendererSetting extends RendererSetting implements IConfigu
         public final RuntimeValue<Boolean> useBlockUV;
         public final RuntimeValue<Boolean> tangent;
         public final RuntimeValue<Vector3f> modelPivot;
+        public final RuntimeValue<Boolean> normalizeModelPivot;
+        public final RuntimeValue<Vector3f> pivot;
         public final RuntimeValue<Float> velocityScale;
         public final RuntimeValue<Float> lengthScale;
+        public final RuntimeValue<Float> cameraVelocityScale;
+        public final RuntimeValue<Float> maxParticleSize;
+        public final RuntimeValue<Boolean> freeformStretching;
+        public final RuntimeValue<Boolean> rotateWithStretchDirection;
+        public final RuntimeValue<Boolean> legacyStretch;
         public final RuntimeValue<Boolean> useGPUInstance;
         public final RuntimeValue<FacingMode> facingMode;
         public final RuntimeValue<FacingDirectionSetting> facingDirection;
@@ -147,8 +178,15 @@ public class ParticleRendererSetting extends RendererSetting implements IConfigu
             this.useBlockUV = new RuntimeValue<>(config::isUseBlockUV);
             this.tangent = new RuntimeValue<>(config::isTangent);
             this.modelPivot = new RuntimeValue<>(config::getModelPivot);
+            this.normalizeModelPivot = new RuntimeValue<>(config::isNormalizeModelPivot);
+            this.pivot = new RuntimeValue<>(config::getPivot);
             this.velocityScale = new RuntimeValue<>(config::getVelocityScale);
             this.lengthScale = new RuntimeValue<>(config::getLengthScale);
+            this.cameraVelocityScale = new RuntimeValue<>(config::getCameraVelocityScale);
+            this.maxParticleSize = new RuntimeValue<>(config::getMaxParticleSize);
+            this.freeformStretching = new RuntimeValue<>(config::isFreeformStretching);
+            this.rotateWithStretchDirection = new RuntimeValue<>(config::isRotateWithStretchDirection);
+            this.legacyStretch = new RuntimeValue<>(config::isLegacyStretch);
             this.useGPUInstance = new RuntimeValue<>(config::isUseGPUInstance);
             this.facingMode = new RuntimeValue<>(config::getFacingMode);
             this.facingDirection = new RuntimeValue<>(config::getFacingDirection);
@@ -161,8 +199,15 @@ public class ParticleRendererSetting extends RendererSetting implements IConfigu
         public boolean isUseBlockUV() { return useBlockUV.get(); }
         public boolean isTangent() { return tangent.get(); }
         public Vector3f getModelPivot() { return modelPivot.get(); }
+        public boolean isNormalizeModelPivot() { return normalizeModelPivot.get(); }
+        public Vector3f getPivot() { return pivot.get(); }
         public float getVelocityScale() { return velocityScale.get(); }
         public float getLengthScale() { return lengthScale.get(); }
+        public float getCameraVelocityScale() { return cameraVelocityScale.get(); }
+        public float getMaxParticleSize() { return maxParticleSize.get(); }
+        public boolean isFreeformStretching() { return freeformStretching.get(); }
+        public boolean isRotateWithStretchDirection() { return rotateWithStretchDirection.get(); }
+        public boolean isLegacyStretch() { return legacyStretch.get(); }
         public boolean isUseGPUInstance() { return useGPUInstance.get(); }
         public FacingMode getFacingMode() { return facingMode.get(); }
         public FacingDirectionSetting getFacingDirection() { return facingDirection.get(); }
@@ -174,9 +219,11 @@ public class ParticleRendererSetting extends RendererSetting implements IConfigu
             // overriding them needs no pass — excluded here and from effectiveEquals.
             return super.hasOverride() || renderMode.isOverridden() || model.isOverridden()
                     || shade.isOverridden() || useBlockUV.isOverridden() || tangent.isOverridden()
-                    || modelPivot.isOverridden()
+                    || modelPivot.isOverridden() || normalizeModelPivot.isOverridden() || pivot.isOverridden()
                     || velocityScale.isOverridden() || lengthScale.isOverridden()
-                    || useGPUInstance.isOverridden();
+                    || cameraVelocityScale.isOverridden() || maxParticleSize.isOverridden()
+                    || freeformStretching.isOverridden() || rotateWithStretchDirection.isOverridden()
+                    || legacyStretch.isOverridden() || useGPUInstance.isOverridden();
         }
 
         @Override
@@ -188,8 +235,15 @@ public class ParticleRendererSetting extends RendererSetting implements IConfigu
             useBlockUV.clear();
             tangent.clear();
             modelPivot.clear();
+            normalizeModelPivot.clear();
+            pivot.clear();
             velocityScale.clear();
             lengthScale.clear();
+            cameraVelocityScale.clear();
+            maxParticleSize.clear();
+            freeformStretching.clear();
+            rotateWithStretchDirection.clear();
+            legacyStretch.clear();
             useGPUInstance.clear();
             facingMode.clear();
             facingDirection.clear();
@@ -208,15 +262,24 @@ public class ParticleRendererSetting extends RendererSetting implements IConfigu
                     && isUseBlockUV() == other.isUseBlockUV()
                     && isTangent() == other.isTangent()
                     && Objects.equals(getModelPivot(), other.getModelPivot())
-                    && getVelocityScale() == other.getVelocityScale()
-                    && getLengthScale() == other.getLengthScale()
+                    && isNormalizeModelPivot() == other.isNormalizeModelPivot()
+                    && Objects.equals(getPivot(), other.getPivot())
+                    && Float.compare(getVelocityScale(), other.getVelocityScale()) == 0
+                    && Float.compare(getLengthScale(), other.getLengthScale()) == 0
+                    && Float.compare(getCameraVelocityScale(), other.getCameraVelocityScale()) == 0
+                    && Float.compare(getMaxParticleSize(), other.getMaxParticleSize()) == 0
+                    && isFreeformStretching() == other.isFreeformStretching()
+                    && isRotateWithStretchDirection() == other.isRotateWithStretchDirection()
+                    && isLegacyStretch() == other.isLegacyStretch()
                     && isUseGPUInstance() == other.isUseGPUInstance();
         }
 
         @Override
         public int effectiveHashCode() {
             return Objects.hash(super.effectiveHashCode(), getRenderMode(), getModel(), isShade(), isUseBlockUV(), isTangent(),
-                    getModelPivot(), getVelocityScale(), getLengthScale(), isUseGPUInstance());
+                    getModelPivot(), isNormalizeModelPivot(), getPivot(), getVelocityScale(), getLengthScale(),
+                    getCameraVelocityScale(), getMaxParticleSize(), isFreeformStretching(), isRotateWithStretchDirection(),
+                    isLegacyStretch(), isUseGPUInstance());
         }
     }
 
@@ -227,20 +290,36 @@ public class ParticleRendererSetting extends RendererSetting implements IConfigu
     public void buildSubConfigurator(Mode mode, ConfiguratorGroup group) {
         if (mode == Mode.StretchedBillboard) {
             group.addConfigurators(
-		            new NumberConfigurator("ParticleRendererSetting.lengthScale", this::getLengthScale, value -> setLengthScale(value.floatValue()), 2.0f, true)
-				            .setWheel(0.1f)
-				            .setTips("photon.emitter.config.renderer.renderMode.stretchedBillboard.lengthScale"),
-		            new NumberConfigurator("ParticleRendererSetting.velocityScale", this::getVelocityScale, value -> setVelocityScale(value.floatValue()), 0.0f, true)
-				            .setWheel(0.1f)
-				            .setTips("photon.emitter.config.renderer.renderMode.stretchedBillboard.velocityScale"));
+                    new NumberConfigurator("ParticleRendererSetting.lengthScale", this::getLengthScale, value -> setLengthScale(value.floatValue()), 2.0f, true)
+                            .setWheel(0.1f)
+                            .setTips("photon.emitter.config.renderer.renderMode.stretchedBillboard.lengthScale"),
+                    new NumberConfigurator("ParticleRendererSetting.velocityScale", this::getVelocityScale, value -> setVelocityScale(value.floatValue()), 0.0f, true)
+                            .setWheel(0.1f)
+                            .setTips("photon.emitter.config.renderer.renderMode.stretchedBillboard.velocityScale"),
+                    new NumberConfigurator("ParticleRendererSetting.cameraVelocityScale", this::getCameraVelocityScale, value -> setCameraVelocityScale(value.floatValue()), 0.0f, true)
+                            .setWheel(0.1f)
+                            .setTips("photon.emitter.config.renderer.renderMode.stretchedBillboard.cameraVelocityScale"),
+                    new BooleanConfigurator("ParticleRendererSetting.freeformStretching", this::isFreeformStretching, this::setFreeformStretching, false, true)
+                            .setTips("photon.emitter.config.renderer.renderMode.stretchedBillboard.freeformStretching"),
+                    new BooleanConfigurator("ParticleRendererSetting.rotateWithStretchDirection", this::isRotateWithStretchDirection, this::setRotateWithStretchDirection, true, true)
+                            .setTips("photon.emitter.config.renderer.renderMode.stretchedBillboard.rotateWithStretchDirection"),
+                    new BooleanConfigurator("ParticleRendererSetting.legacyStretch", this::isLegacyStretch, this::setLegacyStretch, false, true)
+                            .setTips("photon.emitter.config.renderer.renderMode.stretchedBillboard.legacyStretch"));
+        }
+        if (mode != Mode.None && mode != Mode.Model) {
+            group.addConfigurators(
+                    new Vector3fAccessor().create("ParticleRendererSetting.pivot", this::getPivot, this::setPivot,
+                            true, getField("pivot"), this)
+                            .setTips("photon.emitter.config.renderer.pivot"),
+                    new NumberConfigurator("ParticleRendererSetting.maxParticleSize", this::getMaxParticleSize, value -> setMaxParticleSize(value.floatValue()), 0.5f, true)
+                            .setRange(0f, 10f).setWheel(0.05f)
+                            .setTips("photon.emitter.config.renderer.maxParticleSize"));
         }
         if (mode == Mode.Billboard || mode == Mode.Model) {
             addFacingModeConfigurator(group);
         }
         if (mode == Mode.Model) {
             group.addConfigurators(
-                    // drag a mesh resource in, or click the button to open the resource dialog;
-                    // shade/useBlockUV are functional no-ops for raw-UV (obj) meshes by construction
                     new MeshDataConfigurator("ParticleRendererSetting.model", this::getModel, this::setModel, new MeshData(), true),
                     new BooleanConfigurator("ParticleRendererSetting.shade", this::isShade, this::setShade, true, true)
                             .setTips("photon.emitter.config.renderer.renderMode.model.shade"),
@@ -249,8 +328,10 @@ public class ParticleRendererSetting extends RendererSetting implements IConfigu
                     new BooleanConfigurator("ParticleRendererSetting.tangent", this::isTangent, this::setTangent, false, true)
                             .setTips("photon.emitter.config.renderer.renderMode.model.tangent"),
                     new Vector3fAccessor().create("ParticleRendererSetting.modelPivot", this::getModelPivot, this::setModelPivot,
-                            true, getModelPivotField(), this)
-                            .setTips("photon.emitter.config.renderer.renderMode.model.modelPivot")
+                            true, getField("modelPivot"), this)
+                            .setTips("photon.emitter.config.renderer.renderMode.model.modelPivot"),
+                    new BooleanConfigurator("ParticleRendererSetting.normalizeModelPivot", this::isNormalizeModelPivot, this::setNormalizeModelPivot, false, true)
+                            .setTips("photon.emitter.config.renderer.renderMode.model.normalizeModelPivot")
                     );
         }
     }
@@ -277,6 +358,10 @@ public class ParticleRendererSetting extends RendererSetting implements IConfigu
                 ).setTips(
                         "photon.emitter.config.renderer.facingMode",
                         "photon.emitter.config.renderer.facingMode.DEFAULT",
+                        "photon.emitter.config.renderer.facingMode.FACING_CAMERA",
+                        "photon.emitter.config.renderer.facingMode.WORLD",
+                        "photon.emitter.config.renderer.facingMode.LOCAL",
+                        "photon.emitter.config.renderer.facingMode.VELOCITY",
                         "photon.emitter.config.renderer.facingMode.ROTATE_Y",
                         "photon.emitter.config.renderer.facingMode.LOOKAT_XYZ",
                         "photon.emitter.config.renderer.facingMode.LOOKAT_Y",
@@ -291,11 +376,11 @@ public class ParticleRendererSetting extends RendererSetting implements IConfigu
         );
     }
 
-    private Field getModelPivotField() {
+    private Field getField(String name) {
         try {
-            return getClass().getDeclaredField("modelPivot");
+            return getClass().getDeclaredField(name);
         } catch (Exception e) {
-            Photon.LOGGER.error("Error getting modelPivot field", e);
+            Photon.LOGGER.error("Error getting {} field", name, e);
             throw new RuntimeException(e);
         }
     }
@@ -328,9 +413,6 @@ public class ParticleRendererSetting extends RendererSetting implements IConfigu
         clearRenderPassInstance();
     }
 
-    /** Toggling this changes the mesh vertex layout, so the base VBO is rebuilt — but that is
-     *  {@code TileParticleRenderer.modelMeshBuffer}'s own doing (it compares against what it baked);
-     *  this call is the same pass-invalidation hook the neighbouring setters use. */
     public void setTangent(boolean tangent) {
         this.tangent = tangent;
         clearRenderPassInstance();
@@ -346,6 +428,16 @@ public class ParticleRendererSetting extends RendererSetting implements IConfigu
         clearRenderPassInstance();
     }
 
+    public void setNormalizeModelPivot(boolean normalizeModelPivot) {
+        this.normalizeModelPivot = normalizeModelPivot;
+        clearRenderPassInstance();
+    }
+
+    public void setPivot(Vector3f pivot) {
+        this.pivot = pivot;
+        clearRenderPassInstance();
+    }
+
     public void setVelocityScale(float velocityScale) {
         this.velocityScale = velocityScale;
         clearRenderPassInstance();
@@ -353,6 +445,31 @@ public class ParticleRendererSetting extends RendererSetting implements IConfigu
 
     public void setLengthScale(float lengthScale) {
         this.lengthScale = lengthScale;
+        clearRenderPassInstance();
+    }
+
+    public void setCameraVelocityScale(float cameraVelocityScale) {
+        this.cameraVelocityScale = cameraVelocityScale;
+        clearRenderPassInstance();
+    }
+
+    public void setMaxParticleSize(float maxParticleSize) {
+        this.maxParticleSize = Math.max(0f, maxParticleSize);
+        clearRenderPassInstance();
+    }
+
+    public void setFreeformStretching(boolean freeformStretching) {
+        this.freeformStretching = freeformStretching;
+        clearRenderPassInstance();
+    }
+
+    public void setRotateWithStretchDirection(boolean rotateWithStretchDirection) {
+        this.rotateWithStretchDirection = rotateWithStretchDirection;
+        clearRenderPassInstance();
+    }
+
+    public void setLegacyStretch(boolean legacyStretch) {
+        this.legacyStretch = legacyStretch;
         clearRenderPassInstance();
     }
 

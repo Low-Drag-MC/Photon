@@ -44,7 +44,7 @@ import java.util.UUID;
  * projects live in {@link FXFileActions} and {@link FXProjectConverter}.
  */
 public class FXProject implements IProject {
-    public static int VERSION = 5;
+    public static int VERSION = 10;
     public static final ProjectType TYPE = ProjectType.of(PhotonIcons.PHOTON_PROJECT, "fx_project", ".fxproj", FXProject::new);
 
     @Getter

@@ -67,7 +67,7 @@ class KilaLangTest {
         for (var preset : BlendMode.Preset.values()) keys.add(preset.langKey());
         for (var category : KilaModule.Category.values()) keys.add("kila.module.category." + category.name().toLowerCase());
         for (var module : List.of(new KilaMainTexture(), new KilaLayer(), new KilaLayer(2), new KilaMask(1), new KilaMask(2), new KilaDissolve(),
-                new KilaDistortion(), new KilaUvEffects(), new KilaProjection(), new KilaScreenDistortion(), new KilaRamp(), new KilaFresnel(),
+                new KilaDistortion(), new KilaUvEffects(), new KilaParallax(), new KilaProjection(), new KilaScreenDistortion(), new KilaRamp(), new KilaFresnel(),
                 new KilaVertexOffset(), new KilaDepth(), new KilaShading(), new KilaMatcap(), new KilaVolume(),
                 new KilaSimpleModules.CameraFade(), new KilaSimpleModules.ColorAdjust(), new KilaSimpleModules.Pixelate(),
                 new KilaSimpleModules.Lit())) {
@@ -111,7 +111,10 @@ class KilaLangTest {
         }
         choices(keys, "kila.distortion.mode", KilaDistortion.Mode.values());
         choices(keys, "kila.uv_effects.wave_axis", KilaUvEffects.WaveAxis.values());
+        choices(keys, "kila.parallax.mode", KilaParallax.Mode.values());
         choices(keys, "kila.debug_view", KilaMaterial.DebugView.values());
+        for (var source : KilaColorLink.Source.values()) keys.add(source.langKey());
+        choices(keys, "kila.color_link.mode", KilaColorLink.Mode.values());
         for (var choice : MaterialSetting.BlendChoice.values()) keys.add(choice.langKey());
         keys.add("MaterialSetting.blendPreset");
         keys.add("photon.material.convert_to_kila");

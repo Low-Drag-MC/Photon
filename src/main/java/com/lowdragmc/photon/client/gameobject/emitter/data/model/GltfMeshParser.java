@@ -552,7 +552,12 @@ public final class GltfMeshParser {
             var primitives = meshes.get(meshIndex).getAsJsonObject().getAsJsonArray("primitives");
             if (primitives == null) return;
             for (var element : primitives) {
-                readPrimitive(element.getAsJsonObject(), world, normalMatrix, mirrored, jointSlots, rigidSlot);
+                try {
+                    readPrimitive(element.getAsJsonObject(), world, normalMatrix, mirrored, jointSlots, rigidSlot);
+                } finally {
+                    // every primitive takes a submesh index, even one that adds nothing, so later ones keep theirs
+                    builder.endSubmesh();
+                }
             }
         }
 
@@ -589,6 +594,8 @@ public final class GltfMeshParser {
             float[] normals = attributeOf(attributes, "NORMAL", 3, vertexCount);
             float[] uvs = attributeOf(attributes, "TEXCOORD_0", 2, vertexCount);
             float[] tangents = attributeOf(attributes, "TANGENT", 4, vertexCount);
+            float[] colors = colorAttributeOf(attributes, vertexCount);
+            float[][] extraUvs = extraUvsOf(attributes, vertexCount);
             // small integers, which a float carries exactly, so no second decode path
             float[] jointIndices = jointSlots == null ? null
                     : attributeOf(attributes, "JOINTS_0", 4, vertexCount);
@@ -605,7 +612,7 @@ public final class GltfMeshParser {
 
             float handedness = mirrored ? -1f : 1f;
             if (normals == null) {
-                readUnindexed(indices, vertexCount, positions, uvs, tangents, world, normalMatrix,
+                readUnindexed(indices, vertexCount, positions, uvs, tangents, colors, extraUvs, world, normalMatrix,
                         mirrored, handedness, jointIndices, jointWeights, jointSlots, rigidSlot);
                 return;
             }
@@ -617,6 +624,12 @@ public final class GltfMeshParser {
                 if (base < 0) base = index;
                 if (tangents != null) {
                     addTangent(index, v, tangents, world, handedness);
+                }
+                if (colors != null) {
+                    builder.color(index, colors[v * 4], colors[v * 4 + 1], colors[v * 4 + 2], colors[v * 4 + 3]);
+                }
+                if (extraUvs != null) {
+                    addExtraUvs(index, v, extraUvs);
                 }
                 if (jointIndices != null) {
                     addSkin(index, v, jointIndices, jointWeights, jointSlots);
@@ -638,7 +651,8 @@ public final class GltfMeshParser {
 
         /** No {@code NORMAL} means a per-FACE normal, which no two faces can share, so de-index. */
         private void readUnindexed(int[] indices, int vertexCount, float[] positions, float[] uvs,
-                                   float[] tangents, Matrix4f world, Matrix3f normalMatrix,
+                                   float[] tangents, @Nullable float[] colors, @Nullable float[][] extraUvs,
+                                   Matrix4f world, Matrix3f normalMatrix,
                                    boolean mirrored, float handedness, @Nullable float[] jointIndices,
                                    @Nullable float[] jointWeights, @Nullable int[] jointSlots,
                                    int rigidSlot) {
@@ -657,6 +671,19 @@ public final class GltfMeshParser {
                     for (int k = 0; k < 3; k++) {
                         var t = cornerTangent[k];
                         builder.tangent(first + k, t[0], t[1], t[2], t[3]);
+                    }
+                }
+                if (colors != null) {
+                    for (int k = 0; k < 3; k++) {
+                        int src = (mirrored && k > 0) ? 3 - k : k;
+                        int v = indices[i + src];
+                        builder.color(first + k, colors[v * 4], colors[v * 4 + 1], colors[v * 4 + 2], colors[v * 4 + 3]);
+                    }
+                }
+                if (extraUvs != null) {
+                    for (int k = 0; k < 3; k++) {
+                        int src = (mirrored && k > 0) ? 3 - k : k;
+                        addExtraUvs(first + k, indices[i + src], extraUvs);
                     }
                 }
                 if (jointIndices != null) {
@@ -812,6 +839,48 @@ public final class GltfMeshParser {
             float[] values = readAccessor(attributes.get(name).getAsInt(), components);
             // An attribute shorter than POSITION is a malformed file; dropping it beats reading past it.
             return values != null && values.length >= vertexCount * components ? values : null;
+        }
+
+        @Nullable
+        private float[] colorAttributeOf(JsonObject attributes, int vertexCount) {
+            if (!attributes.has("COLOR_0")) return null;
+            int idx = attributes.get("COLOR_0").getAsInt();
+            float[] rgba = readAccessor(idx, 4);
+            if (rgba != null && rgba.length >= vertexCount * 4) return rgba;
+            float[] rgb = readAccessor(idx, 3);
+            if (rgb == null || rgb.length < vertexCount * 3) return null;
+            float[] expanded = new float[vertexCount * 4];
+            for (int i = 0; i < vertexCount; i++) {
+                expanded[i * 4] = rgb[i * 3];
+                expanded[i * 4 + 1] = rgb[i * 3 + 1];
+                expanded[i * 4 + 2] = rgb[i * 3 + 2];
+                expanded[i * 4 + 3] = 1f;
+            }
+            return expanded;
+        }
+
+        @Nullable
+        private float[][] extraUvsOf(JsonObject attributes, int vertexCount) {
+            float[][] result = null;
+            for (int ch = 1; ch <= PhotonMesh.MAX_EXTRA_UV_CHANNELS; ch++) {
+                float[] uv = attributeOf(attributes, "TEXCOORD_" + ch, 2, vertexCount);
+                if (uv != null) {
+                    if (result == null) result = new float[PhotonMesh.MAX_EXTRA_UV_CHANNELS][];
+                    result[ch - 1] = uv;
+                }
+            }
+            return result;
+        }
+
+        private void addExtraUvs(int index, int sourceVertex, float[][] extraUvs) {
+            for (int ch = 0; ch < extraUvs.length; ch++) {
+                var uv = extraUvs[ch];
+                if (uv != null) {
+                    float u = uv[sourceVertex * 2];
+                    float v = uv[sourceVertex * 2 + 1];
+                    builder.extraUv(ch + 1, index, u, flipV ? 1f - v : v);
+                }
+            }
         }
 
         private static int[] sequence(int count) {

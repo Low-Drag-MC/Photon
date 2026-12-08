@@ -27,6 +27,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMeshCache;
+import com.lowdragmc.photon.client.gameobject.particle.renderer.CameraMotion;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.FrameGraphSetupEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
@@ -107,6 +108,7 @@ public class PhotonClientListeners {
     @SubscribeEvent
     public static void onRenderFramePre(RenderFrameEvent.Pre event) {
         FXPreloader.onFrameStart();
+        CameraMotion.beginFrame();
         MaterialPreviewRenderer.processPending();
         PostFXPreview.processPending();
     }

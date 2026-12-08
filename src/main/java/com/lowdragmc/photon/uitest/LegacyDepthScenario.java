@@ -69,6 +69,8 @@ public class LegacyDepthScenario implements UIScenario {
         config.setStartSpeed(NumberFunction.constant(0));
         // big enough to cover the whole view from 3 blocks away
         config.setStartSize(new NumberFunction3(60, 60, 60));
+        // new configs cap a particle at half the viewport (Unity's Max Particle Size)
+        config.renderer.setMaxParticleSize(0f);
         config.setMaxParticles(1);
         config.shape.setScale(new NumberFunction3(0, 0, 0));
         config.emission.setEmissionRate(NumberFunction.constant(0));

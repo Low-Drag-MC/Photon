@@ -73,10 +73,10 @@ public class BeamParticleRenderer {
         var u1 = frame.u1();
         var v1 = frame.v1();
         var light = frame.light();
-        var r = frame.r();
-        var g = frame.g();
-        var b = frame.b();
-        var a = frame.a();
+        var r = TileParticleRenderer.vertexColor(frame.r());
+        var g = TileParticleRenderer.vertexColor(frame.g());
+        var b = TileParticleRenderer.vertexColor(frame.b());
+        var a = TileParticleRenderer.vertexColor(frame.a());
 
         var direction = new Vector3f(end).sub(from);
 
@@ -120,10 +120,10 @@ public class BeamParticleRenderer {
             out.put(Float.intBitsToFloat(frame.light()));
             // legacy per-channel attributes (custom shaders) + the packed records (shadergraph) — 1.21 parity
             if (setting.hasAttribs()) {
-                setting.uploadAttribs(particle, out, partialTicks);
+                setting.uploadAttribs(particle, out, camera, partialTicks);
             }
             if (dataBuffer != null) {
-                setting.uploadDataRecord(particle, dataBuffer, partialTicks);
+                setting.uploadDataRecord(particle, dataBuffer, camera, partialTicks);
             }
             if (customBuffer != null) {
                 setting.uploadCustomRecord(particle, customBuffer, partialTicks);

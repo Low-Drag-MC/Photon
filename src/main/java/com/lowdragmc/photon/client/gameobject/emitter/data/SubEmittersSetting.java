@@ -2,11 +2,14 @@ package com.lowdragmc.photon.client.gameobject.emitter.data;
 
 import com.lowdragmc.lowdraglib2.configurator.IConfigurable;
 import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigList;
-import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
 import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigNumber;
+import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
 import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.configurator.ui.SearchComponentConfigurator;
+import com.lowdragmc.lowdraglib2.configurator.ui.TransformRefConfigurator;
+import com.lowdragmc.lowdraglib2.editor.ui.sceneeditor.sceneobject.TransformRef;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.UIElementProvider;
 import com.lowdragmc.lowdraglib2.syncdata.IPersistedSerializable;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
@@ -15,6 +18,9 @@ import com.lowdragmc.photon.client.collision.BlockFilter;
 import com.lowdragmc.photon.client.collision.CollisionEvent;
 import com.lowdragmc.photon.client.collision.Contact;
 import com.lowdragmc.photon.client.fx.FXHelper;
+import com.lowdragmc.photon.client.fx.FXRuntime;
+import com.lowdragmc.photon.client.fx.IEffectExecutor;
+import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.RuntimeValue;
 import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.Constant;
@@ -26,6 +32,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveCon
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
+import com.lowdragmc.photon.gui.editor.view.FXHierarchyView;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.nbt.IntTag;
@@ -35,7 +42,9 @@ import net.minecraft.util.Mth;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.state.BlockState;
 import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
+import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
@@ -52,6 +61,8 @@ import java.util.function.Supplier;
 @Getter
 public class SubEmittersSetting extends ToggleGroup {
 
+    public static final int MAX_SUB_EMITTER_DEPTH = 16;
+
     @Configurable(name = "SubEmittersSetting.emitters")
     @ConfigList(configuratorMethod = "buildEmitterConfigurator", addDefaultMethod = "addDefaultEmitter")
     @ReadOnlyManaged(serializeMethod = "emittersSerialize", deserializeMethod = "emittersDeserialize")
@@ -64,7 +75,7 @@ public class SubEmittersSetting extends ToggleGroup {
     public static class Runtime {
         private final SubEmittersSetting config;
         public final RuntimeValue<Boolean> enable;
-        public final RuntimeValue<List<Emitter>> emitters; // slot only (list → no timeline binding)
+        public final RuntimeValue<List<Emitter>> emitters;
 
         public Runtime(SubEmittersSetting config) {
             this.config = config;
@@ -80,7 +91,6 @@ public class SubEmittersSetting extends ToggleGroup {
             triggerEvent(father, event, null);
         }
 
-        /** {@code contact} is the collision behind the event, if any: emitters can spawn at its point. */
         public void triggerEvent(TileParticle father, Event event, @Nullable CollisionEvent contact) {
             for (Emitter candidate : emitters.get()) {
                 if (candidate.event == event && candidate.accepts(contact)) {
@@ -89,20 +99,27 @@ public class SubEmittersSetting extends ToggleGroup {
             }
         }
 
-        /**
-         * Tick event with integer-tick-crossing semantics: fires when this step crossed a whole tick
-         * and that tick matches the candidate's tickInterval. Robust under fractional dt (sub-stepped
-         * timeline speed), where the particle's float age almost never lands exactly on an integer.
-         */
         public void triggerTickEvent(TileParticle father, float dt) {
             var newTick = Mth.floor(father.getAge());
             if (newTick <= Mth.floor(father.getAge() - dt)) {
-                return; // no whole tick crossed this step (dt <= 1 => at most one crossing)
+                return;
             }
             for (Emitter candidate : emitters.get()) {
-                if (candidate.event == Event.Tick && newTick % candidate.tickInterval == 0) {
+                if (candidate.event == Event.Tick && newTick % Math.max(1, candidate.tickInterval) == 0) {
                     candidate.spawnEmitter(father);
                 }
+            }
+        }
+
+        public void triggerManual(ParticleEmitter owner, int index, @Nullable TileParticle particle,
+                                  @Nullable SubEmitterSnapshot snapshot) {
+            var list = emitters.get();
+            if (index < 0 || index >= list.size()) return;
+            var entry = list.get(index);
+            if (particle != null) {
+                entry.spawnManualForParticle(particle);
+            } else if (snapshot != null) {
+                entry.spawnFromSnapshot(owner, snapshot);
             }
         }
 
@@ -140,6 +157,17 @@ public class SubEmittersSetting extends ToggleGroup {
         return groups;
     }
 
+    public enum TargetType {
+        Resource,
+        Hierarchy
+    }
+
+    /** Particle applies inherited color/size/rotation/remaining-lifetime per spawned particle (Unity); Emitter mutates the sub-emitter itself (legacy V1-V7). */
+    public enum InheritMode {
+        Particle,
+        Emitter
+    }
+
     public enum Event {
         Birth,
         Death,
@@ -147,11 +175,16 @@ public class SubEmittersSetting extends ToggleGroup {
         FirstCollision,
         Tick,
         TriggerEnter,
-        TriggerExit;
+        TriggerExit,
+        Manual;
 
         /** Whether a contact can be behind it, which is what {@link Surface} filters. */
         public boolean fromContact() {
-            return this != Birth && this != Tick;
+            return this == Death || this == Collision || this == FirstCollision || isTrigger();
+        }
+
+        public boolean isTrigger() {
+            return this == TriggerEnter || this == TriggerExit;
         }
     }
 
@@ -166,17 +199,29 @@ public class SubEmittersSetting extends ToggleGroup {
     @Setter
     @Getter
     public static class Emitter implements IConfigurable, IPersistedSerializable {
+        @Configurable(name = "Emitter.targetType", tips = "photon.emitter.config.sub_emitters.emitter.target_type")
+        protected TargetType targetType = TargetType.Resource;
         @Nullable
         @Persisted
         protected Identifier fxLocation = null;
+        @Persisted
+        protected TransformRef hierarchyTarget = new TransformRef();
         @Configurable(name = "Emitter.event", tips = "photon.emitter.config.sub_emitters.emitter.event")
         protected Event event = Event.Birth;
         @Configurable(name = "Emitter.emitProbability", tips = "photon.emitter.config.sub_emitters.emitter.emit_probability")
-        @NumberFunctionConfig(types = {Constant.class, RandomConstant.class, Curve.class, RandomCurve.class}, min = 0, max = 1, curveConfig = @CurveConfig(bound = {0, 1}, xAxis = "probability", yAxis = "lifetime"))
-        protected NumberFunction emitProbability = NumberFunction.constant(0);
+        @NumberFunctionConfig(types = {Constant.class, RandomConstant.class, Curve.class, RandomCurve.class}, min = 0, max = 1, defaultValue = 1, curveConfig = @CurveConfig(bound = {0, 1}, xAxis = "lifetime", yAxis = "probability"))
+        protected NumberFunction emitProbability = NumberFunction.constant(1);
         @Configurable(name = "Emitter.tickInterval", tips = "photon.emitter.config.sub_emitters.emitter.tick_interval")
         @ConfigNumber(range = {1, Integer.MAX_VALUE})
         protected int tickInterval = 1;
+        @Configurable(name = "Emitter.followParent", tips = "photon.emitter.config.sub_emitters.emitter.follow_parent")
+        protected boolean followParent = true;
+        @Configurable(name = "Emitter.alignToVelocity", tips = "photon.emitter.config.sub_emitters.emitter.align_to_velocity")
+        protected boolean alignToVelocity = false;
+        @Configurable(name = "Emitter.shareMaxParticles", tips = "photon.emitter.config.sub_emitters.emitter.share_max_particles")
+        protected boolean shareMaxParticles = true;
+        @Configurable(name = "Emitter.inheritMode", tips = "photon.emitter.config.sub_emitters.emitter.inherit_mode")
+        protected InheritMode inheritMode = InheritMode.Particle;
         @Configurable(name = "Emitter.inheritColor", tips = "photon.emitter.config.sub_emitters.emitter.inherit_color")
         protected boolean inheritColor = false;
         @Configurable(name = "Emitter.inheritSize", tips = "photon.emitter.config.sub_emitters.emitter.inherit_size")
@@ -187,7 +232,9 @@ public class SubEmittersSetting extends ToggleGroup {
         protected boolean inheritLifetime = false;
         @Configurable(name = "Emitter.inheritDuration", tips = "photon.emitter.config.sub_emitters.emitter.inherit_duration")
         protected boolean inheritDuration = false;
-        /** False for entries saved before the option existed; new entries start with it on. */
+        /** Saved before V8, when inheritDuration reached every emitter but particle emitters. */
+        @Persisted
+        protected boolean legacyDuration = false;
         @Configurable(name = "Emitter.spawnAtContact", tips = "photon.emitter.config.sub_emitters.emitter.spawn_at_contact")
         protected boolean spawnAtContact = false;
         @Configurable(name = "Emitter.alignToNormal", tips = "photon.emitter.config.sub_emitters.emitter.align_to_normal")
@@ -198,18 +245,31 @@ public class SubEmittersSetting extends ToggleGroup {
         @ConfigList(configuratorMethod = "buildBlockEntry", addDefaultMethod = "addEmptyEntry")
         @ReadOnlyManaged(serializeMethod = "stringsSerialize", deserializeMethod = "stringsDeserialize")
         protected List<String> surfaceBlocks = new ArrayList<>();
-        /** The resolved {@link #surfaceBlocks}; read from particle workers, so replaced whole, never changed. */
         @Nullable
         private volatile SurfaceFilter surfaceFilter;
 
         private record SurfaceFilter(List<String> entries, int tags, @Nullable BlockFilter filter) {
         }
 
-        /** Whether the contact behind an event passes {@link #surface}; events without one pass only {@link Surface#Any}. Any thread. */
+        public TargetType getTargetType() {
+            return targetType == null ? TargetType.Resource : targetType;
+        }
+
+        public InheritMode getInheritMode() {
+            return inheritMode == null ? InheritMode.Particle : inheritMode;
+        }
+
+        public boolean hasTarget() {
+            return getTargetType() == TargetType.Hierarchy
+                    ? hierarchyTarget != null && hierarchyTarget.getTransformId() != null
+                    : fxLocation != null;
+        }
+
         public boolean accepts(@Nullable CollisionEvent contact) {
             var surface = getSurface();
             if (surface == Surface.Any || event == null || !event.fromContact()) return true;
-            if (contact == null) return false;
+            // the Triggers module reports volumes, not contacts: there is no surface to filter
+            if (contact == null) return event.isTrigger();
             byte kind = switch (surface) {
                 case Blocks -> Contact.BLOCK;
                 case Fluids -> Contact.FLUID;
@@ -259,74 +319,186 @@ public class SubEmittersSetting extends ToggleGroup {
         }
 
         public void spawnEmitter(TileParticle father, @Nullable CollisionEvent contact) {
-            if (fxLocation == null) {
-                return;
-            }
-            // probability roll stays here: the particle's RandomSource is confined to its update thread
-            boolean spawns = father.getRandomSource().nextFloat() < emitProbability.get(father.getT(0),
-                    () -> father.getMemRandom("sub_emitter_probability")).floatValue();
-            // FXHelper.getFX + FXRuntime.emit (particle engine) are not thread-safe: particle updates
-            // may run on parallelStream workers, so defer the spawn to the game thread — the owning
-            // emitter drains it at the end of the same tick (deferred in serial mode too, so ordering
-            // is mode-independent; a dead particle's fields stay valid until next tick's removal).
+            if (!hasTarget()) return;
+            // Probability roll stays on the particle's update thread.
+            boolean spawns = father.getRandomSource().nextFloat() < emitProbability.getFloat(father.getT(0),
+                    () -> father.getMemRandom("sub_emitter_probability"));
             if (father.getEmitter() instanceof ParticleEmitter particleEmitter) {
-                // a de-duplicated contact counts as reported whether or not this roll spawns
+                if (particleEmitter.getSubEmitterSpawnDepth() >= MAX_SUB_EMITTER_DEPTH) return;
                 boolean dedupes = contact != null && particleEmitter.dedupes(contact);
                 if (!spawns && !dedupes) return;
-                particleEmitter.scheduleSubEmitterSpawn(father.nextSpawnOrder(), () -> {
+                particleEmitter.scheduleSubEmitterSpawn(father.nextSpawnOrder(), event == Event.Birth ? father : null, () -> {
                     if (dedupes && !particleEmitter.passesDedupe(father, contact)) return;
                     if (spawns) doSpawn(father, contact);
                 });
             } else if (spawns) {
-                doSpawn(father, contact); // non-ParticleEmitter owners never parallel-update TileParticles
+                doSpawn(father, contact);
             }
         }
 
+        void spawnManualForParticle(TileParticle father) {
+            if (!hasTarget()) return;
+            if (father.getEmitter() instanceof ParticleEmitter pe && pe.getSubEmitterSpawnDepth() >= MAX_SUB_EMITTER_DEPTH) {
+                return;
+            }
+            boolean spawns = father.getRandomSource().nextFloat() < emitProbability.getFloat(father.getT(0),
+                    () -> father.getMemRandom("sub_emitter_probability"));
+            if (spawns) {
+                doSpawn(father, null);
+            }
+        }
+
+        void spawnFromSnapshot(ParticleEmitter owner, SubEmitterSnapshot snapshot) {
+            if (!hasTarget() || owner.getSubEmitterSpawnDepth() >= MAX_SUB_EMITTER_DEPTH) return;
+            boolean spawns = owner.getRandomSource().nextFloat() < emitProbability.get(snapshot.t(),
+                    () -> owner.getRandomSource().nextFloat()).floatValue();
+            if (!spawns) return;
+            var executor = owner.getEffectExecutor();
+            if (executor == null) return;
+            var runtime = createSubRuntime(owner);
+            if (runtime == null) return;
+            applyAndEmit(runtime, owner, executor, snapshot, null, null);
+        }
+
         private void doSpawn(TileParticle father, @Nullable CollisionEvent contact) {
+            var owner = father.getEmitter();
+            var executor = owner.getEffectExecutor();
+            if (executor == null) return;
+            var runtime = createSubRuntime(owner);
+            if (runtime == null) return;
+            var snapshot = SubEmitterSnapshot.from(father);
+            boolean attachFollow = event == Event.Birth && followParent && father.isAlive();
+            applyAndEmit(runtime, owner, executor, snapshot, contact, attachFollow ? father : null);
+        }
+
+        @Nullable
+        private FXRuntime createSubRuntime(IParticleEmitter owner) {
+            var hostRuntime = owner.getScene() instanceof FXRuntime scene ? scene : null;
+            if (getTargetType() == TargetType.Hierarchy) {
+                var targetId = hierarchyTarget == null ? null : hierarchyTarget.getTransformId();
+                if (targetId == null || hostRuntime == null) return null;
+                return hostRuntime.instantiateSubtree(targetId, shareMaxParticles, owner.self());
+            }
+            if (fxLocation == null) return null;
+            if (hostRuntime != null && !hostRuntime.admitsResourceSpawn(fxLocation, owner.self())) return null;
             var fx = FXHelper.getFX(fxLocation);
-            if (fx == null) return;
+            if (fx == null) return null;
             var runtime = fx.createRuntime();
-            runtime.root.updatePos(contact != null && spawnAtContact ? contact.position() : father.getWorldPos());
+            if (hostRuntime != null) hostRuntime.adoptAsResourceSpawn(runtime, fxLocation);
+            return runtime;
+        }
+
+        private void applyAndEmit(FXRuntime runtime, IParticleEmitter owner, IEffectExecutor executor,
+                                  SubEmitterSnapshot snapshot, @Nullable CollisionEvent contact,
+                                  @Nullable TileParticle followTarget) {
+            int nextDepth = owner instanceof ParticleEmitter pe ? pe.getSubEmitterSpawnDepth() + 1 : 1;
+            var spawnPos = contact != null && spawnAtContact ? contact.position() : snapshot.worldPosition();
+            runtime.root.updatePos(spawnPos);
             if (contact != null && alignToNormal) {
                 var normal = contact.normal();
-                // trigger exits have no surface, so no normal
                 if (normal.lengthSquared() > 0.5f) {
                     runtime.root.updateRotation(new Quaternionf().rotationTo(0, 1, 0, normal.x, normal.y, normal.z));
                 }
+            } else if (alignToVelocity) {
+                var rot = velocityRotation(snapshot.worldVelocity());
+                if (rot != null) {
+                    runtime.root.updateRotation(rot);
+                }
             }
+
+            boolean particleMode = getInheritMode() == InheritMode.Particle;
+            boolean hasParticleInherit = particleMode && (inheritColor || inheritSize || inheritRotation || inheritLifetime);
+            var inheritance = hasParticleInherit ? SubEmitterInheritance.from(snapshot, this) : null;
             for (var value : runtime.objects.values()) {
-                if (value instanceof IParticleEmitter particleEmitter) {
-                    if (inheritLifetime) {
-                        particleEmitter.setAge((int) father.getAge());
-                    }
-                    if (inheritDuration) {
-                        particleEmitter.self().setLifetime(father.getLifetime());
-                    }
-                    if (inheritColor) {
-                        particleEmitter.setRGBAColor(father.getRealColor(0));
-                    }
-                    if (inheritSize) {
-                        particleEmitter.transform().scale(father.getRealSize(0));
-                    }
-                    if (inheritRotation) {
-                        var xyz = father.getRealRotation(0);
-                        particleEmitter.transform().rotation(new Quaternionf().rotationXYZ(xyz.x, xyz.y, xyz.z));
+                if (value instanceof ParticleEmitter pe) {
+                    pe.setSubEmitterSpawnDepth(nextDepth);
+                    if (inheritance != null) {
+                        pe.setSubEmitterInheritance(inheritance);
                     }
                 }
             }
-            runtime.emit(father.getEmitter().getEffectExecutor());
+
+            runtime.emit(executor);
+            if (owner instanceof ParticleEmitter pe) {
+                pe.trackSpawnedRuntime(runtime);
+            }
+
+            for (var value : runtime.objects.values()) {
+                if (value instanceof IParticleEmitter particleEmitter) {
+                    if (inheritDuration) {
+                        float fatherLife = snapshot.totalLifetime();
+                        int life = fatherLife > 0f ? Math.max(1, Math.round(fatherLife)) : 0;
+                        if (particleEmitter instanceof ParticleEmitter pe && !legacyDuration) {
+                            if (life > 0) pe.runtime().duration.set(life);
+                        } else {
+                            particleEmitter.self().setLifetime(life);
+                        }
+                    }
+                    if (!particleMode) {
+                        if (inheritLifetime) {
+                            particleEmitter.setAge((int) snapshot.age());
+                        }
+                        if (inheritColor) {
+                            particleEmitter.setRGBAColor(snapshot.color());
+                        }
+                        if (inheritSize) {
+                            particleEmitter.transform().scale(snapshot.size());
+                        }
+                        if (inheritRotation) {
+                            var xyz = snapshot.rotation();
+                            particleEmitter.transform().rotation(new Quaternionf().rotationXYZ(xyz.x, xyz.y, xyz.z));
+                        }
+                    }
+                }
+            }
+
+            if (followTarget != null && runtime.root instanceof FXObject fxRoot) {
+                var existingTick = fxRoot.getOnUpdateTick();
+                TileParticle[] parentRef = {followTarget};
+                fxRoot.setOnUpdateTick(() -> {
+                    if (existingTick != null) existingTick.run();
+                    var parent = parentRef[0];
+                    if (parent == null) return;
+                    if (runtime.isDestroyed()) {
+                        parentRef[0] = null;
+                        return;
+                    }
+                    if (!parent.isAlive()) {
+                        parentRef[0] = null;
+                        runtime.destroy(false);
+                        return;
+                    }
+                    fxRoot.updatePos(parent.getWorldPos(1f));
+                    if (alignToVelocity) {
+                        var rot = velocityRotation(parent.getRealVelocity());
+                        if (rot != null) fxRoot.updateRotation(rot);
+                    }
+                    if (hasParticleInherit) {
+                        var liveInherit = SubEmitterInheritance.from(SubEmitterSnapshot.from(parent), this);
+                        for (var value : runtime.objects.values()) {
+                            if (value instanceof ParticleEmitter pe) {
+                                pe.setSubEmitterInheritance(liveInherit);
+                            }
+                        }
+                    }
+                });
+            }
+        }
+
+        @Nullable
+        private static Quaternionf velocityRotation(Vector3f vel) {
+            if (!vel.isFinite() || vel.lengthSquared() <= 1e-10f) return null;
+            var dir = new Vector3f(vel).normalize();
+            return new Quaternionf().rotationTo(0f, 1f, 0f, dir.x, dir.y, dir.z);
         }
 
         @Override
         public void buildConfigurator(ConfiguratorGroup father) {
-            // The search runs per keystroke, so it gets a plain list to scan: FXHelper owns the caching
-            // (and drops it on resource reload), and the ids are turned into strings once here rather
-            // than once per search. The leading "" is the entry that clears the selection.
             var candidates = new ArrayList<String>();
             candidates.add("");
             FXHelper.listAllFX().forEach(fx -> candidates.add(fx.toString()));
 
-            father.addConfigurators(new SearchComponentConfigurator<>("fx",
+            var fxRow = new SearchComponentConfigurator<>("fx",
                     () -> fxLocation == null ? "" : fxLocation.toString(),
                     v -> fxLocation = (v == null || v.isEmpty()) ? null : Identifier.parse(v),
                     "", true,
@@ -342,8 +514,83 @@ public class SubEmittersSetting extends ToggleGroup {
                     },
                     s -> s,
                     UIElementProvider.text(s -> Component.literal(s == null || s.isEmpty() ? "---" : s)))
-                    .setTips("photon.emitter.config.sub_emitters.emitter.name"));
+                    .setTips("photon.emitter.config.sub_emitters.emitter.name");
+
+            var hierarchyRow = new TransformRefConfigurator("Emitter.hierarchyTarget",
+                    () -> hierarchyTarget == null ? new TransformRef() : hierarchyTarget,
+                    v -> hierarchyTarget = v == null ? new TransformRef() : v,
+                    new TransformRef(), true) {
+                @Override
+                protected boolean canDropObject(@Nonnull Object object) {
+                    return object instanceof FXHierarchyView.DraggingNode || super.canDropObject(object);
+                }
+
+                @Override
+                protected void onDropObject(@Nonnull Object object) {
+                    if (object instanceof FXHierarchyView.DraggingNode(var draggedNode)) {
+                        onValueUpdatePassively(new TransformRef(draggedNode.key.transform()));
+                        updateValue();
+                    } else {
+                        super.onDropObject(object);
+                    }
+                }
+            }.setTips("photon.emitter.config.sub_emitters.emitter.hierarchy_target");
+
+            int startIndex = father.getConfigurators().size();
             IConfigurable.super.buildConfigurator(father);
+
+            int targetInsertIndex = Math.min(startIndex + 1, father.getConfigurators().size());
+            var configurators = father.getConfigurators();
+            for (int i = startIndex; i < configurators.size(); i++) {
+                var field = configurators.get(i).getSourceField();
+                if (field != null && "targetType".equals(field.getName())) {
+                    targetInsertIndex = i + 1;
+                    break;
+                }
+            }
+            father.addConfiguratorAt(fxRow, targetInsertIndex);
+            father.addConfiguratorAt(hierarchyRow, targetInsertIndex + 1);
+
+            Configurator tickRow = null;
+            Configurator followRow = null;
+            Configurator shareCapRow = null;
+            var contactRows = new ArrayList<Configurator>(4);
+            for (int i = startIndex; i < configurators.size(); i++) {
+                var row = configurators.get(i);
+                var field = row.getSourceField();
+                if (field == null) continue;
+                switch (field.getName()) {
+                    case "tickInterval" -> tickRow = row;
+                    case "followParent" -> followRow = row;
+                    case "shareMaxParticles" -> shareCapRow = row;
+                    case "spawnAtContact", "alignToNormal", "surface", "surfaceBlocks" -> contactRows.add(row);
+                }
+            }
+
+            var finalTick = tickRow;
+            var finalFollow = followRow;
+            var finalShare = shareCapRow;
+            Runnable sync = () -> {
+                boolean isHier = getTargetType() == TargetType.Hierarchy;
+                fxRow.setDisplay(!isHier);
+                hierarchyRow.setDisplay(isHier);
+                if (finalShare != null) finalShare.setDisplay(isHier);
+                if (finalTick != null) finalTick.setDisplay(event == Event.Tick);
+                if (finalFollow != null) finalFollow.setDisplay(event == Event.Birth);
+                boolean contact = event != null && event.fromContact();
+                for (var r : contactRows) r.setDisplay(contact);
+            };
+            sync.run();
+            TargetType[] lastType = {getTargetType()};
+            Event[] lastEvent = {event};
+            father.addEventListener(UIEvents.TICK, e -> {
+                var curType = getTargetType();
+                if (lastType[0] != curType || lastEvent[0] != event) {
+                    lastType[0] = curType;
+                    lastEvent[0] = event;
+                    sync.run();
+                }
+            });
         }
     }
 }

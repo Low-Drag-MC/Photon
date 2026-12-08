@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.fx.timeline;
 
 import com.lowdragmc.lowdraglib2.math.GradientColor;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientMode;
 
 /**
  * A time window {@code [start, end)} on a color lane during which the color property emits this gradient
@@ -11,11 +12,17 @@ public class GradientClip implements SubClip {
     private double start;
     private double duration;
     private final GradientColor gradient;
+    private GradientMode mode = GradientMode.Blend;
 
     public GradientClip(double start, double duration, GradientColor gradient) {
         this.start = start;
         this.duration = duration;
         this.gradient = gradient;
+    }
+
+    public GradientClip(double start, double duration, GradientColor gradient, GradientMode mode) {
+        this(start, duration, gradient);
+        mode(mode);
     }
 
     public double start() {
@@ -34,6 +41,15 @@ public class GradientClip implements SubClip {
         return gradient;
     }
 
+    public GradientMode mode() {
+        return mode;
+    }
+
+    public GradientClip mode(GradientMode mode) {
+        this.mode = GradientMode.orBlend(mode);
+        return this;
+    }
+
     public GradientClip start(double v) {
         this.start = v;
         return this;
@@ -49,6 +65,6 @@ public class GradientClip implements SubClip {
     }
 
     public GradientClip copy() {
-        return new GradientClip(start, duration, gradient == null ? null : gradient.copy());
+        return new GradientClip(start, duration, gradient == null ? null : gradient.copy(), mode);
     }
 }

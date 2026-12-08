@@ -97,7 +97,7 @@ public class ExternalForcesSetting extends ToggleGroup {
         }
 
         public float getMultiplier(IParticle particle) {
-            return multiplier.get().get(particle.getT(), () -> particle.getMemRandom(this)).floatValue();
+            return multiplier.get().getFloat(particle.getT(), () -> particle.getMemRandom("externalForces"));
         }
 
         public void clear() {

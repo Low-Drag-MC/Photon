@@ -1,15 +1,20 @@
 package com.lowdragmc.photon.client.gameobject.particle;
 
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRColorFunction;
 import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.collision.ContactMemory;
 import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.emitter.data.CustomSpace;
+import com.lowdragmc.photon.client.gameobject.emitter.data.ForceOverLifetimeSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.RotationBySpeedSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.RotationOverLifetimeSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.ValueSpace;
 import com.lowdragmc.photon.client.gameobject.emitter.data.InheritVelocitySetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmittersSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.particle.EmitParams;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleRuntime;
@@ -25,7 +30,6 @@ import org.joml.*;
 import javax.annotation.Nullable;
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.lang.Math;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 /**
@@ -44,13 +48,18 @@ public class TileParticle implements IParticle {
     protected SpawnFrame spawnFrame;
     protected float rotationX = 180, rotationY = 180, rotationZ = 180; // rotation
     protected float rotationXo = 180, rotationYo = 180, rotationZo = 180;
+    /** Accumulated angular-velocity rotation (radians) in own axes and World/Custom outer axes. */
+    protected float accumRotX, accumRotY, accumRotZ;
+    protected float accumOuterRotX, accumOuterRotY, accumOuterRotZ;
+    protected float accumOuterRotXo, accumOuterRotYo, accumOuterRotZo;
+    @Getter
+    protected int simStepCount;
     protected float sizeX = 1, sizeY = 1, sizeZ = 1; // size
     protected float sizeXo = 1, sizeYo = 1, sizeZo = 1;
     protected float r = 1, g = 1, b = 1, a = 1; // color
     protected float ro = 1, go = 1, bo = 1, ao = 1;
     protected float velocityX, velocityY, velocityZ; // velocity in simulation space
     protected int light = -1;
-    protected AABB boundingBox = new AABB(-0.5, -0.5, -0.5, 0.5, 0.5, 0.5);
     /**
      * Physics
      */
@@ -64,26 +73,37 @@ public class TileParticle implements IParticle {
     @Setter @Getter
     protected float age;
     @Setter @Getter
-    protected int lifetime;
+    protected float lifetime;
     @Setter @Getter
     protected boolean isRemoved;
+    protected boolean ringDisplaced;
+    protected boolean birthTriggered;
 
     // runtime
     @Getter
     protected float t;
     /** When a particle that never dies of age ends, set once its emitter winds down; negative until then. */
     protected float endAge = -1;
+    @Getter
     protected Vector3f initialSize;
     protected Vector3f initialRotation;
     protected Vector4f initialColor;
+    @Nullable
+    protected Vector4f shapeColorTint;
     protected boolean isFirstCollision;
     /** Contact state carried between collision steps. */
     protected int contactAxes;
     protected long contactTarget = -1;
-    /** The triggers this particle is inside, by contact identity. */
+    /** The triggers this particle is inside, by contact identity (PhysicsSetting collision triggers). */
     @Nullable
     protected long[] triggers;
     protected int triggerCount;
+    /** Standalone TriggersSetting collider indices this particle was inside last step. */
+    @Nullable
+    protected long[] moduleTriggers;
+    protected int moduleTriggerCount;
+    protected float triggerPrevWorldX, triggerPrevWorldY, triggerPrevWorldZ;
+    protected boolean triggerPrevValid;
     /**
      * What it is stuck to, as a contact kind (-1: nothing), and where its collision box came to rest: in the world
      * on a block or fluid, from the centre of an entity, in the frame of a collider. For blocks, the surface normal
@@ -98,6 +118,7 @@ public class TileParticle implements IParticle {
     @Nullable
     private ContactMemory reportedTargets;
     /** Emission order within the emitter; orders deferred spawns deterministically. */
+    @Getter
     protected int serial;
     private int spawnSequence;
     @Getter
@@ -108,23 +129,36 @@ public class TileParticle implements IParticle {
     @Getter
     protected IParticleEmitter emitter;
     @Getter
-    protected ConcurrentHashMap<Object, Float> memRandom = new ConcurrentHashMap<>();
+    protected final MemRandom memRandom = new MemRandom();
     @Getter
     public RandomSource randomSource;
+    private final long randomSeed;
     @Getter
     protected int particleBatchIndex;
     @Getter
     protected int particleBatchCount = 1;
 
     public TileParticle(IParticleEmitter emitter, ParticleConfig config) {
+        this(emitter, config, null);
+    }
+
+    public TileParticle(IParticleEmitter emitter, ParticleConfig config, @Nullable EmitParams emitParams) {
         this.emitter = emitter;
         this.config = config;
         this.runtime = emitter instanceof ParticleEmitter pe ? pe.runtime() : new ParticleRuntime(config);
-        this.randomSource = RandomSource.create(emitter.getRandomSource().nextLong());
-        setup();
+        long seed = emitParams != null && emitParams.randomSeed != null
+                ? emitParams.randomSeed
+                : emitter.getRandomSource().nextLong();
+        this.randomSeed = seed;
+        this.randomSource = RandomSource.create(seed);
+        setup(emitParams);
     }
 
     public void setup() {
+        setup(null);
+    }
+
+    public void setup(@Nullable EmitParams emitParams) {
         if (emitter instanceof ParticleEmitter particleEmitter) {
             particleBatchIndex = particleEmitter.nextParticleBatchIndex();
             particleBatchCount = particleEmitter.getParticleBatchCount();
@@ -134,66 +168,221 @@ public class TileParticle implements IParticle {
             particleBatchCount = 1;
         }
         var emitterT = emitter.getT();
+        var subInherit = emitter instanceof ParticleEmitter pe ? pe.getSubEmitterInheritance() : null;
         // start values come from the runtime layer (timeline override if set, else authored config)
-        setDelay(runtime.startDelay.get().get(randomSource, emitterT).intValue());
-        if (runtime.lifetimeByEmitterSpeed.isEnable()) {
-            setLifetime(runtime.lifetimeByEmitterSpeed.getLifetime(this, emitter,
-                    runtime.startLifetime.get().get(randomSource, emitterT).intValue()));
+        if (emitParams == null && runtime.getDelayMode() == ParticleConfig.DelayMode.Particle) {
+            setDelay(Math.max(0f, runtime.startDelay.get().get(randomSource, emitterT).floatValue()));
         } else {
-            setLifetime(runtime.startLifetime.get().get(randomSource, emitterT).intValue());
+            setDelay(0f);
+        }
+        if (emitParams != null && emitParams.startLifetime != null) {
+            setLifetime(Math.max(0f, emitParams.startLifetime));
+        } else {
+            var baseLifetime = runtime.startLifetime.get().get(randomSource, emitterT).floatValue();
+            if (runtime.lifetimeByEmitterSpeed.isEnable()) {
+                baseLifetime = runtime.lifetimeByEmitterSpeed.getLifetime(this, emitter, baseLifetime);
+            } else {
+                baseLifetime = Math.max(0f, baseLifetime);
+            }
+            if (subInherit != null && subInherit.lifetimeSecondsFactor() >= 0f && baseLifetime > 0f) {
+                baseLifetime = Math.max(1e-4f, baseLifetime * subInherit.lifetimeSecondsFactor());
+            }
+            setLifetime(baseLifetime);
         }
 
-        runtime.shape.setupParticle(this, emitter);
-        // the shape wrote emitter-local position/velocity; for non-Local simulation spaces,
-        // re-express them in simulation space using the emitter's spawn-time pose
-        if (config.getSimulationSpace() != ParticleConfig.Space.Local) {
-            var emitterToWorld = emitter.transform().localToWorldMatrix();
+        this.shapeColorTint = null;
+        boolean bypassShape = emitParams != null && emitParams.position != null
+                && !emitParams.applyShapeToPosition && emitParams.velocity != null;
+        if (!bypassShape) {
+            runtime.shape.setupParticle(this, emitter);
+            if (isRemoved) return;
+        }
+        // the shape wrote emitter-local position/velocity; apply ScalingMode and re-express in simulation space
+        var scalingMode = runtime.getScalingMode();
+        if (config.getSimulationSpace() == ParticleConfig.Space.Local) {
+            if (!bypassShape && scalingMode == ParticleConfig.ScalingMode.Shape) {
+                var hScale = emitter.transform().scale();
+                setSimPos(localX * hScale.x, localY * hScale.y, localZ * hScale.z, true);
+            }
+        } else {
+            var hierarchyToWorld = emitter.transform().localToWorldMatrix();
+            var effectiveToWorld = emitter instanceof ParticleEmitter particleEmitter
+                    ? particleEmitter.getEffectiveEmitterToWorld()
+                    : hierarchyToWorld;
+            var posToWorld = scalingMode == ParticleConfig.ScalingMode.Local ? effectiveToWorld : hierarchyToWorld;
             var worldToSim = emitter.getWorldToSim();
-            var pos = new Vector3f(localX, localY, localZ).mulPosition(emitterToWorld).mulPosition(worldToSim);
-            setSimPos(pos, true);
-            var vel = worldToSim.transformDirection(emitterToWorld.transformDirection(new Vector3f(velocityX, velocityY, velocityZ)));
-            setInternalVelocity(vel);
+            if (!bypassShape) {
+                var pos = new Vector3f(localX, localY, localZ).mulPosition(posToWorld).mulPosition(worldToSim);
+                setSimPos(pos, true);
+                var vel = worldToSim.transformDirection(effectiveToWorld.transformDirection(new Vector3f(velocityX, velocityY, velocityZ)));
+                setInternalVelocity(vel);
+            }
             // the frame we are born into, shared with every particle emitted at this emitter pose
             this.spawnFrame = emitter instanceof ParticleEmitter particleEmitter
                     ? particleEmitter.currentSpawnFrame()
-                    : new SpawnFrame(emitterToWorld, emitter.transform().worldToLocalMatrix(),
+                    : new SpawnFrame(effectiveToWorld, emitter.transform().worldToLocalMatrix(),
                             worldToSim, emitter.getSimToWorld());
         }
-        runtime.shape.snapToGround(this, emitter);
-        // no ground to stand on, and it should not live without: the emitter drops it
-        if (isRemoved) return;
-        if (runtime.inheritVelocity.isEnable() && runtime.inheritVelocity.getMode() == InheritVelocitySetting.Mode.INITIAL) {
-            addInternalVelocity(getSpaceTransformInverse().transformDirection(runtime.inheritVelocity.getVelocity(emitter)));
+        if (emitParams != null && emitParams.position != null) {
+            if (emitParams.applyShapeToPosition) {
+                setSimPos(localX + emitParams.position.x, localY + emitParams.position.y, localZ + emitParams.position.z, true);
+            } else {
+                setSimPos(emitParams.position, true);
+            }
         }
-        mulInternalVelocity(runtime.startSpeed.get().get(randomSource, emitterT).floatValue());
-        this.initialSize = runtime.startSize.get().get(randomSource, emitterT);
-        // non-Local particles are not rendered through the emitter matrix, so bake the emitter's
-        // spawn-time scale (relative to the simulation space) into the size instead
-        if (config.getSimulationSpace() != ParticleConfig.Space.Local) {
-            this.initialSize.mul(emitter.transform().scale().div(emitter.getSimSpaceScale()));
+        if (emitParams == null || emitParams.position == null || emitParams.applyShapeToPosition) {
+            runtime.shape.snapToGround(this, emitter);
+            // no ground to stand on, and it should not live without: the emitter drops it
+            if (isRemoved) return;
         }
-        this.initialRotation = runtime.startRotation.get().get(randomSource, emitterT).mul(Mth.TWO_PI / 360);
-        var color = runtime.startColor.get().get(randomSource, emitterT).intValue();
-        this.initialColor = new Vector4f(ColorUtils.red(color), ColorUtils.green(color), ColorUtils.blue(color), ColorUtils.alpha(color));
+        Vector3f alignDir = null;
+        if (!bypassShape && runtime.shape.isAlignToDirection()) {
+            var dir = new Vector3f(velocityX, velocityY, velocityZ);
+            if (dir.lengthSquared() > 1e-12f && dir.isFinite()) {
+                alignDir = dir.normalize();
+            }
+        }
+        if (emitParams != null && emitParams.velocity != null) {
+            setInternalVelocity(new Vector3f(emitParams.velocity));
+        } else {
+            float spd = runtime.startSpeed.get().get(randomSource, emitterT).floatValue();
+            if (alignDir != null && spd < 0f) {
+                alignDir.negate();
+            }
+            mulInternalVelocity(spd);
+            if (config.getSimulationSpace() != ParticleConfig.Space.Local
+                    && runtime.inheritVelocity.isEnable()
+                    && runtime.inheritVelocity.getMode() == InheritVelocitySetting.Mode.INITIAL) {
+                addInternalVelocity(worldDirToSim(runtime.inheritVelocity.getVelocity(this, emitter)));
+            }
+        }
+        if (emitParams != null && emitParams.startSize3D != null) {
+            this.initialSize = new Vector3f(emitParams.startSize3D);
+        } else {
+            this.initialSize = runtime.startSize.get().get(randomSource, emitterT);
+            // non-Local particles are not rendered through the emitter matrix, so bake the emitter's
+            // effective spawn-time scale (relative to the simulation space) into the size instead
+            if (config.getSimulationSpace() != ParticleConfig.Space.Local) {
+                var effectiveScale = emitter instanceof ParticleEmitter particleEmitter
+                        ? particleEmitter.getEffectiveEmitterScale()
+                        : emitter.transform().scale();
+                var simScale = emitter.getSimSpaceScale();
+                this.initialSize.mul(
+                        Math.abs(simScale.x) > 1e-6f ? effectiveScale.x / simScale.x : 0f,
+                        Math.abs(simScale.y) > 1e-6f ? effectiveScale.y / simScale.y : 0f,
+                        Math.abs(simScale.z) > 1e-6f ? effectiveScale.z / simScale.z : 0f);
+            }
+        }
+        if (emitParams != null && emitParams.rotation3D != null) {
+            this.initialRotation = new Vector3f(emitParams.rotation3D).mul(Mth.TWO_PI / 360f);
+        } else {
+            this.initialRotation = runtime.startRotation.get().get(randomSource, emitterT).mul(Mth.TWO_PI / 360);
+        }
+        if (alignDir != null) {
+            float alignPitch = (float) -Math.atan2(alignDir.y, Math.hypot(alignDir.x, alignDir.z));
+            float alignYaw = (float) Math.atan2(alignDir.x, alignDir.z);
+            this.initialRotation.add(alignPitch, alignYaw, 0f);
+        }
+        var startColor = runtime.startColor.get();
+        if (emitParams != null && emitParams.startColorHDR != null) {
+            this.initialColor = new Vector4f(emitParams.startColorHDR);
+        } else if ((emitParams == null || emitParams.startColor == null) && startColor instanceof HDRColorFunction hdr) {
+            this.initialColor = new Vector4f();
+            hdr.sampleHDR(emitterT, randomSource::nextFloat, this.initialColor);
+        } else {
+            int color = emitParams != null && emitParams.startColor != null
+                    ? emitParams.startColor
+                    : startColor.get(randomSource, emitterT).intValue();
+            this.initialColor = new Vector4f(ColorUtils.red(color), ColorUtils.green(color), ColorUtils.blue(color), ColorUtils.alpha(color));
+        }
+        if (this.shapeColorTint != null) {
+            this.initialColor.mul(this.shapeColorTint);
+        }
+        if (subInherit != null) {
+            if (subInherit.color() != null) {
+                this.initialColor.mul(subInherit.color());
+            }
+            if (subInherit.size() != null) {
+                this.initialSize.mul(subInherit.size());
+            }
+            if (subInherit.rotation() != null) {
+                this.initialRotation.add(subInherit.rotation());
+            }
+        }
         setSize(initialSize);
         setRotation(initialRotation);
         setColor(initialColor);
-        update(1f);
-        // update() skips the pure visual recomputes during a timeline seek, on the promise that the
-        // seek's last two full ticks redo them. A particle with a START DELAY never reaches them:
-        // updateTick returns early for the whole delay, so the frame it first becomes visible on --
-        // the one right after the delay hits 0 -- still carries the raw birth values, with every
-        // over-lifetime curve unapplied. Redo them here, where it is correct for every path.
-        if (PhotonParticleManager.isFastSimulation()) {
-            updateColor();
-            updateSize();
-            updateRotation();
-            updateLight();
-        }
+        // origin first (updateLight reads partial 0); no motion here: the first updateTick is the first step
+        this.localXo = this.localX;
+        this.localYo = this.localY;
+        this.localZo = this.localZ;
+        updateColor();
+        updateSize();
+        updateRotation();
+        updateLight();
         updateOrigin();
 
         if (runtime.trails.isEnable() && emitter instanceof ParticleEmitter particleEmitter) {
             runtime.trails.setup(particleEmitter, this);
+        }
+    }
+
+    public void mulShapeColorTint(float r, float g, float b, float a) {
+        if (this.shapeColorTint == null) {
+            this.shapeColorTint = new Vector4f(r, g, b, a);
+        } else {
+            this.shapeColorTint.mul(r, g, b, a);
+        }
+    }
+
+    /** Shift a newly spawned particle along the emitter's sub-tick movement path in simulation space. */
+    public void applySubTickSpawnOffset(float dxSim, float dySim, float dzSim) {
+        this.localX += dxSim;
+        this.localY += dySim;
+        this.localZ += dzSim;
+        this.localXo = this.localX;
+        this.localYo = this.localY;
+        this.localZo = this.localZ;
+        if (this.spawnFrame != null) {
+            this.spawnFrame = this.spawnFrame.withOriginOffset(dxSim, dySim, dzSim);
+        }
+        // the ground under where it was really born
+        runtime.shape.resnapToGround(this, emitter);
+    }
+
+    /** Fire the Birth sub-emitter once when this particle is ready (delay elapsed). */
+    public void triggerBirthIfReady() {
+        if (!birthTriggered && delay <= 0f) {
+            birthTriggered = true;
+            if (runtime.subEmitters.isEnable()) {
+                runtime.subEmitters.triggerEvent(this, SubEmittersSetting.Event.Birth);
+            }
+        }
+    }
+
+    public boolean isRingDisplaced() {
+        return ringDisplaced;
+    }
+
+    /**
+     * Evict from the ring buffer: {@code killImmediately} snaps to the final visuals and removes it; otherwise
+     * ({@code LoopUntilReplaced}) it leaves the loop and plays out to T = 1.
+     */
+    public void markRingDisplaced(boolean killImmediately) {
+        if (this.ringDisplaced && !killImmediately) return;
+        this.ringDisplaced = true;
+        if (killImmediately && !isRemoved) {
+            if (lifetime > 0f) {
+                this.t = 1f;
+            }
+            this.updateColor();
+            this.updateSize();
+            this.updateRotation();
+            this.updateLight();
+            setRemoved(true);
+            if (runtime.subEmitters.isEnable()) {
+                runtime.subEmitters.triggerEvent(this, SubEmittersSetting.Event.Death);
+            }
         }
     }
 
@@ -217,19 +406,50 @@ public class TileParticle implements IParticle {
         if (mode.cyclic()) {
             return ParticleLifetime.t(mode, age + partialTicks, getLifetime(), endAge);
         }
+        var ringMode = runtime.getRingBufferMode();
+        if (ringMode == ParticleConfig.RingBufferMode.LoopUntilReplaced && !ringDisplaced
+                && !(emitter instanceof FXObject obj && obj.hasEnded())) {
+            var range = runtime.ringBufferLoopRange.get();
+            float loopStart = Math.clamp(range.getMin().floatValue(), 0f, 1f);
+            float loopEnd = Math.clamp(range.getMax().floatValue(), loopStart, 1f);
+            float startAge = loopStart * lifetime;
+            float endAgeLoop = loopEnd * lifetime;
+            float span = endAgeLoop - startAge;
+            float nextAge = age + partialTicks;
+            if (nextAge >= endAgeLoop) {
+                nextAge = span > 1e-5f ? startAge + ((nextAge - startAge) % span) : startAge;
+            }
+            return Mth.clamp(nextAge / lifetime, 0f, 1f);
+        }
         return Mth.clamp(t + partialTicks / getLifetime(), 0, 1);
     }
 
+    /**
+     * A string key draws from its own seed, so its value does not depend on which key was first asked for: a
+     * frame drawn before the particle's first step must not change what a seek replays. Other keys draw in order.
+     */
     @Override
     public float getMemRandom(Object object) {
-        return getMemRandom(object, RandomSource::nextFloat);
+        float value = memRandom.get(object);
+        if (!Float.isNaN(value)) return value;
+        return memRandom.computeIfAbsent(object, key -> key instanceof String name
+                ? (mixSeed(randomSeed, name) >>> 40) * 0x1.0p-24f
+                : randomSource.nextFloat());
     }
 
     @Override
     public float getMemRandom(Object object, Function<RandomSource, Float> randomFunc) {
-        var value = memRandom.get(object);
-        if (value == null) return memRandom.computeIfAbsent(object, o -> randomFunc.apply(randomSource));
-        return value;
+        float value = memRandom.get(object);
+        if (!Float.isNaN(value)) return value;
+        return memRandom.computeIfAbsent(object, key -> randomFunc.apply(key instanceof String name
+                ? RandomSource.create(mixSeed(randomSeed, name)) : randomSource));
+    }
+
+    private static long mixSeed(long seed, String key) {
+        long z = seed + key.hashCode() * 0x9E3779B97F4A7C15L;
+        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+        return z ^ (z >>> 31);
     }
 
     public void setSimPos(float x, float y, float z, boolean setOrigin) {
@@ -275,14 +495,12 @@ public class TileParticle implements IParticle {
         this.sizeX = size.x;
         this.sizeY = size.y;
         this.sizeZ = size.z;
-        boundingBox = new AABB(-sizeX / 2, -sizeY / 2, -sizeZ / 2, sizeX / 2, sizeY / 2, sizeZ / 2);
     }
 
     public void mulSize(float size) {
         this.sizeX *= size;
         this.sizeY *= size;
         this.sizeZ *= size;
-        boundingBox = new AABB(-sizeX / 2, -sizeY / 2, -sizeZ / 2, sizeX / 2, sizeY / 2, sizeZ / 2);
     }
 
     public void setColor(Vector4f color) {
@@ -303,18 +521,35 @@ public class TileParticle implements IParticle {
         return getRealRotation(partialTicks, new Vector3f());
     }
 
+    /** {@link #getRealRotation(float)} written into {@code dest}, for per-frame loops over every particle. */
     public Vector3f getRealRotation(float partialTicks, Vector3f dest) {
-        return dest.set(Mth.lerp(partialTicks, rotationXo, rotationX),
+        return dest.set(
+                Mth.lerp(partialTicks, rotationXo, rotationX),
                 Mth.lerp(partialTicks, rotationYo, rotationY),
                 Mth.lerp(partialTicks, rotationZo, rotationZ));
+    }
+
+    /** Accumulated outer (World/Custom space) angular-velocity rotation in radians, interpolated by {@code partialTicks}. */
+    public Vector3f getOuterRotation(float partialTicks) {
+        return new Vector3f(
+                Mth.lerp(partialTicks, accumOuterRotXo, accumOuterRotX),
+                Mth.lerp(partialTicks, accumOuterRotYo, accumOuterRotY),
+                Mth.lerp(partialTicks, accumOuterRotZo, accumOuterRotZ));
+    }
+
+    @Nullable
+    public SpawnFrame getSpawnFrame() {
+        return spawnFrame;
     }
 
     public Vector3f getRealSize(float partialTicks) {
         return getRealSize(partialTicks, new Vector3f());
     }
 
+    /** {@link #getRealSize(float)} written into {@code dest}, for per-frame loops over every particle. */
     public Vector3f getRealSize(float partialTicks, Vector3f dest) {
-        return dest.set(Mth.lerp(partialTicks, sizeXo, sizeX),
+        return dest.set(
+                Mth.lerp(partialTicks, sizeXo, sizeX),
                 Mth.lerp(partialTicks, sizeYo, sizeY),
                 Mth.lerp(partialTicks, sizeZo, sizeZ));
     }
@@ -337,6 +572,18 @@ public class TileParticle implements IParticle {
         var pos = getSimPos(partialTicks);
         return spawnFrame == null ? pos
                 : pos.sub(spawnFrame.originX(), spawnFrame.originY(), spawnFrame.originZ());
+    }
+
+    /** End-of-step (partial 1) simulation-space position relative to the emitter's spawn origin. */
+    public Vector3f getCurrentEmitterRelativePosWithoutNoise() {
+        var pos = getSimPosWithoutNoise(1);
+        return spawnFrame == null ? pos
+                : pos.sub(spawnFrame.originX(), spawnFrame.originY(), spawnFrame.originZ());
+    }
+
+    /** End-of-step (partial 1) world position; {@link #getWorldPos()} is the step's start. */
+    public Vector3f getCurrentWorldPosWithoutNoise() {
+        return getSimPosWithoutNoise(1).mulPosition(getSpaceTransform());
     }
 
     /** Rotate a direction from the spawn frame's axes into simulation space (in place). */
@@ -369,14 +616,11 @@ public class TileParticle implements IParticle {
         return getSimPos(partialTicks, new Vector3f());
     }
 
+    /** {@link #getSimPos(float)} written into {@code dest}, for per-frame loops over every particle. */
     public Vector3f getSimPos(float partialTicks, Vector3f dest) {
+        // field noise moves the particle like a velocity, so it is part of the stored position
         var pos = getSimPosWithoutNoise(partialTicks, dest);
-
-        if (runtime.noise.isEnable()) {
-            pos.add(runtime.noise.getPosition(this, partialTicks));
-        }
-
-        return pos;
+        return runtime.noise.isLegacy() ? pos.add(runtime.noise.getLegacyOffset(this, partialTicks)) : pos;
     }
 
     public Vector3f getSimPosWithoutNoise() {
@@ -441,7 +685,7 @@ public class TileParticle implements IParticle {
 
     public AABB getRealBoundingBox(float partialTicks) {
         var pos = getWorldPos(partialTicks);
-        return boundingBox.move(pos.x, pos.y, pos.z);
+        return new AABB(-sizeX / 2, -sizeY / 2, -sizeZ / 2, sizeX / 2, sizeY / 2, sizeZ / 2).move(pos.x, pos.y, pos.z);
     }
 
     public Vector4f getRealColor(float partialTicks) {
@@ -460,10 +704,10 @@ public class TileParticle implements IParticle {
         return getRealUVs(partialTicks, new Vector4f());
     }
 
-    /** The UV animation's own vector when it runs, else {@code dest} set to the whole texture. */
+    /** {@code dest} set to the UV animation's frame when it runs, else to the whole texture. */
     public Vector4f getRealUVs(float partialTicks, Vector4f dest) {
-        if (runtime.uvAnimation.isEnable()) {
-            return runtime.uvAnimation.getUVs(this, partialTicks);
+        if ((runtime.uvAnimation.uvChannelMask(false) & 1) != 0) {
+            return runtime.uvAnimation.getUVs(this, partialTicks, dest);
         } else {
             return dest.set(0, 0, 1, 1);
         }
@@ -486,44 +730,82 @@ public class TileParticle implements IParticle {
      * should always be called per tick
      */
     public void updateTick(float dt) {
+        if (!triggerPrevValid && runtime.triggers.isEnable()) {
+            var pos = getWorldPos(1f);
+            triggerPrevWorldX = pos.x;
+            triggerPrevWorldY = pos.y;
+            triggerPrevWorldZ = pos.z;
+            triggerPrevValid = true;
+        }
         if (delay > 0) {
             delay -= dt;
-            return;
+            if (delay > 0) {
+                return;
+            }
+            dt = -delay;
+            delay = 0f;
+            if (dt <= 1e-6f) {
+                triggerBirthIfReady();
+                return;
+            }
         }
 
-        if (this.age == 0 && runtime.subEmitters.isEnable()) {
-            runtime.subEmitters.triggerEvent(this, SubEmittersSetting.Event.Birth);
-        }
+        triggerBirthIfReady();
 
         var mode = lifetimeMode();
-        var cyclic = mode.cyclic() && lifetime > 0;
-        // what never dies of age ends with its emitter winding down: infinite at once, cyclic at the end of its cycle
-        if (endAge < 0 && (cyclic || lifetime <= 0) && emitter instanceof FXObject object && object.isWindingDown()) {
-            endAge = cyclic ? ParticleLifetime.endOfCycle(age, lifetime) : age;
-        }
-        var deathAge = cyclic || lifetime <= 0 ? endAge : lifetime;
-        // death: snap t to its final value and apply the final visual state (no motion) so over-lifetime
-        // curves reach their endpoints on the frames the dead particle still renders before removal
-        if (deathAge >= 0 && this.age >= deathAge) {
+        var cyclic = mode.cyclic() && lifetime > 0f;
+        var ringMode = runtime.getRingBufferMode();
+        var windingDown = emitter instanceof FXObject object && object.isWindingDown();
+        // nothing replaces a ring particle once its emitter ended, so it plays out instead of holding forever
+        var ringRetained = !cyclic && lifetime > 0f
+                && ringMode != ParticleConfig.RingBufferMode.Disabled
+                && !ringDisplaced && !(emitter instanceof FXObject object && object.hasEnded());
+
+        if (ringRetained) {
+            if (ringMode == ParticleConfig.RingBufferMode.PauseUntilReplaced) {
+                this.age = Math.min(this.age + dt, this.lifetime);
+                this.t = Math.min(this.age / this.lifetime, 1f);
+            } else {
+                var range = runtime.ringBufferLoopRange.get();
+                float loopStart = Math.clamp(range.getMin().floatValue(), 0f, 1f);
+                float loopEnd = Math.clamp(range.getMax().floatValue(), loopStart, 1f);
+                float startAge = loopStart * lifetime;
+                float endAgeLoop = loopEnd * lifetime;
+                float span = endAgeLoop - startAge;
+                this.age += dt;
+                if (this.age >= endAgeLoop) {
+                    this.age = span > 1e-5f ? startAge + ((this.age - startAge) % span) : startAge;
+                }
+                this.t = Math.clamp(this.age / lifetime, 0f, 1f);
+            }
+        } else {
+            // what never dies of age ends with its emitter winding down: infinite at once, cyclic at the end of its cycle
+            if (endAge < 0 && (cyclic || lifetime <= 0) && windingDown) {
+                endAge = cyclic ? ParticleLifetime.endOfCycle(age, lifetime) : age;
+            }
+            var deathAge = cyclic || lifetime <= 0 ? endAge : lifetime;
+            // death: snap t to its final value and apply the final visual state (no motion) so over-lifetime
+            // curves reach their endpoints on the frames the dead particle still renders before removal
+            if (deathAge >= 0 && this.age >= deathAge) {
+                this.age += dt;
+                if (lifetime > 0) {
+                    this.t = cyclic ? ParticleLifetime.finalT(mode, deathAge, lifetime) : 1;
+                }
+                this.updateColor();
+                this.updateSize();
+                this.updateRotation();
+                this.updateLight();
+                setRemoved(true);
+                if (runtime.subEmitters.isEnable()) {
+                    runtime.subEmitters.triggerEvent(this, SubEmittersSetting.Event.Death);
+                }
+                return;
+            }
             this.age += dt;
             if (lifetime > 0) {
-                this.t = cyclic ? ParticleLifetime.finalT(mode, deathAge, lifetime) : 1;
+                // before the update, so curves sample this step's t; a fractional dt can push age past lifetime
+                t = cyclic ? ParticleLifetime.t(mode, age, lifetime, endAge) : Math.min(age / lifetime, 1f);
             }
-            this.updateColor();
-            this.updateSize();
-            this.updateRotation();
-            this.updateLight();
-            setRemoved(true);
-            if (runtime.subEmitters.isEnable()) {
-                runtime.subEmitters.triggerEvent(this, SubEmittersSetting.Event.Death);
-            }
-            return;
-        }
-        this.age += dt;
-        if (lifetime > 0) {
-            // recompute BEFORE update so curves sample this step's t (was one tick late), and clamp:
-            // fractional dt can push age past lifetime here, which previously produced t > 1
-            t = cyclic ? ParticleLifetime.t(mode, age, lifetime, endAge) : Math.min(age / lifetime, 1f);
         }
 
         // update data
@@ -546,6 +828,9 @@ public class TileParticle implements IParticle {
         this.rotationXo = this.rotationX;
         this.rotationYo = this.rotationY;
         this.rotationZo = this.rotationZ;
+        this.accumOuterRotXo = this.accumOuterRotX;
+        this.accumOuterRotYo = this.accumOuterRotY;
+        this.accumOuterRotZo = this.accumOuterRotZ;
         this.sizeXo = this.sizeX;
         this.sizeYo = this.sizeY;
         this.sizeZo = this.sizeZ;
@@ -556,18 +841,23 @@ public class TileParticle implements IParticle {
     }
 
     protected void update(float dt) {
+        simStepCount++;
         updateChanges(dt);
     }
 
     protected void updateChanges(float dt) {
         this.updatePositionAndInternalVelocity(dt); // NEVER skipped: position/velocity accumulate
+        this.integrateRotation(dt);                 // NEVER skipped: angular velocity accumulates
         if (PhotonParticleManager.isFastSimulation()) {
             // seek replay of a tick that will never be rendered: color/rotation/light are pure
-            // per-tick recomputes from initial values + curves (the final full ticks restore them
-            // exactly). Size is NOT pure downstream when (a) collision reads the size that setSize
-            // updates, or (b) trails bake getRealSize into persisted tail lifetimes.
+            // per-tick recomputes from initial/accumulated values + curves (the final full ticks
+            // restore them exactly). Size is NOT pure downstream when (a) collision or the trigger
+            // radius reads the size that setSize updates, (b) trails bake getRealSize into persisted
+            // tail lifetimes, or (c) LimitVelocity scales aerodynamic drag by particle size.
             var sizeAffectsSimulation = (runtime.physics.isEnable() && runtime.physics.hasCollision())
-                    || runtime.trails.isEnable();
+                    || runtime.triggers.isEnable()
+                    || runtime.trails.isEnable()
+                    || (runtime.limitVelocity.isEnable() && runtime.limitVelocity.isMultiplyDragBySize());
             if (sizeAffectsSimulation) {
                 this.updateSize();
             }
@@ -579,7 +869,67 @@ public class TileParticle implements IParticle {
         this.updateLight();
     }
 
+    protected void integrateRotation(float dt) {
+        if (!(dt > 0f)) return;
+        float dtSec = dt * 0.05f;
+        if (runtime.rotationOverLifetime.isEnable()
+                && runtime.rotationOverLifetime.getMode() == RotationOverLifetimeSetting.Mode.AngularVelocity) {
+            var delta = runtime.rotationOverLifetime.getRotation(this, 0).mul(dtSec);
+            if (runtime.rotationOverLifetime.spinsOwnAxes(runtime.renderer.getRenderMode())) {
+                accumRotX += delta.x;
+                accumRotY += delta.y;
+                accumRotZ += delta.z;
+            } else {
+                accumOuterRotX += delta.x;
+                accumOuterRotY += delta.y;
+                accumOuterRotZ += delta.z;
+            }
+        }
+        if (runtime.rotationBySpeed.isEnable()
+                && runtime.rotationBySpeed.getMode() == RotationBySpeedSetting.Mode.AngularVelocity) {
+            var delta = runtime.rotationBySpeed.getRotation(this).mul(dtSec);
+            accumRotX += delta.x;
+            accumRotY += delta.y;
+            accumRotZ += delta.z;
+        }
+        if (runtime.noise.isField()) {
+            accumRotZ += runtime.noise.getAngularVelocity(this, getT(-dt * 0.5f), noiseZ) * dtSec;
+        }
+    }
+
     protected void updatePositionAndInternalVelocity(float dt) {
+        if (runtime.noise.isField()) {
+            var field = runtime.noise.sampleField(this, new Vector3f());
+            noiseX = field.x;
+            noiseY = field.y;
+            noiseZ = field.z;
+            // the curves are read mid-step; age has already advanced by dt
+            var velocity = runtime.noise.getVelocity(this, getT(-dt * 0.5f), noiseX, noiseY, noiseZ);
+            noiseVelocityX = velocity.x;
+            noiseVelocityY = velocity.y;
+            noiseVelocityZ = velocity.z;
+        }
+        if (runtime.velocityOverLifetime.isEnable()) {
+            stepVelocityAddition = runtime.velocityOverLifetime.getVelocityAddition(this, dt);
+        }
+        try {
+            // the limit comes before the move, so even the first step travels at the limited speed
+            if (runtime.limitVelocity.isEnable()) {
+                runtime.limitVelocity.apply(this, dt);
+            }
+            moveAndApplyForces(dt);
+        } finally {
+            stepVelocityAddition = null;
+        }
+    }
+
+    /** This step's velocity-over-lifetime addition: computed once, shared by the limit and the move. */
+    public Vector3f velocityAddition(float dt) {
+        var cached = stepVelocityAddition;
+        return cached != null ? new Vector3f(cached) : runtime.velocityOverLifetime.getVelocityAddition(this, dt);
+    }
+
+    private void moveAndApplyForces(float dt) {
         if (runtime.physics.isEnable() && runtime.physics.hasCollision()
                 && emitter instanceof ParticleEmitter particleEmitter) {
             var scene = particleEmitter.collisionScene();
@@ -588,7 +938,7 @@ public class TileParticle implements IParticle {
                 return;
             }
         }
-        var velocity = getRealVelocity();           // per-tick velocity (rate)
+        var velocity = getRealVelocity(dt);         // per-tick velocity (rate)
         var moveX = velocity.x * dt;                // displacement this step
         var moveY = velocity.y * dt;
         var moveZ = velocity.z * dt;
@@ -623,45 +973,125 @@ public class TileParticle implements IParticle {
             }
         }
 
-        if (!runtime.physics.isEnable()) return;
-        var gravity = runtime.physics.getGravity(this);
-        if (gravity != 0) {
-            this.addInternalVelocity(getSpaceTransformInverse().transformDirection(new Vector3f(0, -gravity * 0.04f * dt, 0)));
+        if (runtime.forceOverLifetime.isEnable()
+                && runtime.forceOverLifetime.getMode() == ForceOverLifetimeSetting.Mode.Acceleration) {
+            var force = runtime.forceOverLifetime.getForce(this);
+            var forceSpace = runtime.forceOverLifetime.getSimulationSpace();
+            if (forceSpace == null || forceSpace == ValueSpace.Local) {
+                emitterDirToSim(force);
+            } else if (forceSpace == ValueSpace.World) {
+                worldDirToSim(force);
+            } else if (forceSpace == ValueSpace.Custom) {
+                worldDirToSim(CustomSpace.dirToWorld(runtime.forceOverLifetime.getCustomSpace(), emitter.getScene(), force));
+            }
+            // getForce() is units/s² × 0.05, so × 0.05·dt integrates dv = a·dt_sec in sim blocks/tick
+            this.addInternalVelocity(force.mul(0.05f * dt));
         }
 
-        var friction = (float) Math.pow(runtime.physics.getFriction(this), dt);
-        this.velocityX *= friction;
-        this.velocityY *= friction;
-        this.velocityZ *= friction;
+        var gravity = runtime.getGravityModifier(this);
+        if (gravity != 0f) {
+            this.addInternalVelocity(getSpaceTransformInverse().transformDirection(
+                    new Vector3f(0, -gravity * ParticleConfig.GRAVITY_PER_TICK_SQ * dt, 0)));
+        }
 
-        if (touched) {
-            var keep = (float) Math.pow(runtime.physics.getCollidedFriction(this), dt);
-            if (keep != 1) {
-                // only the slide along the surface slows, relative to the surface (which may be moving)
-                var world = getSpaceTransform().transformDirection(new Vector3f(velocityX, velocityY, velocityZ));
-                double rx = world.x - sx, ry = world.y - sy, rz = world.z - sz;
-                double along = rx * nx + ry * ny + rz * nz;
-                world.set((float) (sx + along * nx + (rx - along * nx) * keep),
-                        (float) (sy + along * ny + (ry - along * ny) * keep),
-                        (float) (sz + along * nz + (rz - along * nz) * keep));
-                setInternalVelocity(getSpaceTransformInverse().transformDirection(world));
+        if (runtime.physics.isEnable()) {
+            var friction = (float) Math.pow(runtime.physics.getFriction(this), dt);
+            this.velocityX *= friction;
+            this.velocityY *= friction;
+            this.velocityZ *= friction;
+
+            if (touched) {
+                var keep = (float) Math.pow(runtime.physics.getCollidedFriction(this), dt);
+                if (keep != 1) {
+                    // only the slide along the surface slows, relative to the surface (which may be moving)
+                    var world = getSpaceTransform().transformDirection(new Vector3f(velocityX, velocityY, velocityZ));
+                    double rx = world.x - sx, ry = world.y - sy, rz = world.z - sz;
+                    double along = rx * nx + ry * ny + rz * nz;
+                    world.set((float) (sx + along * nx + (rx - along * nx) * keep),
+                            (float) (sy + along * ny + (ry - along * ny) * keep),
+                            (float) (sz + along * nz + (rz - along * nz) * keep));
+                    setInternalVelocity(getSpaceTransformInverse().transformDirection(world));
+                }
             }
         }
     }
 
-    /** The current position plus this tick's noise offset, in world space: where a collision step starts. */
+    /** The current position plus the legacy noise offset, in world space: where a collision step starts. */
     Vector3f collisionCenter(Vector3f dest) {
         return collisionNoise(dest).add(localX, localY, localZ).mulPosition(getSpaceTransform());
     }
 
-    /** This tick's noise offset, in simulation space. */
+    /** This tick's legacy noise offset, in simulation space. */
     Vector3f collisionNoise(Vector3f dest) {
-        return runtime.noise.isEnable() ? dest.set(runtime.noise.getPosition(this, 0)) : dest.zero();
+        return runtime.noise.isLegacy() ? dest.set(runtime.noise.getLegacyOffset(this, 0)) : dest.zero();
     }
+
+    @Nullable
+    private Vector3f stepVelocityAddition;
+    /** The noise field where this particle stood when its last step began. */
+    private float noiseX, noiseY, noiseZ;
+    /** The velocity that field gives this step, in simulation space and blocks per tick. */
+    private float noiseVelocityX, noiseVelocityY, noiseVelocityZ;
 
     public ContactMemory reportedTargets() {
         if (reportedTargets == null) reportedTargets = new ContactMemory();
         return reportedTargets;
+    }
+
+    public boolean wasInsideModuleTrigger(long colliderIndex) {
+        if (moduleTriggers == null) return false;
+        for (int i = 0; i < moduleTriggerCount; i++) {
+            if (moduleTriggers[i] == colliderIndex) return true;
+        }
+        return false;
+    }
+
+    public int getModuleTriggerCount() {
+        return moduleTriggerCount;
+    }
+
+    public long getModuleTrigger(int idx) {
+        return moduleTriggers[idx];
+    }
+
+    public void setModuleTriggers(long[] ids, int count) {
+        if (count <= 0) {
+            moduleTriggerCount = 0;
+            return;
+        }
+        if (moduleTriggers == null || moduleTriggers.length < count) {
+            int cap = moduleTriggers == null ? Math.max(4, count) : Math.max(moduleTriggers.length * 2, count);
+            moduleTriggers = new long[cap];
+        }
+        System.arraycopy(ids, 0, moduleTriggers, 0, count);
+        moduleTriggerCount = count;
+    }
+
+    public boolean hasTriggerPrevWorld() {
+        return triggerPrevValid;
+    }
+
+    public float getTriggerPrevWorldX() {
+        return triggerPrevWorldX;
+    }
+
+    public float getTriggerPrevWorldY() {
+        return triggerPrevWorldY;
+    }
+
+    public float getTriggerPrevWorldZ() {
+        return triggerPrevWorldZ;
+    }
+
+    public void setTriggerPrevWorld(float x, float y, float z) {
+        this.triggerPrevWorldX = x;
+        this.triggerPrevWorldY = y;
+        this.triggerPrevWorldZ = z;
+        this.triggerPrevValid = true;
+    }
+
+    public void clearTriggerPrevWorld() {
+        this.triggerPrevValid = false;
     }
 
     /** The stored velocity alone, in simulation space: without velocity over lifetime or forces. */
@@ -679,10 +1109,13 @@ public class TileParticle implements IParticle {
      * per call) velocity-over-lifetime addition.
      */
     public Vector3f getInternalVelocity() {
+        return getInternalVelocity(1f);
+    }
+
+    public Vector3f getInternalVelocity(float dt) {
         var velocity = new Vector3f(velocityX, velocityY, velocityZ);
         if (runtime.velocityOverLifetime.isEnable()) {
-            var velocityAddition = runtime.velocityOverLifetime.getVelocityAddition(this);
-            velocity.add(velocityAddition);
+            velocity.add(velocityAddition(dt));
         }
         return velocity;
     }
@@ -691,18 +1124,25 @@ public class TileParticle implements IParticle {
      * The total world-space velocity. Composition order:
      * <ol>
      *     <li>{@code simToWorld * (stored velocity + velocityOverLifetime addition)}</li>
-     *     <li>{@code + forceOverLifetime} (Local: the spawn frame's axes, World: as-is, Custom: the picked transform's axes)</li>
-     *     <li>{@code + inheritVelocity} (CURRENT mode)</li>
+     *     <li>{@code + forceOverLifetime} when in legacy {@link ForceOverLifetimeSetting.Mode#Velocity} mode
+     *         (Acceleration mode integrates in {@link #applyForces} instead)</li>
+     *     <li>{@code + inheritVelocity} (CURRENT mode, non-Local simulation spaces)</li>
      *     <li>{@code * velocityOverLifetime speed modifier}</li>
+     *     <li>{@code + simToWorld * noise} (the field noise, which as in Unity the speed modifier leaves alone)</li>
      * </ol>
      * Must stay side-effect-free and cheap; it is called several times per tick/frame.
      */
     public Vector3f getRealVelocity() {
-        var velocity = getSpaceTransform().transformDirection(getInternalVelocity());
-        if (runtime.forceOverLifetime.isEnable()) {
+        return getRealVelocity(1f);
+    }
+
+    public Vector3f getRealVelocity(float dt) {
+        var velocity = getSpaceTransform().transformDirection(getInternalVelocity(dt));
+        if (runtime.forceOverLifetime.isEnable()
+                && runtime.forceOverLifetime.getMode() == ForceOverLifetimeSetting.Mode.Velocity) {
             var force = runtime.forceOverLifetime.getForce(this);
             var forceSpace = runtime.forceOverLifetime.getSimulationSpace();
-            if (forceSpace == ValueSpace.Local) {
+            if (forceSpace == null || forceSpace == ValueSpace.Local) {
                 // the SPAWN frame's axes, not the emitter's live matrix — same rule as
                 // velocityOverLifetime, so the two "Local" dropdowns cannot mean different things.
                 // Reading it live would swing the force on particles the emitter already left behind.
@@ -712,29 +1152,42 @@ public class TileParticle implements IParticle {
             }
             velocity.add(force);
         }
-        if (runtime.inheritVelocity.isEnable() && runtime.inheritVelocity.getMode() == InheritVelocitySetting.Mode.CURRENT) {
-            velocity.add(runtime.inheritVelocity.getVelocity(emitter));
+        if (config.getSimulationSpace() != ParticleConfig.Space.Local
+                && runtime.inheritVelocity.isEnable()
+                && runtime.inheritVelocity.getMode() == InheritVelocitySetting.Mode.CURRENT) {
+            velocity.add(runtime.inheritVelocity.getVelocity(this, emitter));
         }
         if (runtime.velocityOverLifetime.isEnable()) {
             var velocityMultiplier = runtime.velocityOverLifetime.getVelocityMultiplier(this);
             velocity.mul(velocityMultiplier);
         }
+        if (runtime.noise.isField()) {
+            velocity.add(simDirToWorld(new Vector3f(noiseVelocityX, noiseVelocityY, noiseVelocityZ)));
+        }
         return velocity;
     }
 
+    // the module switches are read once per update: every read is a megamorphic config lookup
     protected void updateSize() {
-        if (runtime.sizeBySpeed.isEnable() || runtime.sizeOverLifetime.isEnable() || runtime.noise.isEnable()) {
+        boolean bySpeed = runtime.sizeBySpeed.isEnable();
+        boolean overLifetime = runtime.sizeOverLifetime.isEnable();
+        boolean noise = runtime.noise.isEnable();
+        if (bySpeed || overLifetime || noise) {
             var size = new Vector3f(initialSize);
             var mul = new Vector3f(1, 1, 1);
 
-            if (runtime.noise.isEnable()) {
-                size.add(runtime.noise.getSize(this, 0));
+            if (noise) {
+                if (!runtime.noise.isLegacyStamped()) {
+                    mul.mul(Math.max(0f, 1f + runtime.noise.getSizeAmount(this, noiseX)));
+                } else {
+                    size.add(new Vector3f(runtime.noise.getLegacySize(this, 0)));
+                }
             }
 
-            if (runtime.sizeBySpeed.isEnable()) {
+            if (bySpeed) {
                 mul.mul(runtime.sizeBySpeed.getSize(this));
             }
-            if (runtime.sizeOverLifetime.isEnable()) {
+            if (overLifetime) {
                 mul.mul(runtime.sizeOverLifetime.getSize(this, 0));
             }
 
@@ -743,20 +1196,26 @@ public class TileParticle implements IParticle {
     }
 
     protected void updateRotation() {
-        if (runtime.rotationOverLifetime.isEnable() || runtime.rotationBySpeed.isEnable() || runtime.noise.isEnable()) {
-            var rotation = new Vector3f(initialRotation);
+        boolean hasAccum = accumRotX != 0f || accumRotY != 0f || accumRotZ != 0f;
+        boolean overLifetime = runtime.rotationOverLifetime.isEnable();
+        boolean bySpeed = runtime.rotationBySpeed.isEnable();
+        boolean noise = runtime.noise.isEnable();
+        if (hasAccum || overLifetime || bySpeed || noise) {
+            var rotation = new Vector3f(initialRotation).add(accumRotX, accumRotY, accumRotZ);
 
-            if (runtime.rotationOverLifetime.isEnable()
+            if (overLifetime
+                    && runtime.rotationOverLifetime.getMode() == RotationOverLifetimeSetting.Mode.AbsoluteAngle
                     && runtime.rotationOverLifetime.spinsOwnAxes(runtime.renderer.getRenderMode())) {
                 rotation.add(runtime.rotationOverLifetime.getRotation(this, 0));
             }
 
-            if (runtime.rotationBySpeed.isEnable()) {
+            if (bySpeed
+                    && runtime.rotationBySpeed.getMode() == RotationBySpeedSetting.Mode.AbsoluteAngle) {
                 rotation.add(runtime.rotationBySpeed.getRotation(this));
             }
 
-            if (runtime.noise.isEnable()) {
-                rotation.add(runtime.noise.getRotation(this, 0));
+            if (noise && runtime.noise.isLegacyStamped()) {
+                rotation.x += runtime.noise.getLegacyRotation(this, 0);
             }
 
             setRotation(rotation);
@@ -764,14 +1223,16 @@ public class TileParticle implements IParticle {
     }
 
     protected void updateColor() {
-        if (runtime.colorOverLifetime.isEnable() || runtime.colorBySpeed.isEnable()) {
+        boolean overLifetime = runtime.colorOverLifetime.isEnable();
+        boolean bySpeed = runtime.colorBySpeed.isEnable();
+        if (overLifetime || bySpeed) {
             var color = new Vector4f(initialColor);
 
-            if (runtime.colorOverLifetime.isEnable()) {
+            if (overLifetime) {
                 color.mul(runtime.colorOverLifetime.getColor(this, 0));
             }
 
-            if (runtime.colorBySpeed.isEnable()) {
+            if (bySpeed) {
                 color.mul(runtime.colorBySpeed.getColor(this));
             }
 

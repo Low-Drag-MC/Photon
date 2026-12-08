@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.emitter.particle;
 
+import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -18,11 +19,20 @@ final class FacingOrientationMath {
     }
 
     static Quaternionf computeLookAtXYZ(Vector3f particlePos, Vector3f cameraPos) {
+        return computeLookAtWithUp(particlePos, cameraPos, WORLD_UP);
+    }
+
+    static Quaternionf computeLookAtWithUp(Vector3f particlePos, Vector3f cameraPos, Vector3f up) {
         Vector3f toCamera = new Vector3f(cameraPos).sub(particlePos);
         if (toCamera.lengthSquared() < MIN_THRESHOLD) {
             return new Quaternionf();
         }
-        return createLookAtRotation(toCamera.normalize(), WORLD_UP);
+        Vector3f safeUp = up.lengthSquared() >= MIN_THRESHOLD ? new Vector3f(up).normalize() : WORLD_UP;
+        Vector3f forward = toCamera.normalize();
+        if (Math.abs(forward.dot(safeUp)) > 0.999f) {
+            safeUp = Math.abs(forward.y) < 0.9f ? WORLD_UP : LOCAL_X;
+        }
+        return createLookAtRotation(forward, safeUp);
     }
 
     static Quaternionf computeLookAtY(Vector3f particlePos, Vector3f cameraPos) {
@@ -86,6 +96,20 @@ final class FacingOrientationMath {
         return new Quaternionf().rotationYXZ(y, -x, 0);
     }
 
+    /** Local +Z along the velocity with no roll; straight up or down keeps yaw 0. */
+    static Quaternionf computeVelocity(Vector3f velocity) {
+        float lengthSq = velocity.lengthSquared();
+        if (!(lengthSq >= 1e-12f) || !Float.isFinite(lengthSq)) {
+            return new Quaternionf();
+        }
+        float inv = (float) (1 / Math.sqrt(lengthSq));
+        float x = velocity.x * inv, y = velocity.y * inv, z = velocity.z * inv;
+        float horizontal = (float) Math.sqrt(x * x + z * z);
+        float yaw = horizontal > 1e-6f ? (float) Math.atan2(x, z) : 0f;
+        float pitch = (float) Math.atan2(y, horizontal);
+        return new Quaternionf().rotationYXZ(yaw, -pitch, 0);
+    }
+
     static Quaternionf computeEmitterPlane(FacingMode mode, Quaternionf spaceRotation) {
         Quaternionf rotation = new Quaternionf(spaceRotation);
         return switch (mode) {
@@ -99,8 +123,12 @@ final class FacingOrientationMath {
         return new Quaternionf(spaceRotation).transform(new Vector3f(localDirection));
     }
 
+    /** Local +Z along {@code forward} (unit length), local +Y as close to {@code up} as that allows. */
     private static Quaternionf createLookAtRotation(Vector3f forward, Vector3f up) {
-        return new Quaternionf().lookAlong(new Vector3f(forward).negate(), up).invert();
+        // not Quaternionf.lookAlong: JOML 1.10.9 flipped its direction
+        var x = new Vector3f(up).cross(forward).normalize();
+        var y = new Vector3f(forward).cross(x);
+        return new Quaternionf().setFromNormalized(new Matrix3f(x, y, forward));
     }
 
     private static Vector3f normalizeDirection(Vector3f direction, boolean applyDirectionModeVerticalHack) {

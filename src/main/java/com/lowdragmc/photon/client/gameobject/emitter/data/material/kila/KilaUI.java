@@ -22,6 +22,7 @@ import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.utils.LocalizationUtils;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientColorConfigurator;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientMode;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.joml.Vector2f;
@@ -102,8 +103,13 @@ public final class KilaUI {
 
     public static Configurator gradient(ConfiguratorGroup group, String key, Supplier<GradientColor> getter,
                                         Consumer<GradientColor> setter) {
+        return gradient(group, key, getter, setter, null);
+    }
+
+    public static Configurator gradient(ConfiguratorGroup group, String key, Supplier<GradientColor> getter,
+                                        Consumer<GradientColor> setter, @Nullable GradientMode.Binding mode) {
         var row = new Configurator(key);
-        row.inlineContainer.addChild(new GradientColorConfigurator("", getter, setter, new GradientColor(), true));
+        row.inlineContainer.addChild(new GradientColorConfigurator("", getter, setter, new GradientColor(), true, false, mode));
         return add(group, row, key);
     }
 
@@ -136,39 +142,82 @@ public final class KilaUI {
 
     /** A number row with a link button that binds it to particle data; the binding shows under it while bound. */
     public static void driver(ConfiguratorGroup group, String key, KilaDriver driver, float min, float max) {
-        var row = add(group, numberRow(key, () -> driver.value, v -> driver.value = v, driver.value, min, max), key);
-        row.addClass("__kila-driver__");
-        var link = iconButton(Icons.LINK, "kila.driver.bind", e -> openMenu(e.currentElement, e.x, e.y, sourceMenu(row, driver)));
-        link.addClass("__kila-driver_link__");
-        row.lineContainer.addChildAt(link, row.tip.getSiblingIndex());
+        linked(group, key, () -> driver.value, v -> driver.value = v, driver.value, min, max, driver);
+    }
 
+    /** A number row whose number particle data can push by {@code scale * source}, bound from its link button. */
+    public static NumberConfigurator linked(ConfiguratorGroup group, String key, Supplier<Float> getter,
+                                            Consumer<Float> setter, float defaultValue, float min, float max,
+                                            KilaLink link) {
+        var row = add(group, numberRow(key, getter, setter, defaultValue, min, max), key);
+        var binding = linkRow(row, "kila.driver.bind", () -> sourceMenu(row, link));
+        add(binding, new SelectorConfigurator<>("kila.driver.source", () -> link.source, source -> bind(link, source),
+                KilaLink.Source.CONSTANT, true, Arrays.asList(KilaLink.Source.values()), KilaLink.Source::langKey),
+                "kila.driver.source");
+        float reach = Math.max(100, max - min);
+        add(binding, numberRow("kila.driver.scale", () -> link.scale, v -> link.scale = v, 1, -reach, reach),
+                "kila.driver.scale");
+        showWhen(binding, add(binding, integerRow("kila.driver.stream", () -> link.stream, v -> link.stream = v, 0, 0, 3),
+                "kila.driver.stream"), link::readsCustomData);
+        showWhen(binding, add(binding, integerRow("kila.driver.channel", () -> link.channel, v -> link.channel = v, 0, 0, 3),
+                "kila.driver.channel"), link::readsCustomData);
+        showWhen(row, binding, link::isDriven);
+        return row;
+    }
+
+    /** A colour row whose colour the particle's colour, or a custom-data stream, can tint or replace. */
+    public static HDRColorConfigurator linkedColor(ConfiguratorGroup group, String key, Supplier<HDRColor> getter,
+                                                   Consumer<HDRColor> setter, boolean alpha, KilaColorLink link) {
+        var row = hdr(group, key, getter, setter, alpha);
+        var binding = linkRow(row, "kila.color_link.bind", () -> colorMenu(row, link));
+        add(binding, new SelectorConfigurator<>("kila.color_link.source", () -> link.source, v -> link.source = v,
+                KilaColorLink.Source.NONE, true, Arrays.asList(KilaColorLink.Source.values()),
+                KilaColorLink.Source::langKey), "kila.color_link.source");
+        add(binding, new SelectorConfigurator<>("kila.color_link.mode", () -> link.mode, v -> link.mode = v,
+                KilaColorLink.Mode.MULTIPLY, true, Arrays.asList(KilaColorLink.Mode.values()),
+                mode -> "kila.color_link.mode." + mode.name().toLowerCase()), "kila.color_link.mode");
+        showWhen(binding, add(binding, integerRow("kila.driver.stream", () -> link.stream, v -> link.stream = v, 0, 0, 3),
+                "kila.driver.stream"), link::readsCustomData);
+        showWhen(row, binding, link::isLinked);
+        return row;
+    }
+
+    /** The link button on {@code row}, and the group under it the binding's rows go in. */
+    private static ConfiguratorGroup linkRow(Configurator row, String tip, Supplier<TreeBuilder.Menu> menu) {
+        row.addClass("__kila-driver__");
+        var button = iconButton(Icons.LINK, tip, e -> openMenu(e.currentElement, e.x, e.y, menu.get()));
+        button.addClass("__kila-driver_link__");
+        row.lineContainer.addChildAt(button, row.tip.getSiblingIndex());
         var binding = new ConfiguratorGroup().hideTitle().setCollapse(false);
         binding.addClass("__kila-driver_binding__");
-        add(binding, new SelectorConfigurator<>("kila.driver.source", () -> driver.source, source -> bind(driver, source),
-                KilaDriver.Source.CONSTANT, true, Arrays.asList(KilaDriver.Source.values()), KilaDriver.Source::langKey),
-                "kila.driver.source");
-        add(binding, numberRow("kila.driver.scale", () -> driver.scale, v -> driver.scale = v, 1, -100, 100), "kila.driver.scale");
-        showWhen(binding, add(binding, integerRow("kila.driver.stream", () -> driver.stream, v -> driver.stream = v, 0, 0, 3),
-                "kila.driver.stream"), driver::readsCustomData);
-        showWhen(binding, add(binding, integerRow("kila.driver.channel", () -> driver.channel, v -> driver.channel = v, 0, 0, 3),
-                "kila.driver.channel"), driver::readsCustomData);
         row.addChild(binding);
-        showWhen(row, binding, driver::isDriven);
+        return binding;
     }
 
-    private static void bind(KilaDriver driver, KilaDriver.Source source) {
+    private static void bind(KilaLink link, KilaLink.Source source) {
         // a scale of 0 would make the binding look broken
-        if (driver.source == KilaDriver.Source.CONSTANT && source != KilaDriver.Source.CONSTANT && driver.scale == 0) {
-            driver.scale = 1;
+        if (link.source == KilaLink.Source.CONSTANT && source != KilaLink.Source.CONSTANT && link.scale == 0) {
+            link.scale = 1;
         }
-        driver.source = source;
+        link.source = source;
     }
 
-    private static TreeBuilder.Menu sourceMenu(Configurator row, KilaDriver driver) {
+    private static TreeBuilder.Menu sourceMenu(Configurator row, KilaLink link) {
         var menu = TreeBuilder.Menu.start();
-        for (var source : KilaDriver.Source.values()) {
-            menu.leaf(source == driver.source ? Icons.CHECK_SPRITE : IGuiTexture.EMPTY, source.langKey(), () -> {
-                bind(driver, source);
+        for (var source : KilaLink.Source.values()) {
+            menu.leaf(source == link.source ? Icons.CHECK_SPRITE : IGuiTexture.EMPTY, source.langKey(), () -> {
+                bind(link, source);
+                row.notifyChanges();
+            });
+        }
+        return menu;
+    }
+
+    private static TreeBuilder.Menu colorMenu(Configurator row, KilaColorLink link) {
+        var menu = TreeBuilder.Menu.start();
+        for (var source : KilaColorLink.Source.values()) {
+            menu.leaf(source == link.source ? Icons.CHECK_SPRITE : IGuiTexture.EMPTY, source.langKey(), () -> {
+                link.source = source;
                 row.notifyChanges();
             });
         }
@@ -196,6 +245,8 @@ public final class KilaUI {
         } else if (kind == TextureKind.SCALAR) {
             showWhen(group, choice(group, "kila.texture.channel", KilaTexture.Channel.values(), () -> texture.channel,
                     v -> texture.channel = v), () -> !texture.isProcedural());
+            showWhen(group, bool(group, "kila.texture.srgb", () -> texture.srgb, v -> texture.srgb = v),
+                    () -> !texture.isProcedural());
         }
         if (procedural) {
             showWhen(group, number(group, "kila.texture.noise_scale", () -> texture.noiseScale,

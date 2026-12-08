@@ -1,7 +1,9 @@
 package com.lowdragmc.photon.client.render;
 
 import com.lowdragmc.lowdraglib2.client.scene.SceneCamera;
+import com.lowdragmc.lowdraglib2.client.scene.SceneCameraContext;
 import net.minecraft.client.Camera;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
@@ -27,6 +29,24 @@ public final class PhotonCameraUtils {
      */
     public static Matrix4fc levelProjection() {
         return LEVEL_PROJECTION;
+    }
+
+    /**
+     * The projection {@code camera}'s view is drawn with: an editor scene publishes its own for the length of its
+     * render (the bake runs inside it), the world's is {@link #levelProjection}. 1.21 read
+     * {@code RenderSystem.getProjectionMatrix()}, the global 26.1 no longer keeps for a bake to find.
+     */
+    public static Matrix4fc projection(Camera camera) {
+        if (camera instanceof SceneCamera && SceneCameraContext.isActive()) {
+            var projection = SceneCameraContext.projection();
+            if (projection != null) return projection;
+        }
+        return LEVEL_PROJECTION;
+    }
+
+    /** {@link #facingEye} in double precision: what a camera's own motion is measured off. */
+    public static Vec3 eye(Camera camera) {
+        return camera instanceof SceneCamera scene ? scene.sceneEye() : camera.position();
     }
 
     /** {@code GameRendererMixin}, as the frame's projection is set. */

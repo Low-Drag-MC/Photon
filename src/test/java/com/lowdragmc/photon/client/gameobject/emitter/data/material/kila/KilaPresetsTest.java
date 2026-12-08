@@ -76,7 +76,8 @@ class KilaPresetsTest {
             var material = PRESETS.get(i);
             for (boolean stacking : new boolean[]{false, true}) {
                 material.screenDistortion.stacking = stacking && material.screenDistortion.stack;
-                var dropped = material.layout().dropped;
+                // layout() settles stacking to what the frame allows (never here): read the variant as set
+                var dropped = material.settledLayout().dropped;
                 assertTrue(dropped.isEmpty(), KilaPresets.ALL.get(i).id() + " drops " + dropped.stream().map(KilaModule::id).toList());
             }
             material.screenDistortion.stacking = false;

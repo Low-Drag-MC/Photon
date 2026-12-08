@@ -23,7 +23,7 @@ import java.util.Arrays;
  * way {@code Float.compare} does, but a strictly negative key would sort backwards.
  * <p>
  * The scratch arrays are the calling thread's own (the bake runs on workers too, {@code PhotonBakeWork}). A returned
- * order array is valid until the thread's next {@link #farToNear} call.
+ * order array is valid until the thread's next {@link #farToNear} or {@link #nearToFar} call.
  */
 public final class PhotonDistanceSort {
 
@@ -40,7 +40,7 @@ public final class PhotonDistanceSort {
 
     /**
      * Scratch to write the elements' SQUARED distances into, at indices {@code [0, count)}. Pair each
-     * call with exactly one {@link #farToNear} before asking for keys again.
+     * call with exactly one sort of them before asking for keys again.
      */
     public static float[] keys(int count) {
         var scratch = SCRATCH.get();
@@ -74,5 +74,35 @@ public final class PhotonDistanceSort {
             result[i] = (int) (0xFFFFFFFFL - (sortable[count - 1 - i] & 0xFFFFFFFFL));
         }
         return result;
+    }
+
+    /**
+     * The near-to-far order over the same keys — the {@code *_REVERSE} sort modes ({@code SortMode.nearestFirst}).
+     * Equal keys keep their index order here too, so it is the stable ascending sort.
+     */
+    public static int[] nearToFar(int count) {
+        var scratch = SCRATCH.get();
+        if (scratch.packed.length < count) {
+            scratch.packed = new long[Math.max(count, scratch.packed.length * 2)];
+        }
+        var distances = scratch.keys;
+        var sortable = scratch.packed;
+        for (int i = 0; i < count; i++) {
+            sortable[i] = ((long) Float.floatToRawIntBits(distances[i]) << 32) | i;
+        }
+        Arrays.sort(sortable, 0, count);
+        if (scratch.order.length < count) {
+            scratch.order = new int[Math.max(count, scratch.order.length * 2)];
+        }
+        var result = scratch.order;
+        for (int i = 0; i < count; i++) {
+            result[i] = (int) (sortable[i] & 0xFFFFFFFFL);
+        }
+        return result;
+    }
+
+    /** {@link #farToNear}, or {@link #nearToFar} when the nearest draws first. */
+    public static int[] order(int count, boolean nearestFirst) {
+        return nearestFirst ? nearToFar(count) : farToNear(count);
     }
 }

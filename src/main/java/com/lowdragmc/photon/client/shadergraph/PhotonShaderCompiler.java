@@ -46,7 +46,7 @@ public class PhotonShaderCompiler extends ShaderGraphCompiler {
      * ({@code photon:engine.glsl}), staged per world frame / per editor-scene render by
      * {@code PhotonEngineUniforms}.
      * <p>
-     * 1.21 pushed {@code U_ViewPort} as a dynamic uniform through the {@code ShaderInstance} path; in 26.1
+     * 1.21 pushed {@code U_ViewPort} as a dynamic uniform through the {@code ShaderInstance} path; since 26.1
      * it has to be a declared block, so the graph registers it as a builtin UBO exactly like it does
      * {@code Fog}/{@code Projection}. Declaring it as a MATERIAL uniform instead (the M2 stopgap) put the
      * field in KilaGraph's own value store, which nothing ever wrote — it read as zeros.
@@ -70,6 +70,8 @@ public class PhotonShaderCompiler extends ShaderGraphCompiler {
     /** Whether the graph reads any user custom-data stream (a {@code CustomDataNode}). */
     @Getter
     private boolean usesCustomData;
+    @Getter
+    private boolean usesMeshAttributes;
 
     public PhotonShaderCompiler(ShaderGraph graph) {
         super(graph);
@@ -88,6 +90,10 @@ public class PhotonShaderCompiler extends ShaderGraphCompiler {
         usesCustomData = true;
     }
 
+    public void markMeshAttributesUsed() {
+        usesMeshAttributes = true;
+    }
+
     @Override
     public CompiledShaderGraph compile() {
         var previous = CURRENT;
@@ -98,7 +104,6 @@ public class PhotonShaderCompiler extends ShaderGraphCompiler {
             CURRENT = previous;
         }
     }
-
 
     @Override
     protected String vertexInputsBlock(Locations locations) {
@@ -204,7 +209,7 @@ public class PhotonShaderCompiler extends ShaderGraphCompiler {
     }
 
     /** Absolute world = camera-relative world ({@code kg_pd.Position} via {@code meshPosition()}, honoring vsh
-     *  displacement) + the camera world position (26.1: KG's precision-split transform fields). */
+     *  displacement) + the camera world position (KG's precision-split transform fields). */
     @Override
     protected ShaderExpr worldSpacePosition() {
         return new ShaderExpr("(" + meshPosition().code() + " + (vec3("

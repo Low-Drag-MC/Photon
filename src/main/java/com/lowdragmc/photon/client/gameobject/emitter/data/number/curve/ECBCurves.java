@@ -11,6 +11,7 @@ import net.minecraft.nbt.Tag;
 import org.joml.Vector2f;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -48,7 +49,7 @@ public class ECBCurves {
     private final List<ExplicitCubicBezierCurve2> segments = new ArrayList<>();
 
     public ECBCurves() {
-        segments.add(new ExplicitCubicBezierCurve2(new Vector2f(0, 0.5f), new Vector2f(0.1f, 0.5f), new Vector2f(0.9f, 0.5f), new Vector2f(1, 0.5f)));
+        segments.add(new ExplicitCubicBezierCurve2(new Vector2f(0, 0.5f), new Vector2f(1f / 3f, 0.5f), new Vector2f(2f / 3f, 0.5f), new Vector2f(1, 0.5f)));
     }
 
     public ECBCurves(float... data) {
@@ -58,6 +59,7 @@ public class ECBCurves {
     }
 
     public float getCurveY(float x) {
+        if (segments.isEmpty()) return 0.5f; // what a new curve holds; a payload may carry no segment
         var value = segments.getFirst().p0.y();
         var found = x < segments.getFirst().p0.x();
         if (!found) {
@@ -65,7 +67,7 @@ public class ECBCurves {
                 if (x >= curve.p0.x() && x <= curve.p1.x()) {
                     var dx = curve.p1.x() - curve.p0.x();
                     // zero-width segment (vertical jump): step to the later point instead of dividing by 0
-                    value = dx <= 0 ? curve.p1.y() : curve.getPoint((x - curve.p0.x()) / dx).y;
+                    value = dx <= 0 ? curve.p1.y() : curve.getY((x - curve.p0.x()) / dx);
                     found = true;
                     break;
                 }
@@ -75,6 +77,21 @@ public class ECBCurves {
             value = segments.getLast().p1.y();
         }
         return value;
+    }
+
+    /** {@link #getCurveY(float)} with {@code x} wrapped around the first and last key. */
+    public float getCurveY(float x, @Nullable CurveWrap pre, @Nullable CurveWrap post) {
+        return getCurveY(wrapX(x, pre, post));
+    }
+
+    /** A null mode (an unknown name read back) clamps, as the default does. */
+    public float wrapX(float x, @Nullable CurveWrap pre, @Nullable CurveWrap post) {
+        if (segments.isEmpty()) return x;
+        float first = segments.getFirst().p0.x();
+        float last = segments.getLast().p1.x();
+        if (x < first) return (pre == null ? CurveWrap.Clamp : pre).wrap(x, first, last);
+        if (x > last) return (post == null ? CurveWrap.Clamp : post).wrap(x, first, last);
+        return x;
     }
 
     /*

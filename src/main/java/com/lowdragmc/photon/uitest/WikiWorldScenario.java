@@ -498,7 +498,7 @@ public class WikiWorldScenario implements UIScenario {
         var physics = config.physics;
         physics.setEnable(true);
         physics.setHasCollision(true);
-        physics.setGravity(NumberFunction.constant(1.2f));
+        config.setGravityModifier(NumberFunction.constant(2.0f));
         physics.setBounceChance(NumberFunction.constant(1));
         physics.setBounceRate(NumberFunction.constant(0.45f));
         physics.setCollidedFriction(NumberFunction.constant(0.8f));

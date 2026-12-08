@@ -55,7 +55,7 @@ public final class PhotonParticleGroup extends ParticleGroup<FXObject> {
         for (var fxObject : particles) {
             // every FX object gets its frame drive, visible or not — timelines must not freeze
             // when the emitter happens to be off-screen
-            fxObject.extractFrame(partialTick);
+            fxObject.extractFrame(camera, partialTick);
         }
         for (var fxObject : particles) {
             if (!(fxObject instanceof Emitter emitter) || !emitter.isVisible()) {

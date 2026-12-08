@@ -82,6 +82,16 @@ vec2 kila_polar(vec2 uv, vec4 polar) {
 #define KILA_UV_WORLD_ZY 64
 #define KILA_UV_MIRROR_U 128
 #define KILA_UV_MIRROR_V 256
+#define KILA_TEX_SRGB 512
+
+// A scalar slot marked sRGB reads its texel decoded to linear, as a Unity Linear project samples it.
+vec4 kila_texel(vec4 texel, int flags) {
+    if ((flags & KILA_TEX_SRGB) != 0) {
+        vec3 c = texel.rgb;
+        texel.rgb = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+    }
+    return texel;
+}
 
 // The eye in the space the vertices are in: the origin for the world's camera-relative vertices, the scene's eye
 // for an editor scene's world-space ones (its ModelViewMat carries the translation the world's leaves out).

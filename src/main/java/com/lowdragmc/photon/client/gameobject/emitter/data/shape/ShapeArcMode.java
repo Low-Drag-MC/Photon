@@ -16,11 +16,27 @@ public enum ShapeArcMode {
                         int batchIndex,
                         int batchCount,
                         double randomValue) {
+        return sample(spread, speed, (float) emitterAge, batchIndex, batchCount, randomValue, true);
+    }
+
+    public float sample(float spread,
+                        float speed,
+                        float emitterAge,
+                        int batchIndex,
+                        int batchCount,
+                        double randomValue,
+                        boolean closedArc) {
         var raw = switch (this) {
             case Random -> (float) randomValue;
             case Loop -> positiveFraction(emitterAge / 20.0f * speed);
             case PingPong -> pingPong(emitterAge / 20.0f * speed);
-            case BurstSpread -> batchCount <= 1 ? 0.0f : (float) batchIndex / batchCount;
+            case BurstSpread -> {
+                if (batchCount <= 1) {
+                    yield 0.0f;
+                }
+                int denom = closedArc ? batchCount : (batchCount - 1);
+                yield (float) batchIndex / denom;
+            }
         };
         return applySpread(clamp(raw, 0.0f, 1.0f), spread);
     }

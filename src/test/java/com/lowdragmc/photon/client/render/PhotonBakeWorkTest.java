@@ -1,5 +1,10 @@
 package com.lowdragmc.photon.client.render;
 
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -16,12 +21,35 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PhotonBakeWorkTest {
 
     private static PhotonWorldRenderState.Job job(int order) {
-        return new PhotonWorldRenderState.Job(null, null, null, PhotonStage.LAST, order, 0, null, false, null, false);
+        return new PhotonWorldRenderState.Job(null, null, null, PhotonStage.LAST,
+                new PhotonDrawOrder(order, 0, false, 0, List.of(), new float[0], null), null, false, null, null, false);
+    }
+
+    /** A job drawing a mesh of its own, as a baked group's are. */
+    private static PhotonWorldRenderState.Job meshJob() {
+        var buffer = new ByteBufferBuilder(256);
+        var builder = new BufferBuilder(buffer, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION);
+        for (int i = 0; i < 4; i++) {
+            builder.addVertex(i, 0, 0);
+        }
+        return new PhotonWorldRenderState.Job(null, builder.buildOrThrow(), buffer, PhotonStage.LAST,
+                new PhotonDrawOrder(0, 0, false, 0, List.of(), new float[0], null), null, false, null, null, false);
+    }
+
+    private static boolean freed(PhotonWorldRenderState.Job job) {
+        MeshData mesh = job.mesh();
+        try {
+            mesh.vertexBuffer();
+            return false;
+        } catch (IllegalStateException e) {
+            return true;
+        }
     }
 
     private static final class TestUnit implements PhotonBakeWork.Unit {
         private final List<PhotonWorldRenderState.DrawJob> jobs;
         private final RuntimeException failure;
+        RuntimeException finishFailure;
         private final Set<String> threads;
         volatile boolean generated;
         boolean finished;
@@ -49,12 +77,16 @@ class PhotonBakeWorkTest {
         public void finish(List<PhotonWorldRenderState.DrawJob> out) {
             assertTrue(generated, "finished before it was generated");
             out.addAll(jobs);
+            if (finishFailure != null) throw finishFailure;
             finished = true;
         }
 
         @Override
         public void discard() {
             discarded = true;
+            for (var job : jobs) {
+                if (job instanceof PhotonWorldRenderState.Job cpu && cpu.mesh() != null) PhotonWorldRenderState.close(cpu);
+            }
         }
     }
 
@@ -131,5 +163,38 @@ class PhotonBakeWorkTest {
         sink.discard();
         assertTrue(unit.discarded);
         assertFalse(unit.generated);
+    }
+
+    @Test
+    void everyMeshIsFreedWhereverTheBakeFails() {
+        var threads = ConcurrentHashMap.<String>newKeySet();
+        var failure = new IllegalStateException("broken material");
+        for (var where : List.of("bake", "generate", "finish")) {
+            var before = meshJob();
+            var after = meshJob();
+            var finishedJob = meshJob();
+            var failingJob = meshJob();
+            var pendingJob = meshJob();
+            var finished = new TestUnit(threads, null, finishedJob);
+            var failing = new TestUnit(threads, where.equals("generate") ? failure : null, failingJob);
+            if (where.equals("finish")) failing.finishFailure = failure;
+            var pending = new TestUnit(threads, null, pendingJob);
+            var sink = new PhotonBakeWork.Sink();
+            sink.add(before);
+            sink.defer(finished);
+            sink.defer(failing);
+            sink.add(after);
+            sink.defer(pending);
+            var out = new ArrayList<PhotonWorldRenderState.DrawJob>();
+            if (where.equals("bake")) {
+                sink.discard();
+            } else {
+                assertSame(failure, assertThrows(IllegalStateException.class, () -> sink.drainInto(out, false)));
+            }
+            assertTrue(out.isEmpty(), where + ": no job of a failed bake is handed out");
+            for (var job : List.of(before, after, finishedJob, failingJob, pendingJob)) {
+                assertTrue(freed(job), where + ": a mesh was left allocated");
+            }
+        }
     }
 }

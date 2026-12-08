@@ -9,6 +9,7 @@ import com.lowdragmc.photon.client.collision.Contact;
 import com.lowdragmc.photon.client.collision.ContactSolver;
 import com.lowdragmc.photon.client.gameobject.emitter.data.CollisionSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmittersSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
@@ -53,7 +54,7 @@ final class ParticlePhysics {
         body.hx = Math.abs(particle.sizeX * scale.x) * extent;
         body.hy = Math.abs(particle.sizeY * scale.y) * extent;
         body.hz = Math.abs(particle.sizeZ * scale.z) * extent;
-        var velocity = particle.getRealVelocity();
+        var velocity = particle.getRealVelocity(dt);
         body.vx = velocity.x;
         body.vy = velocity.y;
         body.vz = velocity.z;
@@ -79,7 +80,7 @@ final class ParticlePhysics {
         params.minKillSpeed = setting.response.getMinKillSpeed();
         params.maxKillSpeed = setting.response.getMaxKillSpeed();
         params.minImpactSpeed = setting.events.getMinImpactSpeed();
-        params.gravityStep = 0.04 * physics.getGravity(particle) * dt;
+        params.gravityStep = ParticleConfig.GRAVITY_PER_TICK_SQ * particle.runtime.getGravityModifier(particle) * dt;
         params.maxContacts = Math.max(1, setting.advanced.getMaxContacts());
         params.maxBounces = setting.response.getMaxBounces();
         params.killAfterImpacts = setting.response.getKillAfterImpacts();
@@ -200,7 +201,7 @@ final class ParticlePhysics {
                 }
             }
         }
-        // the box stays where it stuck: the position moves under this tick's noise the other way
+        // the box stays where it stuck: the position moves under this tick's legacy noise the other way
         var inverse = particle.getSpaceTransformInverse();
         var noise = particle.collisionNoise(scratch.scale);
         var local = inverse.transformPosition(scratch.vector3.set((float) x, (float) y, (float) z)).sub(noise);

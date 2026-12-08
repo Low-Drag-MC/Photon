@@ -39,6 +39,7 @@ import net.minecraft.nbt.NbtIo;
 import net.minecraft.world.entity.Relative;
 import net.minecraft.world.phys.Vec3;
 
+import javax.annotation.Nullable;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -72,9 +73,18 @@ public class OitScenario implements UIScenario {
         PREMULTIPLIED
     }
 
-    /** {@code joins}: drawn in the OIT passes; {@code tinted}: alpha-blended, so the glass's tint is checked. */
+    /**
+     * {@code joins}: drawn in the OIT passes; {@code tinted}: alpha-blended, so the glass's tint is checked;
+     * {@code classic}: a second material of the group, which stays out of them.
+     */
     private record Round(String tag, Supplier<IMaterial> material, boolean instanced, Blend blend,
-                         boolean optOut, boolean joins, boolean tinted, boolean bloom) {
+                         boolean optOut, boolean joins, boolean tinted, boolean bloom,
+                         @Nullable Supplier<IMaterial> classic) {
+        Round(String tag, Supplier<IMaterial> material, boolean instanced, Blend blend, boolean optOut, boolean joins,
+              boolean tinted, boolean bloom) {
+            this(tag, material, instanced, blend, optOut, joins, tinted, bloom, null);
+        }
+
         static Round of(String tag, Supplier<IMaterial> material, boolean joins, boolean tinted, boolean bloom) {
             return new Round(tag, material, false, Blend.DEFAULT, false, joins, tinted, bloom);
         }
@@ -94,6 +104,9 @@ public class OitScenario implements UIScenario {
             new Round("graph_premultiplied", OitScenario::graph, false, Blend.PREMULTIPLIED, false, true, true, true),
             Round.of("custom_shader", () -> new CustomShaderMaterial(Photon.id("circle")), true, false, true),
             Round.of("screen_distortion", OitScenario::distortion, false, false, true),
+            // one mesh for both: the plain material joins, the distortion doesn't
+            new Round("split_group", OitScenario::texture, false, Blend.DEFAULT, false, true, false, true,
+                    OitScenario::distortion),
             new Round("renderer_oit_off", OitScenario::texture, false, Blend.DEFAULT, true, false, false, true));
 
     @Override
@@ -252,6 +265,7 @@ public class OitScenario implements UIScenario {
         }
         config.renderer.getMaterials().clear();
         config.renderer.getMaterials().add(setting);
+        if (round.classic() != null) config.renderer.getMaterials().add(new MaterialSetting(round.classic().get()));
         config.renderer.setLayer(RendererSetting.Layer.Translucent);
         // without OIT, LATE draws it over the glass
         config.renderer.setCompositeMode(FXCompositeMode.LATE);

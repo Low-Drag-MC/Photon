@@ -13,7 +13,6 @@ import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.render.FXCompositeMode;
 import com.lowdragmc.photon.client.render.PhotonStage;
-import com.lowdragmc.photon.client.render.PremultipliedBlendPlan;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
@@ -61,7 +60,25 @@ public class RendererSetting {
 
     public enum SortMode {
         NONE,
-        DISTANCE;
+        DISTANCE,
+        DISTANCE_REVERSE,
+        DEPTH,
+        DEPTH_REVERSE,
+        OLDEST_IN_FRONT,
+        YOUNGEST_IN_FRONT;
+
+        /**
+         * Whether a tile pass orders its particles itself before baking them ({@code ParticleSorter}): by depth
+         * along the view, by age, or by distance nearest first. Plain {@link #DISTANCE} is the per-quad sort.
+         */
+        public boolean ordersParticles() {
+            return this != NONE && this != DISTANCE;
+        }
+
+        /** Nearest first rather than farthest first — what a pass that only sorts by distance does for these. */
+        public boolean nearestFirst() {
+            return this == DISTANCE_REVERSE || this == DEPTH_REVERSE;
+        }
 
         /**
          * The point to sort distances from, or null when this mode does not sort. 1.21 read
@@ -75,7 +92,9 @@ public class RendererSetting {
          */
         @Nullable
         public Vector3fc sortOrigin(Vector3fc eye) {
-            return this == DISTANCE ? eye : null;
+            // only tile passes order by depth or age (ordersParticles); any other pass falls back to the distance
+            // order, nearest last — or nearest first for the reverse modes (nearestFirst)
+            return this == NONE ? null : eye;
         }
     }
 
@@ -92,9 +111,22 @@ public class RendererSetting {
     @Configurable(name = "RendererSetting.cull", subConfigurable = true, tips = "photon.emitter.config.renderer.cull")
     protected final Cull cull = new Cull();
 
+    @Configurable(name = "photon.emitter.config.renderer.sortingLayer", tips = "photon.emitter.config.renderer.sortingLayer.tips")
+    @EqualsAndHashCode.Include
+    protected int sortingLayer = 0;
+
     @Configurable(name = "photon.emitter.config.renderer.orderInLayer", tips = "photon.emitter.config.renderer.orderInLayer.tips")
     @EqualsAndHashCode.Include
     protected int orderInLayer = 0;
+
+    @Configurable(name = "photon.emitter.config.renderer.sortingFudge", tips = "photon.emitter.config.renderer.sortingFudge.tips")
+    @ConfigNumber(range = {-10000, 10000}, wheel = 0.5)
+    @EqualsAndHashCode.Include
+    protected float sortingFudge = 0f;
+
+    @Configurable(name = "photon.emitter.config.renderer.sortByDistance", tips = "photon.emitter.config.renderer.sortByDistance.tips")
+    @EqualsAndHashCode.Include
+    protected boolean sortByDistance = false;
 
     @Configurable(name = "photon.emitter.config.renderer.vertexSortingMode", tips = "photon.emitter.config.renderer.vertexSortingMode.tips")
     @EqualsAndHashCode.Include
@@ -155,6 +187,48 @@ public class RendererSetting {
     public boolean isWriteCustomMask() { return customMask.isEnable(); }
     public String getMaskGroup() { return customMask.getMaskGroup(); }
     public float getMaskAlphaCutoff() { return customMask.getMaskAlphaCutoff(); }
+
+    /** Stencil portal: masks mark where a group's portal is seen, its content draws only there
+     *  (or only elsewhere). Part of the batching key: a mask and a content pass must never merge. */
+    @Configurable(name = "photon.emitter.config.renderer.portal", subConfigurable = true, tips = "photon.emitter.config.renderer.portal.tips")
+    @EqualsAndHashCode.Include
+    protected final PortalSetting portal = new PortalSetting();
+
+    public static class PortalSetting extends ToggleGroup {
+        @Getter
+        @Setter
+        @Configurable(name = "photon.emitter.config.renderer.portal.role", tips = "photon.emitter.config.renderer.portal.role.tips")
+        protected PortalRole role = PortalRole.MASK;
+
+        /** Masks and contents of the same group belong together; any string, like a mask group. */
+        @Getter
+        @Setter
+        @Configurable(name = "photon.emitter.config.renderer.portal.group", tips = "photon.emitter.config.renderer.portal.group.tips")
+        protected String group = "default";
+
+        /** A mask opens the portal where the alpha it draws is above this. */
+        @Getter
+        @Setter
+        @Configurable(name = "photon.emitter.config.renderer.portal.cutoff", tips = "photon.emitter.config.renderer.portal.cutoff.tips")
+        @ConfigNumber(range = {0, 1})
+        protected float cutoff = 0.5f;
+
+        @Override
+        public boolean equals(@Nullable Object o) {
+            return o instanceof PortalSetting that && isEnable() == that.isEnable() && role == that.role
+                    && Objects.equals(group, that.group) && cutoff == that.cutoff;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(isEnable(), role, group, cutoff);
+        }
+    }
+
+    public boolean isPortal() { return portal.isEnable(); }
+    public PortalRole getPortalRole() { return portal.getRole(); }
+    public String getPortalGroup() { return portal.getGroup(); }
+    public float getPortalCutoff() { return portal.getCutoff(); }
 
     /**
      * The render pass whose instanced GL to tear down when this AUTHORED renderer's structure changes via
@@ -236,32 +310,49 @@ public class RendererSetting {
         public final RuntimeValue<List<MaterialSetting>> materials;
         public final RuntimeValue<Layer> layer;
         public final RuntimeValue<Cull> cull;
+        public final RuntimeValue<Integer> sortingLayer;
         public final RuntimeValue<Integer> orderInLayer;
+        public final RuntimeValue<Float> sortingFudge;
+        public final RuntimeValue<Boolean> sortByDistance;
         public final RuntimeValue<SortMode> vertexSortingMode;
         public final RuntimeValue<FXCompositeMode> compositeMode;
         public final RuntimeValue<OitMode> orderIndependentTransparency;
         public final RuntimeValue<Boolean> writeCustomMask;
         public final RuntimeValue<String> maskGroup;
         public final RuntimeValue<Float> maskAlphaCutoff;
+        public final RuntimeValue<Boolean> portal;
+        public final RuntimeValue<PortalRole> portalRole;
+        public final RuntimeValue<String> portalGroup;
+        public final RuntimeValue<Float> portalCutoff;
 
         protected Runtime(RendererSetting config) {
             this.config = config;
             this.materials = new RuntimeValue<>(config::getMaterials);
             this.layer = new RuntimeValue<>(config::getLayer);
             this.cull = new RuntimeValue<>(config::getCull);
+            this.sortingLayer = new RuntimeValue<>(config::getSortingLayer);
             this.orderInLayer = new RuntimeValue<>(config::getOrderInLayer);
+            this.sortingFudge = new RuntimeValue<>(config::getSortingFudge);
+            this.sortByDistance = new RuntimeValue<>(config::isSortByDistance);
             this.vertexSortingMode = new RuntimeValue<>(config::getVertexSortingMode);
             this.compositeMode = new RuntimeValue<>(config::getCompositeMode);
             this.orderIndependentTransparency = new RuntimeValue<>(config::getOrderIndependentTransparency);
             this.writeCustomMask = new RuntimeValue<>(config::isWriteCustomMask);
             this.maskGroup = new RuntimeValue<>(config::getMaskGroup);
             this.maskAlphaCutoff = new RuntimeValue<>(config::getMaskAlphaCutoff);
+            this.portal = new RuntimeValue<>(config::isPortal);
+            this.portalRole = new RuntimeValue<>(config::getPortalRole);
+            this.portalGroup = new RuntimeValue<>(config::getPortalGroup);
+            this.portalCutoff = new RuntimeValue<>(config::getPortalCutoff);
         }
 
         public List<MaterialSetting> getMaterials() { return materials.get(); }
         public Layer getLayer() { return layer.get(); }
         public Cull getCull() { return cull.get(); }
+        public int getSortingLayer() { return sortingLayer.get(); }
         public int getOrderInLayer() { return orderInLayer.get(); }
+        public float getSortingFudge() { return sortingFudge.get(); }
+        public boolean isSortByDistance() { return sortByDistance.get(); }
         public SortMode getVertexSortingMode() { return vertexSortingMode.get(); }
         public FXCompositeMode getCompositeMode() { return compositeMode.get(); }
         public OitMode getOrderIndependentTransparency() { return orderIndependentTransparency.get(); }
@@ -274,7 +365,7 @@ public class RendererSetting {
 
         /**
          * The frame slot this emitter's geometry is baked into: normally its {@link Layer}'s, but
-         * {@link PhotonStage#AFTER_LEVEL} when the effect asked to be composited late AND every one of
+         * {@link PhotonStage#DEFERRED} when the effect asked to be composited late AND every one of
          * its materials survives the translation into a premultiplied layer.
          *
          * <p>The layer-safety test is what keeps LATE honest on the plain path: a blend that reads the
@@ -285,28 +376,44 @@ public class RendererSetting {
          *
          * <p>Opaque effects are never deferred: they write depth and are meant to be occluded by the
          * world, which is exactly what compositing after everything would break.
+         *
+         * <p>A stencil portal draws translucent whatever its layer ({@link #drawsTranslucent}). Its masks and
+         * contents meet in one stencil, so its whole group has to land in the same pass: the view settles that
+         * once all of its draws are baked ({@code PortalPass.route}), holding a group in place when any of its
+         * draws stays there.
          */
         public PhotonStage effectiveStage() {
-            var layer = getLayer();
+            var layer = drawsTranslucent() ? Layer.Translucent : getLayer();
+            return canDefer(layer) ? PhotonStage.DEFERRED : layer.stage;
+        }
+
+        private boolean canDefer(Layer layer) {
             // An editor scene has no clouds and no weather for LATE to dodge, and no post-level seam to
             // composite at — its drain ends with the scene. Deferring there would simply drop the FX.
             if (PhotonParticleManager.isEditorSceneRendering()) {
-                return layer.stage;
+                return false;
             }
-            if (layer != Layer.Translucent
-                    || getCompositeMode().resolve() != FXCompositeMode.LATE) {
-                return layer.stage;
+            if (layer != Layer.Translucent || getCompositeMode().resolve() != FXCompositeMode.LATE) {
+                return false;
             }
             for (var material : getMaterials()) {
-                if (!PremultipliedBlendPlan
-                        .isLayerSafe(material.authoredPipelineKey(PrimitiveTopology.QUADS))) {
-                    return layer.stage;
+                if (!material.isLayerSafe()) {
+                    return false;
                 }
             }
-            return PhotonStage.DEFERRED;
+            return true;
         }
         public String getMaskGroup() { return maskGroup.get(); }
         public float getMaskAlphaCutoff() { return maskAlphaCutoff.get(); }
+        public boolean isPortal() { return portal.get(); }
+        public PortalRole getPortalRole() { return portalRole.get(); }
+        public String getPortalGroup() { return portalGroup.get(); }
+        public float getPortalCutoff() { return portalCutoff.get(); }
+
+        /** Whether the emitter draws in the translucent queue: a portal's masks and contents meet there. */
+        public boolean drawsTranslucent() {
+            return getLayer() == Layer.Translucent || isPortal();
+        }
 
         /**
          * Whether a PASS-LEVEL slot is overridden — i.e. this emitter needs its own render pass instead
@@ -316,10 +423,14 @@ public class RendererSetting {
          */
         public boolean hasOverride() {
             return materials.isOverridden() || layer.isOverridden()
-                    || orderInLayer.isOverridden() || vertexSortingMode.isOverridden()
+                    || sortingLayer.isOverridden() || orderInLayer.isOverridden()
+                    || sortingFudge.isOverridden() || sortByDistance.isOverridden()
+                    || vertexSortingMode.isOverridden()
                     || compositeMode.isOverridden() || orderIndependentTransparency.isOverridden()
                     || writeCustomMask.isOverridden() || maskGroup.isOverridden()
-                    || maskAlphaCutoff.isOverridden();
+                    || maskAlphaCutoff.isOverridden()
+                    || portal.isOverridden() || portalRole.isOverridden() || portalGroup.isOverridden()
+                    || portalCutoff.isOverridden();
         }
 
         /** Clear every override slot (fall back to the authored config). */
@@ -327,13 +438,20 @@ public class RendererSetting {
             materials.clear();
             layer.clear();
             cull.clear();
+            sortingLayer.clear();
             orderInLayer.clear();
+            sortingFudge.clear();
+            sortByDistance.clear();
             vertexSortingMode.clear();
             compositeMode.clear();
             orderIndependentTransparency.clear();
             writeCustomMask.clear();
             maskGroup.clear();
             maskAlphaCutoff.clear();
+            portal.clear();
+            portalRole.clear();
+            portalGroup.clear();
+            portalCutoff.clear();
         }
 
         /**
@@ -344,19 +462,27 @@ public class RendererSetting {
         public boolean effectiveEquals(Runtime o) {
             return Objects.equals(getMaterials(), o.getMaterials())
                     && getLayer() == o.getLayer()
+                    && getSortingLayer() == o.getSortingLayer()
                     && getOrderInLayer() == o.getOrderInLayer()
+                    && Float.compare(getSortingFudge(), o.getSortingFudge()) == 0
+                    && isSortByDistance() == o.isSortByDistance()
                     && getVertexSortingMode() == o.getVertexSortingMode()
                     && getCompositeMode() == o.getCompositeMode()
                     && getOrderIndependentTransparency() == o.getOrderIndependentTransparency()
                     && isWriteCustomMask() == o.isWriteCustomMask()
                     && Objects.equals(getMaskGroup(), o.getMaskGroup())
-                    && getMaskAlphaCutoff() == o.getMaskAlphaCutoff();
+                    && getMaskAlphaCutoff() == o.getMaskAlphaCutoff()
+                    && isPortal() == o.isPortal()
+                    && getPortalRole() == o.getPortalRole()
+                    && Objects.equals(getPortalGroup(), o.getPortalGroup())
+                    && getPortalCutoff() == o.getPortalCutoff();
         }
 
         public int effectiveHashCode() {
-            return Objects.hash(getMaterials(), getLayer(), getOrderInLayer(), getVertexSortingMode(),
+            return Objects.hash(getMaterials(), getLayer(), getSortingLayer(), getOrderInLayer(),
+                    getSortingFudge(), isSortByDistance(), getVertexSortingMode(),
                     getCompositeMode(), getOrderIndependentTransparency(), isWriteCustomMask(), getMaskGroup(),
-                    getMaskAlphaCutoff());
+                    getMaskAlphaCutoff(), isPortal(), getPortalRole(), getPortalGroup(), getPortalCutoff());
         }
     }
 
