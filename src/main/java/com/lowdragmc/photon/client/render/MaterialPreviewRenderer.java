@@ -59,6 +59,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * commands"}. So the GUI side only reads the cache and records a request; all GPU work runs from
  * {@link #processPending()} at {@code RenderFrameEvent.Pre}, where no pass is open.
  * <p>
+ * The GUI is extracted BEFORE {@code RenderFrameEvent.Pre} and drawn after it, so a target it may have blitted
+ * is never closed there: it goes to {@link #RELEASE_NEXT_FRAME}, or the draw hits a closed view.
+ * <p>
  * Caches are keyed by material IDENTITY (materials are mutable — hash keys would rot), failures back off
  * instead of retrying every frame, and everything is released after {@link #IDLE_RELEASE_MS} with nothing
  * on screen, which also drops the material references a closed editor would otherwise leave pinned.
@@ -131,8 +134,7 @@ public final class MaterialPreviewRenderer {
     private static final Map<IMaterial, Integer> LIVE_REQUESTS = new IdentityHashMap<>();
     /** material -> epoch millis before which we don't retry (failed render / not previewable). */
     private static final Map<IMaterial, Long> FAILED = new IdentityHashMap<>();
-    /** Entries whose render failed: released on the NEXT frame, because GUI elements already hold their
-     *  texture Identifier and closing one mid-frame crashes the GuiRenderer on a closed view. */
+    /** Dropped entries this frame's GUI may still draw; closed at the next {@link #processPending}. */
     private static final List<Entry> RELEASE_NEXT_FRAME = new ArrayList<>();
     /** When a preview was last drawn — drives {@link #IDLE_RELEASE_MS}. */
     private static long lastRequestMs;
@@ -202,7 +204,6 @@ public final class MaterialPreviewRenderer {
      */
     public static void processPending() {
         if (!RenderSystem.isOnRenderThread()) return;
-        // a full frame has passed since these failed, so no GUI draw list can still reference them
         if (!RELEASE_NEXT_FRAME.isEmpty()) {
             RELEASE_NEXT_FRAME.forEach(Entry::close);
             RELEASE_NEXT_FRAME.clear();
@@ -257,7 +258,7 @@ public final class MaterialPreviewRenderer {
             var entry = LIVE.get(material);
             if (entry != null && entry.size != size) {
                 // the slot resized — rebuild at the new resolution rather than scaling
-                entry.close();
+                RELEASE_NEXT_FRAME.add(entry);
                 LIVE.remove(material);
                 entry = null;
             }
@@ -363,9 +364,6 @@ public final class MaterialPreviewRenderer {
             if (!FAILED.containsKey(material)) {
                 Photon.LOGGER.warn("Material preview render failed: {}", material.getClass().getSimpleName(), e);
             }
-            // NOT closed here: this entry's texture is registered under an Identifier that GUI elements
-            // already hold, and releasing it mid-frame left the GuiRenderer drawing a closed view
-            // ("Texture view Sampler0 has been closed!" — a hard crash). Release a frame later instead.
             if (entry != null) RELEASE_NEXT_FRAME.add(entry);
             return null;
         }
@@ -382,7 +380,8 @@ public final class MaterialPreviewRenderer {
     private static void dropStaleLive(long now) {
         LIVE.entrySet().removeIf(e -> {
             if (now - e.getValue().lastUsed > LIVE_STALE_MS) {
-                e.getValue().close();
+                // still drawn while its render is in failure backoff
+                RELEASE_NEXT_FRAME.add(e.getValue());
                 return true;
             }
             return false;
@@ -430,7 +429,7 @@ public final class MaterialPreviewRenderer {
                 if (oldest == null || e.getValue().lastUsed < oldest.getValue().lastUsed) oldest = e;
             }
             if (oldest == null) break;
-            oldest.getValue().close();
+            RELEASE_NEXT_FRAME.add(oldest.getValue());
             CACHE.remove(oldest.getKey());
         }
     }

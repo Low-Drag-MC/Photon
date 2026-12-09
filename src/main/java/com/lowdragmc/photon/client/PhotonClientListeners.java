@@ -97,7 +97,7 @@ public class PhotonClientListeners {
         PhotonMeshCache.INSTANCE.tick();
     }
 
-    /** Frame start — before the GUI builds its draw list, so previews rendered here are ready for it.
+    /** After the GUI was extracted and before it is drawn, so nothing it may have blitted can be closed here.
      *  Note this is NOT a guaranteed pass-free slot: anything that clears/uploads must still do it
      *  before opening its own pass (see {@code MaterialPreviewRenderer.renderInto}). */
     @SubscribeEvent

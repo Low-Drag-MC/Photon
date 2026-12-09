@@ -16,6 +16,7 @@ import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The render-graph editor's off-screen preview: a clean copy of the scene as the effect chain receives
@@ -52,6 +53,10 @@ public final class PostFXPreview {
     /** The rendered preview, registered so the GUI can blit it by {@link Identifier}. */
     @Nullable
     private static Result result;
+    /** Replaced while this frame's GUI, extracted before {@code RenderFrameEvent.Pre}, may still draw it. */
+    @Nullable
+    private static Result retired;
+    private static final AtomicInteger ID_SEQ = new AtomicInteger();
 
     private record Result(GpuTextureView view, Identifier id, int width, int height) {
         void close() {
@@ -113,6 +118,7 @@ public final class PostFXPreview {
 
     /** Run the requested effect over the capture. {@code RenderFrameEvent.Pre} only — no pass is open. */
     public static void processPending() {
+        releaseRetired();
         var request = pending;
         pending = null;
         if (request == null || colorCapture == null) {
@@ -130,7 +136,7 @@ public final class PostFXPreview {
     /** Copy {@code view} into the GUI-visible preview texture, (re)allocating it on a size change. */
     private static void publish(GpuTextureView view, int width, int height) {
         if (result != null && (result.width() != width || result.height() != height)) {
-            result.close();
+            retired = result;
             result = null;
         }
         if (result == null) {
@@ -141,7 +147,8 @@ public final class PostFXPreview {
                     GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT,
                     TextureFormat.RGBA8, width, height, 1, 1);
             var colorView = device.createTextureView(color);
-            var id = Photon.id("postfx_preview");
+            // a fresh id each time: registering over the retired one would close it right away
+            var id = Photon.id("postfx_preview/" + ID_SEQ.getAndIncrement());
             Minecraft.getInstance().getTextureManager().register(id, new AbstractTexture() {{
                 this.texture = color;
                 this.textureView = colorView;
@@ -184,8 +191,16 @@ public final class PostFXPreview {
         }
     }
 
+    private static void releaseRetired() {
+        if (retired != null) {
+            retired.close();
+            retired = null;
+        }
+    }
+
     private static void releaseAll() {
         releaseCaptures();
+        releaseRetired();
         if (result != null) {
             result.close();
             result = null;
