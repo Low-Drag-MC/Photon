@@ -10,6 +10,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 import com.lowdragmc.photon.client.gameobject.emitter.data.ToggleGroup;
+import com.lowdragmc.photon.gui.editor.resource.TextureResource;
 import dev.vfyjxf.taffy.style.AlignItems;
 import lombok.Getter;
 import lombok.Setter;
@@ -101,7 +102,7 @@ public class ShapeTextureSetting extends ToggleGroup {
                 s -> texture = (s == null || s.isBlank()) ? null : ResourceLocation.tryParse(s.trim()),
                 "", true);
         pathRow.setTips("photon.emitter.config.shape.texture.image");
-        father.addConfigurators(btnRow.addInlineChild(
+        father.addConfigurators(btnRow.addInlineChildren(
                 new Button().setText("ldlib.gui.editor.tips.select_image").setOnClick(e -> {
                     var mui = e.currentElement.getModularUI();
                     if (mui == null) return;
@@ -114,6 +115,12 @@ public class ShapeTextureSetting extends ToggleGroup {
                             btnRow.notifyChanges();
                         }
                     }).show(mui.ui.rootElement);
+                }).layout(layout -> layout.alignSelf(AlignItems.CENTER)),
+                new Button().setText("photon.texture.library").setOnClick(e -> {
+                    var previous = texture;
+                    TextureResource.openSelector(e.currentElement, e.x, e.y, previous,
+                            location -> pathRow.textField.setText(location.toString(), true),
+                            () -> pathRow.textField.setText(previous == null ? "" : previous.toString(), true));
                 }).layout(layout -> layout.alignSelf(AlignItems.CENTER))
         ));
         father.addConfigurators(pathRow);

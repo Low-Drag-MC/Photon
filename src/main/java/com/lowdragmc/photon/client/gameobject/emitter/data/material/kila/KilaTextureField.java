@@ -156,10 +156,14 @@ public class KilaTextureField extends ValueConfigurator<ResourceLocation> {
         if (defaultValue != null) pick(defaultValue);
     }
 
-    /** What a drop onto the slot turns into: a .png under some {@code assets/<namespace>/}, or a sprite's image. */
+    /**
+     * What a drop onto the slot turns into: a location or its text (a texture library entry), a .png under some
+     * {@code assets/<namespace>/}, or a sprite's image.
+     */
     @Nullable
     public static ResourceLocation locationOf(@Nullable Object dropped) {
         if (dropped instanceof ResourceLocation location) return location;
+        if (dropped instanceof String text) return text.isBlank() ? null : ResourceLocation.tryParse(text.trim());
         if (dropped instanceof SpriteTexture sprite) return sprite.getImageLocation();
         if (dropped instanceof File file) return KilaUI.textureFromFile(file);
         if (dropped instanceof AssetBrowser.DraggedAssets assets) {

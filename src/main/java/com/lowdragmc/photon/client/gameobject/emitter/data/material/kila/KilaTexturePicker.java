@@ -1,10 +1,12 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.material.kila;
 
+import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.gui.editor.resource.TextureResource;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
@@ -12,6 +14,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
@@ -72,6 +75,11 @@ public final class KilaTexturePicker {
                 recent.addChild(textureTile(dialog, field, location));
             }
         }
+        var library = libraryEntries();
+        if (!library.isEmpty()) {
+            var section = KilaDialogs.section(list, "kila.picker.library");
+            library.forEach((location, name) -> section.addChild(textureTile(dialog, field, location, Component.literal(name))));
+        }
         var builtin = KilaDialogs.section(list, "kila.picker.builtin");
         for (var location : KilaTextures.ALL) {
             builtin.addChild(textureTile(dialog, field, location));
@@ -96,10 +104,25 @@ public final class KilaTexturePicker {
         return dialog;
     }
 
+    /** The textures imported into the library; the built-in ones already have their own sections. */
+    private static LinkedHashMap<ResourceLocation, String> libraryEntries() {
+        var entries = new LinkedHashMap<ResourceLocation, String>();
+        for (var entry : TextureResource.INSTANCE.getResourceInstance().listAllResourceEntries()) {
+            if (entry.provider().getType() == BuiltinResourceProvider.TYPE) continue;
+            var location = entry.getResource();
+            if (location != null) entries.putIfAbsent(location, entry.getResourceName());
+        }
+        return entries;
+    }
+
     private static UIElement textureTile(Dialog dialog, KilaTextureField field, ResourceLocation location) {
+        return textureTile(dialog, field, location, KilaTextureField.displayName(location));
+    }
+
+    private static UIElement textureTile(Dialog dialog, KilaTextureField field, ResourceLocation location, Component name) {
         var candidate = new KilaTexture(location);
         var texture = field.texture;
-        return tile(dialog, field, candidate, KilaTextureField.displayName(location),
+        return tile(dialog, field, candidate, name,
                 () -> !texture.isProcedural() && location.equals(texture.getTexture()), () -> field.pick(location));
     }
 
