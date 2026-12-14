@@ -376,11 +376,12 @@ public final class PhotonWorldRenderState {
         return beamQuad;
     }
 
-    /** Trail segment corners: x = curr/next, y = up/down. Perimeter (curr-up, curr-down, next-down,
-     *  next-up): sequential triangulation covers 1.21's (0,1,2),(1,3,2) with the same CCW winding. */
+    /** Trail segment corners: x = curr/next, y = up/down. Perimeter (curr-down, next-down, next-up,
+     *  curr-up): sequential triangulation splits along curr-down/next-up like 1.21 and the CPU strip, which
+     *  matters once a side is pulled in at a turn and the quad is no longer a parallelogram. */
     public static GpuBuffer segmentQuad() {
         if (segmentQuad == null) {
-            segmentQuad = corners2("Photon segment quad", 0, 1, 0, -1, 1, -1, 1, 1);
+            segmentQuad = corners2("Photon segment quad", 0, -1, 1, -1, 1, 1, 0, 1);
         }
         return segmentQuad;
     }
