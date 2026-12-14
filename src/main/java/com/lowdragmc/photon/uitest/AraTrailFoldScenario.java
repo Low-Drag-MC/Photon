@@ -35,6 +35,7 @@ import org.lwjgl.opengl.GL11;
 
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.function.Consumer;
@@ -43,7 +44,8 @@ import java.util.function.IntFunction;
 /**
  * Ara Trail flat ribbons at turns sharper than their segments are long: no triangle of the mesh faces the other way
  * (the inside of the turn used to cross over and fold), the outside keeps its full width, the instanced path builds
- * the same vertices and draws the same pixels, and the head's section doesn't swing round when the emitter stops dead.
+ * the same vertices and draws the same pixels, and the head's section doesn't swing round when the emitter stops dead
+ * or lag behind a spinning Local blade between ticks.
  */
 @LDLRegisterClient(name = "ara_trail_folds", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
@@ -129,6 +131,14 @@ public class AraTrailFoldScenario implements UIScenario {
                 c.physicsSetting.setEnable(true);
                 c.physicsSetting.inertia = 1f;
             });
+        })
+
+        .step("a blade spun with Local alignment: the head section turns with it between ticks", ctx -> {
+            var camera = ctx.mc().gameRenderer.getMainCamera();
+            var pivot = camera.getPosition().toVector3f().add(0, 0, -6);
+            spinningBlade(ctx, camera, pivot, 1, false);
+            spinningBlade(ctx, camera, pivot, 4, false);
+            spinningBlade(ctx, camera, pivot, 1, true);
         })
 
         .step("spawn folding ara trails in the world, drawn on the CPU", ctx -> {
@@ -529,6 +539,107 @@ public class AraTrailFoldScenario implements UIScenario {
                 "moving " + swingMoving + " stopped " + swingStopped);
     }
 
+    /**
+     * A blade swung round a pivot, posed through the suppliers the way a particle module or a bone feeds it: drawn between
+     * ticks, the head's section lies along the blade at that frame's angle (CPU and instanced), and World Tile runs the
+     * texture on from the previous point by the distance the head has actually come.
+     */
+    private static void spinningBlade(TestContext ctx, Camera camera, Vector3f pivot, int smoothness, boolean physics) {
+        String label = "spinning Local blade, smoothness " + smoothness + (physics ? ", inertia" : "");
+        float step = (float) Math.toRadians(40), radius = 1.5f;
+        var ae = new AraTrailEmitter();
+        var config = ae.config;
+        config.alignment = AraTrailConfig.TrailAlignment.Local;
+        config.textureMode = AraTrailConfig.TextureMode.WorldTile;
+        config.smoothness = smoothness;
+        config.thickness = 0.4f;
+        if (physics) {
+            config.physicsSetting.setEnable(true);
+            config.physicsSetting.inertia = 1f;
+        }
+        var trail = new AraTrailParticle(ae, config);
+        int[] tick = {0};
+        trail.setWorldPositionSupplier(pt -> bladeAlong((tick[0] - 1 + pt) * step).mul(radius).add(pivot));
+        trail.setWorldRightSupplier(pt -> bladeAcross((tick[0] - 1 + pt) * step));
+        trail.setWorldForwardSupplier(pt -> new Vector3f(0, 0, 1));
+        trail.setPrevPosition(new Vector3f(pivot).add(0, radius, 0));
+        var renderer = new AraTrailParticleRenderer(config);
+        int frames = 0, disturbed = 0;
+        float cpu = 0, gpu = 0, cpuTexture = 0, gpuTexture = 0;
+        try {
+            for (tick[0] = 1; tick[0] <= 12; tick[0]++) {
+                trail.updateTick(1f);
+                if (tick[0] < 3) continue;
+                for (float pt : new float[]{0.25f, 0.5f, 0.75f}) {
+                    var blade = bladeAlong((tick[0] - 1 + pt) * step);
+                    var before = pointState(trail);
+                    var mesh = new MeshCapture();
+                    renderer.renderQueue(mesh, List.of(trail), camera, pt);
+                    var head = mesh.headSection();
+                    cpu = Math.max(cpu, head == null ? 90f : lineAngle(head, blade));
+                    ctx.require(label + ": instances uploaded", renderer.uploadInstances(List.of(trail), camera, pt));
+                    // the newest point is staged first: pos+u / offset / normal / color
+                    var staged = stagedPoints();
+                    gpu = Math.max(gpu, lineAngle(new Vector3f(staged.get(4), staged.get(5), staged.get(6)), blade));
+                    if (smoothness == 1) {
+                        // segment 0 is (B1, B0, A0), (A0, A1, B1)
+                        float run = mesh.pathPoint(2, 1).distance(mesh.pathPoint(4, 0));
+                        cpuTexture = Math.max(cpuTexture, Math.abs(Math.abs(mesh.uvs.get(1).x - mesh.uvs.get(4).x) - run));
+                        float gpuRun = new Vector3f(staged.get(0), staged.get(1), staged.get(2)).distance(staged.get(16), staged.get(17), staged.get(18));
+                        gpuTexture = Math.max(gpuTexture, Math.abs(Math.abs(staged.get(3) - staged.get(19)) - gpuRun));
+                    }
+                    if (!Arrays.equals(before, pointState(trail))) disturbed++;
+                    frames++;
+                }
+            }
+        } finally {
+            renderer.dispose();
+        }
+        ctx.check(label + ": frames drawn", frames == 30, 30, frames);
+        ctx.check(label + ": drawing leaves the simulated points as they were", disturbed == 0, 0, disturbed + " frames");
+        ctx.check(label + ": the head section lies along the blade at the frame's angle", cpu < 0.5f && gpu < 0.5f,
+                "< 0.5 deg", "cpu " + cpu + " gpu " + gpu);
+        if (smoothness == 1) {
+            ctx.check(label + ", world tile: the head's texture runs on by the distance it has come",
+                    cpuTexture < 1e-3f && gpuTexture < 1e-3f, "< 1e-3", "cpu " + cpuTexture + " gpu " + gpuTexture);
+        }
+    }
+
+    private static float[] pointState(AraTrailParticle trail) {
+        var points = trail.getPoints();
+        var state = new float[points.size() * 11];
+        for (int i = 0; i < points.size(); i++) {
+            var p = points.get(i);
+            int k = i * 11;
+            state[k] = p.position.x;
+            state[k + 1] = p.position.y;
+            state[k + 2] = p.position.z;
+            state[k + 3] = p.normal.x;
+            state[k + 4] = p.normal.y;
+            state[k + 5] = p.normal.z;
+            state[k + 6] = p.tangent.x;
+            state[k + 7] = p.tangent.y;
+            state[k + 8] = p.tangent.z;
+            state[k + 9] = p.texcoord;
+            state[k + 10] = p.life;
+        }
+        return state;
+    }
+
+    private static Vector3f bladeAlong(float angle) {
+        return new Vector3f((float) -Math.sin(angle), (float) Math.cos(angle), 0);
+    }
+
+    private static Vector3f bladeAcross(float angle) {
+        return new Vector3f((float) Math.cos(angle), (float) Math.sin(angle), 0);
+    }
+
+    /** Degrees between two lines (a section has no sign). */
+    private static float lineAngle(Vector3f a, Vector3f b) {
+        float degrees = (float) Math.toDegrees(a.angle(b));
+        return Math.min(degrees, 180f - degrees);
+    }
+
     // ---- world ----
 
     private void start(TestContext ctx, FX fx) {
@@ -694,6 +805,13 @@ public class AraTrailFoldScenario implements UIScenario {
             }
             if (segments > 0 && positions.get(6 * segments - 2).distance(positions.get(6 * segments - 1)) < 1e-5f) pinched++;
             return pinched;
+        }
+
+        /** Where the path crosses the section from vertex {@code b} to {@code a}: the middle of the texture, wherever a side was cut. */
+        Vector3f pathPoint(int a, int b) {
+            float va = uvs.get(a).y, vb = uvs.get(b).y;
+            float t = Math.abs(va - vb) < 1e-6f ? 0.5f : (0.5f - vb) / (va - vb);
+            return new Vector3f(positions.get(b)).lerp(positions.get(a), t);
         }
 
         /** The newest point's section (+ side minus - side): the first triangle is (B1, B0, A0). */

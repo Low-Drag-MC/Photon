@@ -199,12 +199,19 @@ public class AraTrailParticleRenderer {
             }
         }
 
-        // Keep the head smooth between ticks: move the stored last point to the partial-tick-interpolated
-        // emitter position for the mesh build only, then restore it so the tick sim never sees it (render
+        // Keep the head smooth between ticks: snap the stored last point to the partial-tick emitter pose (position,
+        // orientation, texcoord) for the mesh build only, then restore it so the tick sim never sees it (render
         // and tick are both on the client thread, sequential — no concurrent observation).
         Point head = (!particle.isRemoved() && config.emit && !points.getLast().discontinuous) ? points.getLast() : null;
-        Vector3f savedHead = head == null ? null : new Vector3f(head.position);
-        if (head != null) head.position = worldToTrail.transformPosition(particle.getWorldPosition());
+        Vector3f savedHead = null, savedNormal = null, savedTangent = null;
+        float savedTexcoord = 0;
+        if (head != null) {
+            savedHead = head.position;
+            savedNormal = head.normal;
+            savedTangent = head.tangent;
+            savedTexcoord = head.texcoord;
+            particle.snapHead(worldToTrail);
+        }
         try {
             // get discontinuous point indices:
             discontinuities.clear();
@@ -224,7 +231,12 @@ public class AraTrailParticleRenderer {
         } finally {
             for (int i = 0; i < points.size(); ++i) points.get(i).life = savedLives[i];
             if (savedTail != null) tail.position = savedTail;
-            if (head != null) head.position = savedHead; // restore before any tick observes it
+            if (head != null) { // restore before any tick observes it
+                head.position = savedHead;
+                head.normal = savedNormal;
+                head.tangent = savedTangent;
+                head.texcoord = savedTexcoord;
+            }
             if (extrapolated) {
                 // by value and last: the tail/head restores above may have swapped the vector instances
                 for (int i = 0; i < points.size(); ++i) {
