@@ -2489,7 +2489,7 @@ public class ParticleEmitter extends Emitter {
                         && bakeInstancedGroup(settings, out, camera, trails.araConfig.defaultRenderRuntime, s,
                         araTube ? PhotonPipelines.InstancedVariant.ARA_TUBE : PhotonPipelines.InstancedVariant.ARA,
                         araMesh,
-                        pointCapacity * (araTube ? 1 : 3), pointCapacity * 16, new Vector3f(),
+                        pointCapacity * (araTube ? 1 : 4), pointCapacity * 16, new Vector3f(),
                         (instances, points, data, custom) -> {
                             var count = 0;
                             for (var queue : particles.values()) {

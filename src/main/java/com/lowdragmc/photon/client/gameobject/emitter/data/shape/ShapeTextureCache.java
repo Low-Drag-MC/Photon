@@ -162,6 +162,16 @@ public final class ShapeTextureCache {
         cachedPixels = 0;
     }
 
+    /** Forgets one texture, e.g. after its file changed. */
+    public static synchronized void invalidate(Identifier location) {
+        generation++;
+        var existing = CACHE.remove(location);
+        if (existing != null && existing.isPresent()) {
+            cachedPixels -= existing.get().pixelCount();
+        }
+        FAILED_AT.remove(location);
+    }
+
     private static void putInternal(Identifier location, @Nullable ImageData data) {
         var existing = CACHE.remove(location);
         if (existing != null && existing.isPresent()) {

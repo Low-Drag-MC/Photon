@@ -10,8 +10,10 @@ import net.minecraft.client.Camera;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.nio.FloatBuffer;
+import java.util.Arrays;
 import java.util.Collection;
 
 /**
@@ -35,10 +37,20 @@ public class TrailParticleRenderer {
     private float[] width = new float[0];
     private float[] cr = new float[0], cg = new float[0], cb = new float[0], ca = new float[0];
     private float[] u = new float[0];
-    /** Per-point channel pair staged into the setting before each segment's upload (1.21 parity). */
     private float[] pointT = new float[0], pointLife = new float[0];
     private float scratchV0, scratchV1;
     private int scratchLight;
+    // GPU path: the side reach of each collected point (+, -) and the solver's input
+    private float[] pointSides = new float[0], sidePositions = new float[0], sideOffsets = new float[0],
+            sideView = new float[0], segmentSides = new float[0];
+    // CPU path: the strip's sections, held until their side reach is known
+    private float[] stripPos = new float[0], stripOffset = new float[0], stripView = new float[0], stripFace = new float[0],
+            stripColor = new float[0], stripUv = new float[0], stripSides = new float[0];
+    private int stripCount;
+    // origin -> eye: the strip is built origin-relative, sides face the eye (apart in the editor scene)
+    private float eyeOffsetX, eyeOffsetY, eyeOffsetZ;
+    private final Vector3f scratchPosition = new Vector3f(), scratchNext = new Vector3f();
+    private final Vector4f scratchColor = new Vector4f(), scratchUvs = new Vector4f();
 
     public TrailParticleRenderer() {
     }
@@ -82,9 +94,10 @@ public class TrailParticleRenderer {
         var color = particle.getRealColor(partialTicks);
         var light = particle.getRealLight(partialTicks);
 
-        Vector3f lastNormal = null;
-        Vector3f lastFaceNormal = null;
-        Vector3f lastUp = null;
+        stripCount = 0;
+        eyeOffsetX = origin.x - eye.x;
+        eyeOffsetY = origin.y - eye.y;
+        eyeOffsetZ = origin.z - eye.z;
 
         int tailSize = tails.size();
         Vector3f headPos = legacyLerp ? particle.getHeadPosition(partialTicks) : null;
@@ -98,7 +111,7 @@ public class TrailParticleRenderer {
 
         if (pushHead) {
             // the oldest tail's color/width, as per-vertex trails always drew their live head
-            var headColor = tailSize > 0 ? tails.getColor(0) : new Vector4f(1, 1, 1, 1);
+            var headColor = tailSize > 0 ? particle.getPushedHeadColor(tails) : new Vector4f(1, 1, 1, 1);
             var headWidth = tailSize > 0 ? tails.getWidth(0) : 0f;
             var headTail = new TrailParticle.Tail(headPos, 100, headColor, headWidth);
             tails.add(headTail);
@@ -117,6 +130,14 @@ public class TrailParticleRenderer {
             }
         }
         int size = tails.size();
+        var pos = scratchPosition;
+        var next = scratchNext;
+        var tailColor = scratchColor;
+        var uvs = scratchUvs;
+        boolean hasSide = false;
+        float widthSum = 0;
+        float lastX = 0, lastY = 0, lastZ = 0;
+        float faceX = 0, faceY = 1, faceZ = 0;
         for (int i = 0; i < size - 1; i++) {
             // skip dead tails
             if (legacyLerp && (tails.getLifeTime(i) - partialTicks < 0f && tails.getLifeTime(i + 1) - partialTicks < 0)) {
@@ -130,95 +151,66 @@ public class TrailParticleRenderer {
                 if (nextT < t) continue;
             }
 
-            // basic
-            Vector3f tailPos = tails.getPosition(i);
-            Vector3f next = tails.getPosition(i + 1);
-            // apply interpolation for tail
-            if (lerpDur > 1e-6f) {
-                if (currT <= t && t <= nextT && nextT - currT > 1e-6f) {
-                    tailPos = tailPos.lerp(next, (t - currT) / (nextT - currT));
-                }
+            tails.getPosition(i, pos);
+            tails.getPosition(i + 1, next);
+            if (lerpDur > 1e-6f && currT <= t && t <= nextT && nextT - currT > 1e-6f) {
+                pos.lerp(next, (t - currT) / (nextT - currT));
             }
-
-            Vector3f curr = new Vector3f(tailPos);
-            Vector3f vec = new Vector3f(next).sub(curr);
-            if (!(vec.lengthSquared() > TrailHistoryWindow.COINCIDENT_DISTANCE_SQ)) {
+            float vx = next.x - pos.x, vy = next.y - pos.y, vz = next.z - pos.z;
+            if (!(vx * vx + vy * vy + vz * vz > TrailHistoryWindow.COINCIDENT_DISTANCE_SQ)) {
                 continue;
             }
-            Vector3f toTail = new Vector3f(curr).sub(eye);
-            Vector3f normal = new Vector3f(vec).cross(toTail).normalize();
-            if (!normal.isFinite()) {
+            float x = pos.x - origin.x, y = pos.y - origin.y, z = pos.z - origin.z;
+            float ex = x + eyeOffsetX, ey = y + eyeOffsetY, ez = z + eyeOffsetZ;
+            float sx = vy * ez - vz * ey, sy = vz * ex - vx * ez, sz = vx * ey - vy * ex;
+            float length = sx * sx + sy * sy + sz * sz;
+            if (length > 0f && Float.isFinite(length)) {
+                float inverse = (float) (1 / Math.sqrt(length));
+                sx *= inverse;
+                sy *= inverse;
+                sz *= inverse;
+            } else {
                 // the segment points straight at the camera
-                if (lastNormal == null) continue;
-                normal = lastNormal;
+                if (!hasSide) continue;
+                sx = lastX;
+                sy = lastY;
+                sz = lastZ;
             }
-
-            if (lastNormal == null) lastNormal = normal;
-
-            Vector3f avgNormal = new Vector3f(lastNormal).add(normal).div(2);
-            Vector3f up = new Vector3f(tailPos).add(new Vector3f(avgNormal).mul(tails.getWidth(i))).sub(origin);
-            Vector3f down = new Vector3f(tailPos).add(new Vector3f(avgNormal).mul(-tails.getWidth(i))).sub(origin);
-            Vector3f faceNormal = new Vector3f(avgNormal).cross(vec).normalize();
-            if (!faceNormal.isFinite()) {
-                faceNormal = lastFaceNormal != null ? lastFaceNormal : new Vector3f(0, 1, 0);
+            if (!hasSide) {
+                lastX = sx;
+                lastY = sy;
+                lastZ = sz;
+                hasSide = true;
             }
-
-            var tailColor = tails.getColor(i);
-            float ta = color.w() * tailColor.w();
-            float tr = color.x() * tailColor.x();
-            float tg = color.y() * tailColor.y();
-            float tb = color.z() * tailColor.z();
-
-            Vector4f uvs = particle.getUVs(i, size, partialTicks);
-            float u0 = uvs.x(), u1 = uvs.z(), v0 = uvs.y(), v1 = uvs.w();
-
-            // 1. push first strip segment
-            if (lastUp == null) {
-                pushVertex(buffer, light, up, faceNormal, tr, tg, tb, ta, u0, v0);
-                pushVertex(buffer, light, up, faceNormal, tr, tg, tb, ta, u0, v0);
+            float ax = (lastX + sx) * 0.5f, ay = (lastY + sy) * 0.5f, az = (lastZ + sz) * 0.5f;
+            float fx = ay * vz - az * vy, fy = az * vx - ax * vz, fz = ax * vy - ay * vx;
+            length = fx * fx + fy * fy + fz * fz;
+            if (length > 0f && Float.isFinite(length)) {
+                float inverse = (float) (1 / Math.sqrt(length));
+                faceX = fx * inverse;
+                faceY = fy * inverse;
+                faceZ = fz * inverse;
             }
-
-            // 2. push next segment
-            pushVertex(buffer, light, up, faceNormal, tr, tg, tb, ta, u0, v0);
-            pushVertex(buffer, light, down, faceNormal, tr, tg, tb, ta, u0, v1);
-
-            // 保留 last
-            lastUp = up;
-            lastNormal = normal;
-            lastFaceNormal = faceNormal;
+            float width = tails.getWidth(i);
+            widthSum += width;
+            particle.getUVs(i, size, partialTicks, uvs);
+            stripSection(x, y, z, ax * width, ay * width, az * width, faceX, faceY, faceZ,
+                    color, tails.getColor(i, tailColor), uvs.x, uvs.y, uvs.w);
+            lastX = sx;
+            lastY = sy;
+            lastZ = sz;
         }
 
-        // handle head segment
         int headIndex = size - 1;
-        // 修改 head segment 处理
-        if (headIndex > 0 && lastNormal != null) {
-            Vector3f head = tails.getPosition(headIndex);
-
-            // 注意这里，直接用 lastNormal
-
-            Vector3f up = new Vector3f(head).add(new Vector3f(lastNormal).mul(tails.getWidth(headIndex))).sub(origin);
-            Vector3f down = new Vector3f(head).add(new Vector3f(lastNormal).mul(-tails.getWidth(headIndex))).sub(origin);
-
-            var headColor = tails.getColor(headIndex);
-            float ta = color.w() * headColor.w();
-            float tr = color.x() * headColor.x();
-            float tg = color.y() * headColor.y();
-            float tb = color.z() * headColor.z();
-
-            Vector4f uvs = particle.getUVs(headIndex - 1, size, partialTicks);
-            float u1 = uvs.z(), v0 = uvs.y(), v1 = uvs.w();
-
-            // 继续用之前的 u1、v0、v1
-            pushVertex(buffer, light, up, lastFaceNormal, tr, tg, tb, ta, u1, v0);
-            pushVertex(buffer, light, down, lastFaceNormal, tr, tg, tb, ta, u1, v1);
-            lastUp = up;
+        if (headIndex > 0 && hasSide) {
+            tails.getPosition(headIndex, pos);
+            float width = tails.getWidth(headIndex);
+            particle.getUVs(headIndex - 1, size, partialTicks, uvs);
+            // the head takes the last segment's side as it is, and continues with its u1
+            stripSection(pos.x - origin.x, pos.y - origin.y, pos.z - origin.z, lastX * width, lastY * width, lastZ * width,
+                    faceX, faceY, faceZ, color, tails.getColor(headIndex, tailColor), uvs.z, uvs.y, uvs.w);
         }
-
-        // 3. **Degenerate triangle 插入**
-        if (lastUp != null) {
-            pushVertex(buffer, light, lastUp, lastFaceNormal, 0, 0, 0, 0, 0, 0); // 重复点1
-            pushVertex(buffer, light, lastUp, lastFaceNormal, 0, 0, 0, 0, 0, 0); // 重复点2
-        }
+        flushStrip(buffer, light, !particle.getConfig().isSquashTextureInTurns(), widthSum < 0 ? -1 : 1);
 
         } finally {
             if (pushHead) {
@@ -227,11 +219,93 @@ public class TrailParticleRenderer {
         }
     }
 
-    private static void pushVertex(VertexConsumer buffer, int light, Vector3f pos, Vector3f normal, float r, float g, float b, float a, float u, float v) {
-        buffer.addVertex(pos.x, pos.y, pos.z).setUv(u, v)
-                .setColor(TileParticleRenderer.vertexColor(r), TileParticleRenderer.vertexColor(g),
-                        TileParticleRenderer.vertexColor(b), TileParticleRenderer.vertexColor(a))
-                .setLight(light).setNormal(normal.x, normal.y, normal.z);
+    private void stripSection(float x, float y, float z, float offsetX, float offsetY, float offsetZ,
+                              float faceX, float faceY, float faceZ, Vector4f color, Vector4f tailColor, float u, float v0, float v1) {
+        ensureStrip(stripCount + 1);
+        int p = 3 * stripCount;
+        stripPos[p] = x;
+        stripPos[p + 1] = y;
+        stripPos[p + 2] = z;
+        stripOffset[p] = offsetX;
+        stripOffset[p + 1] = offsetY;
+        stripOffset[p + 2] = offsetZ;
+        view(stripView, p, x + eyeOffsetX, y + eyeOffsetY, z + eyeOffsetZ);
+        stripFace[p] = faceX;
+        stripFace[p + 1] = faceY;
+        stripFace[p + 2] = faceZ;
+        int c = 4 * stripCount;
+        stripColor[c] = TileParticleRenderer.vertexColor(color.x * tailColor.x);
+        stripColor[c + 1] = TileParticleRenderer.vertexColor(color.y * tailColor.y);
+        stripColor[c + 2] = TileParticleRenderer.vertexColor(color.z * tailColor.z);
+        stripColor[c + 3] = TileParticleRenderer.vertexColor(color.w * tailColor.w);
+        stripUv[p] = u;
+        stripUv[p + 1] = v0;
+        stripUv[p + 2] = v1;
+        stripCount++;
+    }
+
+    /** Pushes the held sections as one strip, each side pulled in where the turn is too tight for it. */
+    private void flushStrip(VertexConsumer buffer, int light, boolean cropTexture, float facing) {
+        int n = stripCount;
+        stripCount = 0;
+        if (n == 0) return;
+        RibbonSides.scales(stripPos, stripOffset, stripView, n, facing, stripSides);
+        float lastX = 0, lastY = 0, lastZ = 0;
+        for (int k = 0; k < n; k++) {
+            int p = 3 * k, c = 4 * k;
+            float plus = stripSides[2 * k], minus = stripSides[2 * k + 1];
+            float upX = stripPos[p] + stripOffset[p] * plus, upY = stripPos[p + 1] + stripOffset[p + 1] * plus,
+                    upZ = stripPos[p + 2] + stripOffset[p + 2] * plus;
+            float v0 = stripUv[p + 1], v1 = stripUv[p + 2];
+            if (cropTexture) {
+                float mid = (v0 + v1) * 0.5f;
+                v0 = RibbonSides.cut(v0, mid, plus);
+                v1 = RibbonSides.cut(v1, mid, minus);
+            }
+            if (k == 0) {
+                pushVertex(buffer, light, upX, upY, upZ, p, c, stripUv[p], v0);
+                pushVertex(buffer, light, upX, upY, upZ, p, c, stripUv[p], v0);
+            }
+            pushVertex(buffer, light, upX, upY, upZ, p, c, stripUv[p], v0);
+            pushVertex(buffer, light, stripPos[p] - stripOffset[p] * minus, stripPos[p + 1] - stripOffset[p + 1] * minus,
+                    stripPos[p + 2] - stripOffset[p + 2] * minus, p, c, stripUv[p], v1);
+            lastX = upX;
+            lastY = upY;
+            lastZ = upZ;
+        }
+        // degenerate end
+        int p = 3 * (n - 1);
+        for (int i = 0; i < 2; i++) {
+            buffer.addVertex(lastX, lastY, lastZ).setUv(0, 0).setColor(0, 0, 0, 0).setLight(light)
+                    .setNormal(stripFace[p], stripFace[p + 1], stripFace[p + 2]);
+        }
+    }
+
+    private void pushVertex(VertexConsumer buffer, int light, float x, float y, float z, int p, int c, float u, float v) {
+        buffer.addVertex(x, y, z).setUv(u, v)
+                .setColor(stripColor[c], stripColor[c + 1], stripColor[c + 2], stripColor[c + 3])
+                .setLight(light).setNormal(stripFace[p], stripFace[p + 1], stripFace[p + 2]);
+    }
+
+    /** The unit direction from the eye to an eye-relative point. */
+    private static void view(float[] out, int p, float x, float y, float z) {
+        float distance = (float) Math.sqrt(x * x + y * y + z * z);
+        float inverse = distance > 0f ? 1f / distance : 0f;
+        out[p] = x * inverse;
+        out[p + 1] = y * inverse;
+        out[p + 2] = z * inverse;
+    }
+
+    private void ensureStrip(int count) {
+        if (stripSides.length >= 2 * count) return;
+        int capacity = Math.max(count, Math.max(stripSides.length, 64));
+        stripPos = Arrays.copyOf(stripPos, 3 * capacity);
+        stripOffset = Arrays.copyOf(stripOffset, 3 * capacity);
+        stripView = Arrays.copyOf(stripView, 3 * capacity);
+        stripFace = Arrays.copyOf(stripFace, 3 * capacity);
+        stripColor = Arrays.copyOf(stripColor, 4 * capacity);
+        stripUv = Arrays.copyOf(stripUv, 3 * capacity);
+        stripSides = Arrays.copyOf(stripSides, 2 * capacity);
     }
 
     // ---------------------------------------------------------------------
@@ -239,7 +313,7 @@ public class TrailParticleRenderer {
     // ---------------------------------------------------------------------
 
     /** Instanced fill: 4 floats per segment (point index, packed light, v0, v1) into {@code instances}, 12 per point
-     *  (pos+width, premultiplied colour, u; endpoint-padded) into {@code points}, plus the data records. */
+     *  (pos+width, premultiplied colour, u + side reach; endpoint-padded) into {@code points}, plus the data records. */
     public int fillInstances(Collection<IParticle> particles, Camera camera, float partialTicks,
                              FloatBuffer instances, FloatBuffer points,
                              TrailAdditionalGPUDataSetting setting,
@@ -254,13 +328,15 @@ public class TrailParticleRenderer {
             if (!(p instanceof TrailParticle trail) || trail.getDelay() > 0) continue;
             var count = collectRenderPoints(trail, cameraPos, partialTicks);
             if (count < 2) continue;
+            collectSides(count);
+            float cropTexture = trail.getConfig().isSquashTextureInTurns() ? 0 : 1;
             // padded point block: bitwise copies of the first/last point keep the shader's neighbor
             // fetches (c-1 / c+2) inside this trail and its endpoint-fallback equality tests holding
-            putPointTexels(points, 0);
+            putPointTexels(points, 0, cropTexture);
             for (int j = 0; j < count; j++) {
-                putPointTexels(points, j);
+                putPointTexels(points, j, cropTexture);
             }
-            putPointTexels(points, count - 1);
+            putPointTexels(points, count - 1, cropTexture);
             var base = pointCount + 1;
             pointCount += count + 2;
             for (int i = 0; i < count - 1; i++) {
@@ -286,15 +362,78 @@ public class TrailParticleRenderer {
         return instanceCount;
     }
 
-    /** Writes one point's 3 texels (12 floats: pos+width / premultiplied color / u,v0,v1 padding)
-     *  from the scratch arrays — mirrors the TRAIL point layout read by photon:particle.glsl. */
-    private void putPointTexels(FloatBuffer pointBuffer, int j) {
+    /** Writes one point's 3 texels (12 floats) from the scratch arrays — the TRAIL point layout photon:particle.glsl reads. */
+    private void putPointTexels(FloatBuffer pointBuffer, int j, float cropTexture) {
         // T0: pos + width
         pointBuffer.put(px[j]).put(py[j]).put(pz[j]).put(width[j]);
         // T1: premultiplied color
         pointBuffer.put(cr[j]).put(cg[j]).put(cb[j]).put(ca[j]);
-        // T2: u + spare
-        pointBuffer.put(u[j]).put(0f).put(0f).put(0f);
+        // T2: u, how far the up / down side reaches, whether v is cut with them
+        pointBuffer.put(u[j]).put(pointSides[2 * j]).put(pointSides[2 * j + 1]).put(cropTexture);
+    }
+
+    /**
+     * The side reach of each collected point into {@link #pointSides}, from the sections TRAIL_INSTANCE builds: the mean
+     * of the neighbouring segments' camera-facing sides (not renormalized) times the width, with the shader's
+     * fallbacks for a segment pointing at the camera; the ends take their one segment's side.
+     */
+    private void collectSides(int count) {
+        if (pointSides.length < 2 * count) {
+            int capacity = Math.max(count, Math.max(pointSides.length, 64));
+            pointSides = new float[2 * capacity];
+            sidePositions = new float[3 * capacity];
+            sideOffsets = new float[3 * capacity];
+            sideView = new float[3 * capacity];
+            segmentSides = new float[3 * capacity];
+        }
+        for (int j = 0; j + 1 < count; j++) {
+            float sx = px[j + 1] - px[j], sy = py[j + 1] - py[j], sz = pz[j + 1] - pz[j];
+            // cross(segment, point)
+            float cx = sy * pz[j] - sz * py[j], cy = sz * px[j] - sx * pz[j], cz = sx * py[j] - sy * px[j];
+            float length = cx * cx + cy * cy + cz * cz;
+            float inverse = length > 1e-30f ? (float) (1 / Math.sqrt(length)) : 0f;
+            segmentSides[3 * j] = cx * inverse;
+            segmentSides[3 * j + 1] = cy * inverse;
+            segmentSides[3 * j + 2] = cz * inverse;
+        }
+        var current = scratchPosition;
+        var previous = scratchNext;
+        float widthSum = 0;
+        for (int j = 0; j < count; j++) {
+            int segment = Math.min(j, count - 2);
+            segmentSide(segment, count, current);
+            // the shader's nPrev: the previous segment's own side, else this one's (and the ends have just the one)
+            boolean end = j == 0 || j == count - 1;
+            if (end || !side(j - 1, previous)) previous.set(current);
+            int p = 3 * j;
+            sidePositions[p] = px[j];
+            sidePositions[p + 1] = py[j];
+            sidePositions[p + 2] = pz[j];
+            sideOffsets[p] = (previous.x + current.x) * 0.5f * width[j];
+            sideOffsets[p + 1] = (previous.y + current.y) * 0.5f * width[j];
+            sideOffsets[p + 2] = (previous.z + current.z) * 0.5f * width[j];
+            view(sideView, p, px[j], py[j], pz[j]);
+            widthSum += width[j];
+        }
+        RibbonSides.scales(sidePositions, sideOffsets, sideView, count, widthSum < 0 ? -1 : 1, pointSides);
+    }
+
+    /** The shader's nCurr of segment {@code s}: its own side, else the previous one's, else the next one's, else any. */
+    private void segmentSide(int s, int count, Vector3f dest) {
+        if (side(s, dest) || side(Math.max(s - 1, 0), dest) || side(Math.min(s + 1, count - 2), dest)) return;
+        float sx = px[s + 1] - px[s], sy = py[s + 1] - py[s], sz = pz[s + 1] - pz[s];
+        dest.set(sx, sy, sz);
+        if (dest.lengthSquared() > 1e-30f) dest.normalize();
+        else dest.set(0, 1, 0);
+        float nx = dest.x;
+        dest.cross(Math.abs(nx) > 0.9f ? 0 : 1, Math.abs(nx) > 0.9f ? 1 : 0, 0).negate().normalize();
+    }
+
+    private boolean side(int s, Vector3f dest) {
+        float x = segmentSides[3 * s], y = segmentSides[3 * s + 1], z = segmentSides[3 * s + 2];
+        if (x == 0f && y == 0f && z == 0f) return false;
+        dest.set(x, y, z);
+        return true;
     }
 
     /**
@@ -372,10 +511,9 @@ public class TrailParticleRenderer {
         for (int j = k; j < n; j++) {
             boolean isPushedHead = pushHead && j == n - 1;
 
-            Vector3f pos = isPushedHead ? headPos : tails.getPosition(j);
+            Vector3f pos = isPushedHead ? scratchPosition.set(headPos) : tails.getPosition(j, scratchPosition);
             if (j == k && lerpFirst) {
-                Vector3f next = (pushHead && j + 1 == n - 1) ? headPos : tails.getPosition(j + 1);
-                pos = new Vector3f(pos).lerp(next, lerpFactor);
+                pos.lerp((pushHead && j + 1 == n - 1) ? headPos : tails.getPosition(j + 1, scratchNext), lerpFactor);
             }
             if (idx < 0 || !(pos.distanceSquared(prevX, prevY, prevZ) <= TrailHistoryWindow.COINCIDENT_DISTANCE_SQ)) {
                 idx++;
@@ -391,7 +529,7 @@ public class TrailParticleRenderer {
             float tcr, tcg, tcb, tca, tw;
             if (isPushedHead) {
                 if (tailSize > 0) {
-                    var headColor = tails.getColor(0);
+                    var headColor = particle.getPushedHeadColor(tails);
                     tcr = headColor.x();
                     tcg = headColor.y();
                     tcb = headColor.z();
@@ -402,7 +540,7 @@ public class TrailParticleRenderer {
                     tw = 0;
                 }
             } else {
-                var tailColor = tails.getColor(j);
+                var tailColor = tails.getColor(j, scratchColor);
                 tcr = tailColor.x();
                 tcg = tailColor.y();
                 tcb = tailColor.z();
@@ -417,7 +555,7 @@ public class TrailParticleRenderer {
 
             // per-point u: segment j's u0; the head point continues with the last segment's u1
             if (j <= n - 2) {
-                var uvs = particle.getUVs(j, n, partialTicks);
+                var uvs = particle.getUVs(j, n, partialTicks, scratchUvs);
                 u[idx] = uvs.x();
                 if (j == k) {
                     scratchV0 = uvs.y();

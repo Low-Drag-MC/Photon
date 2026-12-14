@@ -102,7 +102,7 @@ uniform samplerBuffer PhotonMeshAttr;
 
 // one instance per trail segment; aPos.x in {0,1} selects curr/next, aPos.y in {-1,+1} the ribbon
 // side. Point data is pulled from the PhotonPoints buffer texture (3 texels per point:
-// pos+width / premultiplied color / u); each trail's block is padded with bitwise copies of its
+// pos+width / premultiplied color / u+side reach); each trail's block is padded with bitwise copies of its
 // first/last point, so the c-1 / c+2 neighbor fetches stay in-trail and the endpoint-fallback
 // equality tests hold.
 layout(location = 0) in vec2 aPos;
@@ -122,12 +122,12 @@ uniform samplerBuffer PhotonPoints;
 
 // one instance per AraTrail flat segment; aPos.x in {0,1} selects the segment's curr/next point
 // (walk order, newest-first), aPos.y in {-1,+1} the +/- bitangent side. Point data is pulled from
-// PhotonPoints (4 texels per point: pos+u / offset / normal / color); the per-point frames are
+// PhotonPoints (4 texels per point: pos+u / offset+reach / normal+reach / color); the per-point frames are
 // CPU-computed, so there are no neighbor fetches and no padding.
 layout(location = 0) in vec2 aPos;
 
 layout(location = 1) in int iSeg;    // point index of curr
-layout(location = 2) in vec2 iSegV;  // (vA, vB): cross-ribbon v of the +side / -side
+layout(location = 2) in vec3 iSegV;  // (vA, vB): cross-ribbon v of the +side / -side; z = 1 cuts v with the side reach
 #define PHOTON_INPUT_LOCATIONS 3
 
 uniform samplerBuffer PhotonPoints;
@@ -466,15 +466,20 @@ ParticleData getParticleData() {
     vec3 nNext = dot(sNext, sNext) > 1.0e-30 ? normalize(sNext) : nCurr;
     // averaged like the CPU path: (a + b) / 2, NOT renormalized
     vec3 avg = mix((nPrev + nCurr) * 0.5, (nCurr + nNext) * 0.5, aPos.x);
-    data.Position = mix(pC.xyz, pN.xyz, aPos.x) + avg * (mix(pC.w, pN.w, aPos.x) * aPos.y);
+    vec4 tC = texelFetch(PhotonPoints, c * 3 + 2);       // x = u, y / z = how far the up / down side reaches, w = 1 cuts v with them
+    vec4 tN = texelFetch(PhotonPoints, (c + 1) * 3 + 2);
+    // below 1 on the inside of a turn too sharp for the width, so the strip closes up there instead of folding
+    float reach = aPos.y > 0.0 ? mix(tC.y, tN.y, aPos.x) : mix(tC.z, tN.z, aPos.x);
+    data.Position = mix(pC.xyz, pN.xyz, aPos.x) + avg * (mix(pC.w, pN.w, aPos.x) * aPos.y * reach);
     vec3 fnVec = (aPos.x < 0.5 || pNext2 == pN.xyz) ? seg : (pNext2 - pN.xyz);
     vec3 face = cross(avg, fnVec);
     data.Normal = dot(face, face) > 1.0e-30 ? normalize(face) : vec3(0.0, 1.0, 0.0);
     data.Color = mix(texelFetch(PhotonPoints, c * 3 + 1), texelFetch(PhotonPoints, (c + 1) * 3 + 1), aPos.x);
-    float uC = texelFetch(PhotonPoints, c * 3 + 2).x;
-    float uN = texelFetch(PhotonPoints, (c + 1) * 3 + 2).x;
-    // up (+1) uses v0 (iSegV.x), down (-1) uses v1 (iSegV.y)
-    data.UV = vec2(mix(uC, uN, aPos.x), mix(iSegV.y, iSegV.x, aPos.y * 0.5 + 0.5));
+    float uC = tC.x;
+    float uN = tN.x;
+    // up (+1) uses v0 (iSegV.x), down (-1) uses v1 (iSegV.y), cut about the middle with a side that closes up
+    float uvReach = mix(1.0, reach, tC.w);
+    data.UV = vec2(mix(uC, uN, aPos.x), mix(iSegV.y, iSegV.x, aPos.y * uvReach * 0.5 + 0.5));
     data.LightUV = ivec2(iSeg.y & 0xFFFF, (iSeg.y >> 16) & 0xFFFF);
     // u runs along the trail, v across it — both scaled by their own uv delta so a reversed walk order
     // reverses the frame with it. Every term here is already in registers.
@@ -489,16 +494,23 @@ ParticleData getParticleData() {
     int c = iSeg;
     vec4 t0C = texelFetch(PhotonPoints, c * 4);           // xyz = pos, w = u (vCoord)
     vec4 t0N = texelFetch(PhotonPoints, (c + 1) * 4);
-    vec3 off = mix(texelFetch(PhotonPoints, c * 4 + 1).xyz, texelFetch(PhotonPoints, (c + 1) * 4 + 1).xyz, aPos.x);
-    data.Position = mix(t0C.xyz, t0N.xyz, aPos.x) + off * aPos.y;
+    vec4 t1C = texelFetch(PhotonPoints, c * 4 + 1);       // xyz = offset, w = how far the + side reaches
+    vec4 t1N = texelFetch(PhotonPoints, (c + 1) * 4 + 1);
+    vec4 t2C = texelFetch(PhotonPoints, c * 4 + 2);       // xyz = normal, w = how far the - side reaches
+    vec4 t2N = texelFetch(PhotonPoints, (c + 1) * 4 + 2);
+    vec3 off = mix(t1C.xyz, t1N.xyz, aPos.x);
+    // below 1 on the inside of a turn too sharp for the width, so the ribbon closes up there instead of folding
+    float reach = aPos.y > 0.0 ? mix(t1C.w, t1N.w, aPos.x) : mix(t2C.w, t2N.w, aPos.x);
+    data.Position = mix(t0C.xyz, t0N.xyz, aPos.x) + off * (aPos.y * reach);
     // raw mix — the CPU path never renormalizes after the renderMatrix transform
-    data.Normal = mix(texelFetch(PhotonPoints, c * 4 + 2).xyz, texelFetch(PhotonPoints, (c + 1) * 4 + 2).xyz, aPos.x);
+    data.Normal = mix(t2C.xyz, t2N.xyz, aPos.x);
     // u runs along the ribbon (t0C.w -> t0N.w), v across it along the CPU-computed offset
     vec3 tDir = photon_safe_tangent((t0N.xyz - t0C.xyz) * (t0N.w - t0C.w), data.Normal);
     data.Tangent = vec4(tDir, photon_handedness(data.Normal, tDir, off * (iSegV.x - iSegV.y)));
     data.Color = mix(texelFetch(PhotonPoints, c * 4 + 3), texelFetch(PhotonPoints, (c + 1) * 4 + 3), aPos.x);
-    // +side (+1) uses vA (iSegV.x), -side (-1) uses vB (iSegV.y)
-    data.UV = vec2(mix(t0C.w, t0N.w, aPos.x), mix(iSegV.y, iSegV.x, aPos.y * 0.5 + 0.5));
+    // +side (+1) uses vA (iSegV.x), -side (-1) uses vB (iSegV.y), cut about the middle with a side that closes up
+    float uvReach = mix(1.0, reach, iSegV.z);
+    data.UV = vec2(mix(t0C.w, t0N.w, aPos.x), mix(iSegV.y, iSegV.x, aPos.y * uvReach * 0.5 + 0.5));
     data.LightUV = ivec2(240, 240);                       // LightTexture.FULL_BRIGHT
 
 #elif defined(ARA_TRAIL_TUBE_INSTANCE)

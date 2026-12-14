@@ -89,6 +89,10 @@ public class TrailParticle implements IParticle {
     private boolean windowVisible;
     private final TailArray frameRawTails = new TailArray();
     private TailArray frameTails = frameRawTails;
+    private boolean perVertexFrame;
+    // the oldest point's color before the length fade: Per Vertex renderers push the live head with it
+    private final Vector4f pushedHeadColor = new Vector4f();
+    private boolean pushedHeadFaded;
     @Nullable
     private Matrix4f frameSpaceTransform;
     private boolean localSpace;
@@ -200,13 +204,39 @@ public class TrailParticle implements IParticle {
 
     /** World-space points to draw, valid after {@link #prepareForRender} for the same frame. */
     public TailArray getRenderTails() {
-        return isFrameProjected() ? frameTails : getTails();
+        return isFrameProjected() || perVertexFrame ? frameTails : getTails();
     }
 
     public void prepareForRender(float partialTicks) {
         frameSpaceTransform = isLocalSpace() ? spaceTransformSupplier.get() : null;
+        perVertexFrame = false;
+        pushedHeadFaded = false;
         if (isFrameProjected()) {
             projectFrame(partialTicks);
+        } else if (runtime.maxLength.get() > 0f) {
+            projectPerVertexFrame(partialTicks);
+        }
+    }
+
+    // the renderers still push the live head and lerp the tail by time; the length cut composes with both
+    private void projectPerVertexFrame(float partialTicks) {
+        perVertexFrame = true;
+        var head = historySpaceHead(partialTicks);
+        float maxLength = runtime.maxLength.get();
+        frameRawTails.copyFrom(rawTails, rawTails.oldestWithin(maxLength, head));
+        frameRawTails.trimToLength(maxLength, head);
+        updateRawTailsProperties(frameRawTails);
+        frameTails = config.isSmoothInterpolation()
+                ? generateSmoothPath(frameRawTails, frameTails == frameRawTails ? null : frameTails, runtime.minVertexDistance.get())
+                : frameRawTails;
+        float fade = runtime.lengthFade.get();
+        if (fade > 0f && frameTails.size() > 0) {
+            pushedHeadColor.set(frameTails.colorR[0], frameTails.colorG[0], frameTails.colorB[0], frameTails.colorA[0]);
+            pushedHeadFaded = true;
+            frameTails.fadeToLength(maxLength, fade, head);
+        }
+        if (frameSpaceTransform != null) {
+            frameTails.transformPositions(frameSpaceTransform);
         }
     }
 
@@ -222,13 +252,21 @@ public class TrailParticle implements IParticle {
         float renderClock = frameStartClock + pt * Math.max(0f, history.clock() - frameStartClock);
         float window = Mth.lerp(pt, frameStartWindow >= 0 ? frameStartWindow : tickWindow, tickWindow);
         history.projectFrame(renderClock, window, isRemoved() ? null : historySpaceHead(partialTicks), frameRawTails);
+        frameRawTails.trimToLength(runtime.maxLength.get(), null);
         updateRawTailsProperties(frameRawTails);
         frameTails = config.isSmoothInterpolation()
                 ? generateSmoothPath(frameRawTails, frameTails == frameRawTails ? null : frameTails, runtime.minVertexDistance.get())
                 : frameRawTails;
+        // on the points drawn, so smoothing can't round off where the fade starts
+        frameTails.fadeToLength(runtime.maxLength.get(), runtime.lengthFade.get(), null);
         if (frameSpaceTransform != null) {
             frameTails.transformPositions(frameSpaceTransform);
         }
+    }
+
+    /** The color of the live head the Per Vertex renderers push: the oldest point's, as it always was, unfaded. */
+    public Vector4f getPushedHeadColor(TailArray tails) {
+        return pushedHeadFaded ? new Vector4f(pushedHeadColor) : tails.getColor(0);
     }
 
     private Vector3f historySpaceHead(float partialTicks) {
@@ -525,6 +563,10 @@ public class TrailParticle implements IParticle {
     }
 
     public Vector4f getUVs(int tailIndex, int size, float partialTicks) {
+        return getUVs(tailIndex, size, partialTicks, new Vector4f());
+    }
+
+    public Vector4f getUVs(int tailIndex, int size, float partialTicks, Vector4f dest) {
         float u0, u1, v0, v1;
         var uvMode = config.getUvMode();
         if (uvMode == UVMode.Stretch) {
@@ -558,7 +600,7 @@ public class TrailParticle implements IParticle {
                 v1 = 1;
             }
         }
-        return new Vector4f(u0, v0, u1, v1);
+        return dest.set(u0, v0, u1, v1);
     }
 
     public static class TailArray {
@@ -684,12 +726,129 @@ public class TrailParticle implements IParticle {
             }
         }
 
+        public void copyFrom(TailArray source, int from) {
+            size = 0;
+            for (int i = Math.max(from, 0); i < source.size; i++) {
+                source.copyTailTo(this, i);
+            }
+        }
+
+        /** The oldest point {@link #trimToLength} keeps or cuts into, so a copy can skip everything older. */
+        public int oldestWithin(float maxLength, @Nullable Vector3f head) {
+            if (!(maxLength > 0f) || !Float.isFinite(maxLength) || size == 0) return 0;
+            boolean hasHead = head != null && head.isFinite();
+            float remaining = maxLength;
+            float nx = hasHead ? head.x : posX[size - 1];
+            float ny = hasHead ? head.y : posY[size - 1];
+            float nz = hasHead ? head.z : posZ[size - 1];
+            for (int j = hasHead ? size - 1 : size - 2; j >= 0; j--) {
+                float dx = posX[j] - nx, dy = posY[j] - ny, dz = posZ[j] - nz;
+                float segment = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+                if (segment > remaining) return j;
+                remaining -= segment;
+                nx = posX[j];
+                ny = posY[j];
+                nz = posZ[j];
+            }
+            return 0;
+        }
+
+        /**
+         * Drops the oldest end so the path, continued to {@code head} when given, is at most {@code maxLength} long.
+         * The new oldest point is cut in where the limit falls; returns whether anything was cut.
+         */
+        public boolean trimToLength(float maxLength, @Nullable Vector3f head) {
+            if (!(maxLength > 0f) || !Float.isFinite(maxLength) || size == 0) return false;
+            boolean hasHead = head != null && head.isFinite();
+            if (!hasHead && size < 2) return false;
+            float remaining = maxLength;
+            float nx = hasHead ? head.x : posX[size - 1];
+            float ny = hasHead ? head.y : posY[size - 1];
+            float nz = hasHead ? head.z : posZ[size - 1];
+            for (int j = hasHead ? size - 1 : size - 2; j >= 0; j--) {
+                float dx = posX[j] - nx, dy = posY[j] - ny, dz = posZ[j] - nz;
+                float segment = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+                if (segment > remaining) {
+                    int newer = j + 1;
+                    float f = remaining / segment;
+                    if (f <= 1e-6f && newer < size) {
+                        dropPrefix(newer);
+                        return true;
+                    }
+                    posX[j] = nx + dx * f;
+                    posY[j] = ny + dy * f;
+                    posZ[j] = nz + dz * f;
+                    // past the stored points the head carries no attributes: the cut keeps the newest point's
+                    if (newer < size) {
+                        colorR[j] = Mth.lerp(f, colorR[newer], colorR[j]);
+                        colorG[j] = Mth.lerp(f, colorG[newer], colorG[j]);
+                        colorB[j] = Mth.lerp(f, colorB[newer], colorB[j]);
+                        colorA[j] = Mth.lerp(f, colorA[newer], colorA[j]);
+                        width[j] = Mth.lerp(f, width[newer], width[j]);
+                        lifeTime[j] = Mth.lerp(f, lifeTime[newer], lifeTime[j]);
+                    }
+                    dropPrefix(j);
+                    return true;
+                }
+                remaining -= segment;
+                nx = posX[j];
+                ny = posY[j];
+                nz = posZ[j];
+            }
+            return false;
+        }
+
+        /**
+         * Fades the alpha out over the last {@code fade} (a fraction) of {@code maxLength}, measured back along the
+         * path from {@code head} when given, else from the newest point, so a cut tail ends at 0.
+         */
+        public void fadeToLength(float maxLength, float fade, @Nullable Vector3f head) {
+            if (!(maxLength > 0f) || !Float.isFinite(maxLength) || !(fade > 0f) || size == 0) return;
+            float span = Math.min(fade, 1f) * maxLength;
+            boolean hasHead = head != null && head.isFinite();
+            float nx = hasHead ? head.x : posX[size - 1];
+            float ny = hasHead ? head.y : posY[size - 1];
+            float nz = hasHead ? head.z : posZ[size - 1];
+            float fromHead = 0;
+            for (int j = size - 1; j >= 0; j--) {
+                float dx = posX[j] - nx, dy = posY[j] - ny, dz = posZ[j] - nz;
+                fromHead += (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+                colorA[j] *= Mth.clamp((maxLength - fromHead) / span, 0f, 1f);
+                nx = posX[j];
+                ny = posY[j];
+                nz = posZ[j];
+            }
+        }
+
+        private void dropPrefix(int count) {
+            if (count <= 0) return;
+            int kept = size - count;
+            System.arraycopy(posX, count, posX, 0, kept);
+            System.arraycopy(posY, count, posY, 0, kept);
+            System.arraycopy(posZ, count, posZ, 0, kept);
+            System.arraycopy(colorR, count, colorR, 0, kept);
+            System.arraycopy(colorG, count, colorG, 0, kept);
+            System.arraycopy(colorB, count, colorB, 0, kept);
+            System.arraycopy(colorA, count, colorA, 0, kept);
+            System.arraycopy(width, count, width, 0, kept);
+            System.arraycopy(lifeTime, count, lifeTime, 0, kept);
+            size = kept;
+        }
+
         public Vector3f getPosition(int index) {
-            return new Vector3f(posX[index], posY[index], posZ[index]);
+            return getPosition(index, new Vector3f());
+        }
+
+        public Vector3f getPosition(int index, Vector3f dest) {
+            return dest.set(posX[index], posY[index], posZ[index]);
         }
 
         public Vector4f getColor(int index) {
-            return new Vector4f(colorR[index], colorG[index], colorB[index], colorA[index]);
+            return getColor(index, new Vector4f());
+        }
+
+        public Vector4f getColor(int index, Vector4f dest) {
+            return dest.set(colorR[index], colorG[index], colorB[index], colorA[index]);
         }
 
         public float getWidth(int index) {
@@ -767,17 +926,17 @@ public class TrailParticle implements IParticle {
         }
 
         @Override
-        public Vector3f getPosition(int index) {
-            if (isRenderHead(index)) return new Vector3f(renderHead.position);
-            Vector3f pos = backing().getPosition(index);
+        public Vector3f getPosition(int index, Vector3f dest) {
+            if (isRenderHead(index)) return dest.set(renderHead.position);
+            backing().getPosition(index, dest);
             var mat = frameSpaceTransform != null ? frameSpaceTransform
                     : spaceTransformSupplier == null ? null : spaceTransformSupplier.get();
-            return mat != null ? pos.mulPosition(mat) : pos;
+            return mat != null ? dest.mulPosition(mat) : dest;
         }
 
         @Override
-        public Vector4f getColor(int index) {
-            return isRenderHead(index) ? new Vector4f(renderHead.color) : backing().getColor(index);
+        public Vector4f getColor(int index, Vector4f dest) {
+            return isRenderHead(index) ? dest.set(renderHead.color) : backing().getColor(index, dest);
         }
 
         @Override

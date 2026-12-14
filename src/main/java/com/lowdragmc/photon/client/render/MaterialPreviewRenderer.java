@@ -444,13 +444,14 @@ public final class MaterialPreviewRenderer {
         LIVE_REQUESTS.clear();
     }
 
+    /** The GUI draws the tiles in the same millisecond the new ones render, so a lastUsed tie must evict the
+     *  stalest render, never the tile that was just rendered. */
+    private static final Comparator<Entry> EVICTION_ORDER = Comparator.<Entry>comparingLong(entry -> entry.lastUsed)
+            .thenComparingLong(entry -> entry.lastRendered);
+
     private static void evictOverflow() {
         while (CACHE.size() > MAX_ENTRIES) {
-            Map.Entry<IMaterial, Entry> oldest = null;
-            for (var e : CACHE.entrySet()) {
-                if (oldest == null || e.getValue().lastUsed < oldest.getValue().lastUsed) oldest = e;
-            }
-            if (oldest == null) break;
+            var oldest = Collections.min(CACHE.entrySet(), Map.Entry.comparingByValue(EVICTION_ORDER));
             // usually still on screen: the GUI drew it this frame
             RELEASE_NEXT_FRAME.add(oldest.getValue());
             CACHE.remove(oldest.getKey());

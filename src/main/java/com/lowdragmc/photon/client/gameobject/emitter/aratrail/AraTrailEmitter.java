@@ -91,6 +91,10 @@ public class AraTrailEmitter extends Emitter {
                     o -> ((AraTrailEmitter) o).runtime().looping),
             new RuntimeBinding("thickness", "AraTrails.thickness", ConfigValueType.FLOAT,
                     o -> ((AraTrailEmitter) o).runtime().thickness),
+            new RuntimeBinding("maxLength", "AraTrails.maxLength", ConfigValueType.FLOAT,
+                    o -> ((AraTrailEmitter) o).runtime().maxLength),
+            new RuntimeBinding("lengthFade", "AraTrails.lengthFade", ConfigValueType.FLOAT,
+                    o -> ((AraTrailEmitter) o).runtime().lengthFade),
             new RuntimeBinding("thicknessOverLength", "AraTrails.thicknessOverLength", ConfigValueType.NUMBER_FUNCTION,
                     o -> ((AraTrailEmitter) o).runtime().thicknessOverLength),
             new RuntimeBinding("colorOverLength", "AraTrails.colorOverLength", ConfigValueType.COLOR,
@@ -277,7 +281,7 @@ public class AraTrailEmitter extends Emitter {
                     tube ? PhotonPipelines.InstancedVariant.ARA_TUBE
                             : PhotonPipelines.InstancedVariant.ARA,
                     mesh,
-                    pointCapacity * (tube ? 1 : 3), pointCapacity * 16,
+                    pointCapacity * (tube ? 1 : 4), pointCapacity * 16,
                     new Vector3f(),
                     (instances, points, data, custom) -> extractRenderer.fillInstances(
                             Collections.singleton(trailParticle), camera, partialTicks, tube, instances, points,

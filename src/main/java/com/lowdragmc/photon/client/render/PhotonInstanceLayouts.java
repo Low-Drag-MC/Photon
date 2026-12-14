@@ -168,7 +168,7 @@ public final class PhotonInstanceLayouts {
 
     public static final Layout ARA = layout("ara",
             attribs("aPos", F2),
-            attribs("iSeg", I1, "iSegV", F2));
+            attribs("iSeg", I1, "iSegV", F3));
 
     public static final Layout ARA_TUBE = layout("ara_tube",
             attribs("aPos", F4),

@@ -278,8 +278,10 @@ public class ParticlePerfBenchScenario implements UIScenario {
                     var stats = (long[]) state[1];
                     int alive = (int) stats[1];
                     double heapPerParticle = alive > 0 ? (stats[0] - run.heapBefore()) / (double) alive : 0;
-                    int fxObjects = Minecraft.getInstance().particleEngine.countParticles().isEmpty() ? 0
-                            : Integer.parseInt(Minecraft.getInstance().particleEngine.countParticles());
+                    // "<type> <count> ... T <total>"
+                    var counts = Minecraft.getInstance().particleEngine.countParticles();
+                    int total = counts.lastIndexOf("T ");
+                    int fxObjects = total < 0 ? 0 : Integer.parseInt(counts.substring(total + 2).trim());
                     var row = "| %s | %d | %d | %.3f | %.3f | %.1f | %.3f | %.3f | %.1f | %.0f |".formatted(
                             label, alive, fxObjects,
                             percentile(tickMs, 0.5), percentile(tickMs, 0.95), stats[2] / 1024.0 / MEASURED_TICKS,
