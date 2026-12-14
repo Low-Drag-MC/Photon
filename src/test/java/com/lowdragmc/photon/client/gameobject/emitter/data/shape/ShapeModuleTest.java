@@ -172,6 +172,43 @@ class ShapeModuleTest {
     }
 
     @Test
+    void invalidatingOneShapeTextureDecodesItAgainAndKeepsTheOthers() {
+        var changed = Identifier.fromNamespaceAndPath("photon", "edited_in_place");
+        var unusable = Identifier.fromNamespaceAndPath("photon", "fixed_in_place");
+        var other = Identifier.fromNamespaceAndPath("photon", "untouched");
+        var before = new ShapeTextureCache.ImageData(1, 1, new int[]{0xFF000001});
+        var after = new ShapeTextureCache.ImageData(1, 1, new int[]{0xFF000002});
+        var current = new ShapeTextureCache.ImageData[]{before};
+        var decodes = new int[1];
+        java.util.function.Function<Identifier, ShapeTextureCache.ImageData> decoder = loc -> {
+            decodes[0]++;
+            return loc.equals(unusable) && current[0] == before ? ShapeTextureCache.UNREADABLE : current[0];
+        };
+        ShapeTextureCache.clear();
+        try {
+            assertSame(before, ShapeTextureCache.get(changed, decoder, () -> 0L));
+            assertNull(ShapeTextureCache.get(unusable, decoder, () -> 0L));
+            assertSame(before, ShapeTextureCache.get(other, decoder, () -> 0L));
+            current[0] = after;
+            ShapeTextureCache.invalidate(changed);
+            ShapeTextureCache.invalidate(unusable);
+            assertSame(after, ShapeTextureCache.get(changed, decoder, () -> 0L));
+            assertSame(after, ShapeTextureCache.get(unusable, decoder, () -> 0L));
+            assertSame(before, ShapeTextureCache.get(other, decoder, () -> 0L));
+            assertEquals(5, decodes[0], "only the invalidated two were decoded again");
+
+            assertSame(before, ShapeTextureCache.get(Identifier.fromNamespaceAndPath("photon", "mid_decode"), loc -> {
+                ShapeTextureCache.invalidate(loc);
+                return before;
+            }, () -> 0L), "the caller still gets what it decoded");
+            assertSame(after, ShapeTextureCache.get(Identifier.fromNamespaceAndPath("photon", "mid_decode"),
+                    decoder, () -> 0L), "but the image read before the invalidation was not kept");
+        } finally {
+            ShapeTextureCache.clear();
+        }
+    }
+
+    @Test
     void gltfMixedPrimitiveAttributesVec3NormalizedColorAndFlipV() throws IOException {
         byte[] glb = buildMixedAttributeGlb();
         PhotonMesh mesh = GltfMeshParser.parse(new ByteArrayInputStream(glb), true);

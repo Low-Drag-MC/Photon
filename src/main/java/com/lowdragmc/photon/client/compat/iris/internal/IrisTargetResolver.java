@@ -57,6 +57,16 @@ final class IrisTargetResolver {
         IrisTextureBridge.invalidate();
     }
 
+    /**
+     * Frees what was built over a pipeline Iris replaced (the R key, the shader-pack screen) or turned off.
+     * A new pipeline misses the cache key and re-probes anyway; with shaders off nothing re-probes.
+     */
+    private void forgetPipelineUnless(@Nullable IrisRenderingPipeline pipeline) {
+        if (cacheKey != null && cacheKey.pipeline() != pipeline) {
+            IrisCompat.invalidate();
+        }
+    }
+
     @Nullable IrisFrameTarget lastInRender() {
         return lastInRender;
     }
@@ -85,13 +95,18 @@ final class IrisTargetResolver {
     private @Nullable IrisFrameTarget resolveInternal(boolean translucentQueue,
                                                       @Nullable IrisCompositeMode modeOverride,
                                                       boolean inRender) {
-        if (!IrisApi.getInstance().isShaderPackInUse()) return fail("no shader pack in use");
+        if (!IrisApi.getInstance().isShaderPackInUse()) {
+            forgetPipelineUnless(null);
+            return fail("no shader pack in use");
+        }
         // The shadow pass re-runs geometry into a different framebuffer at a different resolution
         // with a different projection; nothing we resolve here would be valid there.
         if (ShadowRenderer.ACTIVE) return fail("shadow pass is active");
         if (!(Iris.getPipelineManager().getPipelineNullable() instanceof IrisRenderingPipeline pipeline)) {
+            forgetPipelineUnless(null);
             return fail("no IrisRenderingPipeline (pack still loading, or vanilla pipeline)");
         }
+        forgetPipelineUnless(pipeline);
         var accessor = (IrisRenderingPipelineAccessor) pipeline;
         if (inRender) {
             // Note: we deliberately do NOT gate on WorldRenderingPhase.PARTICLES. Iris' own

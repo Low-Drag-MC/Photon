@@ -26,6 +26,8 @@ public class TrailRuntime {
     public final RuntimeValue<Boolean> looping;
     public final RuntimeValue<Integer> startDelay;
     public final RuntimeValue<Integer> time;
+    public final RuntimeValue<Float> maxLength;
+    public final RuntimeValue<Float> lengthFade;
     public final RuntimeValue<Float> minVertexDistance;
     public final RuntimeValue<NumberFunction> widthOverTrail;
     public final RuntimeValue<NumberFunction> colorOverTrail;
@@ -41,6 +43,8 @@ public class TrailRuntime {
         this.looping = new RuntimeValue<>(config::isLooping);
         this.startDelay = new RuntimeValue<>(config::getStartDelay);
         this.time = new RuntimeValue<>(config::getTime);
+        this.maxLength = new RuntimeValue<>(config::getMaxLength);
+        this.lengthFade = new RuntimeValue<>(config::getLengthFade);
         this.minVertexDistance = new RuntimeValue<>(config::getMinVertexDistance);
         this.widthOverTrail = new RuntimeValue<>(config::getWidthOverTrail);
         this.colorOverTrail = new RuntimeValue<>(config::getColorOverTrail);
@@ -88,6 +92,8 @@ public class TrailRuntime {
         looping.clear();
         startDelay.clear();
         time.clear();
+        maxLength.clear();
+        lengthFade.clear();
         minVertexDistance.clear();
         widthOverTrail.clear();
         colorOverTrail.clear();

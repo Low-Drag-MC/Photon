@@ -18,6 +18,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.ToggleGroup;
 import com.lowdragmc.photon.client.render.MaterialPreviewRenderer;
 import com.lowdragmc.photon.client.render.PhotonMaterialUniforms;
+import com.lowdragmc.photon.gui.editor.resource.TextureResource;
 import dev.vfyjxf.taffy.style.AlignItems;
 import lombok.Getter;
 import lombok.Setter;
@@ -117,7 +118,7 @@ public class TextureMaterial extends ShaderInstanceMaterial {
 
         var configurator = new Configurator();
         father.addConfigurators(configurator
-                .addInlineChild(
+                .addInlineChildren(
                         // button to select an image
                         new Button().setText("ldlib.gui.editor.tips.select_image").setOnClick(e -> {
                             var mui = e.currentElement.getModularUI();
@@ -130,6 +131,16 @@ public class TextureMaterial extends ShaderInstanceMaterial {
                                     configurator.notifyChanges();
                                 }
                             }).show(mui.ui.rootElement);
+                        }).layout(layout -> layout.alignSelf(AlignItems.CENTER)),
+                        new Button().setText("photon.texture.library").setOnClick(e -> {
+                            var previous = texture;
+                            TextureResource.openSelector(e.currentElement, e.x, e.y, previous, location -> {
+                                texture = location;
+                                configurator.notifyChanges();
+                            }, () -> {
+                                texture = previous;
+                                configurator.notifyChanges();
+                            });
                         }).layout(layout -> layout.alignSelf(AlignItems.CENTER))
                 ));
         ConfiguratorParser.createConfigurators(father, this);
