@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigSelector;
 import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
 import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.lowdragmc.lowdraglib2.utils.PersistedParser;
@@ -463,6 +464,7 @@ public class TrailsSetting extends ToggleGroup {
         Configurator worldSpaceRow = null;
         Configurator dieWithParticlesRow = null;
         Configurator sizeAffectsLifetimeRow = null;
+        Configurator trailTypeRow = null;
         var configurators = father.getConfigurators();
         for (int i = startIndex; i < configurators.size(); i++) {
             var row = configurators.get(i);
@@ -478,6 +480,7 @@ public class TrailsSetting extends ToggleGroup {
                 case "worldSpace" -> worldSpaceRow = row;
                 case "dieWithParticles" -> dieWithParticlesRow = row;
                 case "sizeAffectsLifetime" -> sizeAffectsLifetimeRow = row;
+                case "trailType" -> trailTypeRow = row;
             }
         }
 
@@ -490,6 +493,7 @@ public class TrailsSetting extends ToggleGroup {
         var fWorld = worldSpaceRow;
         var fDie = dieWithParticlesRow;
         var fSizeLife = sizeAffectsLifetimeRow;
+        var fType = trailTypeRow;
         Runnable sync = () -> {
             boolean isTrail = trailType == TrailType.TRAIL;
             boolean isRibbon = isTrail && getMode() == Mode.Ribbon;
@@ -502,6 +506,7 @@ public class TrailsSetting extends ToggleGroup {
             if (fLifeMode != null) fLifeMode.setDisplay(isTrail && !isRibbon);
             if (fDie != null) fDie.setDisplay(!isRibbon);
             if (fSizeLife != null) fSizeLife.setDisplay(!isRibbon);
+            if (fType != null) showLengthRows(fType, !isRibbon);
         };
         sync.run();
         TrailType[] lastType = {trailType};
@@ -547,6 +552,16 @@ public class TrailsSetting extends ToggleGroup {
         if (input.getString("lifetimeMode").isEmpty()) this.lifetimeMode = TrailLifetimeMode.Window;
     }
 
+    private static void showLengthRows(UIElement element, boolean show) {
+        if (element instanceof Configurator row && row.getSourceField() != null && row.getSourceField().getDeclaringClass() == TrailConfig.class) {
+            var name = row.getSourceField().getName();
+            if (name.equals("maxLength") || name.equals("lengthFade")) row.setDisplay(show);
+        }
+        for (var child : element.getChildren()) {
+            showLengthRows(child, show);
+        }
+    }
+
     private void createTrailTypeConfigurator(TrailType value, ConfiguratorGroup group) {
         switch (value) {
             case TRAIL -> {
@@ -560,6 +575,8 @@ public class TrailsSetting extends ToggleGroup {
                         }
                     }
                 }
+                // ribbons join live particles rather than a recorded path, so there is nothing to cut
+                showLengthRows(group, getMode() != Mode.Ribbon);
                 MaterialRequirements.addRow(group, config.renderer::getMaterials, config.additionalGPUDataSetting, false,
                         config.renderer::isUseGPUInstance, config.renderer::setUseGPUInstance);
             }

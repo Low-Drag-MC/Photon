@@ -364,34 +364,23 @@ public class AraTrailParticle implements IParticle {
         }
     }
 
-    /**
-     * Makes sure the first point is always at the transform's center, and that its orientation matches it.
-     */
+    /** Keeps the newest point on the emitter while emitting; otherwise it ends the span. */
     private void snapLastPointToTransform() {
-        // Last point always coincides with transform:
-        if (!points.isEmpty()) {
-            Point lastPoint = points.getLast();
+        if (points.isEmpty()) return;
+        Point lastPoint = points.getLast();
+        if (!config.emit) lastPoint.discontinuous = true;
+        if (!lastPoint.discontinuous) snapHead(getWorldToTrail());
+    }
 
-            // if we are not emitting, the last point is a discontinuity.
-            if (!config.emit)
-                lastPoint.discontinuous = true;
-
-            // if the point is not discontinuous, move and orient it according to the transform.
-            if (!lastPoint.discontinuous)
-            {
-                var worldToTrail = getWorldToTrail();
-                lastPoint.position = worldToTrail.transformPosition(getWorldPosition());
-                lastPoint.normal = worldToTrail.transformDirection(getWorldForward());
-                lastPoint.tangent = worldToTrail.transformDirection(getWorldRight());
-
-                // if there's a previous point in the trail, use its texcoord to calculate ours.
-                if (points.size() > 1) {
-                    lastPoint.texcoord = points.get(points.size() - 2).texcoord +
-                            lastPoint.position.distance(points.get(points.size() - 2).position);
-                }
-            }
-
-            points.set(points.size() - 1, lastPoint);
+    /** Poses the newest point like the emitter: position, orientation, and its texcoord run on from the previous point. */
+    public void snapHead(Matrix4f worldToTrail) {
+        Point head = points.getLast();
+        head.position = worldToTrail.transformPosition(getWorldPosition());
+        head.normal = worldToTrail.transformDirection(getWorldForward());
+        head.tangent = worldToTrail.transformDirection(getWorldRight());
+        if (points.size() > 1) {
+            Point previous = points.get(points.size() - 2);
+            head.texcoord = previous.texcoord + head.position.distance(previous.position);
         }
     }
 

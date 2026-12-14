@@ -92,8 +92,8 @@ public final class PhotonInstancedDrawState {
     public static final Layout TRAIL = new Layout(4,
             List.of(i(1, 2, 0), f(2, 2, 2)),
             List.of(f(0, 2, 0)), 2);
-    public static final Layout ARA = new Layout(3,
-            List.of(i(1, 1, 0), f(2, 2, 1)),
+    public static final Layout ARA = new Layout(4,
+            List.of(i(1, 1, 0), f(2, 3, 1)),
             List.of(f(0, 2, 0)), 2);
     /** Tube ara-trails: the ring pair is the whole base mesh, so an instance is just its point index. */
     public static final Layout ARA_TUBE = new Layout(1,

@@ -20,6 +20,7 @@ import com.lowdragmc.photon.gui.editor.resource.PhotonShaderFunctionGraphResourc
 import com.lowdragmc.photon.gui.editor.resource.RenderGraphResource;
 import com.lowdragmc.photon.gui.editor.resource.ShaderGraphResource;
 import com.mojang.serialization.Codec;
+import com.lowdragmc.photon.gui.editor.resource.TextureResource;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.nbt.CompoundTag;
@@ -62,6 +63,7 @@ public class FXProject implements IProject {
     public FXProject() {
         this.resources = Resources.of(
                 MaterialResource.INSTANCE,
+                TextureResource.INSTANCE,
                 ShaderGraphResource.INSTANCE,
                 PhotonShaderFunctionGraphResource.INSTANCE,
                 FullscreenShaderGraphResource.INSTANCE,
