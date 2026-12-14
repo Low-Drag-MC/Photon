@@ -73,10 +73,21 @@ public class AraTrailParticleRenderer {
     private float walkNormalizedSegmentLife;
     private int flatVa;
     private int flatVb;
+    // per walked point of a flat ribbon: RibbonSides.scales' input and result, and where the sink put the point
+    private float[] walkPositions = new float[0];
+    private float[] walkOffsets = new float[0];
+    private float[] walkNormals = new float[0];
+    private float[] walkSides = new float[0];
+    private int[] walkTargets = new int[0];
+    private int walkSideCount;
+    private final Vector3f walkHeadChord = new Vector3f();
 
     // reused per-trail life snapshot for renderAgedSpans (render thread only)
     private float[] savedLivesPool = new float[0];
     private float[] savedPositionsPool = new float[0];
+    // how far along the drawn trail each span's newest point lies from the head
+    private float[] spanHeadDistance = new float[0];
+    private float walkHeadDistance;
 
     // ---- instanced-collection scratch (active during uploadInstances; render thread only) ----
     private final Matrix4f collectMatrix = new Matrix4f();
@@ -200,10 +211,14 @@ public class AraTrailParticleRenderer {
             for (int i = 0; i < points.size(); ++i)
                 if (points.get(i).discontinuous || i == points.size() - 1) discontinuities.add(i);
 
+            float maxLength = particle.runtime.maxLength.get();
+            boolean limited = maxLength > 0f && Float.isFinite(maxLength);
+            if (limited) measureSpans(points);
             // visit each trail segment span:
             int start = 0;
             for (int i = 0; i < discontinuities.size(); ++i) {
-                visitor.visit(start, discontinuities.getInt(i));
+                walkHeadDistance = limited ? spanHeadDistance[i] : 0;
+                if (!limited || walkHeadDistance < maxLength) visitor.visit(start, discontinuities.getInt(i));
                 start = discontinuities.getInt(i) + 1;
             }
         } finally {
@@ -346,6 +361,75 @@ public class AraTrailParticleRenderer {
         return renderablePoints;
     }
 
+    /**
+     * Drops the oldest end of a renderable span (oldest first) so it is at most {@code maxLength} long, cutting a new
+     * oldest point in where the limit falls. The span may hold the simulated points themselves: they are never mutated.
+     */
+    static void trimToLength(ElasticArray<Point> trail, float maxLength) {
+        if (!(maxLength > 0f) || !Float.isFinite(maxLength)) return;
+        var data = trail.getData();
+        int size = trail.size();
+        float remaining = maxLength;
+        for (int j = size - 2; j >= 0; j--) {
+            float segment = data[j].position.distance(data[j + 1].position);
+            if (segment > remaining) {
+                float f = remaining / segment;
+                int keepFrom = j + 1;
+                if (f > 1e-6f) {
+                    data[j] = Point.lerp(data[j + 1], data[j], f);
+                    keepFrom = j;
+                }
+                System.arraycopy(data, keepFrom, data, 0, size - keepFrom);
+                trail.setCount(size - keepFrom);
+                return;
+            }
+            remaining -= segment;
+        }
+    }
+
+    /**
+     * The oldest of points {@code start..end} a span cut to {@code maxLength} needs: the one before the segment the cut
+     * falls in, which the smoothing spline still takes its tangent from. The spline is never shorter than the polyline.
+     */
+    static int oldestWithin(ElasticArray<Point> points, int start, int end, float maxLength) {
+        if (!(maxLength > 0f) || !Float.isFinite(maxLength)) return start;
+        float length = 0;
+        for (int j = end - 1; j > start; j--) {
+            length += points.get(j).position.distance(points.get(j + 1).position);
+            if (length > maxLength) return j - 1;
+        }
+        return start;
+    }
+
+    /** Fills {@link #spanHeadDistance}: the gaps between spans aren't drawn, so they don't count. */
+    private void measureSpans(ElasticArray<Point> points) {
+        int spans = discontinuities.size();
+        if (spanHeadDistance.length < spans) spanHeadDistance = new float[Math.max(spans, spanHeadDistance.length * 2)];
+        float distance = 0;
+        for (int i = spans - 1; i >= 0; i--) {
+            spanHeadDistance[i] = distance;
+            int end = discontinuities.getInt(i);
+            for (int j = i == 0 ? 0 : discontinuities.getInt(i - 1) + 1; j < end; j++) {
+                distance += points.get(j).position.distance(points.get(j + 1).position);
+            }
+        }
+    }
+
+    /**
+     * Merges neighbours too close for {@link #walkSpan} to take a direction from, keeping the newer one: a zero-length
+     * end segment (the head drawn back onto the last emitted point, a fully retracted tail) has no tangent and made NaN.
+     */
+    static void dropCoincident(ElasticArray<Point> trail) {
+        var data = trail.getData();
+        int size = trail.size();
+        int kept = 0;
+        for (int i = 0; i < size; i++) {
+            if (i < size - 1 && data[i].position.distanceSquared(data[i + 1].position) < EPSILON) continue;
+            data[kept++] = data[i];
+        }
+        trail.setCount(kept);
+    }
+
     /** Adds a live sample, first cutting the tail exactly where life crossed 0 since the last culled one; returns the sample if culled. */
     @javax.annotation.Nullable
     private Point appendAlive(Point sample, @javax.annotation.Nullable Point culled, boolean scratch) {
@@ -428,6 +512,24 @@ public class AraTrailParticleRenderer {
      */
     private void updateSegmentMesh(AraTrailParticle particle, int start, int end, Vector3f localCamPosition) {
         walkSpan(particle, start, end, localCamPosition, this::appendMeshPoint);
+        boolean cropTexture = !particle.config.squashTextureInTurns;
+        for (int k = 0; k < walkSideCount; k++) {
+            float plus = walkSides[2 * k], minus = walkSides[2 * k + 1];
+            if (plus == 1f && minus == 1f) continue;
+            if (cropTexture) {
+                // cut about the middle: same texel density, centre line still on the path
+                var a = uvs.get(walkTargets[k]);
+                var b = uvs.get(walkTargets[k] + 1);
+                float mid = (a.y + b.y) * 0.5f;
+                a.y = RibbonSides.cut(a.y, mid, plus);
+                b.y = RibbonSides.cut(b.y, mid, minus);
+            }
+            int p = 3 * k;
+            vertices.get(walkTargets[k]).set(walkPositions[p] + walkOffsets[p] * plus,
+                    walkPositions[p + 1] + walkOffsets[p + 1] * plus, walkPositions[p + 2] + walkOffsets[p + 2] * plus);
+            vertices.get(walkTargets[k] + 1).set(walkPositions[p] - walkOffsets[p] * minus,
+                    walkPositions[p + 1] - walkOffsets[p + 1] * minus, walkPositions[p + 2] - walkOffsets[p + 2] * minus);
+        }
     }
 
     /** The mesh path's point sink: appends the walked point's ribbon pair or tube ring. */
@@ -436,6 +538,7 @@ public class AraTrailParticleRenderer {
         if (config.section.isEnable()) {
             appendSection(config, data, frame, i, count, walkSectionThickness, vCoord);
         } else {
+            if (walkSideCount > 0) walkTargets[count - 1 - i] = vertices.size();
             var modified = appendFlatTrail(config, data, i, count, walkSectionThickness, vCoord, flatVa, flatVb);
             flatVa = modified[0];
             flatVb = modified[1];
@@ -454,13 +557,22 @@ public class AraTrailParticleRenderer {
         var config = particle.config;
         var runtime = particle.runtime;
 
+        float maxLength = runtime.maxLength.get();
+        float spanLength = maxLength - walkHeadDistance;
         // Get a list of the actual points to render: either the original, unsmoothed points or the smoothed curve.
-        ElasticArray<Point> trail = getRenderablePoints(particle, start, end);
+        ElasticArray<Point> trail = getRenderablePoints(particle, oldestWithin(particle.getPoints(), start, end, spanLength), end);
+        trimToLength(trail, spanLength);
+        dropCoincident(trail);
 
         if (config.sorting == AraTrailConfig.TrailSorting.NewerOnTop)
             trail.reverse();
 
         var data = trail.getData();
+        // flat ribbons only: the tube and the high-quality corner fans have their own vertex layouts
+        boolean flat = !config.section.isEnable()
+                && !(config.highQualityCorners && config.alignment != AraTrailConfig.TrailAlignment.Local);
+        walkSideCount = flat && trail.size() > 1 ? trail.size() : 0;
+        if (walkSideCount > 0) ensureWalkCapacity(walkSideCount);
 
         if (trail.size() > 1) {
             float totalLength = 0;
@@ -507,6 +619,18 @@ public class AraTrailParticleRenderer {
             float timeColorB = ColorUtils.blue(timeColor);
             float timeColorA = ColorUtils.alpha(timeColor);
             float timeThickness = runtime.thicknessOverTime.get().getFloat(normalizedLife, () -> particle.getMemRandom("trails-thicknessOverTime"));
+            float lengthFade = runtime.lengthFade.get();
+
+            // the newest end eases from the direction over a half width of trail into the local one, so a segment there
+            // too short to point anywhere (a point drifting onto the head) can't swing the tip round from frame to frame
+            boolean newestFirst = config.sorting == AraTrailConfig.TrailSorting.OlderOnTop;
+            float headReach = 0;
+            if (walkSideCount > 0 && config.alignment == AraTrailConfig.TrailAlignment.View) {
+                headReach = Math.abs(baseThickness * thicknessMultiplier * timeThickness * data[newestFirst ? trail.size() - 1 : 0].thickness);
+                if (!(headReach > 0f) || !headChord(data, trail.size(), newestFirst, headReach, localCamPosition, walkHeadChord)) {
+                    headReach = 0;
+                }
+            }
 
             for (int i = trail.size() - 1; i >= 0; --i)
             {
@@ -525,6 +649,7 @@ public class AraTrailParticleRenderer {
                 prevV.z = data[i].position.z - data[prevIndex].position.z;
 
                 float sectionLength = nextIndex == i ? prevV.length() : nextV.length();
+                float fromSpanHead = newestFirst ? partialLength : totalLength - partialLength;
 
                 // Guard the trail ends: nextIndex/prevIndex clamp to i there, so one neighbour vector is
                 // (0,0,0), and normalize((0,0,0)) yields NaN which poisons the tangent/bitangent -> NaN
@@ -539,11 +664,24 @@ public class AraTrailParticleRenderer {
                 // Calculate tangent vector:
                 if (config.alignment == AraTrailConfig.TrailAlignment.Local)
                     tangent = new Vector4f(data[i].tangent.normalize(new Vector3f()), 0);
+                else if (walkSideCount > 0 && config.alignment == AraTrailConfig.TrailAlignment.View)
+                {
+                    facingTangent(localCamPosition, data[i].position, nextV, prevV, vertex);
+                    if (fromSpanHead < headReach) {
+                        float local = fromSpanHead / headReach;
+                        vertex.mul(local).fma(1 - local, walkHeadChord);
+                    }
+                    tangent.set(vertex.x, vertex.y, vertex.z, tangent.w);
+                }
                 else
                 {
                     tangent.x = (nextV.x + prevV.x) * 0.5f;
                     tangent.y = (nextV.y + prevV.y) * 0.5f;
                     tangent.z = (nextV.z + prevV.z) * 0.5f;
+                    // the trail turns straight back on itself: the two directions cancel (NaN frame)
+                    if (tangent.x * tangent.x + tangent.y * tangent.y + tangent.z * tangent.z < 1e-8f) {
+                        tangent.set(prevV.x, prevV.y, prevV.z, tangent.w);
+                    }
                 }
 
                 // Calculate normal vector:
@@ -563,6 +701,10 @@ public class AraTrailParticleRenderer {
                     bitangent.x = tangent.y * normal.z - tangent.z * normal.y;
                     bitangent.y = tangent.z * normal.x - tangent.x * normal.z;
                     bitangent.z = tangent.x * normal.y - tangent.y * normal.x;
+                    if (bitangent.lengthSquared() < 1e-12f) {
+                        // heading straight at the camera: any section across the view will do
+                        bitangent.set(Math.abs(normal.y) < 0.9f ? 0 : 1, Math.abs(normal.y) < 0.9f ? 1 : 0, 0).cross(normal);
+                    }
                 }
                 bitangent.normalize();
 
@@ -581,6 +723,7 @@ public class AraTrailParticleRenderer {
                         timeColorG * ColorUtils.green(lengthColor) * ColorUtils.green(segmentColor),
                         timeColorB * ColorUtils.blue(lengthColor) * ColorUtils.blue(segmentColor),
                         timeColorA * ColorUtils.alpha(lengthColor) * ColorUtils.alpha(segmentColor)
+                                * lengthFadeAlpha(walkHeadDistance + fromSpanHead, maxLength, lengthFade)
                 );
 
                 // Calculate final thickness:
@@ -593,13 +736,115 @@ public class AraTrailParticleRenderer {
                 if (config.textureMode == AraTrailConfig.TextureMode.WorldTile)
                     vCoord = config.tileAnchor + data[i].texcoord * config.uvFactor;
 
+                if (walkSideCount > 0) {
+                    int p = 3 * (trail.size() - 1 - i);
+                    walkPositions[p] = data[i].position.x;
+                    walkPositions[p + 1] = data[i].position.y;
+                    walkPositions[p + 2] = data[i].position.z;
+                    walkOffsets[p] = bitangent.x * walkSectionThickness;
+                    walkOffsets[p + 1] = bitangent.y * walkSectionThickness;
+                    walkOffsets[p + 2] = bitangent.z * walkSectionThickness;
+                    walkNormals[p] = normal.x;
+                    walkNormals[p + 1] = normal.y;
+                    walkNormals[p + 2] = normal.z;
+                }
                 sink.point(particle, data, i, trail.size(), frame, vCoord);
 
                 // Update vcoord:
                 float uvDelta = (config.textureMode == AraTrailConfig.TextureMode.Stretch ? sectionLength / totalLength : sectionLength);
                 vCoord += config.uvFactor * (config.sorting == AraTrailConfig.TrailSorting.NewerOnTop ? uvDelta : -uvDelta);
             }
+            if (walkSideCount > 0) {
+                float facing = config.alignment == AraTrailConfig.TrailAlignment.View
+                        ? Math.signum(baseThickness * thicknessMultiplier * timeThickness) : 0;
+                RibbonSides.scales(walkPositions, walkOffsets, walkNormals, walkSideCount, facing, walkSides);
+            }
         }
+    }
+
+    /** How opaque a point {@code fromHead} along the trail stays as it nears the Max Length cut. */
+    static float lengthFadeAlpha(float fromHead, float maxLength, float fade) {
+        if (!(maxLength > 0f) || !Float.isFinite(maxLength) || !(fade > 0f)) return 1;
+        return Mth.clamp((maxLength - fromHead) / (Math.min(fade, 1f) * maxLength), 0f, 1f);
+    }
+
+    /**
+     * A camera-facing flat ribbon's tangent: the bisector of the two directions as they look on screen. The plain average
+     * leans towards a segment heading at or away from the camera, far enough that the section crosses the other segment.
+     */
+    static void facingTangent(Vector3f camera, Vector3f position, Vector3f next, Vector3f prev, Vector3f dest) {
+        float vx = camera.x - position.x, vy = camera.y - position.y, vz = camera.z - position.z;
+        float view = vx * vx + vy * vy + vz * vz;
+        if (!(view > 1e-12f)) {
+            dest.set(next).add(prev).mul(0.5f);
+            return;
+        }
+        float inverseView = 1f / view;
+        float along = (next.x * vx + next.y * vy + next.z * vz) * inverseView;
+        float nx = next.x - vx * along, ny = next.y - vy * along, nz = next.z - vz * along;
+        along = (prev.x * vx + prev.y * vy + prev.z * vz) * inverseView;
+        float px = prev.x - vx * along, py = prev.y - vy * along, pz = prev.z - vz * along;
+        float nextLength = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+        float prevLength = (float) Math.sqrt(px * px + py * py + pz * pz);
+        // a segment heading straight at the camera has no direction on screen: the other one decides
+        if (nextLength < 1e-6f && prevLength < 1e-6f) {
+            dest.set(next).add(prev).mul(0.5f);
+            return;
+        }
+        if (nextLength < 1e-6f) {
+            nx = px; ny = py; nz = pz; nextLength = prevLength;
+        } else if (prevLength < 1e-6f) {
+            px = nx; py = ny; pz = nz; prevLength = nextLength;
+        }
+        float halfNext = 0.5f / nextLength, halfPrev = 0.5f / prevLength;
+        dest.set(nx * halfNext + px * halfPrev, ny * halfNext + py * halfPrev, nz * halfNext + pz * halfPrev);
+        if (dest.lengthSquared() < 1e-8f) {
+            dest.set(vy * pz - vz * py, vz * px - vx * pz, vx * py - vy * px).normalize();
+        }
+    }
+
+    /**
+     * The direction from the newest point to the point {@code reach} further along the trail (the far end if it's
+     * shorter), as seen from the camera and pointing the way the walk goes. False when there is none on screen.
+     */
+    static boolean headChord(Point[] data, int count, boolean newestFirst, float reach, Vector3f camera, Vector3f dest) {
+        int head = newestFirst ? count - 1 : 0;
+        int step = newestFirst ? -1 : 1;
+        var from = data[head].position;
+        dest.set(data[newestFirst ? 0 : count - 1].position);
+        float travelled = 0;
+        for (int j = head; j + step >= 0 && j + step < count; j += step) {
+            var a = data[j].position;
+            var b = data[j + step].position;
+            float segment = a.distance(b);
+            if (travelled + segment >= reach) {
+                float f = segment > 0 ? (reach - travelled) / segment : 0;
+                dest.set(a).lerp(b, f);
+                break;
+            }
+            travelled += segment;
+        }
+        dest.sub(from);
+        if (!newestFirst) dest.negate();
+        float vx = camera.x - from.x, vy = camera.y - from.y, vz = camera.z - from.z;
+        float view = vx * vx + vy * vy + vz * vz;
+        if (view > 1e-12f) {
+            float along = (dest.x * vx + dest.y * vy + dest.z * vz) / view;
+            dest.sub(vx * along, vy * along, vz * along);
+        }
+        if (!(dest.lengthSquared() > 1e-12f)) return false;
+        dest.normalize();
+        return true;
+    }
+
+    private void ensureWalkCapacity(int count) {
+        if (walkTargets.length >= count) return;
+        int capacity = Math.max(count, walkTargets.length * 2);
+        walkPositions = new float[capacity * 3];
+        walkOffsets = new float[capacity * 3];
+        walkNormals = new float[capacity * 3];
+        walkSides = new float[capacity * 2];
+        walkTargets = new int[capacity];
     }
 
     private void appendSection(AraTrailConfig config, Point[] data, CurveFrame frame, int i, int count, float sectionThickness, float vCoord) {
@@ -808,6 +1053,12 @@ public class AraTrailParticleRenderer {
                 collectSpanBase = collectPointCount;
                 collectSpanCount = 0;
                 walkSpan(trail, start, end, localCamPosition, this::collectPoint);
+                if (!collectTube) {
+                    for (int k = 0; k < walkSideCount; k++) {
+                        pointBuffer.put(walkTargets[k] + 7, walkSides[2 * k]);
+                        pointBuffer.put(walkTargets[k] + 11, walkSides[2 * k + 1]);
+                    }
+                }
                 emitSpanInstances(buffer, trail, partialTicks, setting);
             });
         }
@@ -847,15 +1098,16 @@ public class AraTrailParticleRenderer {
             direction = collectMatrix.transformDirection(collectTmp);
             pointBuffer.put(direction.x).put(direction.y).put(direction.z).put(0f);
         } else {
+            if (walkSideCount > 0) walkTargets[count - 1 - i] = pointBuffer.position();
             // T0: pos + u (vCoord runs along the trail)
             pointBuffer.put(pos.x).put(pos.y).put(pos.z).put(vCoord);
-            // T1: ribbon offset = bitangent * thickness (direction-transformed)
+            // T1: ribbon offset = bitangent * thickness (direction-transformed) + how far the + side reaches
             collectTmp.set(bitangent).mul(walkSectionThickness);
             var offset = collectMatrix.transformDirection(collectTmp);
-            pointBuffer.put(offset.x).put(offset.y).put(offset.z).put(0f);
-            // T2: frame normal (direction-transformed, not renormalized — mirrors renderVertex)
+            pointBuffer.put(offset.x).put(offset.y).put(offset.z).put(1f);
+            // T2: frame normal (direction-transformed, not renormalized — mirrors renderVertex) + how far the - side reaches
             var pointNormal = collectMatrix.transformDirection(normal, collectTmp);
-            pointBuffer.put(pointNormal.x).put(pointNormal.y).put(pointNormal.z).put(0f);
+            pointBuffer.put(pointNormal.x).put(pointNormal.y).put(pointNormal.z).put(1f);
         }
         // T3: composed color
         pointBuffer.put(color.x).put(color.y).put(color.z).put(color.w);
@@ -880,13 +1132,14 @@ public class AraTrailParticleRenderer {
         var newerOnTop = particleConfig.sorting == AraTrailConfig.TrailSorting.NewerOnTop;
         float vA = newerOnTop ? particleConfig.uvWidthFactor : 0;
         float vB = newerOnTop ? 0 : particleConfig.uvWidthFactor;
+        float cropTexture = particleConfig.squashTextureInTurns ? 0 : 1;
 
         for (int w = 0; w < collectSpanCount - 1; w++) {
             // iSeg int (point index of the segment's curr point)
             buffer.put(Float.intBitsToFloat(collectSpanBase + w));
             if (!collectTube) {
-                // iSegV vec2 (vA, vB)
-                buffer.put(vA).put(vB);
+                // iSegV vec3 (vA, vB, whether v follows the side reach)
+                buffer.put(vA).put(vB).put(cropTexture);
             }
             // stage the per-point channel pair before any upload — also the representative segment
             // t/length the per-segment custom-data sampling reads (curr endpoint)

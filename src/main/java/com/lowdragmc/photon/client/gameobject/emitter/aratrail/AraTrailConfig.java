@@ -117,8 +117,16 @@ public class AraTrailConfig implements IConfigurable, IPersistedSerializable {
     @Configurable(name = "AraTrails.cornerRoundness")
     @ConfigNumber(range = {0, 12})
     public int cornerRoundness = 5;
+    @Configurable(name = "AraTrails.squashTextureInTurns", tips = "AraTrails.squashTextureInTurns.tips")
+    public boolean squashTextureInTurns = false;
 
     @ConfigHeader("AraTrails.Length")
+    @Configurable(name = "AraTrails.maxLength", tips = "AraTrails.maxLength.tips")
+    @ConfigNumber(range = {0, Float.MAX_VALUE})
+    public float maxLength = 0;
+    @Configurable(name = "AraTrails.lengthFade", tips = "AraTrails.lengthFade.tips")
+    @ConfigNumber(range = {0, 1})
+    public float lengthFade = 0;
     @Configurable(name = "AraTrails.thicknessOverLength", tips = "AraTrails.thicknessOverLength.tips")
     @NumberFunctionConfig(types = {Constant.class, Curve.class}, min = 0, defaultValue = 1f, curveConfig = @CurveConfig(bound = {0, 1f}, xAxis = "trail length", yAxis = "thickness"))
     public NumberFunction thicknessOverLength = NumberFunction.constant(1f);    /**< maps trail length to thickness.*/

@@ -69,6 +69,16 @@ public class TrailConfig implements IConfigurable, IPersistedSerializable {
     protected TrailLifetimeMode lifetimeMode = TrailLifetimeMode.Window;
     @Setter
     @Getter
+    @Configurable(name = "TrailConfig.maxLength", tips = "photon.emitter.trail.config.maxLength")
+    @ConfigNumber(range = {0f, Float.MAX_VALUE})
+    protected float maxLength = 0f;
+    @Setter
+    @Getter
+    @Configurable(name = "TrailConfig.lengthFade", tips = "photon.emitter.trail.config.lengthFade")
+    @ConfigNumber(range = {0f, 1f})
+    protected float lengthFade = 0f;
+    @Setter
+    @Getter
     @Configurable(name = "TrailConfig.minVertexDistance", tips = "photon.emitter.trail.config.minVertexDistance")
     @ConfigNumber(range = {0f, Float.MAX_VALUE})
     protected float minVertexDistance = 0.05f;
@@ -88,6 +98,10 @@ public class TrailConfig implements IConfigurable, IPersistedSerializable {
     @Getter
     @Configurable(name = "TrailConfig.uvMode", tips = "photon.emitter.trail.config.uvMode")
     protected TrailParticle.UVMode uvMode = TrailParticle.UVMode.Stretch;
+    @Setter
+    @Getter
+    @Configurable(name = "TrailConfig.squashTextureInTurns", tips = "photon.emitter.trail.config.squashTextureInTurns")
+    protected boolean squashTextureInTurns = false;
     @Setter
     @Getter
     @Configurable(name = "TrailConfig.widthOverTrail", tips = "photon.emitter.trail.config.widthOverTrail")

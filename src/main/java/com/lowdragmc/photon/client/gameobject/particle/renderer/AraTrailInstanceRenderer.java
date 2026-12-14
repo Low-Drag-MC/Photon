@@ -18,8 +18,8 @@ import static org.lwjgl.opengl.GL30.*;
  */
 class AraTrailInstanceRenderer extends InstancedRenderBackend {
 
-    /** flat: iSeg(int point index) + iSegV(vec2 vA, vB) */
-    static final int BASE_FLOATS_FLAT = 1 + 2;
+    /** flat: iSeg(int point index) + iSegV(vec3 vA, vB, texture crop) */
+    static final int BASE_FLOATS_FLAT = 1 + 3;
     /** tube: iSeg(int point index) — vCoord lives in the point texels, uAround in the base mesh */
     static final int BASE_FLOATS_TUBE = 1;
     /**
@@ -152,7 +152,7 @@ class AraTrailInstanceRenderer extends InstancedRenderBackend {
         int offset = 0;
         offset = intInstanceAttrib(1, 1, stride, offset);       // iSeg int (point index)
         if (!tubeMode) {
-            offset = floatInstanceAttrib(2, 2, stride, offset); // iSegV vec2 (vA, vB)
+            offset = floatInstanceAttrib(2, 3, stride, offset); // iSegV vec3 (vA, vB, texture crop)
         }
 
         config.additionalGPUDataSetting.layoutAttribs(offset, stride);

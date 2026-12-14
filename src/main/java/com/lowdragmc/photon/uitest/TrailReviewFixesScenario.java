@@ -767,7 +767,7 @@ public class TrailReviewFixesScenario implements UIScenario {
     }
 
     /** One particle from the origin moving +1 block per tick along X, with a trail. */
-    private static ParticleEmitter movingEmitter(float life, NumberFunction trailLifetime, float minVertexDistance,
+    static ParticleEmitter movingEmitter(float life, NumberFunction trailLifetime, float minVertexDistance,
                                                  boolean dieWithParticles, TrailLifetimeMode mode) {
         var emitter = baseEmitter();
         emitter.config.setSimulationSpace(ParticleConfig.Space.World);
@@ -810,7 +810,7 @@ public class TrailReviewFixesScenario implements UIScenario {
     }
 
     /** A head that behaves like a particle: drawn at lerp(previous, current, partialTicks), sampled at 0. */
-    private static final class MovingHead {
+    static final class MovingHead {
         float previous, current;
 
         void moveTo(float x) {
@@ -823,7 +823,7 @@ public class TrailReviewFixesScenario implements UIScenario {
         }
     }
 
-    private static TrailParticle standaloneTrail(TrailEmitter emitter, MovingHead head) {
+    static TrailParticle standaloneTrail(TrailEmitter emitter, MovingHead head) {
         var trail = new TrailParticle(emitter, emitter.config);
         trail.setHeadPositionSupplier(head::at);
         return trail;
@@ -852,7 +852,8 @@ public class TrailReviewFixesScenario implements UIScenario {
             problems.add(label + " pt " + pt + ": CPU " + cpu.size() + " points vs GPU " + gpuDrawn);
         } else {
             for (int i = 0; i < cpu.size(); i++) {
-                if (cpu.get(i).distance(gpu.get(i)) > 1e-3f) {
+                // a side pulled in at a tight turn moves the section's middle off the point, never the section itself
+                if (capture.sectionDistance(i, gpu.get(i)) > 1e-3f) {
                     problems.add(label + " pt " + pt + ": point " + i + " CPU " + cpu.get(i) + " vs GPU " + gpu.get(i));
                     break;
                 }
@@ -864,7 +865,7 @@ public class TrailReviewFixesScenario implements UIScenario {
     }
 
     /** Camera-relative points the instanced path would upload. */
-    private static List<Vector3f> gpuPoints(TrailParticleRenderer renderer, TrailParticle trail, Vector3f cameraPos, float pt) {
+    static List<Vector3f> gpuPoints(TrailParticleRenderer renderer, TrailParticle trail, Vector3f cameraPos, float pt) {
         trail.prepareForRender(pt);
         int count = renderer.collectRenderPoints(trail, cameraPos, pt);
         var out = new ArrayList<Vector3f>(Math.max(count, 0));
@@ -875,9 +876,10 @@ public class TrailReviewFixesScenario implements UIScenario {
     }
 
     /** Collects the strip's vertices: [up, up] then an (up, down) pair per point, then two degenerate ups. */
-    private static final class StripCapture implements VertexConsumer {
+    static final class StripCapture implements VertexConsumer {
         final List<Vector3f> positions = new ArrayList<>();
         final List<Integer> colors = new ArrayList<>();
+        final List<Vector2f> uvs = new ArrayList<>();
         int nonFinite;
 
         @Override
@@ -885,6 +887,7 @@ public class TrailReviewFixesScenario implements UIScenario {
             if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z)) nonFinite++;
             positions.add(new Vector3f(x, y, z));
             colors.add(0);
+            uvs.add(new Vector2f());
             return this;
         }
 
@@ -906,6 +909,7 @@ public class TrailReviewFixesScenario implements UIScenario {
         @Override
         public VertexConsumer setUv(float u, float v) {
             if (!Float.isFinite(u) || !Float.isFinite(v)) nonFinite++;
+            uvs.getLast().set(u, v);
             return this;
         }
 
@@ -926,6 +930,15 @@ public class TrailReviewFixesScenario implements UIScenario {
         }
 
         /** Camera-relative centre of each point's (up, down) pair. */
+        /** How far {@code point} lies from point {@code i}'s section, the segment between its two strip vertices. */
+        float sectionDistance(int i, Vector3f point) {
+            var up = positions.get(2 + 2 * i);
+            var across = new Vector3f(positions.get(3 + 2 * i)).sub(up);
+            float length = across.lengthSquared();
+            float t = length > 0f ? Math.min(Math.max(new Vector3f(point).sub(up).dot(across) / length, 0f), 1f) : 0f;
+            return new Vector3f(up).fma(t, across).distance(point);
+        }
+
         List<Vector3f> midpoints() {
             var out = new ArrayList<Vector3f>();
             for (int i = 2; i + 1 < positions.size() - 2; i += 2) {
@@ -942,7 +955,7 @@ public class TrailReviewFixesScenario implements UIScenario {
                 new Vector2f(x1, y1));
     }
 
-    private static TrailParticle firstTrail(ParticleEmitter emitter) {
+    static TrailParticle firstTrail(ParticleEmitter emitter) {
         var queue = emitter.getParticles().get(emitter.config.trails.config.particleRenderType);
         if (queue == null) return null;
         for (IParticle p : queue) {

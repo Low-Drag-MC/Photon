@@ -20,6 +20,8 @@ public class AraTrailRuntime {
     public final RuntimeValue<Integer> duration;
     public final RuntimeValue<Boolean> looping;
     public final RuntimeValue<Float> thickness;
+    public final RuntimeValue<Float> maxLength;
+    public final RuntimeValue<Float> lengthFade;
     public final RuntimeValue<NumberFunction> thicknessOverLength;
     public final RuntimeValue<NumberFunction> colorOverLength;
     public final RuntimeValue<NumberFunction> thicknessOverTime;
@@ -43,6 +45,8 @@ public class AraTrailRuntime {
         this.duration = new RuntimeValue<>(() -> config.duration);
         this.looping = new RuntimeValue<>(() -> config.looping);
         this.thickness = new RuntimeValue<>(() -> config.thickness);
+        this.maxLength = new RuntimeValue<>(() -> config.maxLength);
+        this.lengthFade = new RuntimeValue<>(() -> config.lengthFade);
         this.thicknessOverLength = new RuntimeValue<>(() -> config.thicknessOverLength);
         this.colorOverLength = new RuntimeValue<>(() -> config.colorOverLength);
         this.thicknessOverTime = new RuntimeValue<>(() -> config.thicknessOverTime);
@@ -95,6 +99,8 @@ public class AraTrailRuntime {
         duration.clear();
         looping.clear();
         thickness.clear();
+        maxLength.clear();
+        lengthFade.clear();
         thicknessOverLength.clear();
         colorOverLength.clear();
         thicknessOverTime.clear();
