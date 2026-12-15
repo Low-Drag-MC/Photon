@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client;
 
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.compat.iris.CompositeCuts;
 import com.lowdragmc.photon.client.compat.iris.IrisOverlay;
 import com.lowdragmc.photon.client.fx.FXPreloader;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.OpaqueDepthCapture;
@@ -58,6 +59,7 @@ public class PhotonClientListeners {
     @SubscribeEvent
     public static void onRenderFrame(RenderFrameEvent.Post event) {
         PhotonPostFX.onFrameEnd();
+        CompositeCuts.onFrameEnd();
     }
 
     /** A chunk (re)arriving may differ from what was voxelised or snapshotted for collision. */

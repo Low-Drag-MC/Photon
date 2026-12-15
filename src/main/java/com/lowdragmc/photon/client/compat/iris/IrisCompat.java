@@ -139,6 +139,11 @@ public final class IrisCompat {
         DEGRADATIONS.clear();
     }
 
+    /** See {@link CompositeCuts#layout()}. */
+    public static @Nullable CompositeCutLayout compositeCutLayout() {
+        return BRIDGE.compositeCutLayout();
+    }
+
     public static boolean isDepthColorLocked() {
         return BRIDGE.isDepthColorLocked();
     }

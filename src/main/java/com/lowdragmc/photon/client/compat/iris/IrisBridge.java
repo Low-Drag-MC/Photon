@@ -86,6 +86,11 @@ public interface IrisBridge {
     default void invalidate() {
     }
 
+    /** See {@link CompositeCuts#layout()}. */
+    default @Nullable CompositeCutLayout compositeCutLayout() {
+        return null;
+    }
+
     /** Iris masks colour+depth while a shader it does not manage is applied; if that lock leaks, every Photon draw silently writes nothing. */
     default boolean isDepthColorLocked() {
         return false;

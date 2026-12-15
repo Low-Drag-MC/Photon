@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.compat.iris.internal;
 
+import com.lowdragmc.photon.client.compat.iris.CompositeCutLayout;
 import com.lowdragmc.photon.client.compat.iris.IrisBridge;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
 import com.lowdragmc.photon.client.compat.iris.IrisFrameTarget;
@@ -21,6 +22,7 @@ public final class IrisBridgeImpl implements IrisBridge {
     private static final String RESOLUTION_SCALE = "ResolutionScale";
 
     private final IrisTargetResolver resolver = new IrisTargetResolver();
+    private final CompositeCutRegistry cuts = new CompositeCutRegistry();
 
     @Override
     public boolean isModInstalled() {
@@ -92,6 +94,12 @@ public final class IrisBridgeImpl implements IrisBridge {
     @Override
     public void invalidate() {
         resolver.invalidate();
+        cuts.invalidate();
+    }
+
+    @Override
+    public @Nullable CompositeCutLayout compositeCutLayout() {
+        return cuts.layout(packName());
     }
 
     @Override

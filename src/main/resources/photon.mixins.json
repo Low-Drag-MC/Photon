@@ -17,9 +17,15 @@
     "accessor.SharedZipFileAccessAccessor",
     "iris.BlendOverrideAccessors$BlendModeOverrideAccessor",
     "iris.BlendOverrideAccessors$BufferBlendOverrideAccessor",
+    "iris.CompositePassAccessor",
+    "iris.CompositeRendererAccessor",
+    "iris.CompositeRendererMixin",
     "iris.ExtendedShaderAccessor",
     "iris.FallbackShaderAccessor",
-    "iris.IrisRenderingPipelineAccessor"
+    "iris.FinalPassRendererMixin",
+    "iris.FullScreenQuadRendererAccessor",
+    "iris.IrisRenderingPipelineAccessor",
+    "iris.IrisRenderingPipelineMixin"
   ],
   "mixins": [
   ],

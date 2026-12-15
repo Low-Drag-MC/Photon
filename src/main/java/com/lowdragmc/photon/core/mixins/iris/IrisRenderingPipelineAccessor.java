@@ -1,6 +1,8 @@
 package com.lowdragmc.photon.core.mixins.iris;
 
 import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
+import net.irisshaders.iris.pipeline.CompositeRenderer;
+import net.irisshaders.iris.pipeline.FinalPassRenderer;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.targets.RenderTargets;
 import org.spongepowered.asm.mixin.Mixin;
@@ -26,4 +28,10 @@ public interface IrisRenderingPipelineAccessor {
 
     @Accessor("defaultFBAlt")
     GlFramebuffer photon$defaultFBAlt();
+
+    @Accessor("compositeRenderer")
+    CompositeRenderer photon$compositeRenderer();
+
+    @Accessor("finalPassRenderer")
+    FinalPassRenderer photon$finalPassRenderer();
 }

@@ -115,19 +115,26 @@ public final class IrisDiagnostics {
         return builder.append(']').toString();
     }
 
-    private static String formatFormat(int glFormat) {
+    static String formatFormat(int glFormat) {
         return switch (glFormat) {
             case GL30.GL_RGBA8 -> "RGBA8";
             case GL30.GL_RGBA16 -> "RGBA16";
             case GL30.GL_RGBA16F -> "RGBA16F";
             case GL30.GL_RGBA32F -> "RGBA32F";
             case GL30.GL_RGB8 -> "RGB8";
+            case GL30.GL_RGB16 -> "RGB16";
             case GL30.GL_RGB16F -> "RGB16F";
+            case GL30.GL_RGB32F -> "RGB32F";
+            case GL30.GL_RG8 -> "RG8";
+            case GL30.GL_RG16 -> "RG16";
             case GL30.GL_RG16F -> "RG16F";
             case GL30.GL_R8 -> "R8";
+            case GL30.GL_R16 -> "R16";
             case GL30.GL_R16F -> "R16F";
             case GL30.GL_R32F -> "R32F";
             case GL30.GL_R11F_G11F_B10F -> "R11F_G11F_B10F";
+            case GL30.GL_RGB9_E5 -> "RGB9_E5";
+            case GL30.GL_RGB10_A2 -> "RGB10_A2";
             default -> "0x%X".formatted(glFormat);
         };
     }
