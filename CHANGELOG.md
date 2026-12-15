@@ -1,4 +1,12 @@
 # Changelog
+## v26.3.2.13
+* Added a texture library: import PNG files and drag them onto any texture slot
+* Added Max Length and Length Fade to trails and ara trails
+* Fixed trail and ara trail ribbons folding over in tight turns; the texture now stays centred on the path there, and Squash Texture In Turns keeps the old look
+* Fixed ara trail heads swinging round when the emitter stops suddenly, flickering when the head reaches the last point, and lagging a tick behind fast-turning blades with Local alignment
+* Fixed some material previews staying blank when more of them are on screen than the editor keeps
+* Fixed several v26.3.2.12 issues: looping sub-emitter copies not winding down with their host, the game stalling when a smoothed trail's head jumped far within one tick, negative prewarm, and camera anchors losing their camera after an editor seek
+
 ## v26.3.2.12
 * Added Unity-style emitter settings: prewarm, start delay, simulation speed, play on awake, stop actions, a fixed or automatic random seed, Loop Until Replaced, emission over distance, a gravity modifier, scaling modes and the emitter velocity source
 * Added Unity-style motion: Acceleration and Velocity force modes, randomized forces, Speed and Angle modes for rotation over lifetime and by speed, curl noise, and a noise module matching Unity's strength, units, remap, quality, octaves, damping and scroll
