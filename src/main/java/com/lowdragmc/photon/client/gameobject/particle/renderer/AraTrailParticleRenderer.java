@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.lowdragmc.photon.client.gameobject.emitter.aratrail.AraTrailAdditionalGPUDataSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.aratrail.AraTrailConfig;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
+import com.lowdragmc.photon.client.gameobject.particle.TrailSamplingMode;
 import com.lowdragmc.photon.client.gameobject.particle.aratrail.AraTrailParticle;
 import com.lowdragmc.photon.client.gameobject.particle.aratrail.AraTrailParticle.CurveFrame;
 import com.lowdragmc.photon.client.gameobject.particle.aratrail.AraTrailParticle.Point;
@@ -125,11 +126,12 @@ public class AraTrailParticleRenderer {
     }
 
     /**
-     * Updates the trail mesh to be seen from the camera and emits it. Draw-only: the trail is
-     * simulated deterministically in the particle's updateTick, never here.
+     * Updates the trail mesh to be seen from the camera and emits it. The trail is simulated in the particle's updateTick;
+     * the only change made here is what Frame / Fixed Rate sampling records up to this frame.
      */
     private void renderTrail(VertexConsumer buffer, AraTrailParticle particle, Camera camera, float partialTicks) {
         particle.updateDynamicData(partialTicks);
+        particle.sampleFrame(partialTicks);
         clearMeshData();
 
         var points = particle.getPoints();
@@ -163,7 +165,7 @@ public class AraTrailParticleRenderer {
         // sub-points via its life-cull, and segment-over-time tapers advance smoothly), and (2) for the
         // flat smoothness<=1 path, geometrically retract the oldest point toward the next as it dies so its
         // last segment shrinks to zero instead of vanishing. All reverted after the mesh build.
-        float elapsedTicks = partialTicks * particle.emitter.simulationTimeScale();
+        float elapsedTicks = partialTicks * particle.tickSpan();
         float ageAmt = elapsedTicks / 20f;   // life (seconds) elapsed since last tick
         if (savedLivesPool.length < points.size()) {
             savedLivesPool = new float[Math.max(points.size(), savedLivesPool.length * 2)];
@@ -201,8 +203,10 @@ public class AraTrailParticleRenderer {
 
         // Keep the head smooth between ticks: snap the stored last point to the partial-tick emitter pose (position,
         // orientation, texcoord) for the mesh build only, then restore it so the tick sim never sees it (render
-        // and tick are both on the client thread, sequential — no concurrent observation).
+        // and tick are both on the client thread, sequential — no concurrent observation). Sampling faster than
+        // the tick draws a point of its own there instead, taken off again below.
         Point head = (!particle.isRemoved() && config.emit && !points.getLast().discontinuous) ? points.getLast() : null;
+        Point frameHead = null;
         Vector3f savedHead = null, savedNormal = null, savedTangent = null;
         float savedTexcoord = 0;
         if (head != null) {
@@ -210,7 +214,7 @@ public class AraTrailParticleRenderer {
             savedNormal = head.normal;
             savedTangent = head.tangent;
             savedTexcoord = head.texcoord;
-            particle.snapHead(worldToTrail);
+            frameHead = particle.placeFrameHead(worldToTrail, partialTicks);
         }
         try {
             // get discontinuous point indices:
@@ -229,6 +233,7 @@ public class AraTrailParticleRenderer {
                 start = discontinuities.getInt(i) + 1;
             }
         } finally {
+            if (frameHead != null) points.removeLast();
             for (int i = 0; i < points.size(); ++i) points.get(i).life = savedLives[i];
             if (savedTail != null) tail.position = savedTail;
             if (head != null) { // restore before any tick observes it
@@ -1028,11 +1033,19 @@ public class AraTrailParticleRenderer {
      * exactly like the CPU path.
      */
     public boolean uploadInstances(Collection<IParticle> particles, Camera camera, float partialTicks) {
-        // capacity pre-scan (proven upper bound: renderable points per trail <= size * smoothness + 2)
+        // capacity pre-scan (proven upper bound: renderable points per trail <= size * smoothness + 2, the size
+        // counting the head point Frame / Fixed Rate sampling may draw past the newest sample)
         var pointCapacity = 0;
         for (var p : particles) {
+            if (p instanceof AraTrailParticle trail && trail.samplingMode() != TrailSamplingMode.Tick) {
+                trail.updateDynamicData(partialTicks);
+                trail.sampleFrame(partialTicks);
+            }
+        }
+        for (var p : particles) {
             if (p instanceof AraTrailParticle trail && trail.getPoints().size() > 1) {
-                pointCapacity += trail.getPoints().size() * Math.max(1, trail.config.smoothness) + 2;
+                int size = trail.getPoints().size() + (trail.samplingMode() == TrailSamplingMode.Tick ? 0 : 1);
+                pointCapacity += size * Math.max(1, trail.config.smoothness) + 2;
             }
         }
         if (pointCapacity == 0) return false;

@@ -20,7 +20,10 @@ import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
 import com.lowdragmc.photon.client.gameobject.particle.TrailParticle;
+import com.lowdragmc.photon.client.gameobject.particle.TrailPoseSampler;
 import net.minecraft.world.phys.AABB;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 import javax.annotation.Nullable;
 import javax.annotation.ParametersAreNonnullByDefault;
@@ -123,6 +126,8 @@ public class TrailEmitter extends Emitter {
 
     // runtime
     protected TrailParticle trailParticle;
+    @Nullable
+    private TrailPoseSampler poseSampler;
 
     public TrailEmitter() {
         this(new TrailConfig());
@@ -225,6 +230,23 @@ public class TrailEmitter extends Emitter {
             runtime.clear(); // drop timeline overrides; fall back to authored config
         }
         trailParticle = new TrailParticle(this, config);
+        trailParticle.setPoseSampler(this::samplePose);
+    }
+
+    /**
+     * Supplies this emitter's real world pose between ticks to its trail while it samples by Frame or Fixed Rate (Window
+     * lifetime). Null (the default) asks the effect's executor instead
+     * ({@link com.lowdragmc.photon.client.fx.IEffectExecutor#sampleRootPose}), and without an answer the trail
+     * interpolates. Runtime only: neither saved nor copied; client thread.
+     */
+    public void setPoseSampler(@Nullable TrailPoseSampler sampler) {
+        this.poseSampler = sampler;
+    }
+
+    /** This emitter's world pose at {@code partialTicks}: its own sampler's, else carried along with the root's. */
+    public boolean samplePose(float partialTicks, Vector3f position, Quaternionf rotation) {
+        return poseSampler != null && poseSampler.samplePose(partialTicks, position, rotation)
+                || TrailPoseSampler.fromRoot(this, partialTicks, position, rotation);
     }
 
     @Override

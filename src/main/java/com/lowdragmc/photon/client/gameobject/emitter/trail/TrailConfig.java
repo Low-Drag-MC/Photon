@@ -3,7 +3,11 @@ package com.lowdragmc.photon.client.gameobject.emitter.trail;
 import com.lowdragmc.lowdraglib2.configurator.IConfigurable;
 import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
 import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigNumber;
+import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigSelector;
+import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.configurator.ui.NumberConfigurator;
 import com.lowdragmc.lowdraglib2.syncdata.IPersistedSerializable;
+import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
 import com.lowdragmc.photon.client.gameobject.emitter.data.InstancedRendererSetting;
@@ -25,6 +29,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveCon
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TrailLifetimeMode;
 import com.lowdragmc.photon.client.gameobject.particle.TrailParticle;
+import com.lowdragmc.photon.client.gameobject.particle.TrailSamplingMode;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.TrailParticleRenderer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
@@ -67,6 +72,14 @@ public class TrailConfig implements IConfigurable, IPersistedSerializable {
     @Getter
     @Configurable(name = "TrailConfig.lifetimeMode", tips = "photon.emitter.trail.config.lifetimeMode")
     protected TrailLifetimeMode lifetimeMode = TrailLifetimeMode.Window;
+    @Setter
+    @Configurable(name = "TrailConfig.samplingMode", tips = "photon.emitter.trail.config.samplingMode")
+    @ConfigSelector(subConfiguratorBuilder = "createSamplingConfigurator")
+    protected TrailSamplingMode samplingMode = TrailSamplingMode.Tick;
+    @Setter
+    @Getter
+    @Persisted
+    protected float sampleRate = 60;
     @Setter
     @Getter
     @Configurable(name = "TrailConfig.maxLength", tips = "photon.emitter.trail.config.maxLength")
@@ -139,6 +152,18 @@ public class TrailConfig implements IConfigurable, IPersistedSerializable {
 
     public TrailConfig() {
         renderer.getMaterials().add(new MaterialSetting());
+    }
+
+    public TrailSamplingMode getSamplingMode() {
+        return samplingMode == null ? TrailSamplingMode.Tick : samplingMode;
+    }
+
+    private void createSamplingConfigurator(TrailSamplingMode mode, ConfiguratorGroup group) {
+        if (mode == TrailSamplingMode.FixedRate) {
+            group.addConfigurator(new NumberConfigurator("TrailConfig.sampleRate", () -> sampleRate,
+                    value -> sampleRate = value.floatValue(), 60, true)
+                    .setRange(1, 1000).setWheel(1).setTips("photon.emitter.trail.config.sampleRate"));
+        }
     }
 
     private class RenderPass extends PhotonFXRenderPass {

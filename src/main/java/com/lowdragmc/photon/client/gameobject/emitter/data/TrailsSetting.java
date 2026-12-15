@@ -550,7 +550,7 @@ public class TrailsSetting extends ToggleGroup {
     private static void showLengthRows(UIElement element, boolean show) {
         if (element instanceof Configurator row && row.getSourceField() != null && row.getSourceField().getDeclaringClass() == TrailConfig.class) {
             var name = row.getSourceField().getName();
-            if (name.equals("maxLength") || name.equals("lengthFade")) row.setDisplay(show);
+            if (name.equals("maxLength") || name.equals("lengthFade") || name.equals("samplingMode")) row.setDisplay(show);
         }
         for (var child : element.getChildren()) {
             showLengthRows(child, show);
@@ -570,7 +570,7 @@ public class TrailsSetting extends ToggleGroup {
                         }
                     }
                 }
-                // ribbons join live particles rather than a recorded path, so there is nothing to cut
+                // ribbons join live particles rather than a recorded path, so there is nothing to cut or sample
                 showLengthRows(group, getMode() != Mode.Ribbon);
                 MaterialRequirements.addRow(group, config.renderer::getMaterials, config.additionalGPUDataSetting, false,
                         config.renderer::isUseGPUInstance, config.renderer::setUseGPUInstance);

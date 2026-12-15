@@ -8,6 +8,8 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 /**
  * The context an {@link com.lowdragmc.photon.client.fx.FXRuntime} plays inside: supplies the level
@@ -40,6 +42,22 @@ public interface IEffectExecutor {
      */
     default void updateFXObjectFrame(IFXObject fxObject, float partialTicks) {
 
+    }
+
+    /**
+     * The world pose of an effect's root at {@code partialTicks}, for trails that record their path between ticks
+     * (Frame / Fixed Rate sampling); every trail emitter carries its own offset from the root along. An animation system
+     * that places the root on a bone answers with the bone's real pose there, so a fast swing keeps its arc.
+     * Client thread, from the tick and from the frame; must not move the root.
+     *
+     * @param root         the root asking. Sub-emitter effects share their owner's executor, so answer only for the roots
+     *                     {@link #updateFXObjectFrame} places
+     * @param partialTicks the clock of {@link #updateFXObjectFrame}: 0 is where the root stands for the latest tick, 1
+     *                     the next tick; negative values reach back before the latest tick
+     * @return false (the default) when unknown: the trail then interpolates between the poses it saw
+     */
+    default boolean sampleRootPose(IFXObject root, float partialTicks, Vector3f position, Quaternionf rotation) {
+        return false;
     }
 
     default RandomSource getRandomSource() {

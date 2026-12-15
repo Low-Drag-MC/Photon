@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.gameobject.particle;
 
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.lowdragmc.photon.client.PhotonParticleManager;
+import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
@@ -18,6 +19,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Quaternionfc;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
@@ -84,7 +87,7 @@ public class TrailParticle implements IParticle {
     protected TailArray tails = new TailArray();
     @Getter
     private TrailLifetimeMode lifetimeMode = TrailLifetimeMode.Window;
-    private float tickWindow = -1, frameStartWindow = -1, frameStartClock;
+    private float tickWindow = -1, frameStartWindow = -1, frameStartClock, lastTickSpan;
     /** Window mode samples the head once a tick, on its first update after {@link #syncOrigin}. */
     private boolean recordPending = true;
     /** Window mode builds {@link #rawTails} only when asked for; the renderers project their own frame. */
@@ -107,6 +110,17 @@ public class TrailParticle implements IParticle {
     private WorldTailView worldTailsView;
     @Nullable
     private WorldTailView worldRawTailsView;
+    private final TrailSampleClock sampleClock = new TrailSampleClock();
+    private static final Quaternionfc NO_ROTATION = new Quaternionf();
+    private final Vector3f samplerPosition = new Vector3f();
+    private final Quaternionf samplerRotation = new Quaternionf();
+    private float recordMinDistance, recordWindow;
+    private final TrailSampleClock.Sink recordSink =
+            (time, position, rotation) -> history.record(position, (float) time, recordMinDistance, recordWindow);
+    /** Where the head was between ticks, in world space; only for a head that is an emitter's own position. */
+    @Setter
+    @Nullable
+    private TrailPoseSampler poseSampler;
     @Getter
     protected TrailConfig config;
     /** The owning emitter's per-instance runtime layer (timeline overrides + moved value behaviour). */
@@ -145,10 +159,11 @@ public class TrailParticle implements IParticle {
         frameRawTails.clear();
         frameTails = frameRawTails;
         tickWindow = frameStartWindow = -1;
-        frameStartClock = 0;
+        frameStartClock = lastTickSpan = 0;
         recordPending = true;
         tickViewStale = false;
         windowVisible = false;
+        sampleClock.reset();
         if (worldTailsView != null) worldTailsView.clear();
         if (worldRawTailsView != null) worldRawTailsView.clear();
     }
@@ -215,6 +230,7 @@ public class TrailParticle implements IParticle {
         perVertexFrame = false;
         pushedHeadFaded = false;
         if (isFrameProjected()) {
+            sampleFrame(partialTicks);
             projectFrame(partialTicks);
         } else if (runtime.maxLength.get() > 0f) {
             projectPerVertexFrame(partialTicks);
@@ -265,6 +281,27 @@ public class TrailParticle implements IParticle {
         if (frameSpaceTransform != null) {
             frameTails.transformPositions(frameSpaceTransform);
         }
+    }
+
+    private void sampleFrame(float partialTicks) {
+        var mode = config.getSamplingMode();
+        if (mode == TrailSamplingMode.Tick || isRemoved() || tickWindow < 0) return;
+        float span = Math.max(0f, history.clock() - frameStartClock);
+        float renderClock = frameStartClock + Mth.clamp(partialTicks, 0f, 1f) * span;
+        sampleHistory(mode, renderClock, frameStartClock, span, historySpaceHead(partialTicks));
+    }
+
+    private void sampleHistory(TrailSamplingMode mode, float now, float tickTime, float tickSpan, Vector3f head) {
+        if (!sampleClock.owes(mode, now)) return;
+        var sampler = localSpace ? null : poseSampler;
+        // the sampler's pose wins over the head: an executor following a body by frame has not moved it yet at the tick
+        if (sampler != null && tickSpan > 1e-6f
+                && sampler.samplePose((now - tickTime) / tickSpan, samplerPosition, samplerRotation) && samplerPosition.isFinite()) {
+            head = samplerPosition;
+        }
+        recordMinDistance = runtime.minVertexDistance.get();
+        recordWindow = tickWindow;
+        sampleClock.catchUp(mode, config.getSampleRate(), now, tickTime, tickSpan, head, NO_ROTATION, sampler, recordSink);
     }
 
     /** The color of the live head the Per Vertex renderers push: the oldest point's, as it always was, unfaded. */
@@ -362,6 +399,7 @@ public class TrailParticle implements IParticle {
     @Override
     public void syncOrigin() {
         updateOrigin();
+        lastTickSpan = history.clock() - frameStartClock;
         frameStartClock = history.clock();
         frameStartWindow = tickWindow;
         recordPending = true;
@@ -439,7 +477,15 @@ public class TrailParticle implements IParticle {
 
         // every sub-step of a tick would sample the same tick-start head, stamped later each time
         if (recordPending && !isRemoved()) {
-            history.record(sampleHistoryHead(), runtime.minVertexDistance.get(), currentWindow);
+            var mode = config.getSamplingMode();
+            if (mode == TrailSamplingMode.Tick) {
+                sampleClock.reset();
+                history.record(sampleHistoryHead(), runtime.minVertexDistance.get(), currentWindow);
+            } else {
+                // what is caught up on lies in the tick just ended, whose span its frames took
+                float span = lastTickSpan > 1e-6f ? lastTickSpan : Math.min(emitter.simulationTimeScale(), FXObject.MAX_SUBSTEPS);
+                sampleHistory(mode, history.clock(), history.clock(), span, sampleHistoryHead());
+            }
         }
         recordPending = false;
         history.advance(dt);

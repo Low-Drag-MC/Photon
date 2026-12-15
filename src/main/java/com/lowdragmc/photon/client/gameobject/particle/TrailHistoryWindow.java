@@ -45,7 +45,12 @@ public final class TrailHistoryWindow {
     }
 
     public void record(Vector3f position, float minVertexDistance, float currentWindow) {
-        if (!position.isFinite()) return;
+        record(position, clock, minVertexDistance, currentWindow);
+    }
+
+    /** Records a sample stamped {@code time}, which may run ahead of the clock (a frame between ticks) but never back. */
+    public void record(Vector3f position, float time, float minVertexDistance, float currentWindow) {
+        if (!position.isFinite() || !Float.isFinite(time)) return;
         float minDist = Float.isFinite(minVertexDistance) && minVertexDistance > 0f ? minVertexDistance : 0f;
         float minDistSq = minDist * minDist;
         float window = Float.isFinite(currentWindow) && currentWindow > 0f ? currentWindow : 0f;
@@ -54,7 +59,8 @@ public final class TrailHistoryWindow {
         // a recent anchor; projectFrame merges the repeated point
         if (size > 0) {
             int lastIdx = head + size - 1;
-            float cutoff = clock - window;
+            if (time < times[lastIdx]) return;
+            float cutoff = time - window;
             boolean lastStillVisible = times[lastIdx] >= cutoff;
             if (lastStillVisible) {
                 float dx = position.x - posX[lastIdx];
@@ -66,7 +72,7 @@ public final class TrailHistoryWindow {
             }
         }
 
-        append(position.x, position.y, position.z, clock);
+        append(position.x, position.y, position.z, time);
     }
 
     public void evictOlderThan(float maxRetention) {
