@@ -32,6 +32,7 @@ import com.lowdragmc.photon.client.shadergraph.runtime.ShaderGraphRuntime;
 import com.lowdragmc.photon.gui.editor.resource.ShaderGraphResource;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.vfyjxf.taffy.style.AlignItems;
 import net.minecraft.client.renderer.ShaderInstance;
@@ -302,7 +303,14 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
         // CustomShaderMaterial's U_CameraPosition). Runs after KGBuiltinUniforms.bind in getShader(), so it wins.
         var cameraBlockPos = shader.getUniform("kg_CameraBlockPos");
         var cameraOffset = shader.getUniform("kg_CameraOffset");
-        if (cameraBlockPos != null || cameraOffset != null) {
+        // the integer twin KilaGraph's tiled world position reads, exact at any distance; a shader declaring it as
+        // anything but an ivec3/ivec4 would crash the int setter
+        var cameraBlockPosInt = shader.getUniform("kg_CameraBlockPosInt");
+        if (cameraBlockPosInt != null && cameraBlockPosInt.getType() != Uniform.UT_INT3
+                && cameraBlockPosInt.getType() != Uniform.UT_INT4) {
+            cameraBlockPosInt = null;
+        }
+        if (cameraBlockPos != null || cameraOffset != null || cameraBlockPosInt != null) {
             var camera = Optional.ofNullable(RenderPassPipeline.getCurrent())
                     .map(RenderPassPipeline::getCamera).orElse(null);
             if (camera != null) {
@@ -310,6 +318,7 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
                 double bx = Math.floor(p.x), by = Math.floor(p.y), bz = Math.floor(p.z);
                 if (cameraBlockPos != null) cameraBlockPos.set((float) bx, (float) by, (float) bz);
                 if (cameraOffset != null) cameraOffset.set((float) (bx - p.x), (float) (by - p.y), (float) (bz - p.z));
+                if (cameraBlockPosInt != null) cameraBlockPosInt.set((int) bx, (int) by, (int) bz);
             }
         }
         // Same story: KGBuiltinUniforms binds kg_Time (the Time node) from the WORLD clock

@@ -141,13 +141,18 @@ public final class PostFXCamera {
 
             Uniform blockPos = shader.getUniform("kg_CameraBlockPos");
             Uniform offset = shader.getUniform("kg_CameraOffset");
-            if (blockPos != null || offset != null) {
+            Uniform blockPosInt = shader.getUniform("kg_CameraBlockPosInt");
+            if (blockPosInt != null && blockPosInt.getType() != Uniform.UT_INT3 && blockPosInt.getType() != Uniform.UT_INT4) {
+                blockPosInt = null;
+            }
+            if (blockPos != null || offset != null || blockPosInt != null) {
                 // KilaGraph's precision-split camera position: camPos = block - offset (jitter-free far out).
                 double bx = Math.floor(position.x), by = Math.floor(position.y), bz = Math.floor(position.z);
                 if (blockPos != null) blockPos.set((float) bx, (float) by, (float) bz);
                 if (offset != null) {
                     offset.set((float) (bx - position.x), (float) (by - position.y), (float) (bz - position.z));
                 }
+                if (blockPosInt != null) blockPosInt.set((int) bx, (int) by, (int) bz);
             }
         }
 
