@@ -118,6 +118,7 @@ public final class PhotonGpuChannels {
         channels.add(new Channel(channels.size(), "addition_gpu_data.size", "vec3", 3, false, true, tile));
         channels.add(new Channel(channels.size(), "addition_gpu_data.rotation", "vec4", 4, false, true, tile));
         channels.add(new Channel(channels.size(), "addition_gpu_data.emitter_rotation", "vec4", 4, false, true, tile));
+        channels.add(new Channel(channels.size(), "addition_gpu_data.camera_relative_position", "vec3", 3, false, true, tile));
         CHANNELS = List.copyOf(channels);
 
         if (CHANNELS.size() > 64) {

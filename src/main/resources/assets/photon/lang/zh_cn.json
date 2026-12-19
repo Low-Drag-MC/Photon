@@ -2439,6 +2439,8 @@
   "addition_gpu_data.rotation.tips": "模型粒子在世界空间中的朝向四元数 (x, y, z, w)。",
   "addition_gpu_data.emitter_rotation": "发射器旋转",
   "addition_gpu_data.emitter_rotation.tips": "发射器的世界旋转四元数 (x, y, z, w)。",
+  "addition_gpu_data.camera_relative_position": "相对相机位置",
+  "addition_gpu_data.camera_relative_position.tips": "粒子中心减去相机位置，离世界原点多远都精确；用世界位置减相机位置在远处会丢精度。",
   "photon_uv_animation": "UV 动画",
   "kg.node.photon_uv_animation.tooltip": "输出当前帧 UV、下一帧 UV 以及小数混合因子 [0, 1)，用于实现平滑的序列帧插值混合。",
   "kg.node.photon_uv_animation.desc.1": "同时提供序列帧的当前帧和下一帧纹理坐标与小数混合因子，支持在公告板和模型粒子上平滑淡入淡出切帧。",

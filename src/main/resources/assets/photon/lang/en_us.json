@@ -2439,6 +2439,8 @@
   "addition_gpu_data.rotation.tips": "The quaternion (x, y, z, w) a model particle is turned by, in world space. ",
   "addition_gpu_data.emitter_rotation": "Emitter Rotation",
   "addition_gpu_data.emitter_rotation.tips": "The emitter's world rotation as a quaternion (x, y, z, w). ",
+  "addition_gpu_data.camera_relative_position": "Camera Relative Position",
+  "addition_gpu_data.camera_relative_position.tips": "The particle's centre minus the camera position, exact at any distance from the world origin; World Position minus the camera loses precision far away. ",
   "photon_uv_animation": "UV Animation",
   "kg.node.photon_uv_animation.tooltip": "Outputs current frame UV, next frame UV, and fractional blend factor [0, 1) for smooth flipbook frame blending.",
   "kg.node.photon_uv_animation.desc.1": "Provides both current and next UV sheet frame coordinates plus their fractional blend factor, enabling smooth cross-fading between flipbook frames on billboards and models.",

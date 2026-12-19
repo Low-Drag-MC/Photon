@@ -110,6 +110,15 @@ public class ParticleAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
             Map.entry("addition_gpu_data.emitter_rotation", (particle, buffer, partialTick) -> {
                 var rotation = particle.getEmitter().transform().rotation();
                 buffer.put(rotation.x).put(rotation.y).put(rotation.z).put(rotation.w);
+            }),
+            // the same sum the renderers place the particle with: exact at any distance from the world origin
+            Map.entry("addition_gpu_data.camera_relative_position", (particle, buffer, partialTick) -> {
+                var position = particle.getFxPos(partialTick);
+                var camera = currentCamera().getPosition();
+                var emitter = particle.getEmitter();
+                buffer.put((float) (position.x - (camera.x - emitter.fxOriginX())))
+                        .put((float) (position.y - (camera.y - emitter.fxOriginY())))
+                        .put((float) (position.z - (camera.z - emitter.fxOriginZ())));
             })
     );
 
