@@ -259,6 +259,7 @@ class KilaLayoutTest {
         assertTrue(layout.readsCamera);
         assertTrue(layout.defines.contains("KILA_WORLD_UV"));
         assertEquals(1, names(layout).stream().filter("KilaCameraPos"::equals).count());
+        assertEquals(1, names(layout).stream().filter("KilaCameraLow"::equals).count());
         var camera = layout.uniforms.stream().filter(u -> u.name().equals("KilaCameraPos")).findFirst().orElseThrow();
         assertEquals(3, camera.count());
         assertEquals((main.texture.flags() & KilaTexture.FLAG_WORLD_XZ), KilaTexture.FLAG_WORLD_XZ);
@@ -527,7 +528,7 @@ class KilaLayoutTest {
     }
 
     @Test
-    void aPosedProjectionReadsThePoseAndTheCamera() {
+    void aPosedProjectionReadsThePose() {
         var projection = new KilaProjection();
         projection.setEnable(true);
         var ground = build(projection);
@@ -538,15 +539,15 @@ class KilaLayoutTest {
         assertEquals(0, projection.structure(), "ground and quad share one program, told apart by a uniform");
         assertEquals(ground.key, build(projection).key);
 
-        long position = bit("addition_gpu_data.world_position");
+        long position = bit("addition_gpu_data.camera_relative_position");
         long size = bit("addition_gpu_data.size");
         long rotation = bit("addition_gpu_data.rotation");
         long emitterRotation = bit("addition_gpu_data.emitter_rotation");
         projection.orientation = KilaProjection.Orientation.EMITTER;
         var emitter = build(projection);
-        assertTrue(emitter.readsCamera);
+        assertFalse(emitter.readsCamera, "the centre comes camera-relative from the particle");
         assertTrue(emitter.defines.contains("KILA_PROJECTION_BOX"));
-        assertFalse(emitter.defines.contains("KILA_WORLD_UV"), "the camera, not world-space uvs");
+        assertFalse(emitter.defines.contains("KILA_WORLD_UV"));
         assertEquals(position | size | emitterRotation, projection.channelMask());
         projection.orientation = KilaProjection.Orientation.PARTICLE;
         assertEquals(position | size | rotation, projection.channelMask());

@@ -102,12 +102,20 @@ class KilaOldSaveTest {
         material.screenDistortion.stacking = false;
         var plain = material.layout();
         assertEquals(golden.plainKey, plain.key, "layout key");
-        assertEquals(golden.plainJson, plain.json(), "program json");
+        assertEquals(sinceRecorded(golden.plainJson), plain.json(), "program json");
 
         material.screenDistortion.stacking = material.screenDistortion.isEnable() && material.screenDistortion.stack;
         var stacked = material.layout();
         assertEquals(golden.stackedKey, stacked.key, "stacked layout key");
-        assertEquals(golden.stackedJson, stacked.json(), "stacked program json");
+        assertEquals(sinceRecorded(golden.stackedJson), stacked.json(), "stacked program json");
+    }
+
+    private static final String CAMERA_POS = "{\"name\":\"KilaCameraPos\",\"type\":\"float\",\"count\":3,\"values\":[0.0,0.0,0.0]}";
+    private static final String CAMERA_LOW = "{\"name\":\"KilaCameraLow\",\"type\":\"float\",\"count\":3,\"values\":[0.0,0.0,0.0]}";
+
+    /** The recorded program with what changed on purpose since: a world-space slot also takes the camera's low half. */
+    private static String sinceRecorded(String json) {
+        return json.replace(CAMERA_POS, CAMERA_POS + "," + CAMERA_LOW);
     }
 
     @ParameterizedTest

@@ -450,7 +450,9 @@ public class KilaMaterial extends ShaderInstanceMaterial {
             var pipeline = preview ? null : RenderPassPipeline.getCurrent();
             var camera = pipeline == null ? null : pipeline.getCamera();
             var position = camera == null ? Vec3.ZERO : camera.getPosition();
-            shader.safeGetUniform("KilaCameraPos").set((float) position.x, (float) position.y, (float) position.z);
+            float x = (float) position.x, y = (float) position.y, z = (float) position.z;
+            shader.safeGetUniform("KilaCameraPos").set(x, y, z);
+            shader.safeGetUniform("KilaCameraLow").set((float) (position.x - x), (float) (position.y - y), (float) (position.z - z));
         }
 
         for (int group = 0; group < KilaParam.GROUPS; group++) {

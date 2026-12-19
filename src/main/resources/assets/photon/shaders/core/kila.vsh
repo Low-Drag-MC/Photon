@@ -19,11 +19,13 @@ out vec4 lightColor;
 out vec3 kilaViewPos;
 out vec3 kilaViewNormal;
 #if defined(KILA_WORLD_UV) || defined(KILA_REL_POS)
-// camera-relative, so the fragment adds the camera back at full precision
+// camera-relative: the fragment adds the camera back, its low half first
 out vec3 kilaRelPos;
 #endif
-#if defined(KILA_WORLD_UV) || defined(KILA_PROJECTION_BOX)
+#ifdef KILA_WORLD_UV
+// the camera position as high + low floats: adding the low half first keeps a world point steady as the camera moves
 uniform vec3 KilaCameraPos;
+uniform vec3 KilaCameraLow;
 #endif
 #ifdef KILA_PROJECTION_BOX
 // the decal box of the particle drawing this vertex: centre camera-relative, world rotation, the particle's size
@@ -223,7 +225,7 @@ void main() {
     kilaCustom3 = photon_custom_data(3);
 #endif
 #ifdef KILA_PROJECTION_BOX
-    kilaBoxCentre = photon_data_world_position() - KilaCameraPos;
+    kilaBoxCentre = photon_data_camera_relative_position();
 #ifdef KILA_PROJECTION_PARTICLE
     kilaBoxRotation = photon_data_rotation();
 #else
@@ -234,7 +236,7 @@ void main() {
 
     vec3 position = data.Position;
 #ifdef KILA_WORLD_UV
-    vec3 world = position + KilaCameraPos;
+    vec3 world = (position + KilaCameraLow) + KilaCameraPos;
 #else
     vec3 world = vec3(0.0);
 #endif

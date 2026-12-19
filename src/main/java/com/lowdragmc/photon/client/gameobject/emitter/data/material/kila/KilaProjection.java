@@ -33,7 +33,7 @@ public class KilaProjection extends KilaModule {
         }
     }
 
-    private static final String[] POSE_CHANNELS = {"addition_gpu_data.world_position", "addition_gpu_data.size"};
+    private static final String[] POSE_CHANNELS = {"addition_gpu_data.camera_relative_position", "addition_gpu_data.size"};
 
     @Persisted
     public Orientation orientation = Orientation.GROUND;
@@ -71,7 +71,7 @@ public class KilaProjection extends KilaModule {
                 .vec4("KilaProjectionShape", 0, 0.5f, 0, 0).mat4("U_InverseProjectionMatrix")
                 .sampler(PhotonShaderCompiler.SCENE_DEPTH);
         if (orientation.posed()) {
-            layout.define("KILA_PROJECTION_BOX").vec3("KilaCameraPos");
+            layout.define("KILA_PROJECTION_BOX");
             if (orientation == Orientation.PARTICLE) layout.define("KILA_PROJECTION_PARTICLE");
         }
     }

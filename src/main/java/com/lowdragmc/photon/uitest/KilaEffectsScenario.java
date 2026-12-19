@@ -635,6 +635,18 @@ public class KilaEffectsScenario implements UIScenario {
             ctx.check("a world-space slot is handed the camera position", off < 0.05,
                     "%.2f %.2f %.2f".formatted(camera.x, camera.y, camera.z),
                     "%.2f %.2f %.2f".formatted(value[0], value[1], value[2]));
+            int lowLocation = GL20.glGetUniformLocation(program, "KilaCameraLow");
+            ctx.require("the variant reads KilaCameraLow", lowLocation >= 0);
+            var low = new float[3];
+            GL20.glGetUniformfv(program, lowLocation, low);
+            double dropped = 0, left = 0;
+            double[] at = {camera.x, camera.y, camera.z};
+            for (int i = 0; i < 3; i++) {
+                dropped += Math.abs(at[i] - value[i]);
+                left += Math.abs(at[i] - ((double) value[i] + low[i]));
+            }
+            ctx.check("the low half carries what the float camera position drops", dropped == 0 ? left == 0 : left < dropped * 1e-3,
+                    "under %.3g".formatted(dropped * 1e-3), "%.3g of %.3g".formatted(left, dropped));
         }
     }
 

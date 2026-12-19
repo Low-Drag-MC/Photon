@@ -51,7 +51,7 @@ public final class KilaLayout {
     public final List<KilaModule> dropped;
     /** Which {@code KILA_P<group>} parameter groups the variant carries. */
     public final boolean[] groups;
-    /** Whether it reads {@code KilaCameraPos}: a slot mapped in world space, or a projection box posed by the particle. */
+    /** Whether it reads {@code KilaCameraPos} and {@code KilaCameraLow}: a slot mapped in world space. */
     public final boolean readsCamera;
     /** Per {@link KilaLink.Slot}: where in the {@code kilaLink<group>} varyings it travels, or -1 while not linked. */
     public final int[] linkIndex;
@@ -251,9 +251,9 @@ public final class KilaLayout {
             return define("KILA_CLINK_" + slot.name() + " " + link.expression());
         }
 
-        /** The camera position a world-space slot adds back to the camera-relative vertex. */
+        /** The camera position a world-space slot adds back to the camera-relative vertex, as high + low floats. */
         public Builder world() {
-            return define("KILA_WORLD_UV").vec3("KilaCameraPos");
+            return define("KILA_WORLD_UV").vec3("KilaCameraPos").vec3("KilaCameraLow");
         }
 
         /**
