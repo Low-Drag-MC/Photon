@@ -5,6 +5,7 @@ import com.lowdragmc.lowdraglib2.configurator.ui.TransformRefConfigurator;
 import com.lowdragmc.lowdraglib2.editor.ui.sceneeditor.sceneobject.IScene;
 import com.lowdragmc.lowdraglib2.editor.ui.sceneeditor.sceneobject.TransformRef;
 import com.lowdragmc.photon.gui.editor.view.FXHierarchyView;
+import com.lowdragmc.photon.client.gameobject.FXObject;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.NotNull;
@@ -32,6 +33,8 @@ public final class CustomSpace {
             transform.localToWorldMatrix();
             transform.worldToLocalMatrix();
             transform.rotation();
+            FXObject.fxLocalToWorld(transform);
+            FXObject.fxWorldToLocal(transform);
         }
     }
 

@@ -9,6 +9,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 /**
@@ -58,6 +59,18 @@ public interface IEffectExecutor {
      */
     default boolean sampleRootPose(IFXObject root, float partialTicks, Vector3f position, Quaternionf rotation) {
         return false;
+    }
+
+    /**
+     * {@link #sampleRootPose(IFXObject, float, Vector3f, Quaternionf)} with the position in double precision, which keeps
+     * the pose exact far from the world origin. Photon asks this one; the default answers from the float version, so
+     * override either.
+     */
+    default boolean sampleRootWorldPose(IFXObject root, float partialTicks, Vector3d position, Quaternionf rotation) {
+        var scratch = new Vector3f();
+        if (!sampleRootPose(root, partialTicks, scratch, rotation)) return false;
+        position.set(scratch);
+        return true;
     }
 
     default RandomSource getRandomSource() {

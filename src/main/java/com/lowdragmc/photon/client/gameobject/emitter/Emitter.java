@@ -63,11 +63,21 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
     }
 
     @Override
+    protected void shiftFxSpace(float dx, float dy, float dz) {
+        super.shiftFxSpace(dx, dy, dz);
+        if (previousPosition != null) {
+            previousPosition.add(dx, dy, dz);
+            tickStartPosition.add(dx, dy, dz);
+            tickEndPosition.add(dx, dy, dz);
+        }
+    }
+
+    @Override
     protected void onTickBegin() {
         if (!isAlive()) {
             return;
         }
-        var currentPos = transform.position();
+        var currentPos = fxPosition();
         if (previousPosition != null) {
             tickStartPosition.set(previousPosition);
             tickEndPosition.set(currentPos);
@@ -121,7 +131,12 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
     public void setPos(double x, double y, double z) {
         //noinspection ConstantValue
         if (this.transform == null) return;
-        transform.position(new Vector3f((float)x, (float)y, (float)z));
+        var position = new Vector3f((float)x, (float)y, (float)z);
+        if (originFor(position.x) == 0 && originFor(position.z) == 0 || !followsFxOrigin()) {
+            transform.position(position);
+        } else {
+            setWorldPosition(x, y, z);
+        }
     }
 
     @Override

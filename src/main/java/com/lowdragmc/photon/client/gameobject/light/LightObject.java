@@ -22,6 +22,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import oshi.util.tuples.Pair;
@@ -152,10 +153,11 @@ public class LightObject extends LifetimeFXObject implements LightProvider {
         }
         rt.sampleColor(t, random, color);
 
-        var matrix = transform().localToWorldMatrix();
+        var matrix = fxLocalToWorld();
         var position = matrix.transformPosition(new Vector3f());
+        var world = fxToWorld(position, new Vector3d());
         var light = sink.next()
-                .at(position.x, position.y, position.z)
+                .at(world.x, world.y, world.z)
                 .color(color.x, color.y, color.z)
                 .intensity(intensity)
                 .range(range)

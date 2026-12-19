@@ -39,6 +39,12 @@ public final class TrailSampleClock {
         anchorTime = Double.NaN;
     }
 
+    /** Moves the poses it holds: the space they are in moved by {@code -(dx, dy, dz)}. */
+    public void translate(float dx, float dy, float dz) {
+        if (!Double.isNaN(anchorTime)) anchorPosition.add(dx, dy, dz);
+        if (!Double.isNaN(cursor)) cursorPosition.add(dx, dy, dz);
+    }
+
     /** The time of the newest point recorded, NaN before the first. */
     public double cursor() {
         return cursor;

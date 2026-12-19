@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.particle;
 
+import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.collision.CollisionQuery;
@@ -13,7 +14,6 @@ import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRen
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.client.Camera;
-import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.neoforged.api.distmarker.Dist;
@@ -135,13 +135,18 @@ public class BeamParticle implements IParticle {
     }
 
     public int getLightColor() {
-        var pos = getWorldPos();
-        var blockPos = new BlockPos((int) pos.x, (int) pos.y, (int) pos.z);
-        return emitter.getLightColor(blockPos);
+        return emitter.getLightColor(TileParticle.lightBlockPos(emitter, getFxPos()));
     }
 
+    /** @deprecated Photon no longer calls this; use {@link #getFxPos}. */
+    @Deprecated
     public Vector3f getWorldPos() {
         return emitter.transform().position();
+    }
+
+    /** The beam's start in FX space ({@link com.lowdragmc.photon.client.gameobject.FXObject#fxPosition}). */
+    public Vector3f getFxPos() {
+        return emitter.fxPosition();
     }
 
     public Vector4f getRealColor(float partialTicks) {
@@ -169,7 +174,19 @@ public class BeamParticle implements IParticle {
         return runtime.emitRate.get().getFloat(getT(pPartialTicks), () -> getMemRandom("emit"));
     }
 
+    /** @deprecated Photon no longer calls this, so overriding it moves nothing; use {@link #getRealEndFx}. */
+    @Deprecated
     public Vector3f getRealEnd(@Nonnull Camera camera, Vector3f from) {
+        return realEnd(from, 0, 0, 0);
+    }
+
+    /** {@link #getRealEnd} with {@code from} and the result in FX space, see {@link #getFxPos}. */
+    public Vector3f getRealEndFx(@Nonnull Camera camera, Vector3f from) {
+        return realEnd(from, emitter.fxOriginX(), emitter.fxOriginY(), emitter.fxOriginZ());
+    }
+
+    // from and the end relative to (ox, oy, oz)
+    private Vector3f realEnd(Vector3f from, double ox, double oy, double oz) {
         var end = new Vector3f(from).add(emitter.transform().localToWorldMatrix().transformDirection(config.getEnd(), new Vector3f()));
         var mode = config.getRaycast();
         var level = emitter.getLevel();
@@ -177,18 +194,20 @@ public class BeamParticle implements IParticle {
         var query = CollisionQuery.get();
         var contact = new Contact();
         if (mode == BeamConfig.RaycastMode.BLOCKS || mode == BeamConfig.RaycastMode.BLOCKS_AND_ENTITIES) {
-            if (query.raycast(CollisionWorld.of(level), from.x, from.y, from.z, end.x, end.y, end.z,
+            if (query.raycast(CollisionWorld.of(level), FXObject.toWorld(ox, from.x), FXObject.toWorld(oy, from.y),
+                    FXObject.toWorld(oz, from.z), FXObject.toWorld(ox, end.x), FXObject.toWorld(oy, end.y), FXObject.toWorld(oz, end.z),
                     config.getRaycastBlockMode(), config.getRaycastFluidMode(), contact) == CollisionQuery.HIT) {
-                end.set(contact.px, contact.py, contact.pz);
+                end.set(contact.px - ox, contact.py - oy, contact.pz - oz);
             }
         }
         if (mode == BeamConfig.RaycastMode.ENTITIES || mode == BeamConfig.RaycastMode.BLOCKS_AND_ENTITIES) {
             // inflated by the beam's half width (it is drawn width to either side), so a wide beam stops at the skin
             var executor = emitter.getEffectExecutor();
             var owner = executor == null ? null : executor.owner();
-            if (query.raycastEntities(level, from.x, from.y, from.z, end.x, end.y, end.z, getRealWidth(0),
+            if (query.raycastEntities(level, FXObject.toWorld(ox, from.x), FXObject.toWorld(oy, from.y), FXObject.toWorld(oz, from.z),
+                    FXObject.toWorld(ox, end.x), FXObject.toWorld(oy, end.y), FXObject.toWorld(oz, end.z), getRealWidth(0),
                     entity -> entity != owner && !entity.isSpectator() && entity.isPickable(), contact)) {
-                end.set(contact.px, contact.py, contact.pz);
+                end.set(contact.px - ox, contact.py - oy, contact.pz - oz);
             }
         }
         return end;

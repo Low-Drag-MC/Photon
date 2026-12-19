@@ -146,7 +146,7 @@ public class ShapeSetting extends ToggleGroup {
 
         public void setupParticle(TileParticle particle, IParticleEmitter emitter) {
             if (!isEnable()) {
-                particle.setSimPos(0f, 0f, 0f, true);
+                particle.setRawSimPos(0f, 0f, 0f, true);
                 // along the axis Photon's cone points, as Unity's disabled shape follows its cone's +Z
                 particle.setInternalVelocity(new Vector3f(0f, 0.05f, 0f));
                 return;
@@ -183,8 +183,8 @@ public class ShapeSetting extends ToggleGroup {
             if (randPos > 0f && Float.isFinite(randPos)) {
                 float radius = (float) (Math.cbrt(random.nextDouble()) * randPos);
                 var offset = randomUnitSphere(random).mul(radius);
-                var cur = particle.getSimPosWithoutNoise(1f);
-                particle.setSimPos(cur.x + offset.x, cur.y + offset.y, cur.z + offset.z, true);
+                var cur = particle.getRawSimPosWithoutNoise(1f);
+                particle.setRawSimPos(cur.x + offset.x, cur.y + offset.y, cur.z + offset.z, true);
             }
 
             float rawRandDir = randomDirectionAmount.get();
@@ -202,7 +202,7 @@ public class ShapeSetting extends ToggleGroup {
                     blendDirection(dir, randUnit.x, randUnit.y, randUnit.z, randDir);
                 }
                 if (sphDir > 0f) {
-                    var cur = particle.getSimPosWithoutNoise(1f);
+                    var cur = particle.getRawSimPosWithoutNoise(1f);
                     blendDirection(dir, cur.x - shapePos.x, cur.y - shapePos.y, cur.z - shapePos.z, sphDir);
                 }
                 if (dir.lengthSquared() > 1e-12f) {

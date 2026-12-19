@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.particle;
 
+import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.collision.BlockBoxSource;
 import com.lowdragmc.photon.client.collision.CollisionEvent;
 import com.lowdragmc.photon.client.collision.CollisionQuery;
@@ -12,6 +13,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmittersSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import org.joml.Matrix4fc;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 import java.util.function.LongConsumer;
@@ -44,13 +46,16 @@ final class ParticlePhysics {
         var setting = collision.config();
         var body = scratch.body;
 
+        // the solver works in world space: FX positions plus the effect's origin, in double
         var center = particle.collisionCenter(scratch.center);
         double extent = setting.getShape() == CollisionSetting.Shape.Point ? 0 : Math.max(0, setting.getRadiusScale()) * 0.5;
-        var space = particle.getSpaceTransform();
+        var space = particle.getSpaceToFx();
         var scale = (space.properties() & Matrix4fc.PROPERTY_IDENTITY) != 0 ? scratch.scale.set(1) : space.getScale(scratch.scale);
-        body.cx = center.x;
-        body.cy = center.y;
-        body.cz = center.z;
+        scratch.bindOrigin();
+        CollisionQuery.get().setFloatOrigin(scratch.ox, scratch.oy, scratch.oz);
+        body.cx = FXObject.toWorld(scratch.ox, center.x);
+        body.cy = FXObject.toWorld(scratch.oy, center.y);
+        body.cz = FXObject.toWorld(scratch.oz, center.z);
         body.hx = Math.abs(particle.sizeX * scale.x) * extent;
         body.hy = Math.abs(particle.sizeY * scale.y) * extent;
         body.hz = Math.abs(particle.sizeZ * scale.z) * extent;
@@ -58,7 +63,7 @@ final class ParticlePhysics {
         body.vx = velocity.x;
         body.vy = velocity.y;
         body.vz = velocity.z;
-        var stored = particle.getSpaceTransform().transformDirection(
+        var stored = particle.getSpaceToFx().transformDirection(
                 scratch.vector3.set(particle.velocityX, particle.velocityY, particle.velocityZ));
         body.svx = stored.x;
         body.svy = stored.y;
@@ -94,12 +99,12 @@ final class ParticlePhysics {
                 scratch.contact, scratch.vector);
 
         if (body.moveX != 0 || body.moveY != 0 || body.moveZ != 0) {
-            var moveLocal = particle.getSpaceTransformInverse().transformDirection(
+            var moveLocal = particle.getFxToSpace().transformDirection(
                     scratch.vector3.set((float) body.moveX, (float) body.moveY, (float) body.moveZ));
-            particle.setSimPos(particle.localX + moveLocal.x, particle.localY + moveLocal.y,
+            particle.setRawSimPos(particle.localX + moveLocal.x, particle.localY + moveLocal.y,
                     particle.localZ + moveLocal.z, false);
         }
-        particle.setInternalVelocity(particle.getSpaceTransformInverse().transformDirection(
+        particle.setInternalVelocity(particle.getFxToSpace().transformDirection(
                 scratch.vector3.set((float) body.svx, (float) body.svy, (float) body.svz)));
         particle.contactAxes = body.axes;
         particle.contactTarget = body.target;
@@ -117,7 +122,7 @@ final class ParticlePhysics {
             return;
         }
         if (body.stuck) {
-            stick(particle, scene, body, scratch.vector);
+            stick(particle, scene, body, scratch);
             return;
         }
         particle.applyForces(dt, body.touched, body.contactNx, body.contactNy, body.contactNz,
@@ -125,7 +130,8 @@ final class ParticlePhysics {
     }
 
     /** Remembers what the particle stuck to, and where its collision box came to rest on it. */
-    private static void stick(TileParticle particle, CollisionScene scene, ContactSolver.Body body, double[] local) {
+    private static void stick(TileParticle particle, CollisionScene scene, ContactSolver.Body body, Scratch scratch) {
+        var local = scratch.vector;
         double x = body.cx + body.moveX, y = body.cy + body.moveY, z = body.cz + body.moveZ;
         switch (body.stuckKind) {
             case Contact.ENTITY -> {
@@ -142,7 +148,12 @@ final class ParticlePhysics {
                 y = local[1];
                 z = local[2];
             }
-            default -> particle.stuckVersion = scene.blocks instanceof CollisionWorld world ? world.version() : 0;
+            default -> {
+                particle.stuckVersion = scene.blocks instanceof CollisionWorld world ? world.version() : 0;
+                x -= scratch.ox;
+                y -= scratch.oy;
+                z -= scratch.oz;
+            }
         }
         particle.stuckKind = body.stuckKind;
         particle.stuckKey = body.stuckKey;
@@ -185,9 +196,9 @@ final class ParticlePhysics {
             default -> {
                 int mask = particle.stuckKind == Contact.FLUID ? BlockBoxSource.FLUIDS : BlockBoxSource.BLOCKS;
                 if (scene.blocks == null || (scene.blockMask & mask) == 0) return unstick(particle);
-                x = particle.stuckX;
-                y = particle.stuckY;
-                z = particle.stuckZ;
+                x = FXObject.toWorld(scratch.ox, particle.stuckX);
+                y = FXObject.toWorld(scratch.oy, particle.stuckY);
+                z = FXObject.toWorld(scratch.oz, particle.stuckZ);
                 // a block changed somewhere: is the surface it lies on still there?
                 if (scene.blocks instanceof CollisionWorld world && world.version() != particle.stuckVersion) {
                     double dx = -particle.stuckNx * PROBE, dy = -particle.stuckNy * PROBE, dz = -particle.stuckNz * PROBE;
@@ -202,10 +213,11 @@ final class ParticlePhysics {
             }
         }
         // the box stays where it stuck: the position moves under this tick's legacy noise the other way
-        var inverse = particle.getSpaceTransformInverse();
+        var inverse = particle.getFxToSpace();
         var noise = particle.collisionNoise(scratch.scale);
-        var local = inverse.transformPosition(scratch.vector3.set((float) x, (float) y, (float) z)).sub(noise);
-        particle.setSimPos(local.x, local.y, local.z, false);
+        var local = inverse.transformPosition(scratch.vector3.set((float) (x - scratch.ox), (float) (y - scratch.oy),
+                (float) (z - scratch.oz))).sub(noise);
+        particle.setRawSimPos(local.x, local.y, local.z, false);
         particle.setInternalVelocity(inverse.transformDirection(scratch.vector3.set((float) vx, (float) vy, (float) vz)));
         return true;
     }
@@ -228,6 +240,8 @@ final class ParticlePhysics {
         TileParticle particle;
         ParticleEmitter emitter;
         CollisionScene scene;
+        /** The effect's FX origin: FX space plus it is the world space the solver works in. */
+        double ox, oy, oz;
 
         void bind(TileParticle particle, ParticleEmitter emitter, CollisionScene scene) {
             this.particle = particle;
@@ -235,13 +249,20 @@ final class ParticlePhysics {
             this.scene = scene;
         }
 
+        void bindOrigin() {
+            var top = emitter.fxTop();
+            ox = top.fxOriginX();
+            oy = top.fxOriginY();
+            oz = top.fxOriginZ();
+        }
+
         private boolean wanted() {
             return particle.runtime.subEmitters.isEnable() || emitter.wantsCollisionEvents();
         }
 
-        private void dispatch(CollisionEvent event, SubEmittersSetting.Event subEvent) {
+        private void dispatch(CollisionEvent event, SubEmittersSetting.Event subEvent, double x, double y, double z) {
             if (particle.runtime.subEmitters.isEnable()) {
-                particle.runtime.subEmitters.triggerEvent(particle, subEvent, event);
+                particle.runtime.subEmitters.triggerEvent(particle, subEvent, event, new Vector3d(x, y, z));
             }
             emitter.reportCollision(particle, event);
         }
@@ -252,22 +273,25 @@ final class ParticlePhysics {
             particle.isFirstCollision = true;
             if (!wanted()) return;
             var event = CollisionEvent.of(CollisionEvent.Type.IMPACT, contact, speed);
-            dispatch(event, SubEmittersSetting.Event.Collision);
+            dispatch(event, SubEmittersSetting.Event.Collision, contact.px, contact.py, contact.pz);
             if (first && particle.runtime.subEmitters.isEnable()) {
-                particle.runtime.subEmitters.triggerEvent(particle, SubEmittersSetting.Event.FirstCollision, event);
+                particle.runtime.subEmitters.triggerEvent(particle, SubEmittersSetting.Event.FirstCollision, event,
+                        new Vector3d(contact.px, contact.py, contact.pz));
             }
         }
 
         @Override
         public void killed(Contact contact) {
             if (!wanted()) return;
-            dispatch(CollisionEvent.of(CollisionEvent.Type.DEATH, contact, 0), SubEmittersSetting.Event.Death);
+            dispatch(CollisionEvent.of(CollisionEvent.Type.DEATH, contact, 0), SubEmittersSetting.Event.Death,
+                    contact.px, contact.py, contact.pz);
         }
 
         @Override
         public void triggerEnter(Contact contact) {
             if (!wanted()) return;
-            dispatch(CollisionEvent.of(CollisionEvent.Type.TRIGGER_ENTER, contact, 0), SubEmittersSetting.Event.TriggerEnter);
+            dispatch(CollisionEvent.of(CollisionEvent.Type.TRIGGER_ENTER, contact, 0), SubEmittersSetting.Event.TriggerEnter,
+                    contact.px, contact.py, contact.pz);
         }
 
         @Override
@@ -328,7 +352,7 @@ final class ParticlePhysics {
                 case TRIGGER_ENTER -> SubEmittersSetting.Event.TriggerEnter;
                 case TRIGGER_EXIT -> SubEmittersSetting.Event.TriggerExit;
                 default -> SubEmittersSetting.Event.Death;
-            });
+            }, x, y, z);
         }
     }
 }

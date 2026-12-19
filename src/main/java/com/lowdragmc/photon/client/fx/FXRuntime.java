@@ -22,6 +22,7 @@ import lombok.Setter;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 import java.lang.ref.WeakReference;
@@ -255,6 +256,13 @@ public class FXRuntime implements IScene {
         if (root instanceof FXObject fxRoot) {
             fxRoot.setTickHost(host);
             fxRoot.setLastHostTick(host.tickCount());
+            // a sub-emitter copy plays in the FX space of the effect it was copied from
+            var templateHost = templateHostRuntime == null ? null : templateHostRuntime.get();
+            if (templateHost != null && templateHost != this && templateHost.root instanceof FXObject hostRoot) {
+                fxRoot.setFxOrigin(hostRoot.fxOriginX(), hostRoot.fxOriginY(), hostRoot.fxOriginZ());
+            } else {
+                fxRoot.chooseFxOrigin();
+            }
         }
         collectSubEmitterTemplates();
         for (var fxObject : objects.values()) {
@@ -274,6 +282,15 @@ public class FXRuntime implements IScene {
         }
         templateValues = List.of();
         timelinePlayer.begin(effect, startSection);
+    }
+
+    /**
+     * The world position this playback simulates around, picked from where the root is when it is emitted: zero
+     * near the world origin, else a nearby multiple of {@link FXObject#ORIGIN_GRID}. Positions in World simulation
+     * space are stored relative to it.
+     */
+    public Vector3d getOrigin() {
+        return root instanceof FXObject fxRoot ? fxRoot.getFxOrigin(new Vector3d()) : new Vector3d();
     }
 
     public boolean isSubEmitterTemplate(UUID id) {

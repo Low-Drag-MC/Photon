@@ -42,7 +42,6 @@ public class AraTrailParticle implements IParticle {
     private Vector3f initialVelocity = new Vector3f();
     @Getter
     private final RandomSource randomSource;
-    @Getter
     private final ElasticArray<Point> points = new ElasticArray<>(Point.class);
     @Getter
     private final MemRandom memRandom = new MemRandom();
@@ -53,7 +52,6 @@ public class AraTrailParticle implements IParticle {
 
     @Setter
     private Vector3f velocity = new Vector3f();
-    @Setter
     private Vector3f prevPosition = new Vector3f();
     @Getter @Setter
     private float accumTime = 0;
@@ -61,8 +59,11 @@ public class AraTrailParticle implements IParticle {
     // for trails setting
     @Getter @Setter @Nullable
     private Runnable onUpdate;
-    @Getter @Setter @Nullable
+    @Getter @Nullable
     private Float2ObjectFunction<Vector3f> worldPositionSupplier;
+    /** Overrides {@link #worldPositionSupplier}: the head position in FX space ({@link FXObject#fxPosition}). */
+    @Getter @Nullable
+    private Float2ObjectFunction<Vector3f> fxPositionSupplier;
     @Getter @Setter @Nullable
     private Float2ObjectFunction<Vector3f> worldForwardSupplier;
     @Getter @Setter @Nullable
@@ -76,7 +77,7 @@ public class AraTrailParticle implements IParticle {
     @Getter @Setter @Nullable
     private Float2ObjectFunction<Float> thicknessMultiplierSupplier;
 
-    private Vector3f worldPosition = new Vector3f();
+    private Vector3f fxPosition = new Vector3f();
     private Vector3f worldForward = new Vector3f();
     private Vector3f worldUp = new Vector3f();
     private Vector3f worldRight = new Vector3f();
@@ -100,8 +101,8 @@ public class AraTrailParticle implements IParticle {
     // a trail space that moves on its own, at the newest pose seen and now: samples between take it as it was then
     private final Matrix4f spaceThen = new Matrix4f(), spaceNow = new Matrix4f(), spaceBetween = new Matrix4f();
     private double spaceThenTime = Double.NaN, spaceNowTime;
-    /** Where the emitter was between ticks; null for a particle's trail, whose path between ticks is a straight line. */
-    @Setter @Nullable
+    /** Where the emitter was between ticks, in FX space; null for a particle's trail, whose path between ticks is a straight line. */
+    @Nullable
     private TrailPoseSampler poseSampler;
 
     public AraTrailParticle(IParticleEmitter emitter, AraTrailConfig config) {
@@ -152,7 +153,69 @@ public class AraTrailParticle implements IParticle {
     }
 
     public Vector3f getPrevPosition() {
-        return new Vector3f(prevPosition);
+        return emitter.fxToWorldFloat(new Vector3f(prevPosition));
+    }
+
+    public void setPrevPosition(Vector3f prevPosition) {
+        var self = emitter;
+        this.prevPosition = self.isFxOriginZero() ? prevPosition
+                : self.worldToFx(prevPosition.x, prevPosition.y, prevPosition.z, new Vector3f());
+    }
+
+    /**
+     * The points in the space {@link #getWorldToTrail} maps to; far from the world origin a World-space trail answers
+     * with a copy.
+     * @deprecated Photon no longer calls this; use {@link #getFxPoints}.
+     */
+    @Deprecated
+    public ElasticArray<Point> getPoints() {
+        var self = emitter;
+        if (self.isFxOriginZero() || !pointsInFxSpace()) return points;
+        float x = (float) self.fxOriginX(), y = (float) self.fxOriginY(), z = (float) self.fxOriginZ();
+        var copy = new ElasticArray<>(Point.class);
+        for (int i = 0; i < points.size(); i++) {
+            var point = points.get(i);
+            var moved = new Point(new Vector3f(point.position).add(x, y, z), new Vector3f(point.velocity),
+                    new Vector3f(point.tangent), new Vector3f(point.normal), new Vector4f(point.color),
+                    point.thickness, point.texcoord, point.life);
+            moved.discontinuous = point.discontinuous;
+            moved.bornAfter = point.bornAfter;
+            copy.add(moved);
+        }
+        return copy;
+    }
+
+    /** The points in the space {@link #getFxToTrail} maps to, live. */
+    public ElasticArray<Point> getFxPoints() {
+        return points;
+    }
+
+    @Override
+    public void shiftFxSpace(float dx, float dy, float dz) {
+        boolean fxPoints = pointsInFxSpace();
+        if (fxPoints) {
+            for (int i = 0; i < points.size(); i++) {
+                var point = points.get(i);
+                point.position = new Vector3f(point.position).add(dx, dy, dz);
+            }
+        }
+        prevPosition = new Vector3f(prevPosition).add(dx, dy, dz);
+        fxPosition = new Vector3f(fxPosition).add(dx, dy, dz);
+        // what the frame sampling holds, once it has sampled
+        if (!Double.isNaN(sampleClock.cursor())) lastSampled.add(dx, dy, dz);
+        sampleClock.translate(dx, dy, dz);
+        if (!posedSpace && !Double.isNaN(sampleClock.anchorTime())) {
+            // FX space -> the space the points are in, which moves with FX space when that is where they are
+            for (var space : new Matrix4f[]{spaceThen, spaceNow}) {
+                space.translate(-dx, -dy, -dz);
+                if (fxPoints) space.translateLocal(dx, dy, dz);
+            }
+        }
+    }
+
+    private boolean pointsInFxSpace() {
+        if (config.space == null || config.space == AraTrailConfig.TrailSpace.World) return true;
+        return config.space == AraTrailConfig.TrailSpace.Custom && config.customSpace.getTransform(emitter.getScene()) == null;
     }
 
     private float getFixedDeltaTime() {
@@ -160,16 +223,60 @@ public class AraTrailParticle implements IParticle {
         return 0.05f; // 1 / 20f;
     }
 
+    /**
+     * From world space to the space of {@link #getPoints}.
+     * @deprecated Photon no longer calls this, so overriding it moves nothing; use {@link #getFxToTrail}.
+     */
+    @Deprecated
     public Matrix4f getWorldToTrail() {
+        var fxToTrail = getFxToTrail();
+        var self = emitter;
+        if (self.isFxOriginZero() || pointsInFxSpace()) return fxToTrail;
+        return new Matrix4f(fxToTrail).translate((float) -self.fxOriginX(), (float) -self.fxOriginY(), (float) -self.fxOriginZ());
+    }
+
+    /**
+     * The space the points are in, from FX space ({@link FXObject#fxPosition}): what {@link #getWorldToTrail} is near the
+     * world origin. Read-only.
+     */
+    public Matrix4f getFxToTrail() {
         if (config.space == null) return new Matrix4f(); // null = World (identity); guards a bad/legacy config
         return switch (config.space) {
             case World -> new Matrix4f(); // identity matrix
-            case Local -> getTransform().worldToLocalMatrix();
+            case Local -> FXObject.fxWorldToLocal(getTransform());
             case Custom -> {
                 var transform = config.customSpace.getTransform(emitter.getScene());
-                yield transform != null ? transform.worldToLocalMatrix() : new Matrix4f();
+                yield transform != null ? FXObject.fxWorldToLocal(transform, emitter) : new Matrix4f();
             }
         };
+    }
+
+    /**
+     * Where the emitter was between ticks, in world space; null for a particle's trail.
+     * @deprecated Use {@link #setFxPoseSampler}: world positions in floats are coarse far from the world origin.
+     */
+    @Deprecated
+    public void setPoseSampler(@Nullable TrailPoseSampler sampler) {
+        this.poseSampler = sampler == null ? null : (partialTicks, position, rotation) -> {
+            if (!sampler.samplePose(partialTicks, position, rotation)) return false;
+            emitter.worldToFx(position.x, position.y, position.z, position);
+            return true;
+        };
+    }
+
+    /** {@link #setPoseSampler} for a sampler answering in FX space ({@link FXObject#fxPosition}). */
+    public void setFxPoseSampler(@Nullable TrailPoseSampler sampler) {
+        this.poseSampler = sampler;
+    }
+
+    public void setWorldPositionSupplier(@Nullable Float2ObjectFunction<Vector3f> supplier) {
+        this.worldPositionSupplier = supplier;
+        this.fxPositionSupplier = null;
+    }
+
+    /** {@link #setWorldPositionSupplier} for a supplier answering in FX space. */
+    public void setFxPositionSupplier(@Nullable Float2ObjectFunction<Vector3f> supplier) {
+        this.fxPositionSupplier = supplier;
     }
 
     public Transform getTransform() {
@@ -180,7 +287,14 @@ public class AraTrailParticle implements IParticle {
      *  Called by the tick sim (partialTicks 1, or 0 sampling by Frame / Fixed Rate) and by the renderer before each mesh build. */
     public void updateDynamicData(float partialTicks) {
         var transform = getTransform();
-        this.worldPosition = worldPositionSupplier == null ? transform.position() : worldPositionSupplier.get(partialTicks);
+        if (fxPositionSupplier != null) {
+            this.fxPosition = fxPositionSupplier.get(partialTicks);
+        } else if (worldPositionSupplier != null) {
+            var world = worldPositionSupplier.get(partialTicks);
+            this.fxPosition = emitter.worldToFx(world.x, world.y, world.z, new Vector3f());
+        } else {
+            this.fxPosition = emitter.fxPosition();
+        }
         this.worldForward = worldForwardSupplier == null ? transform.forward() : worldForwardSupplier.get(partialTicks);
         this.worldUp = worldUpSupplier == null ? transform.up() : worldUpSupplier.get(partialTicks);
         this.worldRight = worldRightSupplier == null ? transform.right() : worldRightSupplier.get(partialTicks);
@@ -190,7 +304,12 @@ public class AraTrailParticle implements IParticle {
     }
     
     public Vector3f getWorldPosition() {
-        return new Vector3f(worldPosition);
+        return emitter.fxToWorldFloat(new Vector3f(fxPosition));
+    }
+
+    /** The head position in FX space ({@link FXObject#fxPosition}). */
+    public Vector3f getFxPosition() {
+        return new Vector3f(fxPosition);
     }
     
     public Vector3f getWorldForward() {
@@ -208,7 +327,7 @@ public class AraTrailParticle implements IParticle {
     private void setup() {
         // initialize previous position, for correct velocity estimation in the first frame:
         warmup();
-        prevPosition = getWorldPosition();
+        prevPosition = getFxPosition();
         velocity = new Vector3f();
         initialVelocity = config.initialVelocity;
         initialThickness = runtime.initialThickness.get();
@@ -231,12 +350,12 @@ public class AraTrailParticle implements IParticle {
 
     private void updateVelocity(float deltaTime) {
         if (deltaTime > 0) {
-            Vector3f deltaPosition = getWorldPosition().sub(prevPosition);
+            Vector3f deltaPosition = getFxPosition().sub(prevPosition);
             Vector3f currentVelocity = deltaPosition.div(deltaTime);
             velocity = velocity.lerp(currentVelocity, runtime.physics.velocitySmoothing.get());
         }
 
-        prevPosition = getWorldPosition();
+        prevPosition = getFxPosition();
     }
 
     /**
@@ -274,7 +393,7 @@ public class AraTrailParticle implements IParticle {
                 retimeFrameSamples((float) (tickEnd - clock));
             }
             if (!isRemoved) {
-                prevPosition = getWorldPosition(); // the velocity comes from the samples
+                prevPosition = getFxPosition(); // the velocity comes from the samples
                 if (!config.emit) {
                     resetSampling(); // emission picks up again where the emitter is then, not with a line from here
                 } else if (tickBegins) {
@@ -345,16 +464,16 @@ public class AraTrailParticle implements IParticle {
         if (!(poseSampler != null && tickSpan > 1e-6f
                 && poseSampler.samplePose((float) ((now - tickTime) / tickSpan), nowPosition, nowRotation)
                 && nowPosition.isFinite() && nowRotation.isFinite() && nowRotation.lengthSquared() > 1e-12f)) {
-            nowPosition.set(worldPosition);
+            nowPosition.set(fxPosition);
             // right, up and back are the rotation's columns, as Transform.right/up/forward read them
             basis.set(worldRight.x, worldRight.y, worldRight.z, worldUp.x, worldUp.y, worldUp.z,
                     -worldForward.x, -worldForward.y, -worldForward.z).getNormalizedRotation(nowRotation);
             if (!nowRotation.isFinite()) nowRotation.identity();
         }
         nowRotation.normalize();
-        posedSpace = config.space == AraTrailConfig.TrailSpace.Local && worldPositionSupplier == null;
+        posedSpace = config.space == AraTrailConfig.TrailSpace.Local && worldPositionSupplier == null && fxPositionSupplier == null;
         if (!posedSpace) {
-            spaceNow.set(getWorldToTrail());
+            spaceNow.set(getFxToTrail());
             spaceThenTime = sampleClock.anchorTime();
             spaceNowTime = now;
         }
@@ -363,11 +482,11 @@ public class AraTrailParticle implements IParticle {
     }
 
     // Unity Ara's Min Distance rule: from the newest point left behind, not the head, so a fast rate still spaces its points
-    private void takeSample(double time, Vector3f worldPos, Quaternionf rotation) {
-        var worldToTrail = posedSpace ? posedSpaceAt(worldPos, rotation) : spaceAt(time);
-        var position = worldToTrail.transformPosition(worldPos, new Vector3f());
-        var normal = worldToTrail.transformDirection(rotation.transform(new Vector3f(0, 0, -1)));
-        var tangent = worldToTrail.transformDirection(rotation.transform(new Vector3f(1, 0, 0)));
+    private void takeSample(double time, Vector3f fxPos, Quaternionf rotation) {
+        var fxToTrail = posedSpace ? posedSpaceAt(fxPos, rotation) : spaceAt(time);
+        var position = fxToTrail.transformPosition(fxPos, new Vector3f());
+        var normal = fxToTrail.transformDirection(rotation.transform(new Vector3f(0, 0, -1)));
+        var tangent = fxToTrail.transformDirection(rotation.transform(new Vector3f(1, 0, 0)));
         int count = points.size();
         Point head = count == 0 ? null : points.getLast();
         boolean emit;
@@ -384,9 +503,9 @@ public class AraTrailParticle implements IParticle {
         double since = time - sampleClock.cursor();
         if (since > 1e-6) {
             float kept = (float) Math.pow(1 - Mth.clamp(runtime.physics.velocitySmoothing.get(), 0f, 1f), since);
-            velocity.lerp(lastSampled.sub(worldPos).mul((float) (-20 / since)), 1 - kept);
+            velocity.lerp(lastSampled.sub(fxPos).mul((float) (-20 / since)), 1 - kept);
         }
-        lastSampled.set(worldPos);
+        lastSampled.set(fxPos);
         float bornAfter = (float) (time - clock);
         if (emit) {
             float texcoord = head == null ? 0 : head.texcoord + position.distance(head.position);
@@ -404,8 +523,8 @@ public class AraTrailParticle implements IParticle {
     }
 
     // a Local trail is its emitter's own space, which moved with the pose
-    private Matrix4f posedSpaceAt(Vector3f worldPos, Quaternionf rotation) {
-        return new Matrix4f().translationRotateScale(worldPos, rotation, getTransform().scale()).invert();
+    private Matrix4f posedSpaceAt(Vector3f fxPos, Quaternionf rotation) {
+        return new Matrix4f().translationRotateScale(fxPos, rotation, getTransform().scale()).invert();
     }
 
     private Matrix4f spaceAt(double time) {
@@ -432,13 +551,13 @@ public class AraTrailParticle implements IParticle {
         // If enough time has passed since the last emission (>= timeInterval), consider emitting new points.
         if (accumTime >= runtime.timeInterval.get()) {
             if (config.emit) {
-                var position = getWorldToTrail().transformPosition(getWorldPosition());
+                var position = getFxToTrail().transformPosition(getFxPosition());
 
                 // If there's less than 2 points, or if the last 2 points are too far apart, spawn a new one:
                 if (points.isEmpty() || (
                         position.distance(points.getLast().position) >= runtime.minDistance.get()
                 )) {
-                    emitPoint(position);
+                    emitFxPoint(position, false);
                     accumTime = 0;
                 }
             }
@@ -494,10 +613,11 @@ public class AraTrailParticle implements IParticle {
         if (!runtime.physics.collides()) return null;
         var scene = emitter.self().blockScene();
         if (scene == null) return null;
-        var worldToTrail = getWorldToTrail();
+        var fxToTrail = getFxToTrail();
         // a zero-scale trail space has no way back to world space
-        if (!(Math.abs(worldToTrail.determinant()) > 1e-12)) return null;
-        return new TrailPointCollision(scene, worldToTrail, runtime.physics.config());
+        if (!(Math.abs(fxToTrail.determinant()) > 1e-12)) return null;
+        return new TrailPointCollision(scene, fxToTrail, emitter.fxOriginX(), emitter.fxOriginY(), emitter.fxOriginZ(),
+                runtime.physics.config());
     }
 
     private static void integrate(Vector3f position, Vector3f velocity, Vector3f gravity, float damping, float timestep,
@@ -518,17 +638,31 @@ public class AraTrailParticle implements IParticle {
         } else if (space == ValueSpace.Custom) {
             CustomSpace.dirToWorld(config.physicsSetting.gravityCustomSpace, emitter.getScene(), gravity);
         }
-        return getWorldToTrail().transformDirection(gravity);
+        return getFxToTrail().transformDirection(gravity);
     }
 
 
+    /** @deprecated Photon no longer calls this; use {@link #emitFxPoint}. */
+    @Deprecated
     public void emitPoint(Vector3f position) {
         emitPoint(position, false);
     }
+
     /**
-     * Spawns a new point in the trail.
+     * Spawns a new point in the trail, at a position in the space of {@link #getPoints}.
+     * @deprecated Photon no longer calls this, so overriding it adds nothing; use {@link #emitFxPoint}.
      */
+    @Deprecated
     public void emitPoint(Vector3f position, boolean skipLast) {
+        var self = emitter;
+        if (!self.isFxOriginZero() && pointsInFxSpace()) {
+            position = new Vector3f(position).sub((float) self.fxOriginX(), (float) self.fxOriginY(), (float) self.fxOriginZ());
+        }
+        emitFxPoint(position, skipLast);
+    }
+
+    /** Spawns a new point in the trail, at a position in the space of {@link #getFxPoints}. */
+    public void emitFxPoint(Vector3f position, boolean skipLast) {
         // Adjust the current end of the trail, if any:
 //        if (adjustEnd && points.size() > 1) {
 //            Point lastPoint = points[points.Count - 1];
@@ -542,9 +676,9 @@ public class AraTrailParticle implements IParticle {
         if (!points.isEmpty())
             texcoord = points.getLast().texcoord + position.distance(points.getLast().position);
 
-        var worldToTrail = getWorldToTrail();
-        var nrm = worldToTrail.transformDirection(getWorldForward());
-        var tgt = worldToTrail.transformDirection(getWorldRight());
+        var fxToTrail = getFxToTrail();
+        var nrm = fxToTrail.transformDirection(getWorldForward());
+        var tgt = fxToTrail.transformDirection(getWorldRight());
 
         var point = new Point(position, new Vector3f(velocity).mul(runtime.physics.inertia.get()).add(initialVelocity),
                 tgt, nrm, initialColor, initialThickness, texcoord, lifeTime);
@@ -560,38 +694,66 @@ public class AraTrailParticle implements IParticle {
         if (points.isEmpty()) return;
         Point lastPoint = points.getLast();
         if (!config.emit) lastPoint.discontinuous = true;
-        if (!lastPoint.discontinuous) snapHead(getWorldToTrail());
+        if (!lastPoint.discontinuous) snapHeadFx(getFxToTrail());
     }
 
     /**
      * Draws the head at the frame's pose. Frame / Fixed Rate sampling adds a point of its own there when the frame is
      * past the newest sample, so the arc that sample caught stays drawn, and returns it for the caller to take off
-     * again; otherwise the newest point is posed there ({@link #snapHead}) and null is returned.
+     * {@link #getFxPoints} again (far from the world origin {@link #getPoints} is a copy); otherwise the newest point is
+     * posed there ({@link #snapHead}) and null is returned.
+     *
+     * @deprecated Photon no longer calls this; use {@link #placeFrameHeadFx}.
      */
+    @Deprecated
     @Nullable
     public Point placeFrameHead(Matrix4f worldToTrail, float partialTicks) {
+        return placeFrameHeadFx(worldToFxSpace(worldToTrail), partialTicks);
+    }
+
+    /** {@link #placeFrameHead} taking {@link #getFxToTrail}. */
+    @Nullable
+    public Point placeFrameHeadFx(Matrix4f fxToTrail, float partialTicks) {
         if (samplingMode() != TrailSamplingMode.Tick) {
             double frameTime = clock + Mth.clamp(partialTicks, 0f, 1f) * tickSpan();
             Point newest = points.getLast();
-            var position = worldToTrail.transformPosition(getWorldPosition());
+            var position = fxToTrail.transformPosition(getFxPosition());
             if (sampleClock.cursor() < frameTime - 1e-6 && position.distanceSquared(newest.position) >= EPSILON) {
-                var head = new Point(position, new Vector3f(), worldToTrail.transformDirection(getWorldRight()),
-                        worldToTrail.transformDirection(getWorldForward()), initialColor, initialThickness,
+                var head = new Point(position, new Vector3f(), fxToTrail.transformDirection(getWorldRight()),
+                        fxToTrail.transformDirection(getWorldForward()), initialColor, initialThickness,
                         newest.texcoord + position.distance(newest.position), lifeTime);
                 points.add(head);
                 return head;
             }
         }
-        snapHead(worldToTrail);
+        snapHeadFx(fxToTrail);
         return null;
     }
 
-    /** Poses the newest point like the emitter: position, orientation, and its texcoord run on from the previous point. */
+    /**
+     * Poses the newest point like the emitter: position, orientation, and its texcoord run on from the previous point.
+     * @deprecated Photon no longer calls this; use {@link #snapHeadFx}.
+     */
+    @Deprecated
     public void snapHead(Matrix4f worldToTrail) {
+        snapHeadFx(worldToFxSpace(worldToTrail));
+    }
+
+    // world -> the space of getPoints, as FX space -> the space the points are kept in
+    private Matrix4f worldToFxSpace(Matrix4f worldToTrail) {
+        var self = emitter;
+        if (self.isFxOriginZero()) return worldToTrail;
+        float x = (float) self.fxOriginX(), y = (float) self.fxOriginY(), z = (float) self.fxOriginZ();
+        var fxToTrail = new Matrix4f(worldToTrail).translate(x, y, z);
+        return pointsInFxSpace() ? fxToTrail.translateLocal(-x, -y, -z) : fxToTrail;
+    }
+
+    /** {@link #snapHead} taking {@link #getFxToTrail}. */
+    public void snapHeadFx(Matrix4f fxToTrail) {
         Point head = points.getLast();
-        head.position = worldToTrail.transformPosition(getWorldPosition());
-        head.normal = worldToTrail.transformDirection(getWorldForward());
-        head.tangent = worldToTrail.transformDirection(getWorldRight());
+        head.position = fxToTrail.transformPosition(getFxPosition());
+        head.normal = fxToTrail.transformDirection(getWorldForward());
+        head.tangent = fxToTrail.transformDirection(getWorldRight());
         if (points.size() > 1) {
             Point previous = points.get(points.size() - 2);
             head.texcoord = previous.texcoord + head.position.distance(previous.position);

@@ -13,6 +13,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -56,6 +57,29 @@ public interface IParticleEmitter extends IFXObject, IConfigurable {
      */
     default Matrix4f getWorldToSim() {
         return new Matrix4f();
+    }
+
+    /**
+     * The matrix mapping stored particle positions to FX space: world space relative to the effect's origin
+     * ({@code FXObject.getFxOrigin}). World simulation space is stored relative to that origin as well, which keeps
+     * it exact far from the world origin. The same as {@link #getSimToWorld()} while the origin is zero. Read-only.
+     */
+    default Matrix4f getSimToFx() {
+        var simToWorld = getSimToWorld();
+        if ((simToWorld.properties() & Matrix4fc.PROPERTY_IDENTITY) != 0) return simToWorld;
+        var self = this;
+        if (self.isFxOriginZero()) return simToWorld;
+        return new Matrix4f().translation((float) -self.fxOriginX(), (float) -self.fxOriginY(), (float) -self.fxOriginZ())
+                .mul(simToWorld);
+    }
+
+    /** The inverse of {@link #getSimToFx()}. Read-only. */
+    default Matrix4f getFxToSim() {
+        var worldToSim = getWorldToSim();
+        if ((worldToSim.properties() & Matrix4fc.PROPERTY_IDENTITY) != 0) return worldToSim;
+        var self = this;
+        if (self.isFxOriginZero()) return worldToSim;
+        return new Matrix4f(worldToSim).translate((float) self.fxOriginX(), (float) self.fxOriginY(), (float) self.fxOriginZ());
     }
 
     /**

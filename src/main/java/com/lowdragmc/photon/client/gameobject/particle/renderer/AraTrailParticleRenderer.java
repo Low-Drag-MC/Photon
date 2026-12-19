@@ -134,18 +134,19 @@ public class AraTrailParticleRenderer {
         particle.sampleFrame(partialTicks);
         clearMeshData();
 
-        var points = particle.getPoints();
+        var points = particle.getFxPoints();
 
         // We need at least two points to create a trail mesh.
         if (points.size() > 1) {
-            var worldToTrail = particle.getWorldToTrail();
-            Vector3f localCamPosition = worldToTrail.transformPosition(camera.getPosition().toVector3f());
+            var fxToTrail = particle.getFxToTrail();
+            var cameraFx = particle.emitter.fxCameraPosition(camera, new Vector3f());
+            Vector3f localCamPosition = fxToTrail.transformPosition(new Vector3f(cameraFx));
 
-            renderAgedSpans(particle, worldToTrail, partialTicks,
+            renderAgedSpans(particle, fxToTrail, partialTicks,
                     (start, end) -> updateSegmentMesh(particle, start, end, localCamPosition));
 
-            // safe after the state restore: reads only the mesh lists, worldToTrail and the camera
-            renderMesh(particle, buffer, camera);
+            // safe after the state restore: reads only the mesh lists, fxToTrail and the camera
+            renderMesh(particle, buffer, cameraFx);
         }
     }
 
@@ -154,9 +155,9 @@ public class AraTrailParticleRenderer {
      * every discontinuity-delimited span, and restores the points — shared by the CPU mesh build
      * and the instanced collector so both see identical aged point state.
      */
-    private void renderAgedSpans(AraTrailParticle particle, Matrix4f worldToTrail, float partialTicks, SpanVisitor visitor) {
+    private void renderAgedSpans(AraTrailParticle particle, Matrix4f fxToTrail, float partialTicks, SpanVisitor visitor) {
         var config = particle.config;
-        var points = particle.getPoints();
+        var points = particle.getFxPoints();
 
         // ---- per-frame tail smoothing (render-only, non-destructive; restored in finally) ----
         // The sim removes points at the 20 TPS tick, so the tail would pop a whole segment each 0.05s.
@@ -214,7 +215,7 @@ public class AraTrailParticleRenderer {
             savedNormal = head.normal;
             savedTangent = head.tangent;
             savedTexcoord = head.texcoord;
-            frameHead = particle.placeFrameHead(worldToTrail, partialTicks);
+            frameHead = particle.placeFrameHeadFx(fxToTrail, partialTicks);
         }
         try {
             // get discontinuous point indices:
@@ -265,7 +266,7 @@ public class AraTrailParticleRenderer {
 
     private ElasticArray<Point> getRenderablePoints(AraTrailParticle particle, int start, int end) {
         var config = particle.config;
-        var points = particle.getPoints();
+        var points = particle.getFxPoints();
         renderablePoints.clear();
 
         if (config.smoothness <= 1) {
@@ -480,12 +481,12 @@ public class AraTrailParticleRenderer {
         return new CurveFrame(point, particle.getWorldForward(), particle.getWorldUp(), tgnt);
     }
 
-    private void renderMesh(AraTrailParticle particle, VertexConsumer buffer, Camera cam) {
+    private void renderMesh(AraTrailParticle particle, VertexConsumer buffer, Vector3f cameraFx) {
         if (vertices.isEmpty() || tris.isEmpty()) {
             return;
         }
 
-        var renderMatrix = particle.getWorldToTrail().invert(new Matrix4f()).translateLocal(cam.getPosition().toVector3f().negate());
+        var renderMatrix = particle.getFxToTrail().invert(new Matrix4f()).translateLocal(cameraFx.negate());
 
         for (int i = 0; i < tris.size(); i += 3) {
             int i0 = tris.getInt(i);
@@ -577,7 +578,7 @@ public class AraTrailParticleRenderer {
         float maxLength = runtime.maxLength.get();
         float spanLength = maxLength - walkHeadDistance;
         // Get a list of the actual points to render: either the original, unsmoothed points or the smoothed curve.
-        ElasticArray<Point> trail = getRenderablePoints(particle, oldestWithin(particle.getPoints(), start, end, spanLength), end);
+        ElasticArray<Point> trail = getRenderablePoints(particle, oldestWithin(particle.getFxPoints(), start, end, spanLength), end);
         trimToLength(trail, spanLength);
         dropCoincident(trail);
 
@@ -1043,8 +1044,8 @@ public class AraTrailParticleRenderer {
             }
         }
         for (var p : particles) {
-            if (p instanceof AraTrailParticle trail && trail.getPoints().size() > 1) {
-                int size = trail.getPoints().size() + (trail.samplingMode() == TrailSamplingMode.Tick ? 0 : 1);
+            if (p instanceof AraTrailParticle trail && trail.getFxPoints().size() > 1) {
+                int size = trail.getFxPoints().size() + (trail.samplingMode() == TrailSamplingMode.Tick ? 0 : 1);
                 pointCapacity += size * Math.max(1, trail.config.smoothness) + 2;
             }
         }
@@ -1064,17 +1065,18 @@ public class AraTrailParticleRenderer {
         collectCustomBuffer = customBuffer;
         collectPointCount = 0;
         collectInstanceCount = 0;
-        var cameraPos = camera.getPosition().toVector3f();
+        var cameraPos = new Vector3f();
 
         for (var p : particles) {
-            if (!(p instanceof AraTrailParticle trail) || trail.getPoints().size() <= 1) continue;
+            if (!(p instanceof AraTrailParticle trail) || trail.getFxPoints().size() <= 1) continue;
             trail.updateDynamicData(partialTicks);
-            var worldToTrail = trail.getWorldToTrail();
-            Vector3f localCamPosition = worldToTrail.transformPosition(new Vector3f(cameraPos));
+            var fxToTrail = trail.getFxToTrail();
+            trail.emitter.fxCameraPosition(camera, cameraPos);
+            Vector3f localCamPosition = fxToTrail.transformPosition(new Vector3f(cameraPos));
             // same matrix renderMesh builds: trail space -> camera-relative world
-            worldToTrail.invert(collectMatrix).translateLocal(-cameraPos.x, -cameraPos.y, -cameraPos.z);
+            fxToTrail.invert(collectMatrix).translateLocal(-cameraPos.x, -cameraPos.y, -cameraPos.z);
 
-            renderAgedSpans(trail, worldToTrail, partialTicks, (start, end) -> {
+            renderAgedSpans(trail, fxToTrail, partialTicks, (start, end) -> {
                 collectSpanBase = collectPointCount;
                 collectSpanCount = 0;
                 walkSpan(trail, start, end, localCamPosition, this::collectPoint);

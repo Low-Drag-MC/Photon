@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
+import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.trail.TrailConfig;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TrailHistoryWindow;
@@ -64,9 +65,10 @@ public class TrailParticleRenderer {
     // ---------------------------------------------------------------------
 
     public void renderQueue(VertexConsumer buffer, Collection<IParticle> particles, Camera camera, float partialTicks) {
-        var cameraPos = camera.getPosition().toVector3f();
+        var cameraPos = new Vector3f();
         for (var particle : particles) {
             if (particle instanceof TrailParticle trailParticle && trailParticle.getDelay() <= 0) {
+                trailParticle.getEmitter().fxCameraPosition(camera, cameraPos);
                 trailParticle.prepareForRender(partialTicks);
                 renderTrail(buffer, trailParticle, cameraPos, partialTicks);
             }
@@ -74,7 +76,7 @@ public class TrailParticleRenderer {
     }
 
     void renderTrail(VertexConsumer buffer, TrailParticle particle, Vector3f cameraPos, float partialTicks) {
-        var tails = particle.getRenderTails();
+        var tails = particle.getFxRenderTails();
         boolean legacyLerp = !particle.isFrameProjected();
         var color = particle.getRealColor(partialTicks);
         var light = particle.getRealLight(partialTicks);
@@ -82,7 +84,7 @@ public class TrailParticleRenderer {
         stripCount = 0;
 
         int tailSize = tails.size();
-        Vector3f headPos = legacyLerp ? particle.getHeadPosition(partialTicks) : null;
+        Vector3f headPos = legacyLerp ? particle.getHeadFxPosition(partialTicks) : null;
         boolean pushHead = legacyLerp;
         if (pushHead && tailSize > 0) {
             Vector3f lastPos = tails.getPosition(tailSize - 1);
@@ -103,7 +105,7 @@ public class TrailParticleRenderer {
         var lerpDur = 0f;
         var t = 0f;
         if (legacyLerp) {
-            var rawTails = particle.getRawTails();
+            var rawTails = particle.getFxRawTails();
             if (rawTails.size() > 1) {
                 lerpDur = rawTails.getLifeTime(1) - rawTails.getLifeTime(0);
                 if (lerpDur > 1e-6f) {
@@ -307,8 +309,8 @@ public class TrailParticleRenderer {
         for (var p : particles) {
             if (p instanceof TrailParticle trail && trail.getDelay() <= 0) {
                 trail.prepareForRender(partialTicks);
-                instanceCapacity += trail.getRenderTails().size();
-                pointCapacity += trail.getRenderTails().size() + 3;
+                instanceCapacity += trail.getFxRenderTails().size();
+                pointCapacity += trail.getFxRenderTails().size() + 3;
             }
         }
         if (instanceCapacity == 0) return false;
@@ -323,10 +325,11 @@ public class TrailParticleRenderer {
         var customBuffer = setting.hasCustomRecord() ? instanceBackend.beginCustomUpload(instanceCapacity) : null;
         var instanceCount = 0;
         var pointCount = 0;
-        var cameraPos = camera.getPosition().toVector3f();
+        var cameraPos = new Vector3f();
         for (var p : particles) {
             if (!(p instanceof TrailParticle trail) || trail.getDelay() > 0) continue;
-            var count = collectRenderPoints(trail, cameraPos, partialTicks);
+            trail.getEmitter().fxCameraPosition(camera, cameraPos);
+            var count = collectFxRenderPoints(trail, cameraPos, partialTicks);
             if (count < 2) continue;
             collectSides(count);
             float cropTexture = trail.getConfig().isSquashTextureInTurns() ? 0 : 1;
@@ -457,15 +460,26 @@ public class TrailParticleRenderer {
      * tail's color/width), dead-prefix + passed-segment skipping, the partial-tick lerp of
      * the oldest live point, and coincident points merged into the later one. Returns the
      * number of points (0 or 1 = nothing to render).
+     *
+     * @deprecated Photon no longer calls this; use {@link #collectFxRenderPoints}.
      */
+    @Deprecated
     public int collectRenderPoints(TrailParticle particle, Vector3f cameraPos, float partialTicks) {
-        var tails = particle.getRenderTails();
+        var emitter = particle.getEmitter();
+        var cameraFx = emitter.isFxOriginZero() ? cameraPos
+                : emitter.worldToFx(cameraPos.x, cameraPos.y, cameraPos.z, new Vector3f());
+        return collectFxRenderPoints(particle, cameraFx, partialTicks);
+    }
+
+    /** {@link #collectRenderPoints} with the camera in the FX space of the trail's effect ({@link IFXObject#fxCameraPosition}). */
+    public int collectFxRenderPoints(TrailParticle particle, Vector3f cameraPos, float partialTicks) {
+        var tails = particle.getFxRenderTails();
         boolean legacyLerp = !particle.isFrameProjected();
         var color = particle.getRealColor(partialTicks);
         scratchLight = particle.getRealLight(partialTicks);
 
         int tailSize = tails.size();
-        Vector3f headPos = legacyLerp ? particle.getHeadPosition(partialTicks) : null;
+        Vector3f headPos = legacyLerp ? particle.getHeadFxPosition(partialTicks) : null;
         boolean pushHead = legacyLerp;
         if (pushHead && tailSize > 0) {
             Vector3f lastPos = tails.getPosition(tailSize - 1);
@@ -480,7 +494,7 @@ public class TrailParticleRenderer {
         var lerpDur = 0f;
         var t = 0f;
         if (legacyLerp) {
-            var rawTails = particle.getRawTails();
+            var rawTails = particle.getFxRawTails();
             // the CPU path pushes the head into the tails it draws; when those are the raw tails, the head
             // (lifeTime 100) takes part in this lerp
             int rawSize = rawTails.size() + (pushHead && rawTails == tails ? 1 : 0);

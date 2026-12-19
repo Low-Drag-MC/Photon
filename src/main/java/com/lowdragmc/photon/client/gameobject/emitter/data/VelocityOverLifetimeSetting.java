@@ -12,6 +12,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCurve;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
+import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
@@ -240,7 +241,7 @@ public class VelocityOverLifetimeSetting extends ToggleGroup {
             if (frame == ValueSpace.Custom) {
                 var transform = config.customSpace.getTransform(particle.getEmitter().getScene());
                 if (transform != null) {
-                    return transform.worldToLocalMatrix().transformPosition(particle.getCurrentWorldPosWithoutNoise());
+                    return FXObject.fxWorldToLocal(transform, particle.getEmitter()).transformPosition(particle.getCurrentFxPosWithoutNoise());
                 }
                 frame = ValueSpace.World;
             }

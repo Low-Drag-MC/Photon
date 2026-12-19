@@ -40,8 +40,8 @@ public final class FacingOrientationHelper {
     }
 
     private static Quaternionf computeFacingCamera(TileParticle particle, Camera camera, float partialTick) {
-        Vector3f particlePos = particle.getWorldPos(partialTick);
-        Vector3f cameraPos = camera.getPosition().toVector3f();
+        Vector3f particlePos = particle.getFxPos(partialTick);
+        Vector3f cameraPos = particle.getEmitter().fxCameraPosition(camera, new Vector3f());
         Vector3f camUp = new Vector3f(camera.getUpVector());
         return FacingOrientationMath.computeLookAtWithUp(particlePos, cameraPos, camUp);
     }
@@ -55,14 +55,14 @@ public final class FacingOrientationHelper {
     }
 
     private static Quaternionf computeLookAtXYZ(TileParticle particle, Camera camera, float partialTick) {
-        Vector3f particlePos = particle.getWorldPos(partialTick);
-        Vector3f cameraPos = camera.getPosition().toVector3f();
+        Vector3f particlePos = particle.getFxPos(partialTick);
+        Vector3f cameraPos = particle.getEmitter().fxCameraPosition(camera, new Vector3f());
         return FacingOrientationMath.computeLookAtXYZ(particlePos, cameraPos);
     }
 
     private static Quaternionf computeLookAtY(TileParticle particle, Camera camera, float partialTick) {
-        Vector3f particlePos = particle.getWorldPos(partialTick);
-        Vector3f cameraPos = camera.getPosition().toVector3f();
+        Vector3f particlePos = particle.getFxPos(partialTick);
+        Vector3f cameraPos = particle.getEmitter().fxCameraPosition(camera, new Vector3f());
         return FacingOrientationMath.computeLookAtY(particlePos, cameraPos);
     }
 
@@ -72,8 +72,8 @@ public final class FacingOrientationHelper {
             Camera camera,
             float partialTick
     ) {
-        Vector3f particlePos = particle.getWorldPos(partialTick);
-        Vector3f cameraPos = camera.getPosition().toVector3f();
+        Vector3f particlePos = particle.getFxPos(partialTick);
+        Vector3f cameraPos = particle.getEmitter().fxCameraPosition(camera, new Vector3f());
         Vector3f toCamera = new Vector3f(cameraPos).sub(particlePos);
         if (toCamera.lengthSquared() < MIN_THRESHOLD) {
             return new Quaternionf();

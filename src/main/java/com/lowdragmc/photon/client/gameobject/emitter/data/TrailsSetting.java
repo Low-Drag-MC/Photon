@@ -213,8 +213,9 @@ public class TrailsSetting extends ToggleGroup {
                     var trail = new TrailParticle(emitter, setting.config);
                     trail.setDelay(particle.getDelay() + trail.getDelay());
                     trail.setHeadPositionSupplier(particle::getWorldPos);
+                    trail.setHeadFxPositionSupplier(particle::getFxPos);
                     if (!isWorldSpace() && emitter.config.getSimulationSpace() != ParticleConfig.Space.World) {
-                        trail.setLocalSpace(true, particle::getSimPos, particle::getSpaceTransform);
+                        trail.setLocalSpaceFx(true, particle::getRawSimPos, particle::getSpaceToFx);
                     }
                     trail.setDieWhenAllTailsRemoved(!dieWithParticles);
                     trail.setLifetimeModeSupplier(lifetimeMode::get);
@@ -268,6 +269,7 @@ public class TrailsSetting extends ToggleGroup {
                     var trail = new AraTrailParticle(emitter, setting.araConfig);
 //                trail.setDelay(particle.getDelay() + trail.getDelay());
                     trail.setWorldPositionSupplier(particle::getWorldPos);
+                    trail.setFxPositionSupplier(particle::getFxPos);
                     trail.setWorldUpSupplier(particle::getWorldUp);
                     trail.setWorldForwardSupplier(particle::getWorldForward);
                     trail.setWorldRightSupplier(particle::getWorldRight);

@@ -126,9 +126,9 @@ public final class ContactSolver {
         body.resetOutputs();
         double x = body.cx, y = body.cy, z = body.cz;
         if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) return;
-        body.hx = halfExtent(body.hx, x);
-        body.hy = halfExtent(body.hy, y);
-        body.hz = halfExtent(body.hz, z);
+        body.hx = halfExtent(body.hx, x - query.floatOriginX());
+        body.hy = halfExtent(body.hy, y - query.floatOriginY());
+        body.hz = halfExtent(body.hz, z - query.floatOriginZ());
         query.prepare(scene, x, y, z, body.hx, body.hy, body.hz, body.vx * dt, body.vy * dt, body.vz * dt);
         if (params.depenetrate && query.depenetrate(scene, x, y, z, body.hx, body.hy, body.hz, dt,
                 params.maxDepenetration, scratch)) {

@@ -5,6 +5,7 @@ import com.lowdragmc.photon.client.fx.IEffectExecutor;
 import com.lowdragmc.photon.client.gameobject.CameraAnchorObject;
 import com.lowdragmc.photon.client.gameobject.FXObject;
 import org.joml.Quaternionf;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 /**
@@ -32,18 +33,28 @@ public interface TrailPoseSampler {
      * anchor, which doesn't follow the root.
      */
     static boolean fromRoot(FXObject object, float partialTicks, Vector3f position, Quaternionf rotation) {
+        if (!fromRootFx(object, partialTicks, position, rotation)) return false;
+        object.fxToWorldFloat(position);
+        return true;
+    }
+
+    /** {@link #fromRoot} with the position in the FX space of {@code object}'s effect ({@link FXObject#fxPosition}). */
+    static boolean fromRootFx(FXObject object, float partialTicks, Vector3f position, Quaternionf rotation) {
         var executor = object.getEffectExecutor();
         if (executor == null || !(object.getScene() instanceof FXRuntime runtime)) return false;
         for (var parent = object.transform().parent(); parent != null; parent = parent.parent()) {
             if (parent.sceneObject() instanceof CameraAnchorObject anchor && anchor.isActive()) return false;
         }
-        if (!executor.sampleRootPose(runtime.root, partialTicks, position, rotation) || !position.isFinite()
+        var world = new Vector3d();
+        if (!executor.sampleRootWorldPose(runtime.root, partialTicks, world, rotation) || !world.isFinite()
                 || !rotation.isFinite() || rotation.lengthSquared() < 1e-12f) {
             return false;
         }
-        var root = runtime.root.transform();
-        var turn = new Quaternionf(root.rotation()).invert().premul(rotation.normalize());
-        var offset = object.transform().position().sub(root.position(), new Vector3f());
+        object.worldToFx(world.x, world.y, world.z, position);
+        var root = runtime.root;
+        var rootPosition = root instanceof FXObject fx ? fx.fxPosition() : root.transform().position();
+        var turn = new Quaternionf(root.transform().rotation()).invert().premul(rotation.normalize());
+        var offset = object.fxPosition().sub(rootPosition);
         position.add(turn.transform(offset));
         rotation.set(turn).mul(object.transform().rotation());
         return true;

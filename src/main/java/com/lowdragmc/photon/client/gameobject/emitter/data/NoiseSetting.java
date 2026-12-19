@@ -241,9 +241,17 @@ public class NoiseSetting extends ToggleGroup {
         /** The remapped field where the particle is now, about [-1, 1] per axis, before {@link #gain} and the strength. */
         public Vector3f sampleField(TileParticle particle, Vector3f out) {
             var s = settings();
-            var pos = particle.getSimPosWithoutNoise(1f);
-            CurlNoise3D.sample(s.quality, pos.x + scrollOffset, pos.y + scrollOffset, pos.z + scrollOffset,
-                    s.frequency, s.octaves, s.octaveMultiplier, s.octaveScale, out);
+            var pos = particle.getRawSimPosWithoutNoise(1f);
+            var emitter = particle.getEmitter();
+            if (emitter.isFxOriginZero() || !particle.storesFxPositions()) {
+                CurlNoise3D.sample(s.quality, pos.x + scrollOffset, pos.y + scrollOffset, pos.z + scrollOffset,
+                        s.frequency, s.octaves, s.octaveMultiplier, s.octaveScale, out);
+            } else {
+                // World space far from the world origin: the world field, where the particle is in the world
+                CurlNoise3D.sample(s.quality, emitter.fxOriginX() + (pos.x + scrollOffset),
+                        emitter.fxOriginY() + (pos.y + scrollOffset), emitter.fxOriginZ() + (pos.z + scrollOffset),
+                        s.frequency, s.octaves, s.octaveMultiplier, s.octaveScale, out);
+            }
             if (s.remapX != null) {
                 out.x = applyRemap(s.remapX, out.x);
                 out.y = applyRemap(s.remapY, out.y);

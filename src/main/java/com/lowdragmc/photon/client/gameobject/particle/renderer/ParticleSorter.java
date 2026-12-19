@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
+import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
@@ -17,7 +18,7 @@ public final class ParticleSorter {
     private long[] tieKeys = new long[0];
     private int[] order = new int[0];
     private int count;
-    private final Vector3f worldPos = new Vector3f();
+    private final Vector3f position = new Vector3f();
 
     public static boolean isOrthographic(@Nullable Matrix4f projection) {
         return projection != null && Math.abs(projection.m33() - 1f) < 1e-4f && Math.abs(projection.m23()) < 1e-4f;
@@ -33,9 +34,9 @@ public final class ParticleSorter {
         ensureCapacity(cap);
 
         var camPos = camera.getPosition();
-        float cx = (float) camPos.x;
-        float cy = (float) camPos.y;
-        float cz = (float) camPos.z;
+        float cx = 0, cy = 0, cz = 0;
+        IParticleEmitter spaceEmitter = null;
+        Matrix4f spaceToFx = null;
         var look = camera.getLookVector();
         float fx = look.x;
         float fy = look.y;
@@ -47,35 +48,42 @@ public final class ParticleSorter {
             else if (mode == RendererSetting.SortMode.DISTANCE_REVERSE) effectiveMode = RendererSetting.SortMode.DEPTH_REVERSE;
         }
 
-        var worldPos = this.worldPos;
+        var position = this.position;
         for (var p : particles) {
             if (!(p instanceof TileParticle tile) || tile.getDelay() > 0) continue;
             int idx = count++;
             scratch[idx] = tile;
             order[idx] = idx;
             long serial = Integer.toUnsignedLong(tile.getSerial());
+            if (tile.getEmitter() != spaceEmitter) {
+                spaceEmitter = tile.getEmitter();
+                spaceToFx = tile.getSpaceToFx();
+                cx = (float) (camPos.x - spaceEmitter.fxOriginX());
+                cy = (float) (camPos.y - spaceEmitter.fxOriginY());
+                cz = (float) (camPos.z - spaceEmitter.fxOriginZ());
+            }
             switch (effectiveMode) {
                 case DISTANCE -> {
-                    tile.getSimPos(partialTicks, worldPos).mulPosition(tile.getSpaceTransform());
-                    float dx = worldPos.x - cx, dy = worldPos.y - cy, dz = worldPos.z - cz;
+                    tile.getRawSimPos(partialTicks, position).mulPosition(spaceToFx);
+                    float dx = position.x - cx, dy = position.y - cy, dz = position.z - cz;
                     keys[idx] = -(dx * dx + dy * dy + dz * dz);
                     tieKeys[idx] = serial;
                 }
                 case DISTANCE_REVERSE -> {
-                    tile.getSimPos(partialTicks, worldPos).mulPosition(tile.getSpaceTransform());
-                    float dx = worldPos.x - cx, dy = worldPos.y - cy, dz = worldPos.z - cz;
+                    tile.getRawSimPos(partialTicks, position).mulPosition(spaceToFx);
+                    float dx = position.x - cx, dy = position.y - cy, dz = position.z - cz;
                     keys[idx] = dx * dx + dy * dy + dz * dz;
                     tieKeys[idx] = serial;
                 }
                 case DEPTH -> {
-                    tile.getSimPos(partialTicks, worldPos).mulPosition(tile.getSpaceTransform());
-                    float depth = (worldPos.x - cx) * fx + (worldPos.y - cy) * fy + (worldPos.z - cz) * fz;
+                    tile.getRawSimPos(partialTicks, position).mulPosition(spaceToFx);
+                    float depth = (position.x - cx) * fx + (position.y - cy) * fy + (position.z - cz) * fz;
                     keys[idx] = -depth;
                     tieKeys[idx] = serial;
                 }
                 case DEPTH_REVERSE -> {
-                    tile.getSimPos(partialTicks, worldPos).mulPosition(tile.getSpaceTransform());
-                    float depth = (worldPos.x - cx) * fx + (worldPos.y - cy) * fy + (worldPos.z - cz) * fz;
+                    tile.getRawSimPos(partialTicks, position).mulPosition(spaceToFx);
+                    float depth = (position.x - cx) * fx + (position.y - cy) * fy + (position.z - cz) * fz;
                     keys[idx] = depth;
                     tieKeys[idx] = serial;
                 }

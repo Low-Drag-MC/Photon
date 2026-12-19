@@ -230,7 +230,7 @@ public class AraTrailEmitter extends Emitter {
             runtime.clear(); // drop timeline overrides; fall back to authored config
         }
         trailParticle = new AraTrailParticle(this, config);
-        trailParticle.setPoseSampler(this::samplePose);
+        trailParticle.setFxPoseSampler(this::sampleFxPose);
     }
 
     /**
@@ -242,16 +242,35 @@ public class AraTrailEmitter extends Emitter {
         this.poseSampler = sampler;
     }
 
-    /** This emitter's world pose at {@code partialTicks}: its own sampler's, else carried along with the root's. */
+    /**
+     * This emitter's world pose at {@code partialTicks}: its own sampler's, else carried along with the root's.
+     * @deprecated Photon no longer calls this; use {@link #sampleFxPose}.
+     */
+    @Deprecated
     public boolean samplePose(float partialTicks, Vector3f position, Quaternionf rotation) {
         return poseSampler != null && poseSampler.samplePose(partialTicks, position, rotation)
                 || TrailPoseSampler.fromRoot(this, partialTicks, position, rotation);
+    }
+
+    /** {@link #samplePose} with the position in FX space ({@link #fxPosition}). */
+    public boolean sampleFxPose(float partialTicks, Vector3f position, Quaternionf rotation) {
+        if (poseSampler != null && poseSampler.samplePose(partialTicks, position, rotation)) {
+            worldToFx(position.x, position.y, position.z, position);
+            return true;
+        }
+        return TrailPoseSampler.fromRootFx(this, partialTicks, position, rotation);
     }
 
     @Override
     protected void onTickBegin() {
         super.onTickBegin();
         if (trailParticle != null) trailParticle.syncOrigin();
+    }
+
+    @Override
+    protected void shiftFxSpace(float dx, float dy, float dz) {
+        super.shiftFxSpace(dx, dy, dz);
+        if (trailParticle != null) trailParticle.shiftFxSpace(dx, dy, dz);
     }
 
     @Override

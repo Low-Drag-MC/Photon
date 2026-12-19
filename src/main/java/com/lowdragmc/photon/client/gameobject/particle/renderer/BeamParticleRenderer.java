@@ -42,8 +42,8 @@ public class BeamParticleRenderer {
     }
 
     private static BeamFrame sampleBeam(BeamParticle particle, Camera camera, float partialTicks) {
-        var from = particle.getWorldPos();
-        var end = particle.getRealEnd(camera, from);
+        var from = particle.getFxPos();
+        var end = particle.getRealEndFx(camera, from);
 
         var offset = -particle.getRealEmit(partialTicks);
         var uvs = particle.getRealUVs(partialTicks);
@@ -69,7 +69,7 @@ public class BeamParticleRenderer {
     }
 
     private void renderBeam(@Nonnull VertexConsumer pBuffer, BeamParticle particle, @Nonnull Camera camera, float partialTicks) {
-        var cameraPos = camera.getPosition().toVector3f();
+        var cameraPos = particle.getEmitter().fxCameraPosition(camera, new Vector3f());
         var frame = sampleBeam(particle, camera, partialTicks);
         var from = frame.from();
         var end = frame.end();
@@ -117,10 +117,11 @@ public class BeamParticleRenderer {
         var dataBuffer = setting.hasDataRecord() ? instanceBackend.beginDataUpload(particles.size()) : null;
         var customBuffer = setting.hasCustomRecord() ? instanceBackend.beginCustomUpload(particles.size()) : null;
         var instanceCount = 0;
-        var cameraPos = camera.getPosition().toVector3f();
+        var cameraPos = new Vector3f();
         for (var p : particles) {
             if (!(p instanceof BeamParticle particle) || particle.getDelay() > 0) continue;
             instanceCount++;
+            particle.getEmitter().fxCameraPosition(camera, cameraPos);
             var frame = sampleBeam(particle, camera, partialTicks);
 
             // iStart vec4 (camera-relative xyz + width)

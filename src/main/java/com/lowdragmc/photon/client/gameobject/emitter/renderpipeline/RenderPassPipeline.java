@@ -7,6 +7,7 @@ import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
 import com.lowdragmc.photon.client.compat.iris.IrisFrameTarget;
+import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.SortingGroupObject;
 import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
 import com.lowdragmc.photon.client.gameobject.emitter.data.PortalRole;
@@ -27,6 +28,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
@@ -117,6 +119,7 @@ public class RenderPassPipeline extends BufferBuilder {
     private Camera camera;
     @Getter
     private float partialTicks;
+    private double sortOriginX, sortOriginZ;
     /** Whichever of {@link #INLINE_TARGET} / {@link #LATE_TARGET} the group currently drawing uses. */
     @Getter
     private static HDRTarget DRAW_TARGET;
@@ -187,6 +190,14 @@ public class RenderPassPipeline extends BufferBuilder {
      * reorder anything else.</p>
      */
     public static int compareBuckets(DrawBucket a, DrawBucket b, SortFrame frame) {
+        return compareBuckets(a, b, frame, 0, 0);
+    }
+
+    /**
+     * {@link #compareBuckets(DrawBucket, DrawBucket, SortFrame)} for a frame whose eye and bucket positions are relative
+     * to {@code (originX, 0, originZ)}, which keeps far-away distances exact; sorting groups are placed there too.
+     */
+    public static int compareBuckets(DrawBucket a, DrawBucket b, SortFrame frame, double originX, double originZ) {
         if (a == b) return 0;
         var ga = a.key.groups;
         var gb = b.key.groups;
@@ -209,16 +220,23 @@ public class RenderPassPipeline extends BufferBuilder {
         boolean sortedB = groupB != null || b.key.pass.isSortByDistance();
         if (sortedA != sortedB) return sortedA ? 1 : -1;
         if (sortedA) {
-            cmp = Float.compare(sortDistance(b, groupB, frame), sortDistance(a, groupA, frame));
+            cmp = Float.compare(sortDistance(b, groupB, frame, originX, originZ), sortDistance(a, groupA, frame, originX, originZ));
             if (cmp != 0) return cmp;
         }
         return Integer.compare(rank(a, groupA, frame), rank(b, groupB, frame));
     }
 
-    private static float sortDistance(DrawBucket bucket, @Nullable SortingGroupObject group, SortFrame frame) {
-        if (group != null) return frame.distance(group.transform().position());
+    private static float sortDistance(DrawBucket bucket, @Nullable SortingGroupObject group, SortFrame frame,
+                                      double originX, double originZ) {
+        if (group != null) return frame.distance(sortPosition(group, originX, originZ));
         float fudge = bucket.key.pass.sortingFudge();
         return frame.distance(bucket.representativePos) + (Float.isFinite(fudge) ? fudge : 0f);
+    }
+
+    private static Vector3f sortPosition(FXObject object, double originX, double originZ) {
+        if (originX == 0 && originZ == 0 && object.isFxOriginZero()) return object.transform().position();
+        var world = object.getWorldPosition(new Vector3d());
+        return new Vector3f((float) (world.x - originX), (float) world.y, (float) (world.z - originZ));
     }
 
     private static int rank(DrawBucket bucket, @Nullable SortingGroupObject group, SortFrame frame) {
@@ -305,11 +323,12 @@ public class RenderPassPipeline extends BufferBuilder {
     private List<DrawBucket> buildSortedEntries() {
         var list = new ArrayList<>(buckets.values());
         if (list.size() <= 1) return list;
-        var eye = camera != null ? camera.getPosition().toVector3f() : null;
+        var eye = camera != null ? sortEye() : null;
         var orthographicForward = camera != null && ParticleSorter.isOrthographic(RenderSystem.getProjectionMatrix())
                 ? new Vector3f(camera.getLookVector()) : null;
         var frame = SortFrame.of(list, eye, orthographicForward);
-        list.sort((a, b) -> compareBuckets(a, b, frame));
+        double originX = sortOriginX, originZ = sortOriginZ;
+        list.sort((a, b) -> compareBuckets(a, b, frame, originX, originZ));
         return list;
     }
 
@@ -1098,6 +1117,22 @@ public class RenderPassPipeline extends BufferBuilder {
     public void setupRenderingState(Camera camera, float partialTicks) {
         this.camera = camera;
         this.partialTicks = partialTicks;
+        var position = camera.getPosition();
+        sortOriginX = sortOrigin(position.x, position.z);
+        sortOriginZ = sortOrigin(position.z, position.x);
+    }
+
+    // Within the range float distances are fine, and buckets sort as they always did. Beyond it they are measured from a
+    // grid point near the camera, which keeps them exact, also for an effect held at the world origin.
+    static double sortOrigin(double coordinate, double other) {
+        return Math.abs(coordinate) < SORT_RANGE && Math.abs(other) < SORT_RANGE ? 0 : FXObject.originFor(coordinate);
+    }
+
+    private static final double SORT_RANGE = 65536;
+
+    private Vector3f sortEye() {
+        var position = camera.getPosition();
+        return new Vector3f((float) (position.x - sortOriginX), (float) position.y, (float) (position.z - sortOriginZ));
     }
 
     public void pipeQueue(@Nonnull PhotonFXRenderPass renderPass, @Nonnull Collection<IParticle> queue) {
@@ -1112,7 +1147,7 @@ public class RenderPassPipeline extends BufferBuilder {
         var key = new DrawKey(renderPass, groups, perEmitterSort ? owner : null);
         var bucket = buckets.computeIfAbsent(key, k -> new DrawBucket(
                 k, new ArrayDeque<>(queue.size()), nextSubmissionOrder++,
-                owner != null ? owner.transform().position() : null));
+                owner != null ? sortPosition(owner, sortOriginX, sortOriginZ) : null));
         bucket.particles.addAll(queue);
     }
 

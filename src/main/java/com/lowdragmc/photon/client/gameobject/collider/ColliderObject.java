@@ -22,6 +22,7 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 import javax.annotation.ParametersAreNonnullByDefault;
@@ -66,6 +67,12 @@ public class ColliderObject extends FXObject {
     private long sampledAt = Long.MIN_VALUE;
     private final Vector3f sampledCenter = new Vector3f();
     private final Vector3f motion = new Vector3f();
+
+    @Override
+    protected void shiftFxSpace(float dx, float dy, float dz) {
+        super.shiftFxSpace(dx, dy, dz);
+        sampledCenter.add(dx, dy, dz);
+    }
 
     public ColliderConfig.Runtime runtime() {
         if (runtime == null) {
@@ -112,7 +119,7 @@ public class ColliderObject extends FXObject {
     public ColliderTarget target() {
         var uuid = transform().id();
         long index = (uuid.getMostSignificantBits() ^ uuid.getLeastSignificantBits()) & 0xFFFFFFFFFFFFL;
-        var matrix = transform().localToWorldMatrix();
+        var matrix = fxLocalToWorld();
         var center = matrix.transformPosition(new Vector3f());
         var x = matrix.transformDirection(new Vector3f(1, 0, 0));
         var y = matrix.transformDirection(new Vector3f(0, 1, 0));
@@ -121,6 +128,8 @@ public class ColliderObject extends FXObject {
             sampledAt = Long.MIN_VALUE;
             return null;
         }
+        var world = fxToWorld(center, new Vector3d());
+        double cx = world.x, cy = world.y, cz = world.z;
         long now = clock();
         if (sampledAt != now) {
             motion.zero();
@@ -142,12 +151,12 @@ public class ColliderObject extends FXObject {
                 if (normal.dot(y) < 0) normal.negate();
                 if (normal.lengthSquared() < 1e-12) normal.set(y);
                 if (normal.lengthSquared() < 1e-12) return null;
-                target = ColliderTarget.plane(index, this, trigger, center.x, center.y, center.z, normal.x, normal.y, normal.z);
+                target = ColliderTarget.plane(index, this, trigger, cx, cy, cz, normal.x, normal.y, normal.z);
             }
             case Sphere -> {
                 double radius = runtime().radius.get() * Math.max(x.length(), Math.max(y.length(), z.length()));
                 if (!(radius > 0)) return null;
-                target = ColliderTarget.sphere(index, this, trigger, center.x, center.y, center.z, radius);
+                target = ColliderTarget.sphere(index, this, trigger, cx, cy, cz, radius);
             }
             case Capsule -> {
                 var dir = config.getDirection();
@@ -165,12 +174,12 @@ public class ColliderObject extends FXObject {
                 double worldRadius = runtime().radius.get() * perpScale;
                 if (!(worldRadius > 0) || !Double.isFinite(worldRadius)) return null;
                 double halfLength = Math.max(0.0, runtime().height.get() * 0.5 * axisScale - worldRadius);
-                target = ColliderTarget.capsule(index, this, trigger, center.x, center.y, center.z,
+                target = ColliderTarget.capsule(index, this, trigger, cx, cy, cz,
                         axisVec.x, axisVec.y, axisVec.z, halfLength, worldRadius);
             }
             default -> {
                 var size = config.size;
-                target = ColliderTarget.box(index, this, trigger, center.x, center.y, center.z,
+                target = ColliderTarget.box(index, this, trigger, cx, cy, cz,
                         new double[]{x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z},
                         size.x / 2 * x.length(), size.y / 2 * y.length(), size.z / 2 * z.length());
                 if (target == null) return null;

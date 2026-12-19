@@ -165,6 +165,31 @@ public final class TrailHistoryWindow {
         return dest.set(posX[idx], posY[idx], posZ[idx]);
     }
 
+    void translate(float x, float y, float z) {
+        for (int i = head; i < head + size; i++) {
+            posX[i] += x;
+            posY[i] += y;
+            posZ[i] += z;
+        }
+    }
+
+    TrailHistoryWindow translated(float x, float y, float z) {
+        var copy = new TrailHistoryWindow();
+        int capacity = Math.max(size, INITIAL_CAPACITY);
+        copy.posX = new float[capacity];
+        copy.posY = new float[capacity];
+        copy.posZ = new float[capacity];
+        copy.times = Arrays.copyOfRange(times, head, head + capacity);
+        for (int i = 0; i < size; i++) {
+            copy.posX[i] = posX[head + i] + x;
+            copy.posY[i] = posY[head + i] + y;
+            copy.posZ[i] = posZ[head + i] + z;
+        }
+        copy.size = size;
+        copy.clock = clock;
+        return copy;
+    }
+
     private void append(float x, float y, float z, float t) {
         if (size >= MAX_SAMPLES) {
             dropPrefix(size - MAX_SAMPLES + 1);

@@ -85,6 +85,9 @@ public class TileParticleRenderer {
     private IParticleEmitter spaceEmitter;
     private Matrix4f spaceTransform;
     private final Vector3f spaceScale = new Vector3f();
+    private double frameCameraX, frameCameraY, frameCameraZ;
+    // the camera relative to the FX origin of the emitter the previous particle came from
+    private double spaceCameraX, spaceCameraY, spaceCameraZ;
     private final Vector3f particleRotation = new Vector3f();
     private final Vector3f particleSize = new Vector3f();
 
@@ -101,14 +104,21 @@ public class TileParticleRenderer {
         frameForward.set(camera.getLookVector());
         frameUp.set(camera.getUpVector());
         frameMaxParticleSize = renderer.getMaxParticleSize();
+        var cameraPosition = camera.getPosition();
+        frameCameraX = cameraPosition.x;
+        frameCameraY = cameraPosition.y;
+        frameCameraZ = cameraPosition.z;
         spaceEmitter = null;
     }
 
     private void resolveSpace(TileParticle particle) {
         var emitter = particle.getEmitter();
         if (emitter != spaceEmitter) {
-            spaceTransform = particle.getSpaceTransform();
+            spaceTransform = particle.getSpaceToFx();
             spaceScale.set(particle.getSpaceScale());
+            spaceCameraX = frameCameraX - emitter.fxOriginX();
+            spaceCameraY = frameCameraY - emitter.fxOriginY();
+            spaceCameraZ = frameCameraZ - emitter.fxOriginZ();
             spaceEmitter = emitter;
         }
     }
@@ -270,13 +280,11 @@ public class TileParticleRenderer {
     /** @return the primitives (quads) written */
     private int renderParticle(@Nonnull VertexConsumer buffer, TileParticle particle, Camera camera,
                                float partialTicks, @Nullable ModelPass model) {
-        var vec3 = camera.getPosition();
-
         resolveSpace(particle);
-        var localPos = particle.getSimPos(partialTicks, relative).mulPosition(spaceTransform);
-        var x = (float) (localPos.x - vec3.x);
-        var y = (float) (localPos.y - vec3.y);
-        var z = (float) (localPos.z - vec3.z);
+        var localPos = particle.getRawSimPos(partialTicks, relative).mulPosition(spaceTransform);
+        var x = (float) (localPos.x - spaceCameraX);
+        var y = (float) (localPos.y - spaceCameraY);
+        var z = (float) (localPos.z - spaceCameraZ);
 
         var color = particle.getRealColor(partialTicks);
         var r = vertexColor(color.x());
@@ -712,10 +720,9 @@ public class TileParticleRenderer {
         var dataBuffer = setting.hasDataRecord() ? backend.beginDataUpload(instances) : null;
         var customBuffer = setting.hasCustomRecord() ? backend.beginCustomUpload(instances) : null;
         var pivot = resolvedModelPivot(photonMesh);
-        var vec3 = camera.getPosition();
         for (int i = 0; i < count; i++) {
             if (multiMesh[i] != mesh) continue;
-            writeInstance(multiOrder[i], ParticleRendererSetting.Mode.Model, pivot, camera, vec3, partialTicks,
+            writeInstance(multiOrder[i], ParticleRendererSetting.Mode.Model, pivot, camera, partialTicks,
                     buffer, setting, dataBuffer, customBuffer);
         }
         if (dataBuffer != null) backend.endDataUpload(dataBuffer);
@@ -777,13 +784,12 @@ public class TileParticleRenderer {
                 : renderer.getModelPivot();
 
         var instanceCount = 0;
-        var vec3 = camera.getPosition();
         var sortMode = renderer.getVertexSortingMode();
         if (sortMode != null && sortMode != RendererSetting.SortMode.NONE) {
             int sortedCount = particleSorter.sort(particles, sortMode, camera, partialTicks, frameOrthographic);
             try {
                 for (int i = 0; i < sortedCount; i++) {
-                    writeInstance(particleSorter.get(i), renderMode, modelPivot, camera, vec3, partialTicks,
+                    writeInstance(particleSorter.get(i), renderMode, modelPivot, camera, partialTicks,
                             buffer, setting, dataBuffer, customBuffer);
                     instanceCount++;
                 }
@@ -793,7 +799,7 @@ public class TileParticleRenderer {
         } else {
             for (var p : particles) {
                 if (!(p instanceof TileParticle particle) || particle.getDelay() > 0) continue;
-                writeInstance(particle, renderMode, modelPivot, camera, vec3, partialTicks,
+                writeInstance(particle, renderMode, modelPivot, camera, partialTicks,
                         buffer, setting, dataBuffer, customBuffer);
                 instanceCount++;
             }
@@ -812,14 +818,14 @@ public class TileParticleRenderer {
     }
 
     private void writeInstance(TileParticle particle, ParticleRendererSetting.Mode renderMode,
-                               Vector3f modelPivot, Camera camera, net.minecraft.world.phys.Vec3 vec3,
+                               Vector3f modelPivot, Camera camera,
                                float partialTicks, FloatBuffer buffer, AdditionalGPUDataSetting setting,
                                @Nullable FloatBuffer dataBuffer, @Nullable FloatBuffer customBuffer) {
         resolveSpace(particle);
-        var localPos = particle.getSimPos(partialTicks, relative).mulPosition(spaceTransform);
-        var x = (float) (localPos.x - vec3.x);
-        var y = (float) (localPos.y - vec3.y);
-        var z = (float) (localPos.z - vec3.z);
+        var localPos = particle.getRawSimPos(partialTicks, relative).mulPosition(spaceTransform);
+        var x = (float) (localPos.x - spaceCameraX);
+        var y = (float) (localPos.y - spaceCameraY);
+        var z = (float) (localPos.z - spaceCameraZ);
 
         var color = particle.getRealColor(partialTicks);
         var rotation = particle.getRealRotation(partialTicks, particleRotation);

@@ -44,6 +44,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.joml.Quaternionf;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 import javax.annotation.Nonnull;
@@ -90,9 +91,18 @@ public class SubEmittersSetting extends ToggleGroup {
         }
 
         public void triggerEvent(TileParticle father, Event event, @Nullable CollisionEvent contact) {
+            triggerEvent(father, event, contact, null);
+        }
+
+        /**
+         * {@link #triggerEvent(TileParticle, Event, CollisionEvent)} with where the contact was in world space,
+         * in double precision: the event's own float position is off by up to a few blocks far from the origin.
+         */
+        public void triggerEvent(TileParticle father, Event event, @Nullable CollisionEvent contact,
+                                 @Nullable Vector3d contactWorld) {
             for (Emitter candidate : emitters.get()) {
                 if (candidate.event == event && candidate.accepts(contact)) {
-                    candidate.spawnEmitter(father, contact);
+                    candidate.spawnEmitter(father, contact, contactWorld);
                 }
             }
         }
@@ -111,13 +121,20 @@ public class SubEmittersSetting extends ToggleGroup {
 
         public void triggerManual(ParticleEmitter owner, int index, @Nullable TileParticle particle,
                                   @Nullable SubEmitterSnapshot snapshot) {
+            triggerManual(owner, index, particle, snapshot, null);
+        }
+
+        /** {@link #triggerManual(ParticleEmitter, int, TileParticle, SubEmitterSnapshot)} placed at {@code fxPosition} (FX space of {@code owner}) when given. */
+        public void triggerManual(ParticleEmitter owner, int index, @Nullable TileParticle particle,
+                                  @Nullable SubEmitterSnapshot snapshot, @Nullable Vector3f fxPosition) {
             var list = emitters.get();
             if (index < 0 || index >= list.size()) return;
             var entry = list.get(index);
             if (particle != null) {
                 entry.spawnManualForParticle(particle);
             } else if (snapshot != null) {
-                entry.spawnFromSnapshot(owner, snapshot);
+                entry.spawnFromSnapshot(owner, snapshot,
+                        fxPosition == null ? null : owner.fxToWorld(fxPosition, new Vector3d()));
             }
         }
 
@@ -317,6 +334,11 @@ public class SubEmittersSetting extends ToggleGroup {
         }
 
         public void spawnEmitter(TileParticle father, @Nullable CollisionEvent contact) {
+            spawnEmitter(father, contact, null);
+        }
+
+        /** {@link #spawnEmitter(TileParticle, CollisionEvent)} with the contact's world position in double precision. */
+        public void spawnEmitter(TileParticle father, @Nullable CollisionEvent contact, @Nullable Vector3d contactWorld) {
             if (!hasTarget()) return;
             // Probability roll stays on the particle's update thread.
             boolean spawns = father.getRandomSource().nextFloat() < emitProbability.getFloat(father.getT(0),
@@ -327,10 +349,10 @@ public class SubEmittersSetting extends ToggleGroup {
                 if (!spawns && !dedupes) return;
                 particleEmitter.scheduleSubEmitterSpawn(father.nextSpawnOrder(), event == Event.Birth ? father : null, () -> {
                     if (dedupes && !particleEmitter.passesDedupe(father, contact)) return;
-                    if (spawns) doSpawn(father, contact);
+                    if (spawns) doSpawn(father, contact, contactWorld);
                 });
             } else if (spawns) {
-                doSpawn(father, contact);
+                doSpawn(father, contact, contactWorld);
             }
         }
 
@@ -342,11 +364,11 @@ public class SubEmittersSetting extends ToggleGroup {
             boolean spawns = father.getRandomSource().nextFloat() < emitProbability.getFloat(father.getT(0),
                     () -> father.getMemRandom("sub_emitter_probability"));
             if (spawns) {
-                doSpawn(father, null);
+                doSpawn(father, null, null);
             }
         }
 
-        void spawnFromSnapshot(ParticleEmitter owner, SubEmitterSnapshot snapshot) {
+        void spawnFromSnapshot(ParticleEmitter owner, SubEmitterSnapshot snapshot, @Nullable Vector3d worldPosition) {
             if (!hasTarget() || owner.getSubEmitterSpawnDepth() >= MAX_SUB_EMITTER_DEPTH) return;
             boolean spawns = owner.getRandomSource().nextFloat() < emitProbability.get(snapshot.t(),
                     () -> owner.getRandomSource().nextFloat()).floatValue();
@@ -355,10 +377,10 @@ public class SubEmittersSetting extends ToggleGroup {
             if (executor == null) return;
             var runtime = createSubRuntime(owner);
             if (runtime == null) return;
-            applyAndEmit(runtime, owner, executor, snapshot, null, null);
+            applyAndEmit(runtime, owner, executor, snapshot, worldPosition, null, null, null);
         }
 
-        private void doSpawn(TileParticle father, @Nullable CollisionEvent contact) {
+        private void doSpawn(TileParticle father, @Nullable CollisionEvent contact, @Nullable Vector3d contactWorld) {
             var owner = father.getEmitter();
             var executor = owner.getEffectExecutor();
             if (executor == null) return;
@@ -366,7 +388,8 @@ public class SubEmittersSetting extends ToggleGroup {
             if (runtime == null) return;
             var snapshot = SubEmitterSnapshot.from(father);
             boolean attachFollow = event == Event.Birth && followParent && father.isAlive();
-            applyAndEmit(runtime, owner, executor, snapshot, contact, attachFollow ? father : null);
+            applyAndEmit(runtime, owner, executor, snapshot, father.getWorldPosition(1f, new Vector3d()), contact,
+                    contactWorld, attachFollow ? father : null);
         }
 
         @Nullable
@@ -386,12 +409,23 @@ public class SubEmittersSetting extends ToggleGroup {
             return runtime;
         }
 
+        /** {@code worldPosition} and {@code contactWorld}, when given, place it exactly where the floats in {@code snapshot} and {@code contact} only come close far from the origin. */
         private void applyAndEmit(FXRuntime runtime, IParticleEmitter owner, IEffectExecutor executor,
-                                  SubEmitterSnapshot snapshot, @Nullable CollisionEvent contact,
+                                  SubEmitterSnapshot snapshot, @Nullable Vector3d worldPosition,
+                                  @Nullable CollisionEvent contact, @Nullable Vector3d contactWorld,
                                   @Nullable TileParticle followTarget) {
             int nextDepth = owner instanceof ParticleEmitter pe ? pe.getSubEmitterSpawnDepth() + 1 : 1;
-            var spawnPos = contact != null && spawnAtContact ? contact.position() : snapshot.worldPosition();
-            runtime.root.updatePos(spawnPos);
+            if (contact != null && spawnAtContact) {
+                if (contactWorld != null) {
+                    runtime.root.setWorldPosition(contactWorld.x, contactWorld.y, contactWorld.z);
+                } else {
+                    runtime.root.updatePos(contact.position());
+                }
+            } else if (worldPosition != null) {
+                runtime.root.setWorldPosition(worldPosition.x, worldPosition.y, worldPosition.z);
+            } else {
+                runtime.root.updatePos(snapshot.worldPosition());
+            }
             if (contact != null && alignToNormal) {
                 var normal = contact.normal();
                 if (normal.lengthSquared() > 0.5f) {
@@ -466,7 +500,8 @@ public class SubEmittersSetting extends ToggleGroup {
                         runtime.destroy(false);
                         return;
                     }
-                    fxRoot.updatePos(parent.getWorldPos(1f));
+                    var position = parent.getWorldPosition(1f, new Vector3d());
+                    fxRoot.setWorldPosition(position.x, position.y, position.z);
                     if (alignToVelocity) {
                         var rot = velocityRotation(parent.getRealVelocity());
                         if (rot != null) fxRoot.updateRotation(rot);

@@ -13,6 +13,7 @@ import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
 import com.lowdragmc.photon.gui.editor.view.scene.SceneView;
 import com.mojang.serialization.Codec;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -20,8 +21,12 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.Level;
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -261,6 +266,9 @@ public interface IFXObject extends ISceneObject, IPersistedSerializable, IConfig
         if (scale != null) {
             updateScale(scale);
         }
+        if (this instanceof FXObject object) {
+            object.chooseFxOriginOnEmit();
+        }
         setLevel(effect.getLevel());
         if (this instanceof Particle particle) {
             if (effect.getLevel() instanceof DummyWorld dummyWorld) {
@@ -271,9 +279,87 @@ public interface IFXObject extends ISceneObject, IPersistedSerializable, IConfig
         }
     }
 
+    /**
+     * {@link #emit(IEffectExecutor, Vector3f, Quaternionf, Vector3f)} at a world position given in double precision,
+     * which keeps an effect exact far from the world origin, where a float position is off by up to a few blocks.
+     */
+    default void emitAt(@Nonnull IEffectExecutor effect, Vector3dc position, @Nullable Quaternionf rotation, @Nullable Vector3f scale) {
+        setWorldPosition(position.x(), position.y(), position.z());
+        emit(effect, null, rotation, scale);
+    }
+
     // transform
     default void updatePos(Vector3f newPos) {
         transform().position(newPos);
+    }
+
+    /**
+     * Moves this object to a world position given in double precision. Prefer it to {@link #updatePos} for
+     * anything that follows a world position (an entity, a block): Photon keeps the double value and simulates and
+     * renders the effect relative to a nearby origin, so it stays exact at any distance from the world origin.
+     * {@code transform().position()} still reads the (float) world position afterwards.
+     */
+    default void setWorldPosition(double x, double y, double z) {
+        updatePos(new Vector3f((float) x, (float) y, (float) z));
+    }
+
+    /** This object's world position in double precision; see {@link #setWorldPosition}. */
+    default Vector3d getWorldPosition(Vector3d dest) {
+        var position = transform().position();
+        return dest.set(position.x, position.y, position.z);
+    }
+
+    /**
+     * Whether this object's effect simulates around the world origin, so its FX space is world space. The FX-space
+     * methods below are {@link FXObject}'s; any other object simulates around the world origin.
+     */
+    default boolean isFxOriginZero() {
+        return true;
+    }
+
+    default Vector3d getFxOrigin(Vector3d dest) {
+        return dest.set(0, 0, 0);
+    }
+
+    default double fxOriginX() {
+        return 0;
+    }
+
+    default double fxOriginY() {
+        return 0;
+    }
+
+    default double fxOriginZ() {
+        return 0;
+    }
+
+    default Matrix4f fxLocalToWorld() {
+        return transform().localToWorldMatrix();
+    }
+
+    default Matrix4f fxWorldToLocal() {
+        return transform().worldToLocalMatrix();
+    }
+
+    default Vector3f fxPosition() {
+        return transform().position();
+    }
+
+    default Vector3d fxToWorld(Vector3fc fx, Vector3d dest) {
+        return dest.set(fx.x(), fx.y(), fx.z());
+    }
+
+    default Vector3f fxToWorldFloat(Vector3f fx) {
+        return fx;
+    }
+
+    default Vector3f worldToFx(double x, double y, double z, Vector3f dest) {
+        return dest.set((float) x, (float) y, (float) z);
+    }
+
+    default Vector3f fxCameraPosition(Camera camera, Vector3f dest) {
+        var position = camera.getPosition();
+        return worldToFx(position.x, position.y, position.z, dest);
     }
 
     default void updateRotation(Quaternionf newRot) {
