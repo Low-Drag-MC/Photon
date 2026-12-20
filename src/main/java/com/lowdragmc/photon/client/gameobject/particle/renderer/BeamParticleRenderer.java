@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
 import com.lowdragmc.photon.client.gameobject.emitter.beam.BeamConfig;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.ColorBytes;
 import com.lowdragmc.photon.client.gameobject.particle.BeamParticle;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -78,10 +79,10 @@ public class BeamParticleRenderer {
         var u1 = frame.u1();
         var v1 = frame.v1();
         var light = frame.light();
-        var r = TileParticleRenderer.vertexColor(frame.r());
-        var g = TileParticleRenderer.vertexColor(frame.g());
-        var b = TileParticleRenderer.vertexColor(frame.b());
-        var a = TileParticleRenderer.vertexColor(frame.a());
+        int r = ColorBytes.vertex(frame.r());
+        int g = ColorBytes.vertex(frame.g());
+        int b = ColorBytes.vertex(frame.b());
+        int a = ColorBytes.vertex(frame.a());
 
         var direction = new Vector3f(end).sub(from);
 

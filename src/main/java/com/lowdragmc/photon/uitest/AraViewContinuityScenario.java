@@ -70,6 +70,15 @@ public class AraViewContinuityScenario implements UIScenario {
                 }
             }
         });
+        s.step("a constant colour keeps its 8-bit value through smoothing, from frame to frame", ctx -> {
+            var c = new Vector3f(0, 64, 0);
+            DoubleFunction<Vector3f> still = t -> new Vector3f(c);
+            DoubleFunction<Vector3f> circle = t -> new Vector3f(c).add((float) Math.cos(t * 0.151) * 0.971f, 0, (float) Math.sin(t * 0.151) * 0.971f);
+            for (int smoothness : new int[]{2, 3, 4, 8}) {
+                keepsItsColour(ctx, "rising plume held still, smoothness " + smoothness, still, smoothness);
+                keepsItsColour(ctx, "rising plume circling, smoothness " + smoothness, circle, smoothness);
+            }
+        });
         s.step("the head neither ages at a tick nor draws back behind the newest point", ctx -> {
             for (int smoothness : new int[]{1, 4}) {
                 headKeepsItsAge(ctx, smoothness);
@@ -164,6 +173,63 @@ public class AraViewContinuityScenario implements UIScenario {
         Photon.LOGGER.info("[ara_view_continuity] {}: {} frames, {} drawn back behind the newest point", label, frames, back);
         ctx.check(label + ": frames drawn", frames > 100, "> 100", frames);
         ctx.check(label + ": the head is never drawn behind the newest point", back == 0, 0, back);
+    }
+
+    /**
+     * The Soul Ink updraft's settings with a colour a shader decodes bytes from (green 174 as a seed): smoothing must
+     * hand every vertex the bytes it was given, or the seed flickers as the trail's points move past.
+     */
+    private static void keepsItsColour(TestContext ctx, String label, DoubleFunction<Vector3f> path, int smoothness) {
+        var ae = new AraTrailEmitter();
+        var config = ae.config;
+        config.alignment = AraTrailConfig.TrailAlignment.View;
+        config.textureMode = AraTrailConfig.TextureMode.Tile;
+        config.smoothness = smoothness;
+        config.thickness = 0.22f;
+        config.time = 0.532f;
+        config.timeInterval = 0.048f;
+        config.minDistance = 0f;
+        config.maxLength = 0.92f;
+        config.lengthFade = 0.35f;
+        config.initialColor = 0xFF33AE80;
+        config.initialVelocity = new Vector3f(0, 0.54f, 0);
+        config.physicsSetting.setEnable(true);
+        config.physicsSetting.inertia = 0.051f;
+        config.physicsSetting.velocitySmoothing = 0.18f;
+        config.physicsSetting.damping = 0.43f;
+        config.physicsSetting.gravity = new Vector3f(0, 1.15f, 0);
+        ae.transform().position(path.apply(0));
+        var trail = new AraTrailParticle(ae, config);
+        trail.setPrevPosition(path.apply(0));
+        var renderer = new AraTrailParticleRenderer(config);
+        var camera = new Camera();
+        place(camera, path.apply(0).add(0, 1, -4));
+        int vertices = 0, off = 0, worst = 0;
+        try {
+            for (int tick = 1; tick <= 60; tick++) {
+                ae.transform().position(path.apply(tick));
+                trail.updateTick(1f);
+                for (int f = 0; f < 3; f++) {
+                    ae.transform().position(path.apply(tick + f / 3.0));
+                    var mesh = new AraTrailFoldScenario.MeshCapture();
+                    renderer.renderQueue(mesh, List.of(trail), camera, f / 3f);
+                    for (int i = 0; i < mesh.colors.size(); i++) {
+                        int rgb = mesh.colors.getInt(i) >>> 8;
+                        vertices++;
+                        if (rgb != 0x33AE80) {
+                            off++;
+                            worst = Math.max(worst, Math.max(Math.abs((rgb >> 16) - 0x33),
+                                    Math.max(Math.abs((rgb >> 8 & 0xFF) - 0xAE), Math.abs((rgb & 0xFF) - 0x80))));
+                        }
+                    }
+                }
+            }
+        } finally {
+            renderer.dispose();
+        }
+        Photon.LOGGER.info("[ara_view_continuity] {}: {} vertices, {} off the colour (by up to {})", label, vertices, off, worst);
+        ctx.check(label + ": vertices drawn", vertices > 1000, "> 1000", vertices);
+        ctx.check(label + ": every vertex has the trail's colour bytes", off == 0, 0, off + " (by up to " + worst + ")");
     }
 
     private enum Physics {

@@ -1,7 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.number.color;
 
 import com.lowdragmc.lowdraglib2.math.GradientColor;
-import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import org.joml.Vector2f;
 import org.joml.Vector4f;
 
@@ -93,13 +92,36 @@ public enum GradientMode {
     }
 
     /**
-     * As {@link #sample}, packed to 8-bit ARGB the way {@link GradientColor#getColor} packs. For {@link #Blend}
-     * it is {@code getColor} itself, so an LDR gradient that predates the modes samples bit-identically.
+     * As {@link #sample}, packed to 8-bit ARGB the way {@link GradientColor#getColor} packs, with {@link ColorBytes}.
+     * For {@link #Blend} the floats are {@code getColor}'s own, so an LDR gradient that predates the modes samples as it
+     * did, except that a stretch between keys of the same colour no longer drops a step where float noise lands under it.
      */
     public int getColor(GradientColor gradient, float t) {
-        if (this == Blend) return gradient.getColor(t);
+        if (this == Blend) return blendColor(gradient, t);
         var color = sample(gradient, t, new Vector4f());
-        return ColorUtils.color(clamp01(color.w), clamp01(color.x), clamp01(color.y), clamp01(color.z));
+        return ColorBytes.argb(clamp01(color.w), clamp01(color.x), clamp01(color.y), clamp01(color.z));
+    }
+
+    /** {@link GradientColor#getColor}'s floats, packed with {@link ColorBytes}; no scratch vector, it runs per particle. */
+    private static int blendColor(GradientColor gradient, float t) {
+        float alpha = gradient.getAlpha(t);
+        var keys = gradient.getRgbP();
+        var first = keys.getFirst();
+        if (t < first.x) return ColorBytes.argb(alpha, first.y, first.z, first.w);
+        for (int i = 0; i < keys.size() - 1; i++) {
+            var s = keys.get(i);
+            var e = keys.get(i + 1);
+            if (t >= s.x && t <= e.x) {
+                return ColorBytes.argb(alpha, blendLerp(s.x, s.y, e.x, e.y, t), blendLerp(s.x, s.z, e.x, e.z, t),
+                        blendLerp(s.x, s.w, e.x, e.w, t));
+            }
+        }
+        var last = keys.getLast();
+        return ColorBytes.argb(alpha, last.y, last.z, last.w);
+    }
+
+    private static float blendLerp(float startT, float start, float endT, float end, float t) {
+        return start * (endT - t) / (endT - startT) + end * (t - startT) / (endT - startT);
     }
 
     private interface KeyTime {

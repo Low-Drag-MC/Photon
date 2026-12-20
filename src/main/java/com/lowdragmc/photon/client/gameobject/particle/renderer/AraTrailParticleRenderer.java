@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.lowdragmc.photon.client.gameobject.emitter.aratrail.AraTrailAdditionalGPUDataSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.ColorBytes;
 import com.lowdragmc.photon.client.gameobject.emitter.aratrail.AraTrailConfig;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TrailSamplingMode;
@@ -504,8 +505,8 @@ public class AraTrailParticleRenderer {
         // Add vertex to buffer
         buffer.addVertex(pos.x, pos.y, pos.z)
                 .setUv(uv.x, uv.y)
-                .setColor(TileParticleRenderer.vertexColor(color.x), TileParticleRenderer.vertexColor(color.y),
-                        TileParticleRenderer.vertexColor(color.z), TileParticleRenderer.vertexColor(color.w))
+                .setColor(ColorBytes.vertex(color.x), ColorBytes.vertex(color.y), ColorBytes.vertex(color.z),
+                        ColorBytes.vertex(color.w))
                 .setLight(LightTexture.FULL_BRIGHT)
                 .setNormal(normal.x, normal.y, normal.z);
     }

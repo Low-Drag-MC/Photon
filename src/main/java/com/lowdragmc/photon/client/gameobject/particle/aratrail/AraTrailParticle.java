@@ -887,11 +887,9 @@ public class AraTrailParticle implements IParticle {
         }
 
         public static float catmullRom(float p0, float p1, float p2, float p3, float t) {
-            float t2 = t * t;
-            return 0.5f * ((2 * p1) +
-                    (-p0 + p2) * t +
-                    (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
-                    (-p0 + 3 * p1 - 3 * p2 + p3) * t2 * t);
+            // in differences, so equal points give that point back exactly: a constant colour keeps its 8-bit value
+            float d01 = p0 - p1, d12 = p1 - p2, d23 = p2 - p3;
+            return p1 + 0.5f * t * ((p2 - p0) + t * ((2 * d01 - 3 * d12 + d23) + t * (3 * d12 + (p3 - p0))));
         }
 
         public static Point add(Point p1, Point p2) {

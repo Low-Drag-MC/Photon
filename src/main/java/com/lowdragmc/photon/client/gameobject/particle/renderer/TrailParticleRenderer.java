@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.trail.TrailConfig;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.ColorBytes;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TrailHistoryWindow;
 import com.lowdragmc.photon.client.gameobject.particle.TrailParticle;
@@ -50,7 +51,8 @@ public class TrailParticleRenderer {
             sideView = new float[0], segmentSides = new float[0];
     // CPU path: the strip's sections, held until their side reach is known
     private float[] stripPos = new float[0], stripOffset = new float[0], stripView = new float[0], stripFace = new float[0],
-            stripColor = new float[0], stripUv = new float[0], stripSides = new float[0];
+            stripUv = new float[0], stripSides = new float[0];
+    private int[] stripColor = new int[0];
     private int stripCount;
     private final Vector3f scratchPosition = new Vector3f(), scratchNext = new Vector3f();
     private final Vector4f scratchColor = new Vector4f(), scratchUvs = new Vector4f();
@@ -217,10 +219,10 @@ public class TrailParticleRenderer {
         stripFace[p + 1] = faceY;
         stripFace[p + 2] = faceZ;
         int c = 4 * stripCount;
-        stripColor[c] = TileParticleRenderer.vertexColor(color.x * tailColor.x);
-        stripColor[c + 1] = TileParticleRenderer.vertexColor(color.y * tailColor.y);
-        stripColor[c + 2] = TileParticleRenderer.vertexColor(color.z * tailColor.z);
-        stripColor[c + 3] = TileParticleRenderer.vertexColor(color.w * tailColor.w);
+        stripColor[c] = ColorBytes.vertex(color.x * tailColor.x);
+        stripColor[c + 1] = ColorBytes.vertex(color.y * tailColor.y);
+        stripColor[c + 2] = ColorBytes.vertex(color.z * tailColor.z);
+        stripColor[c + 3] = ColorBytes.vertex(color.w * tailColor.w);
         stripUv[p] = u;
         stripUv[p + 1] = v0;
         stripUv[p + 2] = v1;

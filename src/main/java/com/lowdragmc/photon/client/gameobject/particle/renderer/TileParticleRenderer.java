@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
 import com.lowdragmc.lowdraglib2.utils.Vector3fHelper;
 import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.ColorBytes;
 import com.lowdragmc.photon.client.gameobject.emitter.data.AdditionalGPUDataSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
@@ -290,7 +291,7 @@ public class TileParticleRenderer {
         var r = vertexColor(color.x());
         var g = vertexColor(color.y());
         var b = vertexColor(color.z());
-        var a = vertexColor(color.w());
+        int alpha = ColorBytes.vertex(color.w());
 
         var light = particle.getRealLight(partialTicks);
 
@@ -323,16 +324,16 @@ public class TileParticleRenderer {
                 // whole (its second triangle is (c, d, a)), a lone triangle repeats its last corner
                 if (mesh.quadPaired(triangle)) {
                     int vd = indices[i + 4];
-                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, va, modelUvRect, r, g, b, a, light);
-                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vb, modelUvRect, r, g, b, a, light);
-                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vc, modelUvRect, r, g, b, a, light);
-                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vd, modelUvRect, r, g, b, a, light);
+                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, va, modelUvRect, r, g, b, alpha, light);
+                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vb, modelUvRect, r, g, b, alpha, light);
+                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vc, modelUvRect, r, g, b, alpha, light);
+                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vd, modelUvRect, r, g, b, alpha, light);
                     triangle += 2;
                 } else {
-                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, va, modelUvRect, r, g, b, a, light);
-                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vb, modelUvRect, r, g, b, a, light);
-                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vc, modelUvRect, r, g, b, a, light);
-                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vc, modelUvRect, r, g, b, a, light);
+                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, va, modelUvRect, r, g, b, alpha, light);
+                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vb, modelUvRect, r, g, b, alpha, light);
+                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vc, modelUvRect, r, g, b, alpha, light);
+                    putMeshVertex(transform, normalMat, buffer, model, table, poseBase, vc, modelUvRect, r, g, b, alpha, light);
                     triangle++;
                 }
                 primitives++;
@@ -347,10 +348,11 @@ public class TileParticleRenderer {
         float u1 = quad.flipU ? uvFrame[0] : uvFrame[2];
         float v0 = uvFrame[1];
         float v1 = uvFrame[3];
-        putQuadCorner(buffer, 1, -1, u1, v1, r, g, b, a, light, normal);
-        putQuadCorner(buffer, 1, 1, u1, v0, r, g, b, a, light, normal);
-        putQuadCorner(buffer, -1, 1, u0, v0, r, g, b, a, light, normal);
-        putQuadCorner(buffer, -1, -1, u0, v1, r, g, b, a, light, normal);
+        int red = ColorBytes.vertex(r), green = ColorBytes.vertex(g), blue = ColorBytes.vertex(b);
+        putQuadCorner(buffer, 1, -1, u1, v1, red, green, blue, alpha, light, normal);
+        putQuadCorner(buffer, 1, 1, u1, v0, red, green, blue, alpha, light, normal);
+        putQuadCorner(buffer, -1, 1, u0, v0, red, green, blue, alpha, light, normal);
+        putQuadCorner(buffer, -1, -1, u0, v1, red, green, blue, alpha, light, normal);
         return 1;
     }
 
@@ -364,9 +366,9 @@ public class TileParticleRenderer {
     }
 
     private void putQuadCorner(VertexConsumer buffer, float cx, float cy, float u, float v,
-                               float r, float g, float b, float a, int light, Vector3f normal) {
+                               int red, int green, int blue, int alpha, int light, Vector3f normal) {
         var corner = quad.corner(cx, cy);
-        buffer.addVertex(corner.x, corner.y, corner.z).setUv(u, v).setColor(r, g, b, a).setLight(light)
+        buffer.addVertex(corner.x, corner.y, corner.z).setUv(u, v).setColor(red, green, blue, alpha).setLight(light)
                 .setNormal(normal.x, normal.y, normal.z);
     }
 
@@ -421,7 +423,7 @@ public class TileParticleRenderer {
     private void putMeshVertex(Matrix4f transform, Matrix3f normalMat, VertexConsumer buffer,
                                ModelPass model, @Nullable float[] table, int poseBase, int vertex,
                                @Nullable Vector4f uvRect,
-                               float red, float green, float blue, float alpha, int light) {
+                               float red, float green, float blue, int alpha, int light) {
         var mesh = model.mesh();
         var pivot = model.pivot();
         var geometry = mesh.geometry();
@@ -472,7 +474,8 @@ public class TileParticleRenderer {
         var normal = meshNormal.mul(normalMat).normalize();
 
         buffer.addVertex(pos.x, pos.y, pos.z);
-        buffer.setColor(red * brightness, green * brightness, blue * brightness, alpha);
+        buffer.setColor(ColorBytes.vertex(red * brightness), ColorBytes.vertex(green * brightness),
+                ColorBytes.vertex(blue * brightness), alpha);
         buffer.setUv(u, v);
         buffer.setLight(light);
         buffer.setNormal(normal.x, normal.y, normal.z);
