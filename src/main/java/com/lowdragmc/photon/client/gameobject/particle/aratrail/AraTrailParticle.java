@@ -53,6 +53,7 @@ public class AraTrailParticle implements IParticle {
     @Setter
     private Vector3f velocity = new Vector3f();
     private Vector3f prevPosition = new Vector3f();
+    private final Vector3f lastStep = new Vector3f();
     @Getter @Setter
     private float accumTime = 0;
 
@@ -349,8 +350,10 @@ public class AraTrailParticle implements IParticle {
     }
 
     private void updateVelocity(float deltaTime) {
+        Vector3f deltaPosition = getFxPosition().sub(prevPosition);
+        // a sped-up tick's later substeps may not move it: they keep the way it went
+        if (deltaPosition.lengthSquared() > 0) lastStep.set(deltaPosition);
         if (deltaTime > 0) {
-            Vector3f deltaPosition = getFxPosition().sub(prevPosition);
             Vector3f currentVelocity = deltaPosition.div(deltaTime);
             velocity = velocity.lerp(currentVelocity, runtime.physics.velocitySmoothing.get());
         }
@@ -698,10 +701,12 @@ public class AraTrailParticle implements IParticle {
     }
 
     /**
-     * Draws the head at the frame's pose. Frame / Fixed Rate sampling adds a point of its own there when the frame is
-     * past the newest sample, so the arc that sample caught stays drawn, and returns it for the caller to take off
-     * {@link #getFxPoints} again (far from the world origin {@link #getPoints} is a copy); otherwise the newest point is
-     * posed there ({@link #snapHead}) and null is returned.
+     * Draws the head at the frame's pose. It gets a point of its own there when the newest point stays where it is:
+     * Frame / Fixed Rate sampling past the newest sample, or Tick sampling when the coming tick emits at the emitter and
+     * the frame isn't drawn behind this tick's pose (moving the newest point up to the emitter instead would drop it back
+     * at that tick). That point is returned for the caller to take off {@link #getFxPoints} again (far from the world
+     * origin {@link #getPoints} is a copy); otherwise the newest point is posed there ({@link #snapHead}) and null is
+     * returned.
      *
      * @deprecated Photon no longer calls this; use {@link #placeFrameHeadFx}.
      */
@@ -714,17 +719,29 @@ public class AraTrailParticle implements IParticle {
     /** {@link #placeFrameHead} taking {@link #getFxToTrail}. */
     @Nullable
     public Point placeFrameHeadFx(Matrix4f fxToTrail, float partialTicks) {
+        Point newest = points.getLast();
+        var position = fxToTrail.transformPosition(getFxPosition());
+        boolean ownPoint;
+        float life = lifeTime;
         if (samplingMode() != TrailSamplingMode.Tick) {
             double frameTime = clock + Mth.clamp(partialTicks, 0f, 1f) * tickSpan();
-            Point newest = points.getLast();
-            var position = fxToTrail.transformPosition(getFxPosition());
-            if (sampleClock.cursor() < frameTime - 1e-6 && position.distanceSquared(newest.position) >= EPSILON) {
-                var head = new Point(position, new Vector3f(), fxToTrail.transformDirection(getWorldRight()),
-                        fxToTrail.transformDirection(getWorldForward()), initialColor, initialThickness,
-                        newest.texcoord + position.distance(newest.position), lifeTime);
-                points.add(head);
-                return head;
-            }
+            ownPoint = sampleClock.cursor() < frameTime - 1e-6;
+        } else {
+            // emissionStep's test on the coming tick's pose, the way the two are drawing apart since this tick. A frame
+            // drawn behind the tick's pose, against the way the emitter last moved (a particle's lerp from the last one),
+            // keeps the newest point on the head
+            boolean behind = getFxPosition().sub(prevPosition).dot(lastStep) < 0f;
+            ownPoint = !behind && accumTime + tickSpan() / 20f >= runtime.timeInterval.get()
+                    && position.distance(newest.position) >= runtime.minDistance.get() * Mth.clamp(partialTicks, 0f, 1f);
+            // as old as the point that tick emits there is once the tick has aged it, so the head doesn't age at the tick
+            life = lifeTime - tickSpan() / 20f;
+        }
+        if (ownPoint && position.distanceSquared(newest.position) >= EPSILON) {
+            var head = new Point(position, new Vector3f(), fxToTrail.transformDirection(getWorldRight()),
+                    fxToTrail.transformDirection(getWorldForward()), initialColor, initialThickness,
+                    newest.texcoord + position.distance(newest.position), life);
+            points.add(head);
+            return head;
         }
         snapHeadFx(fxToTrail);
         return null;
@@ -773,9 +790,9 @@ public class AraTrailParticle implements IParticle {
             if (point.life <= 0)
             {
 
-                // Unsmoothed trails: wait until the next (newer) point is also dead, so the render-time tail
-                // retract can shrink this segment to zero (f reaches 1 only when next.life hits 0) before
-                // removal. Removing at life<=0 would pop a whole segment when the emission interval > 1 tick.
+                // Unsmoothed trails: wait until the next (newer) point is also dead, so the render can cut this
+                // segment where life crosses 0 until it has shrunk away. Removing at life<=0 would pop a whole
+                // segment when the emission interval > 1 tick.
                 if (config.smoothness <= 1)
                 {
                     if (points.get(Math.min(i + 1, points.size() - 1)).life <= 0)

@@ -19,6 +19,7 @@ import com.lowdragmc.photon.client.gameobject.particle.aratrail.AraTrailParticle
 import com.lowdragmc.photon.client.gameobject.particle.renderer.AraTrailParticleRenderer;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Camera;
 import net.minecraft.client.gui.GuiGraphics;
@@ -431,7 +432,7 @@ public class AraTrailFoldScenario implements UIScenario {
     }
 
     /** Mirrors the ARA_TRAIL_INSTANCE vertex expansion over the staged point texels of one span. */
-    private static MeshCapture expandUploadedRibbon(int points) {
+    static MeshCapture expandUploadedRibbon(int points) {
         var staged = stagedPoints();
         var records = stagedInstances();
         int stride = records.limit() / Math.max(points - 1, 1);
@@ -605,7 +606,7 @@ public class AraTrailFoldScenario implements UIScenario {
         }
     }
 
-    private static float[] pointState(AraTrailParticle trail) {
+    static float[] pointState(AraTrailParticle trail) {
         var points = trail.getPoints();
         var state = new float[points.size() * 11];
         for (int i = 0; i < points.size(); i++) {
@@ -738,6 +739,8 @@ public class AraTrailFoldScenario implements UIScenario {
         final List<Vector3f> positions = new ArrayList<>();
         final List<Vector3f> normals = new ArrayList<>();
         final List<Vector2f> uvs = new ArrayList<>();
+        /** Each vertex's colour as written, 0xRRGGBBAA. */
+        final IntArrayList colors = new IntArrayList();
         int nonFinite;
 
         @Override
@@ -746,6 +749,7 @@ public class AraTrailFoldScenario implements UIScenario {
             positions.add(new Vector3f(x, y, z));
             normals.add(new Vector3f());
             uvs.add(new Vector2f());
+            colors.add(0);
             return this;
         }
 
@@ -758,6 +762,7 @@ public class AraTrailFoldScenario implements UIScenario {
 
         @Override
         public VertexConsumer setColor(int r, int g, int b, int a) {
+            colors.set(colors.size() - 1, (r & 0xFF) << 24 | (g & 0xFF) << 16 | (b & 0xFF) << 8 | a & 0xFF);
             return this;
         }
 

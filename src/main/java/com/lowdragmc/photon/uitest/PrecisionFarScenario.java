@@ -849,10 +849,10 @@ public class PrecisionFarScenario implements UIScenario {
         }
     }
 
-    // the same wherever the effect is: a velocity (the jump's own, here), a length along a trail, and a position in a
-    // Custom simulation space, which is the space object's and moves with the effect
+    // the same wherever the effect is: a velocity (the jump's own, here) or a tick's step, a length along a trail, and a
+    // position in a Custom simulation space, which is the space object's and moves with the effect
     private static boolean translationFree(String name, String path) {
-        return path.matches(".*\\.velocity\\.[xyz]") || path.endsWith(".texcoord")
+        return path.matches(".*\\.(velocity|lastStep)\\.[xyz]") || path.endsWith(".texcoord")
                 || name.endsWith("custom_space") && path.contains(".particles{");
     }
 

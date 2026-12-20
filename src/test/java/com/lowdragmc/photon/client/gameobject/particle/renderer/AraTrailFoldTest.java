@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
 import com.lowdragmc.photon.client.gameobject.particle.aratrail.AraTrailParticle.Point;
+import com.lowdragmc.photon.client.gameobject.particle.aratrail.ElasticArray;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.junit.jupiter.api.Test;
@@ -25,17 +26,22 @@ class AraTrailFoldTest {
 
     /** Frames each point like walkSpan does (camera-facing), then applies the side scales. */
     private static Ribbon build(List<Vector3f> path, float[] widths, Vector3f camera) {
-        return build(path, widths, camera, null, false);
+        return build(path, widths, camera, null, false, 0);
     }
 
     /**
      * With {@code leaning}, each point's tangent is replaced by an arbitrary direction; with {@code average}, it is the
-     * plain average of the two directions, as the other alignments take it.
+     * plain average of the two directions, as the other alignments take it; with a {@code chordReach}, the newest
+     * points' tangents turn toward the chord over that much trail while the points stay where they are (as walkSpan
+     * once did).
      */
-    private static Ribbon build(List<Vector3f> path, float[] widths, Vector3f camera, Random leaning, boolean average) {
+    private static Ribbon build(List<Vector3f> path, float[] widths, Vector3f camera, Random leaning, boolean average,
+                                float chordReach) {
         int n = path.size();
         float[] positions = new float[3 * n], offsets = new float[3 * n], normals = new float[3 * n];
         var normalList = new ArrayList<Vector3f>();
+        var chord = chordReach > 0 ? screenChord(path, chordReach, camera) : null;
+        float fromHead = 0;
         for (int i = 0; i < n; i++) {
             var p = path.get(i);
             var next = i < n - 1 ? new Vector3f(path.get(i + 1)).sub(p).normalize() : null;
@@ -51,6 +57,11 @@ class AraTrailFoldTest {
             }
             if (leaning != null) {
                 tangent.set(leaning.nextFloat() - 0.5f, leaning.nextFloat() - 0.5f, leaning.nextFloat() - 0.5f);
+            }
+            if (chord != null) {
+                fromHead = 0;
+                for (int j = n - 1; j > i; j--) fromHead += path.get(j).distance(path.get(j - 1));
+                if (fromHead < chordReach) tangent.mul(fromHead / chordReach).fma(1 - fromHead / chordReach, chord);
             }
             var normal = new Vector3f(camera).sub(p).normalize();
             var bitangent = new Vector3f(tangent).cross(normal).normalize().mul(widths[i]);
@@ -69,6 +80,29 @@ class AraTrailFoldTest {
             b.add(new Vector3f(path.get(i)).sub(new Vector3f(offset).mul(sides[2 * i + 1])));
         }
         return new Ribbon(a, b, normalList, sides);
+    }
+
+    /** The newest point's section, normalized. */
+    private static Vector3f tip(Ribbon ribbon) {
+        return new Vector3f(ribbon.a.getLast()).sub(ribbon.b.getLast()).normalize();
+    }
+
+    /** From the point {@code reach} back from the newest (last) one to the newest, as seen from the camera, normalized. */
+    private static Vector3f screenChord(List<Vector3f> path, float reach, Vector3f camera) {
+        var head = path.getLast();
+        var at = new Vector3f(path.getFirst());
+        float travelled = 0;
+        for (int j = path.size() - 1; j > 0; j--) {
+            float segment = path.get(j).distance(path.get(j - 1));
+            if (travelled + segment >= reach) {
+                at.set(path.get(j)).lerp(path.get(j - 1), (reach - travelled) / segment);
+                break;
+            }
+            travelled += segment;
+        }
+        var chord = new Vector3f(head).sub(at);
+        var view = new Vector3f(camera).sub(head).normalize();
+        return chord.sub(new Vector3f(view).mul(chord.dot(view))).normalize();
     }
 
     private static void put(float[] array, int index, Vector3f value) {
@@ -154,7 +188,7 @@ class AraTrailFoldTest {
             var widths = new float[path.size()];
             for (int i = 0; i < widths.length; i++) widths[i] = 0.02f + random.nextFloat() * 0.5f;
             var camera = new Vector3f((random.nextFloat() - 0.5f) * 6f, (random.nextFloat() - 0.5f) * 6f, 3f + random.nextFloat() * 10f);
-            var ribbon = build(path, widths, camera, random, false);
+            var ribbon = build(path, widths, camera, random, false, 0);
             assertEquals(0, backward(ribbon), "run " + run);
             for (int i = 0; i < path.size(); i++) {
                 if (ribbon.sides[2 * i] == 0f && ribbon.sides[2 * i + 1] == 0f) pinched++;
@@ -177,7 +211,7 @@ class AraTrailFoldTest {
             Arrays.fill(widths, 0.1f + random.nextFloat() * 0.3f);
             var camera = new Vector3f((random.nextFloat() - 0.5f) * 2f, (random.nextFloat() - 0.5f) * 2f, 6f + random.nextFloat() * 6f);
             var facing = build(path, widths, camera);
-            var average = build(path, widths, camera, null, true);
+            var average = build(path, widths, camera, null, true, 0);
             assertEquals(0, backward(facing), "run " + run);
             assertEquals(0, backward(average), "run " + run);
             pinched += pinched(facing);
@@ -271,26 +305,139 @@ class AraTrailFoldTest {
     }
 
     @Test
-    void theHeadLooksBackOverItsReach() {
-        // oldest first, as walkSpan sees it: a straight run along +x, then a point drifted just above the head
-        var points = new Point[6];
-        for (int i = 0; i < 5; i++) points[i] = point(i * 0.3f, 0);
-        points[5] = point(1.2f, -0.01f);
-        var camera = new Vector3f(0.6f, 0, 50);
-        var chord = new Vector3f();
-        // newest first: walking from the head towards the tail
-        assertTrue(AraTrailParticleRenderer.headChord(points, 6, true, 0.5f, camera, chord));
-        assertEquals(-1f, chord.x, 1e-3f, "the drifted last segment barely matters: " + chord);
-        // the other way round: walking towards the head
-        assertTrue(AraTrailParticleRenderer.headChord(reversed(points), 6, false, 0.5f, camera, chord));
-        assertEquals(1f, chord.x, 1e-3f);
-        // a trail shorter than the reach looks at its far end
-        assertTrue(AraTrailParticleRenderer.headChord(points, 6, true, 100f, camera, chord));
-        assertEquals(new Vector3f(-1.2f, 0.01f, 0).normalize().x, chord.x, 1e-4f);
-        // nothing to see from straight above
-        var stacked = new Point[]{point(0, 0), point(0, 0)};
-        stacked[1].position.z = 1f;
-        assertFalse(AraTrailParticleRenderer.headChord(stacked, 2, true, 0.5f, new Vector3f(0, 0, 10), chord));
+    void theHeadIsEasedOntoItsChordOverItsReach() {
+        // oldest first, as walkSpan sees it: a straight run along +x, then the newest point drifted below its neighbour
+        var points = new Point[7];
+        for (int i = 0; i < 6; i++) points[i] = point(i * 0.3f, 0);
+        points[6] = point(1.55f, -0.05f);
+        var originals = points.clone();
+        var trail = span(points);
+        AraTrailParticleRenderer.easeHeadOntoChord(trail, true, 0.5f);
+        var data = trail.getData();
+        // the head, and everything past the reach, are the very same points
+        for (int i : new int[]{0, 1, 2, 3, 6}) assertSame(originals[i], data[i], "point " + i);
+        // inside the reach, copies pulled toward the chord from the head to the point 0.5 along, 1 - (s / 0.5)² of the way
+        var head = new Vector3f(1.55f, -0.05f, 0);
+        float first = head.distance(1.5f, 0, 0);
+        var far = new Vector3f(1.2f - (0.5f - first - 0.3f), 0, 0);
+        var expected = new Vector3f[7];
+        float s = 0;
+        for (int i = 5; i >= 4; i--) {
+            s += i == 5 ? first : 0.3f;
+            assertNotSame(originals[i], data[i]);
+            assertEquals(new Vector3f(i * 0.3f, 0, 0), originals[i].position, "the simulated point is left alone");
+            var onChord = new Vector3f(head).lerp(far, s / 0.5f);
+            expected[i] = new Vector3f(i * 0.3f, 0, 0).lerp(onChord, 1 - (s / 0.5f) * (s / 0.5f));
+            assertEquals(0f, data[i].position.distance(expected[i]), 1e-5f, data[i].position + " vs " + expected[i]);
+            assertSame(originals[i].tangent, data[i].tangent);
+            assertEquals(originals[i].texcoord, data[i].texcoord);
+            assertEquals(originals[i].life, data[i].life);
+        }
+
+        // the same trail walked the other way round
+        var reversed = span(reversed(originals));
+        AraTrailParticleRenderer.easeHeadOntoChord(reversed, false, 0.5f);
+        assertEquals(0f, reversed.getData()[1].position.distance(expected[5]), 1e-5f);
+        assertEquals(0f, reversed.getData()[2].position.distance(expected[4]), 1e-5f);
+        assertSame(originals[3], reversed.getData()[3]);
+
+        // shorter than the reach: eased onto the line to its far end, which stays
+        var shortTrail = span(new Point[]{point(0, 0), point(0.1f, 0.05f), point(0.2f, 0)});
+        AraTrailParticleRenderer.easeHeadOntoChord(shortTrail, true, 5f);
+        var eased = shortTrail.getData()[1].position;
+        assertEquals(0f, eased.distance(0.1f, 0.0125f, 0), 1e-5f, "halfway along, pulled 3/4 of the way onto the line: " + eased);
+
+        // nothing to reach over
+        var untouched = span(originals.clone());
+        AraTrailParticleRenderer.easeHeadOntoChord(untouched, true, 0f);
+        AraTrailParticleRenderer.easeHeadOntoChord(untouched, true, Float.NaN);
+        assertArrayEquals(originals, Arrays.copyOf(untouched.getData(), untouched.size()));
+    }
+
+    /**
+     * A head that zig-zags over less than the ribbon's width (the newest points drifting about on physics) has no
+     * direction to face the camera across: framed as it lies, its tip swings round with the zig-zag. Turning its
+     * sections toward the chord while the points stay put leans them past the zig-zag's own segments, which pinch shut,
+     * in a different place every frame; eased onto the chord the head faces across the chord, keeps its width, and still
+     * nothing folds.
+     */
+    @Test
+    void aHeadCurlingInsideItsWidthKeepsItsWidth() {
+        var random = new Random(17);
+        int pinchedTurnedOnly = 0, swungAsItLies = 0;
+        for (int run = 0; run < 500; run++) {
+            var path = new ArrayList<Vector3f>();
+            for (int i = 0; i < 12; i++) path.add(new Vector3f(i * 0.25f, 0, 0));
+            var at = new Vector3f(path.getLast());
+            for (int i = 0; i < 5; i++) {
+                at.add(0.02f + (random.nextFloat() - 0.5f) * 0.06f, (random.nextFloat() - 0.5f) * 0.06f, (random.nextFloat() - 0.5f) * 0.06f);
+                path.add(new Vector3f(at));
+            }
+            var widths = new float[path.size()];
+            Arrays.fill(widths, 0.4f);
+            var camera = new Vector3f((random.nextFloat() - 0.5f) * 4f, (random.nextFloat() - 0.5f) * 4f, 4f + random.nextFloat() * 6f);
+            var chord = screenChord(path, 0.4f, camera);
+            if (Math.abs(tip(build(path, widths, camera)).dot(chord)) > 0.5f) swungAsItLies++;
+            var turnedOnly = build(path, widths, camera, null, false, 0.4f);
+            assertEquals(0, backward(turnedOnly), "run " + run);
+            pinchedTurnedOnly += pinched(turnedOnly);
+
+            var points = new Point[path.size()];
+            for (int i = 0; i < points.length; i++) points[i] = point(path.get(i));
+            var trail = span(points);
+            AraTrailParticleRenderer.easeHeadOntoChord(trail, true, 0.4f);
+            var eased = new ArrayList<Vector3f>();
+            for (int i = 0; i < trail.size(); i++) eased.add(trail.getData()[i].position);
+            var ribbon = build(eased, widths, camera);
+            assertEquals(0, backward(ribbon), "run " + run);
+            assertEquals(0, pinched(ribbon), "run " + run);
+            assertEquals(0f, tip(ribbon).dot(chord), 0.05f, "run " + run + ": the tip faces across the chord");
+        }
+        assertTrue(swungAsItLies > 100, "control: framed as it lies the tip swings off the chord, " + swungAsItLies);
+        assertTrue(pinchedTurnedOnly > 100, "control: turned toward the chord in place the curl pinches, " + pinchedTurnedOnly);
+    }
+
+    @Test
+    void aShrinkingEndSegmentGivesUpItsSayInTheTurn() {
+        var end = new Vector3f(0, 1, 0);
+        var other = new Vector3f(1, 0, 0);
+        AraTrailParticleRenderer.shortEnd(end, other, 1.5f);
+        assertEquals(new Vector3f(0, 1, 0), end, "as long as the segment after: its own direction");
+        AraTrailParticleRenderer.shortEnd(end, other, 0.5f);
+        assertEquals(0f, end.distance(new Vector3f(1, 1, 0).normalize()), 1e-6f);
+        end.set(0, 1, 0);
+        AraTrailParticleRenderer.shortEnd(end, other, 0f);
+        assertEquals(other, end, "gone: the segment after decides");
+        end.set(-1, 0, 0);
+        AraTrailParticleRenderer.shortEnd(end, other, 0.5f);
+        assertEquals(other, end, "straight back on itself, halfway: the segment after decides");
+        end.set(0, 1, 0);
+        AraTrailParticleRenderer.shortEnd(end, other, Float.NaN);
+        assertEquals(new Vector3f(0, 1, 0), end);
+    }
+
+    @Test
+    void aPointWithItsNeighbourLyingOnItLooksPastIt() {
+        Point[] data = {point(0, 0), point(0.001f, 0), point(0.5f, 0.5f), point(1, 0)};
+        var dest = new Vector3f();
+        assertTrue(AraTrailParticleRenderer.awayTo(data, data.length, 0, 1, dest));
+        assertEquals(0f, dest.distance(new Vector3f(1, 1, 0).normalize()), 1e-6f);
+        assertTrue(AraTrailParticleRenderer.awayTo(data, data.length, 2, -1, dest));
+        assertEquals(0f, dest.distance(new Vector3f(0.001f - 0.5f, -0.5f, 0).normalize()), 1e-6f);
+        dest.set(7, 7, 7);
+        assertFalse(AraTrailParticleRenderer.awayTo(data, data.length, 1, -1, dest), "only a point lying on it that way");
+        assertFalse(AraTrailParticleRenderer.awayTo(data, data.length, 3, 1, dest), "the end");
+        assertEquals(new Vector3f(7, 7, 7), dest);
+    }
+
+    private static ElasticArray<Point> span(Point[] points) {
+        var span = new ElasticArray<>(Point.class);
+        for (var point : points) span.add(point);
+        return span;
+    }
+
+    private static Point point(Vector3f position) {
+        return new Point(new Vector3f(position), new Vector3f(), new Vector3f(1, 0, 0), new Vector3f(0, 0, 1), new Vector4f(1), 1, position.x, 1);
     }
 
     private static Point point(float x, float y) {

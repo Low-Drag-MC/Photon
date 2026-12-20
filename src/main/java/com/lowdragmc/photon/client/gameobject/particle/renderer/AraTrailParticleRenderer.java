@@ -81,7 +81,6 @@ public class AraTrailParticleRenderer {
     private float[] walkSides = new float[0];
     private int[] walkTargets = new int[0];
     private int walkSideCount;
-    private final Vector3f walkHeadChord = new Vector3f();
 
     // reused per-trail life snapshot for renderAgedSpans (render thread only)
     private float[] savedLivesPool = new float[0];
@@ -151,7 +150,7 @@ public class AraTrailParticleRenderer {
     }
 
     /**
-     * Runs the render-time point mutations (partial-tick aging, tail retract, head snap), visits
+     * Runs the render-time point mutations (partial-tick aging, physics extrapolation, head snap), visits
      * every discontinuity-delimited span, and restores the points — shared by the CPU mesh build
      * and the instanced collector so both see identical aged point state.
      */
@@ -162,20 +161,15 @@ public class AraTrailParticleRenderer {
         // ---- per-frame tail smoothing (render-only, non-destructive; restored in finally) ----
         // The sim removes points at the 20 TPS tick, so the tail would pop a whole segment each 0.05s.
         // Here we "age" the trail by the current frame fraction so the tail recedes continuously between
-        // ticks: (1) subtract the elapsed life from every point (the smoothness>1 spline then trims dying
-        // sub-points via its life-cull, and segment-over-time tapers advance smoothly), and (2) for the
-        // flat smoothness<=1 path, geometrically retract the oldest point toward the next as it dies so its
-        // last segment shrinks to zero instead of vanishing. All reverted after the mesh build.
+        // ticks: getRenderablePoints cuts the trail where life crosses 0, so its last segment shrinks to zero
+        // instead of vanishing, and segment-over-time tapers advance smoothly. Reverted after the mesh build.
         float elapsedTicks = partialTicks * particle.tickSpan();
         float ageAmt = elapsedTicks / 20f;   // life (seconds) elapsed since last tick
         if (savedLivesPool.length < points.size()) {
             savedLivesPool = new float[Math.max(points.size(), savedLivesPool.length * 2)];
         }
         float[] savedLives = savedLivesPool; // scoped to this trail: restored in the finally below
-        for (int i = 0; i < points.size(); ++i) {
-            savedLives[i] = points.get(i).life;
-            points.get(i).life -= ageAmt;
-        }
+        for (int i = 0; i < points.size(); ++i) savedLives[i] = points.get(i).life;
         // physics only steps at the tick: carry the points the elapsed fraction further so they don't hop at 20 Hz
         boolean extrapolated = elapsedTicks > 0 && particle.runtime.physics.isEnable();
         if (extrapolated) {
@@ -188,24 +182,11 @@ public class AraTrailParticleRenderer {
                 savedPositionsPool[i * 3 + 1] = position.y;
                 savedPositionsPool[i * 3 + 2] = position.z;
             }
-            particle.extrapolatePhysics(elapsedTicks);
         }
-        Point tail = points.getFirst();
-        Vector3f savedTail = null;
-        if (config.smoothness <= 1 && !tail.discontinuous && tail.life < 0) {
-            var next = points.get(1);
-            float lerpDur = next.life - tail.life;   // segment life span (aging cancels in the difference)
-            if (lerpDur > EPSILON) {
-                float f = Mth.clamp(-tail.life / lerpDur, 0f, 1f);
-                savedTail = new Vector3f(tail.position);
-                tail.position = new Vector3f(savedTail).lerp(next.position, f);
-            }
-        }
-
         // Keep the head smooth between ticks: snap the stored last point to the partial-tick emitter pose (position,
         // orientation, texcoord) for the mesh build only, then restore it so the tick sim never sees it (render
-        // and tick are both on the client thread, sequential — no concurrent observation). Sampling faster than
-        // the tick draws a point of its own there instead, taken off again below.
+        // and tick are both on the client thread, sequential — no concurrent observation). Where the newest point is to
+        // stay put, the frame draws a point of its own there instead (placeFrameHeadFx), taken off again below.
         Point head = (!particle.isRemoved() && config.emit && !points.getLast().discontinuous) ? points.getLast() : null;
         Point frameHead = null;
         Vector3f savedHead = null, savedNormal = null, savedTangent = null;
@@ -215,9 +196,11 @@ public class AraTrailParticleRenderer {
             savedNormal = head.normal;
             savedTangent = head.tangent;
             savedTexcoord = head.texcoord;
-            frameHead = particle.placeFrameHeadFx(fxToTrail, partialTicks);
         }
         try {
+            for (int i = 0; i < points.size(); ++i) points.get(i).life -= ageAmt;
+            if (extrapolated) particle.extrapolatePhysics(elapsedTicks);
+            if (head != null) frameHead = particle.placeFrameHeadFx(fxToTrail, partialTicks);
             // get discontinuous point indices:
             discontinuities.clear();
             for (int i = 0; i < points.size(); ++i)
@@ -236,7 +219,6 @@ public class AraTrailParticleRenderer {
         } finally {
             if (frameHead != null) points.removeLast();
             for (int i = 0; i < points.size(); ++i) points.get(i).life = savedLives[i];
-            if (savedTail != null) tail.position = savedTail;
             if (head != null) { // restore before any tick observes it
                 head.position = savedHead;
                 head.normal = savedNormal;
@@ -244,7 +226,7 @@ public class AraTrailParticleRenderer {
                 head.texcoord = savedTexcoord;
             }
             if (extrapolated) {
-                // by value and last: the tail/head restores above may have swapped the vector instances
+                // by value and last: the head restore above may have swapped the vector instances
                 for (int i = 0; i < points.size(); ++i) {
                     points.get(i).position.set(savedPositionsPool[i * 3], savedPositionsPool[i * 3 + 1], savedPositionsPool[i * 3 + 2]);
                 }
@@ -270,8 +252,11 @@ public class AraTrailParticleRenderer {
         renderablePoints.clear();
 
         if (config.smoothness <= 1) {
+            // the dead end is kept until the point after it dies too (and float lives can keep it a tick longer): cut it
+            // where life crosses 0, as the spline below does
+            Point culled = null;
             for (int i = start; i <= end; ++i)
-                renderablePoints.add(points.get(i));
+                culled = appendAlive(points.get(i), culled, false);
             return renderablePoints;
         }
 
@@ -593,6 +578,18 @@ public class AraTrailParticleRenderer {
         if (walkSideCount > 0) ensureWalkCapacity(walkSideCount);
 
         if (trail.size() > 1) {
+            float normalizedLife = Math.clamp(particle.emitter.getT(), 0, 1);
+            float thicknessMultiplier = particle.getThicknessMultiplier();
+            float baseThickness = runtime.thickness.get();
+            float timeThickness = runtime.thicknessOverTime.get().getFloat(normalizedLife, () -> particle.getMemRandom("trails-thicknessOverTime"));
+            boolean newestFirst = config.sorting == AraTrailConfig.TrailSorting.OlderOnTop;
+            if (walkSideCount > 0 && config.alignment == AraTrailConfig.TrailAlignment.View) {
+                // a point drifting onto the head, or a curl narrower than the ribbon, has no direction to face the camera
+                // across: from frame to frame it would swing the tip round or fold it shut
+                easeHeadOntoChord(trail, newestFirst, Math.abs(baseThickness * thicknessMultiplier * timeThickness
+                        * data[newestFirst ? trail.size() - 1 : 0].thickness));
+            }
+
             float totalLength = 0;
             for (int i = 0; i < trail.size() - 1; ++i)
                 totalLength += data[i].position.distance(data[i + 1].position); // read-only, no copy needed
@@ -617,11 +614,8 @@ public class AraTrailParticleRenderer {
             flatVb = 0;
 
             // ---- hoisted loop invariants (bit-identical: these were recomputed per point) ----
-            float normalizedLife = Math.clamp(particle.emitter.getT(), 0, 1);
             float lifeTime = particle.getLifeTime();
             var colorMultiplier = particle.getColorMultiplier();
-            float thicknessMultiplier = particle.getThicknessMultiplier();
-            float baseThickness = runtime.thickness.get();
             var colorOverLength = runtime.colorOverLength.get();
             var colorOverSegmentTime = runtime.colorOverSegmentTime.get();
             var thicknessOverSegmentTime = runtime.thicknessOverSegmentTime.get();
@@ -636,19 +630,7 @@ public class AraTrailParticleRenderer {
             float timeColorG = ColorUtils.green(timeColor);
             float timeColorB = ColorUtils.blue(timeColor);
             float timeColorA = ColorUtils.alpha(timeColor);
-            float timeThickness = runtime.thicknessOverTime.get().getFloat(normalizedLife, () -> particle.getMemRandom("trails-thicknessOverTime"));
             float lengthFade = runtime.lengthFade.get();
-
-            // the newest end eases from the direction over a half width of trail into the local one, so a segment there
-            // too short to point anywhere (a point drifting onto the head) can't swing the tip round from frame to frame
-            boolean newestFirst = config.sorting == AraTrailConfig.TrailSorting.OlderOnTop;
-            float headReach = 0;
-            if (walkSideCount > 0 && config.alignment == AraTrailConfig.TrailAlignment.View) {
-                headReach = Math.abs(baseThickness * thicknessMultiplier * timeThickness * data[newestFirst ? trail.size() - 1 : 0].thickness);
-                if (!(headReach > 0f) || !headChord(data, trail.size(), newestFirst, headReach, localCamPosition, walkHeadChord)) {
-                    headReach = 0;
-                }
-            }
 
             for (int i = trail.size() - 1; i >= 0; --i)
             {
@@ -667,6 +649,10 @@ public class AraTrailParticleRenderer {
                 prevV.z = data[i].position.z - data[prevIndex].position.z;
 
                 float sectionLength = nextIndex == i ? prevV.length() : nextV.length();
+                // at the point after the oldest segment: how long that segment is beside the one after it
+                float endRatio = trail.size() < 3 ? 1f
+                        : newestFirst && i == 1 ? nextV.length() / prevV.length()
+                        : !newestFirst && i == trail.size() - 2 ? prevV.length() / nextV.length() : 1f;
                 float fromSpanHead = newestFirst ? partialLength : totalLength - partialLength;
 
                 // Guard the trail ends: nextIndex/prevIndex clamp to i there, so one neighbour vector is
@@ -674,10 +660,27 @@ public class AraTrailParticleRenderer {
                 // end-cap vertices. Fall back to the available direction so the end cap keeps a valid frame.
                 boolean nextZero = nextV.lengthSquared() < EPSILON;
                 boolean prevZero = prevV.lengthSquared() < EPSILON;
+                if (nextZero && prevZero) {
+                    // the points either side lie on this one (a fold drawn onto the head): the nearest ones off it decide
+                    nextZero = !awayTo(data, trail.size(), i, -1, nextV);
+                    if (awayTo(data, trail.size(), i, 1, prevV)) {
+                        prevV.negate();
+                        prevZero = false;
+                    }
+                }
                 if (!nextZero) nextV.normalize();
                 if (!prevZero) prevV.normalize();
                 if (nextZero) nextV.set(prevV);   // tail end: reuse the (normalized) prev direction
                 if (prevZero) prevV.set(nextV);   // head end: reuse the (normalized) next direction
+                // the oldest segment shrinks away as the tail dies: it bends the point next to it only as far as it is long
+                // beside the segment after, or that point's section swings round the moment the segment is gone
+                if (endRatio < 1f) {
+                    if (newestFirst) {
+                        shortEnd(nextV, prevV, endRatio);
+                    } else {
+                        shortEnd(prevV, nextV, endRatio);
+                    }
+                }
 
                 // Calculate tangent vector:
                 if (config.alignment == AraTrailConfig.TrailAlignment.Local)
@@ -685,10 +688,6 @@ public class AraTrailParticleRenderer {
                 else if (walkSideCount > 0 && config.alignment == AraTrailConfig.TrailAlignment.View)
                 {
                     facingTangent(localCamPosition, data[i].position, nextV, prevV, vertex);
-                    if (fromSpanHead < headReach) {
-                        float local = fromSpanHead / headReach;
-                        vertex.mul(local).fma(1 - local, walkHeadChord);
-                    }
                     tangent.set(vertex.x, vertex.y, vertex.z, tangent.w);
                 }
                 else
@@ -780,6 +779,29 @@ public class AraTrailParticleRenderer {
         }
     }
 
+    /** Sets {@code dest} to the way from point {@code i} to the nearest point off it stepping by {@code step}; false if none is. */
+    static boolean awayTo(Point[] data, int count, int i, int step, Vector3f dest) {
+        var at = data[i].position;
+        for (int k = i + step; k >= 0 && k < count; k += step) {
+            if (data[k].position.distanceSquared(at) >= EPSILON) {
+                data[k].position.sub(at, dest).normalize();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Leans the end segment's direction onto the other one by how much shorter it is ({@code ratio} below 1). */
+    static void shortEnd(Vector3f end, Vector3f other, float ratio) {
+        if (!(ratio < 1f)) return;
+        end.lerp(other, 1f - Math.max(ratio, 0f));
+        if (end.lengthSquared() < 1e-12f) {
+            end.set(other);
+        } else {
+            end.normalize();
+        }
+    }
+
     /** How opaque a point {@code fromHead} along the trail stays as it nears the Max Length cut. */
     static float lengthFadeAlpha(float fromHead, float maxLength, float fade) {
         if (!(maxLength > 0f) || !Float.isFinite(maxLength) || !(fade > 0f)) return 1;
@@ -822,37 +844,51 @@ public class AraTrailParticleRenderer {
     }
 
     /**
-     * The direction from the newest point to the point {@code reach} further along the trail (the far end if it's
-     * shorter), as seen from the camera and pointing the way the walk goes. False when there is none on screen.
+     * Draws the newest {@code reach} of a span eased onto the chord across it: the point {@code s} along is pulled
+     * {@code 1 - (s / reach)²} of the way to the chord at the same fraction, so the head lies along the chord and the far
+     * end stays where it is.
+     * Eased points are replaced by copies sharing everything but the position (the span may hold the simulated points).
      */
-    static boolean headChord(Point[] data, int count, boolean newestFirst, float reach, Vector3f camera, Vector3f dest) {
-        int head = newestFirst ? count - 1 : 0;
-        int step = newestFirst ? -1 : 1;
+    static void easeHeadOntoChord(ElasticArray<Point> trail, boolean newestFirst, float reach) {
+        int count = trail.size();
+        if (count < 3 || !(reach > 0f) || !Float.isFinite(reach)) return;
+        var data = trail.getData();
+        int head = newestFirst ? count - 1 : 0, step = newestFirst ? -1 : 1, end = newestFirst ? 0 : count - 1;
         var from = data[head].position;
-        dest.set(data[newestFirst ? 0 : count - 1].position);
-        float travelled = 0;
-        for (int j = head; j + step >= 0 && j + step < count; j += step) {
+        float farX = data[end].position.x, farY = data[end].position.y, farZ = data[end].position.z;
+        float length = 0;
+        int last = end - step;
+        for (int j = head; j != end; j += step) {
             var a = data[j].position;
             var b = data[j + step].position;
             float segment = a.distance(b);
-            if (travelled + segment >= reach) {
-                float f = segment > 0 ? (reach - travelled) / segment : 0;
-                dest.set(a).lerp(b, f);
+            if (length + segment >= reach) {
+                float f = segment > 0 ? (reach - length) / segment : 0;
+                farX = a.x + (b.x - a.x) * f;
+                farY = a.y + (b.y - a.y) * f;
+                farZ = a.z + (b.z - a.z) * f;
+                length = reach;
+                last = j;
                 break;
             }
-            travelled += segment;
+            length += segment;
         }
-        dest.sub(from);
-        if (!newestFirst) dest.negate();
-        float vx = camera.x - from.x, vy = camera.y - from.y, vz = camera.z - from.z;
-        float view = vx * vx + vy * vy + vz * vz;
-        if (view > 1e-12f) {
-            float along = (dest.x * vx + dest.y * vy + dest.z * vz) / view;
-            dest.sub(vx * along, vy * along, vz * along);
+        if (!(length > 0f)) return;
+        float s = 0;
+        var previous = from;
+        for (int j = head + step; j != last + step; j += step) {
+            var point = data[j];
+            var at = point.position;
+            s += previous.distance(at);
+            previous = at;
+            float along = Math.min(s / length, 1f), pull = 1f - along * along;
+            var eased = new Vector3f(
+                    at.x + (from.x + (farX - from.x) * along - at.x) * pull,
+                    at.y + (from.y + (farY - from.y) * along - at.y) * pull,
+                    at.z + (from.z + (farZ - from.z) * along - at.z) * pull);
+            data[j] = new Point(eased, point.velocity, point.tangent, point.normal, point.color, point.thickness,
+                    point.texcoord, point.life);
         }
-        if (!(dest.lengthSquared() > 1e-12f)) return false;
-        dest.normalize();
-        return true;
     }
 
     private void ensureWalkCapacity(int count) {
@@ -1035,7 +1071,7 @@ public class AraTrailParticleRenderer {
      */
     public boolean uploadInstances(Collection<IParticle> particles, Camera camera, float partialTicks) {
         // capacity pre-scan (proven upper bound: renderable points per trail <= size * smoothness + 2, the size
-        // counting the head point Frame / Fixed Rate sampling may draw past the newest sample)
+        // counting the head point the frame may draw past the newest one)
         var pointCapacity = 0;
         for (var p : particles) {
             if (p instanceof AraTrailParticle trail && trail.samplingMode() != TrailSamplingMode.Tick) {
@@ -1045,7 +1081,7 @@ public class AraTrailParticleRenderer {
         }
         for (var p : particles) {
             if (p instanceof AraTrailParticle trail && trail.getFxPoints().size() > 1) {
-                int size = trail.getFxPoints().size() + (trail.samplingMode() == TrailSamplingMode.Tick ? 0 : 1);
+                int size = trail.getFxPoints().size() + 1;
                 pointCapacity += size * Math.max(1, trail.config.smoothness) + 2;
             }
         }
