@@ -25,12 +25,13 @@ public class PhotonShaderFunctionGraph extends ShaderFunctionGraph {
             GraphNodeRegistry.create(Photon.id("shader_function"), PhotonShaderFunctionGraph.class);
 
     /** All KilaGraph function nodes (minus raw vertex-attribute reads, which the Photon pipeline —
-     *  whose inputs come from {@code getParticleData()} — cannot serve) plus Photon's own. */
+     *  whose inputs come from {@code getParticleData()} — cannot serve, and what only a shader pack reads)
+     *  plus Photon's own. */
     @Override
     public List<Class<? extends Node>> getSupportNodes() {
         var nodes = new ArrayList<Class<? extends Node>>();
         for (var node : ShaderFunctionGraph.NODE_REGISTRY.getNodeClasses()) {
-            if (node != VertexAttributeInputNode.class) nodes.add(node);
+            if (node != VertexAttributeInputNode.class && !ShaderGraph.isForShaderPacks(node)) nodes.add(node);
         }
         nodes.addAll(NODE_REGISTRY.getNodeClasses());
         return nodes;

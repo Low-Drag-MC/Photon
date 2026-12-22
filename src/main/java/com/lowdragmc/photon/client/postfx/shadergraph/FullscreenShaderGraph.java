@@ -57,6 +57,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarat
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.postfx.shadergraph.nodes.FullscreenOutputBlock;
 import com.lowdragmc.photon.client.postfx.shadergraph.nodes.FullscreenPositionBlock;
+import com.lowdragmc.photon.client.shadergraph.ShaderGraph;
 import org.joml.Vector2f;
 
 import java.util.ArrayList;
@@ -165,12 +166,18 @@ public class FullscreenShaderGraph extends RenderTypeGraph {
         return new PhotonFullscreenCompiler(this);
     }
 
+    /** Never: a pass is a blit of Photon's own, under a shader pack too. */
+    @Override
+    public boolean drawnWithShaderPackPrograms() {
+        return false;
+    }
+
     /** All KilaGraph rendertype nodes minus the fullscreen exclusions, plus Photon's fullscreen nodes. */
     @Override
     public List<Class<? extends Node>> getSupportNodes() {
         var nodes = new ArrayList<Class<? extends Node>>();
         for (var node : RenderTypeGraph.NODE_REGISTRY.getNodeClasses()) {
-            if (!EXCLUDED_NODES.contains(node)) nodes.add(node);
+            if (!EXCLUDED_NODES.contains(node) && !ShaderGraph.isForShaderPacks(node)) nodes.add(node);
         }
         nodes.addAll(NODE_REGISTRY.getNodeClasses());
         return nodes;

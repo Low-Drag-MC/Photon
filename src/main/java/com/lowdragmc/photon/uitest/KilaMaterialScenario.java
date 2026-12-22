@@ -1,13 +1,19 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraph;
+import com.lowdragmc.kilagraph.rendertype.compiler.WorldValue;
 import com.lowdragmc.kilagraph.rendertype.format.KGVertexFormat;
 import com.lowdragmc.kilagraph.rendertype.nodes.channel.SplitNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.fragment.FragmentAlphaBlock;
+import com.lowdragmc.kilagraph.rendertype.nodes.fragment.FragmentBaseColorBlock;
+import com.lowdragmc.kilagraph.rendertype.nodes.scene.WorldEnvironmentNode;
+import com.lowdragmc.kilagraph.rendertype.runtime.KGBuiltinUniforms;
 import com.lowdragmc.kilagraph.rendertype.runtime.KGShaderResourceProvider;
 import com.lowdragmc.kilagraph.test.gametest.KGGameTestHelpers;
 import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -45,7 +51,9 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.CpuParticleRecords;
+import com.lowdragmc.photon.client.postfx.shadergraph.FullscreenShaderGraph;
 import com.lowdragmc.photon.client.shadergraph.PhotonShaderCompiler;
+import com.lowdragmc.photon.client.shadergraph.PhotonShaderFunctionGraph;
 import com.lowdragmc.photon.client.shadergraph.ShaderGraph;
 import com.lowdragmc.photon.client.shadergraph.nodes.CustomDataNode;
 import org.lwjgl.opengl.GL20;
@@ -113,6 +121,7 @@ public class KilaMaterialScenario implements UIScenario {
                 .step("settings survive a save, disabled modules included", KilaMaterialScenario::roundTrip)
                 .step("the inspectors build", KilaMaterialScenario::inspectors)
                 .step("a shader graph reads custom data on the CPU path, trails and beams", KilaMaterialScenario::shaderGraphData)
+                .step("no graph offers what only a shader pack reads", KilaMaterialScenario::shaderPackNodes)
                 .step("missing data is reported and fixed in one click", KilaMaterialScenario::requirements)
                 .step("look straight ahead", ctx -> {
                     var player = ctx.requirePlayer();
@@ -594,6 +603,39 @@ public class KilaMaterialScenario implements UIScenario {
         ctx.check("the KilaMaterial and slot inspectors build", failure == null, "no exception", String.valueOf(failure));
         ctx.check("one group per module, plus the fixed rows", rows >= new KilaMaterial().modules().size() + 4,
                 ">= " + (new KilaMaterial().modules().size() + 4), rows);
+    }
+
+    /** Photon draws with its own programs under a pack too: what describes a surface to one has nobody to read it. */
+    private static void shaderPackNodes(TestContext ctx) {
+        for (Graph graph : List.of(new ShaderGraph(), new FullscreenShaderGraph(), new PhotonShaderFunctionGraph())) {
+            var name = graph.getClass().getSimpleName();
+            var nodes = graph.getSupportNodes();
+            var packs = nodes.stream().filter(ShaderGraph::isForShaderPacks).toList();
+            ctx.check(name + " offers none of them", packs.isEmpty(), "none", packs);
+            ctx.check(name + " offers the world environment", nodes.contains(WorldEnvironmentNode.class), "offered", "not");
+            ctx.check(name + " is not drawn by a pack",
+                    !(graph instanceof RenderTypeGraph drawn) || !drawn.drawnWithShaderPackPrograms(), false, true);
+        }
+        var graph = new ShaderGraph() {
+            @Override
+            protected void initializeDefaultEntityShader() {
+            }
+        };
+        var sun = KGGameTestHelpers.addRegisteredNode(graph, WorldEnvironmentNode.class);
+        var color = KGGameTestHelpers.addBlock(graph, graph.getFragmentStageModel(), FragmentBaseColorBlock.class);
+        KGGameTestHelpers.wire(graph, color.getInputsById().get("color"), sun.getOutputsById().get("out"));
+        var compiled = new PhotonShaderCompiler(graph).compile();
+        var shader = KGShaderResourceProvider.createShaderInstance(compiled,
+                KGVertexFormat.of(compiled.settings().vertexFormatElements()), MaterialContext.PARTICLE_INSTANCE.getShaderDefines());
+        ctx.require("a graph reading the sun's direction links", shader != null);
+        KGBuiltinUniforms.bind(shader, compiled.builtinUniforms());
+        var uniform = shader.getUniform(WorldValue.SUN_DIRECTION.uniform());
+        ctx.require("it reads it", uniform != null);
+        var direction = uniform.getFloatBuffer();
+        float length = (float) Math.sqrt(direction.get(0) * direction.get(0) + direction.get(1) * direction.get(1)
+                + direction.get(2) * direction.get(2));
+        ctx.check("and is given a direction", Math.abs(length - 1) < 1e-3f, 1f, length);
+        shader.close();
     }
 
     /** The variants a graph reading custom data gets on each path must link the custom-data buffer in. */

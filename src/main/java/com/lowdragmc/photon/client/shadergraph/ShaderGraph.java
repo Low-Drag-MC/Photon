@@ -3,10 +3,12 @@ package com.lowdragmc.photon.client.shadergraph;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraph;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphModel;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
+import com.lowdragmc.kilagraph.rendertype.compiler.ILitSurfaceBlock;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderGraphCompiler;
 import com.lowdragmc.kilagraph.rendertype.format.VertexFormatPresets;
 import com.lowdragmc.kilagraph.rendertype.nodes.input.VertexColorNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.input.vertex.VertexAttributeInputNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.logic.RenderEnvironmentSwitchNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.texture.TextureNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.vertex.VertexPositionBlock;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphNodeRegistry;
@@ -98,12 +100,27 @@ public class ShaderGraph extends RenderTypeGraph {
         };
     }
 
+    /**
+     * Whether a KilaGraph node only means something in a graph drawn with a shader pack's programs: the blocks
+     * describing a surface for the pack to light, and the switch between a pack and none. Photon draws with its own
+     * programs, so none of its graphs offers them.
+     */
+    public static boolean isForShaderPacks(Class<? extends Node> node) {
+        return ILitSurfaceBlock.class.isAssignableFrom(node) || node == RenderEnvironmentSwitchNode.class;
+    }
+
+    /** Never: particles and trails are drawn with Photon's programs, under a shader pack too. */
+    @Override
+    public boolean drawnWithShaderPackPrograms() {
+        return false;
+    }
+
     /** All KilaGraph rendertype nodes (minus the excluded raw-attribute ones) plus Photon's own. */
     @Override
     public List<Class<? extends Node>> getSupportNodes() {
         var nodes = new ArrayList<Class<? extends Node>>();
         for (var node : RenderTypeGraph.NODE_REGISTRY.getNodeClasses()) {
-            if (!EXCLUDED_NODES.contains(node)) nodes.add(node);
+            if (!EXCLUDED_NODES.contains(node) && !isForShaderPacks(node)) nodes.add(node);
         }
         nodes.addAll(NODE_REGISTRY.getNodeClasses());
         return nodes;
