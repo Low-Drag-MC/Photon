@@ -260,6 +260,7 @@ class KilaLayoutTest {
         assertTrue(layout.defines.contains("KILA_WORLD_UV"));
         // the eye comes from the engine's block, which every variant reads anyway
         assertFalse(names(layout).contains("KilaCameraPos"));
+        assertFalse(names(layout).contains("KilaCameraLow"));
         assertNull(layout.block.field("KilaCameraPos"));
         assertEquals((main.texture.flags() & KilaTexture.FLAG_WORLD_XZ), KilaTexture.FLAG_WORLD_XZ);
     }
@@ -526,7 +527,7 @@ class KilaLayoutTest {
     }
 
     @Test
-    void aPosedProjectionReadsThePoseAndTheCamera() {
+    void aPosedProjectionReadsThePose() {
         var projection = new KilaProjection();
         projection.setEnable(true);
         var ground = build(projection);
@@ -537,16 +538,16 @@ class KilaLayoutTest {
         assertEquals(0, projection.structure(), "ground and quad share one program, told apart by a uniform");
         assertEquals(ground.key, build(projection).key);
 
-        long position = bit("addition_gpu_data.world_position");
+        long position = bit("addition_gpu_data.camera_relative_position");
         long size = bit("addition_gpu_data.size");
         long rotation = bit("addition_gpu_data.rotation");
         long emitterRotation = bit("addition_gpu_data.emitter_rotation");
         projection.orientation = KilaProjection.Orientation.EMITTER;
         var emitter = build(projection);
-        // 1.21 declared KilaCameraPos for a posed box; on 26.1 the eye is the engine's camera block every variant reads
+        // the centre comes eye-relative from the particle, and the eye is never a uniform of its own on 26.1
         assertFalse(names(emitter).contains("KilaCameraPos"));
         assertTrue(emitter.defines.contains("KILA_PROJECTION_BOX"));
-        assertFalse(emitter.defines.contains("KILA_WORLD_UV"), "the camera, not world-space uvs");
+        assertFalse(emitter.defines.contains("KILA_WORLD_UV"));
         assertEquals(position | size | emitterRotation, projection.channelMask());
         projection.orientation = KilaProjection.Orientation.PARTICLE;
         assertEquals(position | size | rotation, projection.channelMask());

@@ -46,7 +46,7 @@ public final class RibbonTrailParticle extends TrailParticle {
     }
 
     @Override
-    public TailArray getRenderTails() {
+    public TailArray getFxRenderTails() {
         return tails;
     }
 
@@ -75,7 +75,7 @@ public final class RibbonTrailParticle extends TrailParticle {
         for (int index = 0; index < totalPoints; index++) {
             boolean isAnchor = index == memberCount;
             var particle = member(isAnchor ? index - 1 : index);
-            var pos = isAnchor ? ownerEmitter.transform().position() : particle.getWorldPos(partialTicks);
+            var pos = isAnchor ? ownerEmitter.fxPosition() : particle.getFxPos(partialTicks);
             if (!pos.isFinite()) continue;
             if (prevPos != null && pos.x == prevPos.x && pos.y == prevPos.y && pos.z == prevPos.z) {
                 if (index < totalPoints - 1) continue;
@@ -110,9 +110,15 @@ public final class RibbonTrailParticle extends TrailParticle {
     protected void update(float dt) {
     }
 
+    @Deprecated
     @Override
     public Vector3f getHeadPosition(float partialTicks) {
-        return tails.isEmpty() ? super.getHeadPosition(partialTicks) : tails.getPosition(tails.size() - 1);
+        return tails.isEmpty() ? super.getHeadPosition(partialTicks) : ownerEmitter.fxToWorldFloat(tails.getPosition(tails.size() - 1));
+    }
+
+    @Override
+    public Vector3f getHeadFxPosition(float partialTicks) {
+        return tails.isEmpty() ? super.getHeadFxPosition(partialTicks) : tails.getPosition(tails.size() - 1);
     }
 
     @Override

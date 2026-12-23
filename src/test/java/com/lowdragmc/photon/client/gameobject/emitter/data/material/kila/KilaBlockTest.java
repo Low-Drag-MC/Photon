@@ -31,8 +31,8 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class KilaBlockTest {
     private static final Pattern MEMBER = Pattern.compile("\\b(Kila[A-Z]\\w*|SoftParticleParams)\\b");
-    /** What {@link #MEMBER} also matches but is no block member: the block itself, a macro, the samplers. */
-    private static final Pattern NOT_A_MEMBER = Pattern.compile("KilaMaterial|KilaCameraPos|KilaTex\\d+");
+    /** What {@link #MEMBER} also matches but is no block member: the block itself, the camera macros, the samplers. */
+    private static final Pattern NOT_A_MEMBER = Pattern.compile("KilaMaterial|KilaCamera(Pos|Low)|KilaTex\\d+");
 
     @BeforeAll
     static void registry() {

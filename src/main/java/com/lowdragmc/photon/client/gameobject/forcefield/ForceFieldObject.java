@@ -129,6 +129,8 @@ public class ForceFieldObject extends FXObject {
         transform().localToWorldMatrix();
         transform().worldToLocalMatrix();
         transform().rotation();
+        fxLocalToWorld();
+        fxWorldToLocal();
     }
 
     /**
@@ -142,12 +144,40 @@ public class ForceFieldObject extends FXObject {
      * @param dt            step in ticks
      * @param particle      the affected particle (lifetime t + memoized randoms)
      * @param multiplier    the emitter's external-forces multiplier for this particle
+     * @deprecated Photon no longer calls this, so overriding it changes no particle; use {@link #applyFx}.
      */
+    @Deprecated
     public void apply(Vector3f worldPos, Vector3f worldVelocity, float particleSize, float dt, IParticle particle, float multiplier) {
+        applyLocal(new Vector3f(worldPos).mulPosition(transform().worldToLocalMatrix()), worldVelocity, particleSize, dt,
+                particle, multiplier);
+    }
+
+    /**
+     * {@link #apply} for a particle position in the FX space of {@code space}'s effect ({@link FXObject#fxPosition}),
+     * which stays exact far from the world origin.
+     */
+    public void applyFx(IFXObject space, Vector3f fxPos, Vector3f worldVelocity, float particleSize, float dt,
+                        IParticle particle, float multiplier) {
+        var local = new Vector3f(fxPos);
+        var mine = fxTop();
+        var theirs = space instanceof FXObject object ? object.fxTop() : null;
+        if (mine != theirs) {
+            double x = theirs == null ? 0 : theirs.fxOriginX();
+            double y = theirs == null ? 0 : theirs.fxOriginY();
+            double z = theirs == null ? 0 : theirs.fxOriginZ();
+            if (mine.fxOriginX() != x || mine.fxOriginY() != y || mine.fxOriginZ() != z) {
+                local.set((float) (x + fxPos.x - mine.fxOriginX()), (float) (y + fxPos.y - mine.fxOriginY()),
+                        (float) (z + fxPos.z - mine.fxOriginZ()));
+            }
+        }
+        applyLocal(local.mulPosition(fxWorldToLocal()), worldVelocity, particleSize, dt, particle, multiplier);
+    }
+
+    // shape membership + falloff are tested in field-local space, so the field's transform
+    // (including scale) shapes the influence volume
+    private void applyLocal(Vector3f local, Vector3f worldVelocity, float particleSize, float dt, IParticle particle,
+                            float multiplier) {
         var rt = runtime();
-        // shape membership + falloff are tested in field-local space, so the field's transform
-        // (including scale) shapes the influence volume
-        var local = new Vector3f(worldPos).mulPosition(transform().worldToLocalMatrix());
         var endRange = rt.getEndRange();
         var startRange = Math.min(rt.getStartRange(), endRange);
         if (endRange <= 0) {

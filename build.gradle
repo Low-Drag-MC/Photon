@@ -241,3 +241,8 @@ idea {
         downloadJavadoc = true
     }
 }
+
+// Dev-only test assets (probe shaders the in-client scenarios draw with) stay out of the release jar.
+tasks.named('jar') {
+    exclude 'assets/photon/shaders/core/devtest/**'
+}

@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.render;
 
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3fc;
 
@@ -46,12 +47,22 @@ public record PhotonDrawOrder(int sortingLayer, int orderInLayer, boolean sortBy
     public static final PhotonDrawOrder OVERLAY = new PhotonDrawOrder(Integer.MAX_VALUE, Integer.MAX_VALUE, false, 0,
             List.of(), new float[0], null);
 
+    private static final double FLOAT_RANGE = 65536;
+
     /**
-     * @param eye                the eye the distances are measured from
+     * What the eye and positions of {@link #of} are taken relative to: the world origin while floats hold the eye well
+     * enough, so draws sort there as they always did, and the eye itself beyond.
+     */
+    public static Vec3 measuringOrigin(Vec3 eye) {
+        return Math.abs(eye.x) < FLOAT_RANGE && Math.abs(eye.z) < FLOAT_RANGE ? Vec3.ZERO : eye;
+    }
+
+    /**
+     * @param eye                the eye the distances are measured from, relative to {@link #measuringOrigin}
      * @param orthographicForward the view direction when the projection is orthographic (distance means depth
      *                           there), else null
-     * @param position           the emitter's world position
-     * @param groupPositions     the world position of each of {@code groups}
+     * @param position           the emitter's position, relative to the same origin
+     * @param groupPositions     the position of each of {@code groups}, relative to the same origin
      */
     public static PhotonDrawOrder of(int sortingLayer, int orderInLayer, boolean sortByDistance, float fudge,
                                      Vector3fc eye, @Nullable Vector3fc orthographicForward, Vector3fc position,

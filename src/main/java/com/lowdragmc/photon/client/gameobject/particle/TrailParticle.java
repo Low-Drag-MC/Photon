@@ -2,8 +2,10 @@ package com.lowdragmc.photon.client.gameobject.particle;
 
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.lowdragmc.photon.client.PhotonParticleManager;
+import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
+import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.emitter.trail.TrailConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.trail.TrailEmitter;
@@ -11,11 +13,12 @@ import com.lowdragmc.photon.client.gameobject.emitter.trail.TrailRuntime;
 import it.unimi.dsi.fastutil.floats.Float2ObjectFunction;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Quaternionfc;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
@@ -56,9 +59,13 @@ public class TrailParticle implements IParticle {
     @Getter
     @Setter
     protected Runnable onUpdate;
+    /** The head in world space; see {@link #setHeadFxPositionSupplier}. */
     @Getter
-    @Setter
     protected Float2ObjectFunction<Vector3f> headPositionSupplier;
+    /** The head in the FX space of the emitter's effect, which the points are kept in; null: {@link #headPositionSupplier}. */
+    @Nullable
+    protected Float2ObjectFunction<Vector3f> headFxPositionSupplier;
+    private final Float2ObjectFunction<Vector3f> emitterHead;
     @Getter
     @Setter
     protected Supplier<Float> lifetimeSupplier;
@@ -81,7 +88,7 @@ public class TrailParticle implements IParticle {
     protected TailArray tails = new TailArray();
     @Getter
     private TrailLifetimeMode lifetimeMode = TrailLifetimeMode.Window;
-    private float tickWindow = -1, frameStartWindow = -1, frameStartClock;
+    private float tickWindow = -1, frameStartWindow = -1, frameStartClock, lastTickSpan;
     /** Window mode samples the head once a tick, on its first update after {@link #syncOrigin}. */
     private boolean recordPending = true;
     /** Window mode builds {@link #rawTails} only when asked for; the renderers project their own frame. */
@@ -100,10 +107,21 @@ public class TrailParticle implements IParticle {
     private Float2ObjectFunction<Vector3f> simPositionSupplier;
     @Nullable
     private Supplier<Matrix4f> spaceTransformSupplier;
+    private boolean fxSimSpace;
     @Nullable
-    private WorldTailView worldTailsView;
+    private FxTailView fxTailsView;
     @Nullable
-    private WorldTailView worldRawTailsView;
+    private FxTailView fxRawTailsView;
+    private final TrailSampleClock sampleClock = new TrailSampleClock();
+    private static final Quaternionfc NO_ROTATION = new Quaternionf();
+    private final Vector3f samplerPosition = new Vector3f();
+    private final Quaternionf samplerRotation = new Quaternionf();
+    private float recordMinDistance, recordWindow;
+    private final TrailSampleClock.Sink recordSink =
+            (time, position, rotation) -> history.record(position, (float) time, recordMinDistance, recordWindow);
+    /** Where the head was between ticks, in FX space; only for a head that is an emitter's own position. */
+    @Nullable
+    private TrailPoseSampler poseSampler;
     @Getter
     protected TrailConfig config;
     /** The owning emitter's per-instance runtime layer (timeline overrides + moved value behaviour). */
@@ -121,7 +139,8 @@ public class TrailParticle implements IParticle {
         this.config = config;
         this.runtime = emitter instanceof TrailEmitter e ? e.runtime() : new TrailRuntime(config);
         this.randomSource = RandomSource.create(emitter.getRandomSource().nextLong());
-        this.headPositionSupplier = (t) -> emitter.transform().position();
+        this.emitterHead = (t) -> emitter.transform().position();
+        this.headPositionSupplier = emitterHead;
         this.setup();
     }
 
@@ -142,12 +161,13 @@ public class TrailParticle implements IParticle {
         frameRawTails.clear();
         frameTails = frameRawTails;
         tickWindow = frameStartWindow = -1;
-        frameStartClock = 0;
+        frameStartClock = lastTickSpan = 0;
         recordPending = true;
         tickViewStale = false;
         windowVisible = false;
-        if (worldTailsView != null) worldTailsView.clear();
-        if (worldRawTailsView != null) worldRawTailsView.clear();
+        sampleClock.reset();
+        if (fxTailsView != null) fxTailsView.clear();
+        if (fxRawTailsView != null) fxRawTailsView.clear();
     }
 
     private TrailLifetimeMode currentLifetimeMode() {
@@ -155,15 +175,51 @@ public class TrailParticle implements IParticle {
         return mode == null ? TrailLifetimeMode.Window : mode;
     }
 
+    /**
+     * Keeps the points in a simulation space: {@code spaceTransformSupplier} maps it to world space.
+     * @deprecated Use {@link #setLocalSpaceFx}, which stays exact far from the world origin.
+     */
+    @Deprecated
     public void setLocalSpace(boolean localSpace,
                               @Nullable Float2ObjectFunction<Vector3f> simPositionSupplier,
                               @Nullable Supplier<Matrix4f> spaceTransformSupplier) {
+        if (spaceTransformSupplier == null) {
+            // without a space the positions are world ones, drawn as they are: kept in FX space like a head's
+            applyLocalSpace(localSpace, simPositionSupplier == null ? null : partialTicks -> {
+                var world = simPositionSupplier.get(partialTicks);
+                var self = getEmitter();
+                return self.isFxOriginZero() ? world : self.worldToFx(world.x, world.y, world.z, new Vector3f());
+            }, null, false);
+            return;
+        }
+        applyLocalSpace(localSpace, simPositionSupplier, () -> {
+            var simToWorld = spaceTransformSupplier.get();
+            var self = getEmitter();
+            if (self.isFxOriginZero()) return simToWorld;
+            return new Matrix4f().translation((float) -self.fxOriginX(), (float) -self.fxOriginY(), (float) -self.fxOriginZ())
+                    .mul(simToWorld);
+        }, false);
+    }
+
+    /**
+     * {@link #setLocalSpace} with {@code spaceTransformSupplier} mapping the simulation space to FX space. For a
+     * {@link ParticleEmitter} simulating in World space, the simulation space is FX space itself.
+     */
+    public void setLocalSpaceFx(boolean localSpace,
+                                @Nullable Float2ObjectFunction<Vector3f> simPositionSupplier,
+                                @Nullable Supplier<Matrix4f> spaceTransformSupplier) {
+        applyLocalSpace(localSpace, simPositionSupplier, spaceTransformSupplier, true);
+    }
+
+    private void applyLocalSpace(boolean localSpace, @Nullable Float2ObjectFunction<Vector3f> simPositionSupplier,
+                                 @Nullable Supplier<Matrix4f> spaceTransformSupplier, boolean fxSimSpace) {
         this.localSpace = localSpace;
         this.simPositionSupplier = simPositionSupplier;
         this.spaceTransformSupplier = spaceTransformSupplier;
+        this.fxSimSpace = fxSimSpace;
         if (localSpace && spaceTransformSupplier != null) {
-            if (worldTailsView == null) worldTailsView = new WorldTailView(false);
-            if (worldRawTailsView == null) worldRawTailsView = new WorldTailView(true);
+            if (fxTailsView == null) fxTailsView = new FxTailView(false);
+            if (fxRawTailsView == null) fxRawTailsView = new FxTailView(true);
         }
     }
 
@@ -171,18 +227,72 @@ public class TrailParticle implements IParticle {
         return localSpace && spaceTransformSupplier != null;
     }
 
+    // a local trail keeps its points in its simulation space, unless that is FX space: a World one given in FX terms,
+    // or none at all, which draws the points as they are
+    private boolean pointsInSimSpace() {
+        return localSpace && simPositionSupplier != null && spaceTransformSupplier != null
+                && !(fxSimSpace && getEmitter() instanceof ParticleEmitter particleEmitter && particleEmitter.simulatesInWorldSpace());
+    }
+
+    @Override
+    public void shiftFxSpace(float dx, float dy, float dz) {
+        if (pointsInSimSpace()) return;
+        history.translate(dx, dy, dz);
+        rawTails.translate(dx, dy, dz);
+        if (tails != rawTails) tails.translate(dx, dy, dz);
+        sampleClock.translate(dx, dy, dz);
+    }
+
+    /**
+     * The recorded samples, outside local space in world space; far from the world origin a copy.
+     * @deprecated Photon no longer calls this; use {@link #getFxHistory}.
+     */
+    @Deprecated
     public TrailHistoryWindow getHistory() {
+        var self = getEmitter();
+        if (self.isFxOriginZero() || pointsInSimSpace()) return history;
+        return history.translated((float) self.fxOriginX(), (float) self.fxOriginY(), (float) self.fxOriginZ());
+    }
+
+    /** {@link #getHistory} as recorded: outside local space in the FX space of the emitter's effect, live. */
+    public TrailHistoryWindow getFxHistory() {
         return history;
     }
 
+    /**
+     * The points in world space; far from the world origin a copy.
+     * @deprecated Photon no longer calls this; use {@link #getFxRawTails}.
+     */
+    @Deprecated
     public TailArray getRawTails() {
-        refreshTickView();
-        return isLocalSpace() && worldRawTailsView != null ? worldRawTailsView : rawTails;
+        return inWorld(getFxRawTails());
     }
 
+    /**
+     * The points in world space; far from the world origin a copy.
+     * @deprecated Photon no longer calls this; use {@link #getFxTails}.
+     */
+    @Deprecated
     public TailArray getTails() {
+        return inWorld(getFxTails());
+    }
+
+    /** {@link #getRawTails} in the FX space of the emitter's effect ({@link FXObject#fxPosition}), live. */
+    public TailArray getFxRawTails() {
         refreshTickView();
-        return isLocalSpace() && worldTailsView != null ? worldTailsView : tails;
+        return isLocalSpace() && fxRawTailsView != null ? fxRawTailsView : rawTails;
+    }
+
+    /** {@link #getTails} in the FX space of the emitter's effect ({@link FXObject#fxPosition}), live. */
+    public TailArray getFxTails() {
+        refreshTickView();
+        return isLocalSpace() && fxTailsView != null ? fxTailsView : tails;
+    }
+
+    private TailArray inWorld(TailArray fx) {
+        var self = getEmitter();
+        if (self.isFxOriginZero()) return fx;
+        return TailArray.translated(fx, (float) self.fxOriginX(), (float) self.fxOriginY(), (float) self.fxOriginZ());
     }
 
     /** The window as the next frame starts it, with no live head. */
@@ -202,9 +312,18 @@ public class TrailParticle implements IParticle {
         return lifetimeMode == TrailLifetimeMode.Window;
     }
 
-    /** World-space points to draw, valid after {@link #prepareForRender} for the same frame. */
+    /**
+     * Points to draw in world space, valid after {@link #prepareForRender} for the same frame.
+     * @deprecated Photon no longer calls this, so overriding it changes nothing drawn; use {@link #getFxRenderTails}.
+     */
+    @Deprecated
     public TailArray getRenderTails() {
-        return isFrameProjected() || perVertexFrame ? frameTails : getTails();
+        return inWorld(getFxRenderTails());
+    }
+
+    /** {@link #getRenderTails} in FX space ({@link #getHeadFxPosition}), live: what the renderers draw. */
+    public TailArray getFxRenderTails() {
+        return isFrameProjected() || perVertexFrame ? frameTails : getFxTails();
     }
 
     public void prepareForRender(float partialTicks) {
@@ -212,6 +331,7 @@ public class TrailParticle implements IParticle {
         perVertexFrame = false;
         pushedHeadFaded = false;
         if (isFrameProjected()) {
+            sampleFrame(partialTicks);
             projectFrame(partialTicks);
         } else if (runtime.maxLength.get() > 0f) {
             projectPerVertexFrame(partialTicks);
@@ -264,13 +384,52 @@ public class TrailParticle implements IParticle {
         }
     }
 
+    private void sampleFrame(float partialTicks) {
+        var mode = config.getSamplingMode();
+        if (mode == TrailSamplingMode.Tick || isRemoved() || tickWindow < 0) return;
+        float span = Math.max(0f, history.clock() - frameStartClock);
+        float renderClock = frameStartClock + Mth.clamp(partialTicks, 0f, 1f) * span;
+        sampleHistory(mode, renderClock, frameStartClock, span, historySpaceHead(partialTicks));
+    }
+
+    private void sampleHistory(TrailSamplingMode mode, float now, float tickTime, float tickSpan, Vector3f head) {
+        if (!sampleClock.owes(mode, now)) return;
+        var sampler = localSpace ? null : poseSampler;
+        // the sampler's pose wins over the head: an executor following a body by frame has not moved it yet at the tick
+        if (sampler != null && tickSpan > 1e-6f
+                && sampler.samplePose((now - tickTime) / tickSpan, samplerPosition, samplerRotation) && samplerPosition.isFinite()) {
+            head = samplerPosition;
+        }
+        recordMinDistance = runtime.minVertexDistance.get();
+        recordWindow = tickWindow;
+        sampleClock.catchUp(mode, config.getSampleRate(), now, tickTime, tickSpan, head, NO_ROTATION, sampler, recordSink);
+    }
+
     /** The color of the live head the Per Vertex renderers push: the oldest point's, as it always was, unfaded. */
     public Vector4f getPushedHeadColor(TailArray tails) {
         return pushedHeadFaded ? new Vector4f(pushedHeadColor) : tails.getColor(0);
     }
 
+    /**
+     * Where the head was between ticks, in world space; only for a head that is an emitter's own position.
+     * @deprecated Use {@link #setFxPoseSampler}: world positions in floats are coarse far from the world origin.
+     */
+    @Deprecated
+    public void setPoseSampler(@Nullable TrailPoseSampler sampler) {
+        this.poseSampler = sampler == null ? null : (partialTicks, position, rotation) -> {
+            if (!sampler.samplePose(partialTicks, position, rotation)) return false;
+            emitter.worldToFx(position.x, position.y, position.z, position);
+            return true;
+        };
+    }
+
+    /** {@link #setPoseSampler} for a sampler answering in FX space ({@link FXObject#fxPosition}). */
+    public void setFxPoseSampler(@Nullable TrailPoseSampler sampler) {
+        this.poseSampler = sampler;
+    }
+
     private Vector3f historySpaceHead(float partialTicks) {
-        return localSpace && simPositionSupplier != null ? simPositionSupplier.get(partialTicks) : getHeadPosition(partialTicks);
+        return localSpace && simPositionSupplier != null ? simPositionSupplier.get(partialTicks) : getHeadFxPosition(partialTicks);
     }
 
     @Override
@@ -333,17 +492,40 @@ public class TrailParticle implements IParticle {
     }
 
     public int getLightColor() {
-        var pos = getHeadPosition();
-        var blockPos = new BlockPos((int) pos.x, (int) pos.y, (int) pos.z);
-        return emitter.getLightColor(blockPos);
+        return emitter.getLightColor(TileParticle.lightBlockPos(emitter, getHeadFxPosition(0)));
     }
 
+    /** @deprecated Photon no longer calls this; use {@link #getHeadFxPosition}. */
+    @Deprecated
     public Vector3f getHeadPosition() {
         return getHeadPosition(0);
     }
 
+    /** @deprecated Photon no longer calls this, so overriding it moves nothing; use {@link #getHeadFxPosition}. */
+    @Deprecated
     public Vector3f getHeadPosition(float partialTicks) {
         return headPositionSupplier.get(partialTicks);
+    }
+
+    public void setHeadPositionSupplier(Float2ObjectFunction<Vector3f> headPositionSupplier) {
+        this.headPositionSupplier = headPositionSupplier;
+        this.headFxPositionSupplier = null;
+    }
+
+    /**
+     * Where the head is in the FX space of the emitter's effect ({@code FXObject.getFxOrigin}), which keeps a trail
+     * exact far from the world origin. Set after {@link #setHeadPositionSupplier}, which it takes the place of.
+     */
+    public void setHeadFxPositionSupplier(Float2ObjectFunction<Vector3f> headFxPositionSupplier) {
+        this.headFxPositionSupplier = headFxPositionSupplier;
+    }
+
+    /** The head in FX space, which the trail's points are kept in. */
+    public Vector3f getHeadFxPosition(float partialTicks) {
+        if (headFxPositionSupplier != null) return headFxPositionSupplier.get(partialTicks);
+        if (headPositionSupplier == emitterHead) return emitter.fxPosition();
+        var world = headPositionSupplier.get(partialTicks);
+        return emitter.worldToFx(world.x, world.y, world.z, new Vector3f());
     }
 
     @Override
@@ -359,6 +541,7 @@ public class TrailParticle implements IParticle {
     @Override
     public void syncOrigin() {
         updateOrigin();
+        lastTickSpan = history.clock() - frameStartClock;
         frameStartClock = history.clock();
         frameStartWindow = tickWindow;
         recordPending = true;
@@ -436,7 +619,15 @@ public class TrailParticle implements IParticle {
 
         // every sub-step of a tick would sample the same tick-start head, stamped later each time
         if (recordPending && !isRemoved()) {
-            history.record(sampleHistoryHead(), runtime.minVertexDistance.get(), currentWindow);
+            var mode = config.getSamplingMode();
+            if (mode == TrailSamplingMode.Tick) {
+                sampleClock.reset();
+                history.record(sampleHistoryHead(), runtime.minVertexDistance.get(), currentWindow);
+            } else {
+                // what is caught up on lies in the tick just ended, whose span its frames took
+                float span = lastTickSpan > 1e-6f ? lastTickSpan : Math.min(emitter.simulationTimeScale(), FXObject.MAX_SUBSTEPS);
+                sampleHistory(mode, history.clock(), history.clock(), span, sampleHistoryHead());
+            }
         }
         recordPending = false;
         history.advance(dt);
@@ -450,7 +641,7 @@ public class TrailParticle implements IParticle {
     }
 
     private Vector3f sampleHistoryHead() {
-        return localSpace && simPositionSupplier != null ? simPositionSupplier.get(0f) : getHeadPosition();
+        return localSpace && simPositionSupplier != null ? simPositionSupplier.get(0f) : getHeadFxPosition(0);
     }
 
     public TailArray generateSmoothPath(TailArray vertices, @Nullable TailArray lastSmooth, float distance) {
@@ -458,7 +649,7 @@ public class TrailParticle implements IParticle {
             return vertices;
         }
 
-        TailArray smoothPath = lastSmooth != null && lastSmooth != vertices && !(lastSmooth instanceof WorldTailView)
+        TailArray smoothPath = lastSmooth != null && lastSmooth != vertices && !(lastSmooth instanceof FxTailView)
                 ? lastSmooth : new TailArray();
         smoothPath.clear();
         float minDistanceSq = Math.max(distance, 0.05f) * Math.max(distance, 0.05f);
@@ -556,10 +747,8 @@ public class TrailParticle implements IParticle {
 
     protected void updateLight() {
         if (runtime.lights.isEnable()) return;
-        var pos = getHeadPosition();
-        var blockPos = new BlockPos((int) pos.x, (int) pos.y, (int) pos.z);
         // fallback keeps the last light on a (parallel-phase) cache miss; corrected next tick
-        light = emitter.getLightColor(blockPos, Math.max(light, 0));
+        light = emitter.getLightColor(TileParticle.lightBlockPos(emitter, getHeadFxPosition(0)), Math.max(light, 0));
     }
 
     public Vector4f getUVs(int tailIndex, int size, float partialTicks) {
@@ -878,6 +1067,36 @@ public class TrailParticle implements IParticle {
             }
         }
 
+        private void translate(float x, float y, float z) {
+            for (int i = 0; i < size; i++) {
+                posX[i] += x;
+                posY[i] += y;
+                posZ[i] += z;
+            }
+        }
+
+        private static TailArray translated(TailArray source, float x, float y, float z) {
+            int size = source.size();
+            var copy = new TailArray(Math.max(size, 1));
+            var position = new Vector3f();
+            var color = new Vector4f();
+            for (int i = 0; i < size; i++) {
+                source.getPosition(i, position);
+                source.getColor(i, color);
+                copy.posX[i] = position.x + x;
+                copy.posY[i] = position.y + y;
+                copy.posZ[i] = position.z + z;
+                copy.colorR[i] = color.x;
+                copy.colorG[i] = color.y;
+                copy.colorB[i] = color.z;
+                copy.colorA[i] = color.w;
+                copy.width[i] = source.getWidth(i);
+                copy.lifeTime[i] = source.getLifeTime(i);
+            }
+            copy.size = size;
+            return copy;
+        }
+
         private void copyTailTo(TailArray dest, int index) {
             dest.ensureCapacity();
             dest.posX[dest.size()] = posX[index];
@@ -896,13 +1115,13 @@ public class TrailParticle implements IParticle {
 
     }
 
-    // sim-space tails seen in world space; holds the renderer's pushed head, which is already world space
-    private final class WorldTailView extends TailArray {
+    // sim-space tails seen in FX space; holds the renderer's pushed head, which is already FX space
+    private final class FxTailView extends TailArray {
         private final boolean raw;
         @Nullable
         private Tail renderHead;
 
-        private WorldTailView(boolean raw) {
+        private FxTailView(boolean raw) {
             super(0);
             this.raw = raw;
         }

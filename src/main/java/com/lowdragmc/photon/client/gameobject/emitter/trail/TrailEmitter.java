@@ -19,6 +19,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.CustomDataBindings;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.particle.TrailParticle;
+import com.lowdragmc.photon.client.gameobject.particle.TrailPoseSampler;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.TrailParticleRenderer;
 import com.lowdragmc.photon.client.render.PhotonCameraUtils;
 import com.lowdragmc.photon.client.render.PhotonPipelines;
@@ -28,6 +29,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Camera;
 import net.minecraft.world.phys.AABB;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import javax.annotation.Nullable;
@@ -131,6 +133,8 @@ public class TrailEmitter extends Emitter {
 
     // runtime
     protected TrailParticle trailParticle;
+    @Nullable
+    private TrailPoseSampler poseSampler;
 
     public TrailEmitter() {
         this(new TrailConfig());
@@ -220,6 +224,12 @@ public class TrailEmitter extends Emitter {
     }
 
     @Override
+    protected void shiftFxSpace(float dx, float dy, float dz) {
+        super.shiftFxSpace(dx, dy, dz);
+        if (trailParticle != null) trailParticle.shiftFxSpace(dx, dy, dz);
+    }
+
+    @Override
     protected void update(float dt) {
         if (trailParticle.isAlive()) {
             trailParticle.updateTick(dt);
@@ -237,6 +247,36 @@ public class TrailEmitter extends Emitter {
             runtime.clear(); // drop timeline overrides; fall back to authored config
         }
         trailParticle = new TrailParticle(this, config);
+        trailParticle.setFxPoseSampler(this::sampleFxPose);
+    }
+
+    /**
+     * Supplies this emitter's real world pose between ticks to its trail while it samples by Frame or Fixed Rate (Window
+     * lifetime). Null (the default) asks the effect's executor instead
+     * ({@link com.lowdragmc.photon.client.fx.IEffectExecutor#sampleRootPose}), and without an answer the trail
+     * interpolates. Runtime only: neither saved nor copied; client thread.
+     */
+    public void setPoseSampler(@Nullable TrailPoseSampler sampler) {
+        this.poseSampler = sampler;
+    }
+
+    /**
+     * This emitter's world pose at {@code partialTicks}: its own sampler's, else carried along with the root's.
+     * @deprecated Photon no longer calls this; use {@link #sampleFxPose}.
+     */
+    @Deprecated
+    public boolean samplePose(float partialTicks, Vector3f position, Quaternionf rotation) {
+        return poseSampler != null && poseSampler.samplePose(partialTicks, position, rotation)
+                || TrailPoseSampler.fromRoot(this, partialTicks, position, rotation);
+    }
+
+    /** {@link #samplePose} with the position in FX space ({@link #fxPosition}). */
+    public boolean sampleFxPose(float partialTicks, Vector3f position, Quaternionf rotation) {
+        if (poseSampler != null && poseSampler.samplePose(partialTicks, position, rotation)) {
+            worldToFx(position.x, position.y, position.z, position);
+            return true;
+        }
+        return TrailPoseSampler.fromRootFx(this, partialTicks, position, rotation);
     }
 
     /** The render pass this emitter draws through (per-instance override pass, or the shared singleton). */

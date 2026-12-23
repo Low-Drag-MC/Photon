@@ -673,6 +673,7 @@ vec3  photon_data_world_position()  { return PHOTON_DATA_SLOT(7).xyz; }
 vec3  photon_data_size()            { return PHOTON_DATA_SLOT(8).xyz; }
 vec4  photon_data_rotation()        { return PHOTON_DATA_SLOT(9); }
 vec4  photon_data_emitter_rotation(){ return PHOTON_DATA_SLOT(10); }
+vec3  photon_data_camera_relative_position() { return PHOTON_DATA_SLOT(11).xyz; }
 
 #elif defined(TRAIL_INSTANCE) || defined(ARA_TRAIL_INSTANCE) || defined(ARA_TRAIL_TUBE_INSTANCE)
 
@@ -699,6 +700,7 @@ vec3  photon_data_world_position()  { return vec3(0.0); }
 vec3  photon_data_size()            { return vec3(0.0); }
 vec4  photon_data_rotation()        { return vec4(0.0, 0.0, 0.0, 1.0); }
 vec4  photon_data_emitter_rotation(){ return vec4(0.0, 0.0, 0.0, 1.0); }
+vec3  photon_data_camera_relative_position() { return vec3(0.0); }
 
 #elif defined(BEAM_INSTANCE)
 
@@ -725,6 +727,7 @@ vec3  photon_data_world_position()  { return vec3(0.0); }
 vec3  photon_data_size()            { return vec3(0.0); }
 vec4  photon_data_rotation()        { return vec4(0.0, 0.0, 0.0, 1.0); }
 vec4  photon_data_emitter_rotation(){ return vec4(0.0, 0.0, 0.0, 1.0); }
+vec3  photon_data_camera_relative_position() { return vec3(0.0); }
 
 #else
 
@@ -750,6 +753,7 @@ vec3  photon_data_world_position()  { return vec3(0.0); }
 vec3  photon_data_size()            { return vec3(0.0); }
 vec4  photon_data_rotation()        { return vec4(0.0, 0.0, 0.0, 1.0); }
 vec4  photon_data_emitter_rotation(){ return vec4(0.0, 0.0, 0.0, 1.0); }
+vec3  photon_data_camera_relative_position() { return vec3(0.0); }
 
 #endif
 

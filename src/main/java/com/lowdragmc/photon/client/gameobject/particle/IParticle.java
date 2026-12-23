@@ -34,6 +34,10 @@ public interface IParticle {
     /** Advance this particle's simulation by {@code dt} ticks (1 = a full game tick). */
     void updateTick(float dt);
 
+    /** Its effect's FX origin moved by {@code -(dx, dy, dz)}: see {@code FXObject#shiftFxSpace}. */
+    default void shiftFxSpace(float dx, float dy, float dz) {
+    }
+
     default void updateTick() {
         updateTick(1f);
     }

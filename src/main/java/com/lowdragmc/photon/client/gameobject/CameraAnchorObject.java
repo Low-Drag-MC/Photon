@@ -136,12 +136,16 @@ public class CameraAnchorObject extends FXObject {
         this.lastCamera = camera;
         var camRot = new Quaternionf(camera.rotation());
         if (followPosition) {
-            var camPos = PhotonCameraUtils.eye(camera).toVector3f();
+            var eye = PhotonCameraUtils.eye(camera);
             var off = new Vector3f(positionOffset);
             if (followRotation) {
                 camRot.transform(off);
             }
-            transform.position(camPos.add(off));
+            if (isFxOriginZero()) {
+                transform.position(eye.toVector3f().add(off));
+            } else {
+                setWorldPosition(eye.x + off.x, eye.y + off.y, eye.z + off.z);
+            }
         }
         if (followRotation) {
             var rot = new Quaternionf(camRot);

@@ -211,8 +211,9 @@ public class TrailsSetting extends ToggleGroup {
                     var trail = new TrailParticle(emitter, setting.config);
                     trail.setDelay(particle.getDelay() + trail.getDelay());
                     trail.setHeadPositionSupplier(particle::getWorldPos);
+                    trail.setHeadFxPositionSupplier(particle::getFxPos);
                     if (!isWorldSpace() && emitter.config.getSimulationSpace() != ParticleConfig.Space.World) {
-                        trail.setLocalSpace(true, particle::getSimPos, particle::getSpaceTransform);
+                        trail.setLocalSpaceFx(true, particle::getRawSimPos, particle::getSpaceToFx);
                     }
                     trail.setDieWhenAllTailsRemoved(!dieWithParticles);
                     trail.setLifetimeModeSupplier(lifetimeMode::get);
@@ -266,6 +267,7 @@ public class TrailsSetting extends ToggleGroup {
                     var trail = new AraTrailParticle(emitter, setting.araConfig);
 //                trail.setDelay(particle.getDelay() + trail.getDelay());
                     trail.setWorldPositionSupplier(particle::getWorldPos);
+                    trail.setFxPositionSupplier(particle::getFxPos);
                     trail.setWorldUpSupplier(particle::getWorldUp);
                     trail.setWorldForwardSupplier(particle::getWorldForward);
                     trail.setWorldRightSupplier(particle::getWorldRight);
@@ -555,7 +557,7 @@ public class TrailsSetting extends ToggleGroup {
     private static void showLengthRows(UIElement element, boolean show) {
         if (element instanceof Configurator row && row.getSourceField() != null && row.getSourceField().getDeclaringClass() == TrailConfig.class) {
             var name = row.getSourceField().getName();
-            if (name.equals("maxLength") || name.equals("lengthFade")) row.setDisplay(show);
+            if (name.equals("maxLength") || name.equals("lengthFade") || name.equals("samplingMode")) row.setDisplay(show);
         }
         for (var child : element.getChildren()) {
             showLengthRows(child, show);
@@ -575,7 +577,7 @@ public class TrailsSetting extends ToggleGroup {
                         }
                     }
                 }
-                // ribbons join live particles rather than a recorded path, so there is nothing to cut
+                // ribbons join live particles rather than a recorded path, so there is nothing to cut or sample
                 showLengthRows(group, getMode() != Mode.Ribbon);
                 MaterialRequirements.addRow(group, config.renderer::getMaterials, config.additionalGPUDataSetting, false,
                         config.renderer::isUseGPUInstance, config.renderer::setUseGPUInstance);

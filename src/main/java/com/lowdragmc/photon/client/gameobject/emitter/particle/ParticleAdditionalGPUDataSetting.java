@@ -7,6 +7,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.TileParticleRenderer;
+import com.lowdragmc.photon.client.render.PhotonCameraUtils;
 import net.minecraft.client.Camera;
 import org.jetbrains.annotations.Nullable;
 
@@ -112,6 +113,15 @@ public class ParticleAdditionalGPUDataSetting extends AdditionalGPUDataSetting {
             Map.entry("addition_gpu_data.emitter_rotation", (particle, buffer, camera, partialTick) -> {
                 var rotation = particle.getEmitter().transform().rotation();
                 buffer.put(rotation.x).put(rotation.y).put(rotation.z).put(rotation.w);
+            }),
+            // from the eye, not the render origin an editor scene puts elsewhere; exact at any distance from the world origin
+            Map.entry("addition_gpu_data.camera_relative_position", (particle, buffer, camera, partialTick) -> {
+                var position = particle.getFxPos(partialTick);
+                var eye = PhotonCameraUtils.eye(camera);
+                var emitter = particle.getEmitter();
+                buffer.put((float) (position.x - (eye.x - emitter.fxOriginX())))
+                        .put((float) (position.y - (eye.y - emitter.fxOriginY())))
+                        .put((float) (position.z - (eye.z - emitter.fxOriginZ())));
             })
     );
 

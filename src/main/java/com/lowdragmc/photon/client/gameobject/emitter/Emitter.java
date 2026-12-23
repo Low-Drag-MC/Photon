@@ -41,6 +41,8 @@ import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.joml.Vector4f;
@@ -97,11 +99,21 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
     }
 
     @Override
+    protected void shiftFxSpace(float dx, float dy, float dz) {
+        super.shiftFxSpace(dx, dy, dz);
+        if (previousPosition != null) {
+            previousPosition.add(dx, dy, dz);
+            tickStartPosition.add(dx, dy, dz);
+            tickEndPosition.add(dx, dy, dz);
+        }
+    }
+
+    @Override
     protected void onTickBegin() {
         if (!isAlive()) {
             return;
         }
-        var currentPos = transform.position();
+        var currentPos = fxPosition();
         if (previousPosition != null) {
             tickStartPosition.set(previousPosition);
             tickEndPosition.set(currentPos);
@@ -155,7 +167,12 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
     public void setPos(double x, double y, double z) {
         //noinspection ConstantValue
         if (this.transform == null) return;
-        transform.position(new Vector3f((float)x, (float)y, (float)z));
+        var position = new Vector3f((float)x, (float)y, (float)z);
+        if (originFor(position.x) == 0 && originFor(position.z) == 0 || !followsFxOrigin()) {
+            transform.position(position);
+        } else {
+            setWorldPosition(x, y, z);
+        }
     }
 
     @Override
@@ -1213,13 +1230,20 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
      */
     protected PhotonDrawOrder drawOrder(Camera camera, RendererSetting.Runtime renderer) {
         var groups = SortingGroupObject.ancestorsOf(this);
+        var eye = PhotonCameraUtils.eye(camera);
+        var origin = PhotonDrawOrder.measuringOrigin(eye);
         List<Vector3fc> groupPositions = groups.isEmpty() ? List.of() : new ArrayList<>(groups.size());
-        for (var group : groups) groupPositions.add(group.transform().position());
+        for (var group : groups) groupPositions.add(positionFrom(group, origin));
         var forward = ParticleSorter.isOrthographic(PhotonCameraUtils.projection(camera))
                 ? new Vector3f(camera.forwardVector()) : null;
         return PhotonDrawOrder.of(renderer.getSortingLayer(), renderer.getOrderInLayer(), renderer.isSortByDistance(),
-                renderer.getSortingFudge(), PhotonCameraUtils.facingEye(camera), forward, transform.position(), groups,
+                renderer.getSortingFudge(), eye.subtract(origin).toVector3f(), forward, positionFrom(this, origin), groups,
                 groupPositions, this);
+    }
+
+    private static Vector3f positionFrom(FXObject object, Vec3 origin) {
+        var world = object.getWorldPosition(new Vector3d());
+        return new Vector3f((float) (world.x - origin.x), (float) (world.y - origin.y), (float) (world.z - origin.z));
     }
 
     private void bakeJob(List<PhotonWorldRenderState.DrawJob> out,

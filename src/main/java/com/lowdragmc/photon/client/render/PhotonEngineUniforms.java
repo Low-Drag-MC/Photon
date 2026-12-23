@@ -5,6 +5,7 @@ import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
@@ -24,8 +25,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class PhotonEngineUniforms {
 
-    /** std140: mat4 + mat4 + vec4 + vec4. */
-    private static final int STD140_SIZE = 160;
+    /** std140: mat4 + mat4 + vec4 + vec4 + vec4. */
+    private static final int STD140_SIZE = 176;
 
     @Nullable
     private static GpuBuffer buffer;
@@ -34,6 +35,7 @@ public final class PhotonEngineUniforms {
 
     private static final Matrix4f INVERSE_PROJECTION = new Matrix4f();
     private static final Vector3f CAMERA_POSITION = new Vector3f();
+    private static final Vector3f CAMERA_POSITION_LOW = new Vector3f();
     private static final Matrix4f INVERSE_VIEW = new Matrix4f();
 
     /** The current view's depth range, recovered from its projection — see {@link #zNear()}. */
@@ -116,6 +118,11 @@ public final class PhotonEngineUniforms {
         return CAMERA_POSITION;
     }
 
+    /** The {@code U_CameraPositionLow} last uploaded: what the floats of {@link #cameraPosition} dropped. */
+    public static Vector3fc cameraPositionLow() {
+        return CAMERA_POSITION_LOW;
+    }
+
     /** Byte offset of the {@code U_ViewPort} vec4 in the std140 block (mat4 + mat4 + vec4 before it). */
     private static final int VIEWPORT_OFFSET = 144;
 
@@ -149,7 +156,7 @@ public final class PhotonEngineUniforms {
      * matrices ({@code CameraRenderState.projectionMatrix}/{@code viewRotationMatrix}); the view
      * matrix is camera-relative, matching what the 1.21 shaders reconstructed world positions with.
      */
-    public static void update(Matrix4fc projection, Matrix4fc viewRotation, Vector3fc cameraPos,
+    public static void update(Matrix4fc projection, Matrix4fc viewRotation, Vec3 cameraPos,
                               float viewportWidth, float viewportHeight) {
         RenderSystem.assertOnRenderThread();
         if (buffer == null) {
@@ -160,15 +167,18 @@ public final class PhotonEngineUniforms {
         }
         projection.invert(INVERSE_PROJECTION);
         viewRotation.invert(INVERSE_VIEW);
-        CAMERA_POSITION.set(cameraPos);
+        CAMERA_POSITION.set((float) cameraPos.x, (float) cameraPos.y, (float) cameraPos.z);
+        CAMERA_POSITION_LOW.set((float) (cameraPos.x - CAMERA_POSITION.x), (float) (cameraPos.y - CAMERA_POSITION.y),
+                (float) (cameraPos.z - CAMERA_POSITION.z));
         captureDepthRange(projection);
         var bytes = MemoryUtil.memAlloc(STD140_SIZE);
         try {
             Std140Builder.intoBuffer(bytes)
                     .putMat4f(INVERSE_PROJECTION)
                     .putMat4f(INVERSE_VIEW)
-                    .putVec4(cameraPos.x(), cameraPos.y(), cameraPos.z(), 1)
-                    .putVec4(0, 0, viewportWidth, viewportHeight);
+                    .putVec4(CAMERA_POSITION.x, CAMERA_POSITION.y, CAMERA_POSITION.z, 1)
+                    .putVec4(0, 0, viewportWidth, viewportHeight)
+                    .putVec4(CAMERA_POSITION_LOW.x, CAMERA_POSITION_LOW.y, CAMERA_POSITION_LOW.z, 0);
             bytes.rewind();
             RenderSystem.getDevice().createCommandEncoder().writeToBuffer(buffer.slice(), bytes);
         } finally {

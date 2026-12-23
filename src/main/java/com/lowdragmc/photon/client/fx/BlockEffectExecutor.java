@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.fx;
 
+import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 import org.joml.Vector3f;
 import lombok.Setter;
@@ -51,8 +52,13 @@ public class BlockEffectExecutor extends FXEffectExecutor {
         resetFinishedNotification();
         this.runtime = fx.createRuntime();
         var root = this.runtime.getRoot();
-        root.updatePos(new Vector3f(pos.getX(), pos.getY(), pos.getZ())
-                .add(offset.x + 0.5f, offset.y + 0.5f, offset.z + 0.5f));
+        var position = new Vector3f(pos.getX(), pos.getY(), pos.getZ()).add(offset.x + 0.5f, offset.y + 0.5f, offset.z + 0.5f);
+        if (FXObject.originFor(position.x) == 0 && FXObject.originFor(position.z) == 0) {
+            root.updatePos(position);
+        } else {
+            root.setWorldPosition(pos.getX() + (double) (offset.x + 0.5f), pos.getY() + (double) (offset.y + 0.5f),
+                    pos.getZ() + (double) (offset.z + 0.5f));
+        }
         root.updateRotation(rotation);
         root.updateScale(scale);
         this.runtime.emit(this, delay, startSection);

@@ -316,7 +316,7 @@ public class LimitVelocitySetting extends ToggleGroup {
                 if (simSpace == ParticleConfig.Space.Local) {
                     return null;
                 }
-                var frame = particle.getSpawnFrame();
+                var frame = particle.getFxSpawnFrame();
                 return frame == null ? null : frame.emitterToSimRotation().conjugate();
             }
             if (targetSpace == ValueSpace.World) {

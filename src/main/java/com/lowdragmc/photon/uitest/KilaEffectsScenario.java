@@ -643,6 +643,12 @@ public class KilaEffectsScenario implements UIScenario {
             ctx.check("a world-space slot is handed the camera position", off < 0.05,
                     "%.2f %.2f %.2f".formatted(camera.x, camera.y, camera.z),
                     "%.2f %.2f %.2f".formatted(value.x(), value.y(), value.z()));
+            var low = PhotonEngineUniforms.cameraPositionLow();
+            double dropped = Math.abs(camera.x - value.x()) + Math.abs(camera.y - value.y()) + Math.abs(camera.z - value.z());
+            double left = Math.abs(camera.x - ((double) value.x() + low.x())) + Math.abs(camera.y - ((double) value.y() + low.y()))
+                    + Math.abs(camera.z - ((double) value.z() + low.z()));
+            ctx.check("the low half carries what the float camera position drops", dropped == 0 ? left == 0 : left < dropped * 1e-3,
+                    "under %.3g".formatted(dropped * 1e-3), "%.3g of %.3g".formatted(left, dropped));
         }
     }
 
