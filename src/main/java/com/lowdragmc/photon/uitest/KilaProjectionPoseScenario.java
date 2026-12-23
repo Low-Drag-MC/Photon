@@ -216,7 +216,7 @@ public class KilaProjectionPoseScenario implements UIScenario {
         return material;
     }
 
-    private static KilaMaterial painted(Orientation orientation) {
+    static KilaMaterial painted(Orientation orientation) {
         var material = projected(orientation);
         material.color = new HDRColor(1f, 0.2f, 0.9f, 1f, 1f);
         return material;

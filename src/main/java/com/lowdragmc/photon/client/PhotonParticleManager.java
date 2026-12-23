@@ -24,7 +24,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Vector3f;
 
 import java.util.Arrays;
 import java.util.Map;
@@ -178,10 +177,7 @@ public class PhotonParticleManager extends ParticleManager implements ParticleTi
         var sceneTime = getRealTime(partialTicks);
         PhotonTime.setOverride(sceneTime);
         KGEngineUniforms.setTimeOverride(sceneTime);
-        var eye = cameraRenderState != null
-                ? new Vector3f((float) cameraRenderState.pos.x,
-                        (float) cameraRenderState.pos.y, (float) cameraRenderState.pos.z)
-                : new Vector3f();
+        var eye = cameraRenderState != null ? cameraRenderState.pos : Vec3.ZERO;
         Matrix4f frameProjection = null;
         if (cameraRenderState != null && cameraRenderState.initialized) {
             frameProjection = new Matrix4f(cameraRenderState.projectionMatrix);

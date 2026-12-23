@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.gameobject.emitter.aratrail;
 import com.lowdragmc.lowdraglib2.configurator.IConfigurable;
 import com.lowdragmc.lowdraglib2.configurator.annotation.*;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.configurator.ui.NumberConfigurator;
 import com.lowdragmc.lowdraglib2.editor.ui.sceneeditor.sceneobject.TransformRef;
 import com.lowdragmc.lowdraglib2.syncdata.IPersistedSerializable;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
@@ -21,6 +22,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.Gradient
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
+import com.lowdragmc.photon.client.gameobject.particle.TrailSamplingMode;
 import lombok.Getter;
 import lombok.Setter;
 import org.joml.Vector3f;
@@ -139,6 +141,11 @@ public class AraTrailConfig implements IConfigurable, IPersistedSerializable {
     public int initialColor = -1;
     @Configurable(name = "AraTrails.initialVelocity", tips = "AraTrails.initialVelocity.tips")
     public Vector3f initialVelocity = new Vector3f(0, 0, 0);
+    @Configurable(name = "AraTrails.samplingMode", tips = "AraTrails.samplingMode.tips")
+    @ConfigSelector(subConfiguratorBuilder = "createSamplingConfigurator")
+    public TrailSamplingMode samplingMode = TrailSamplingMode.Tick;
+    @Persisted
+    public float sampleRate = 60;
     @Configurable(name = "AraTrails.minSpawnTime", tips = "AraTrails.minSpawnTime.tips")
     @ConfigNumber(range = {0, Float.MAX_VALUE})
     public float timeInterval = 0.05f;
@@ -208,6 +215,14 @@ public class AraTrailConfig implements IConfigurable, IPersistedSerializable {
         // TODO(M1/M2): 1.21 body = CPU renderQueue + GPU-instanced draw with materials (pre/post,
         // begin/end, instancing backend). Rebuilt as Photon render-state batches per the plan.
         public RenderPass(InstancedRendererSetting.Runtime renderRuntime) {
+        }
+    }
+
+    private void createSamplingConfigurator(TrailSamplingMode mode, ConfiguratorGroup group) {
+        if (mode == TrailSamplingMode.FixedRate) {
+            group.addConfigurator(new NumberConfigurator("AraTrails.sampleRate", () -> sampleRate,
+                    value -> sampleRate = value.floatValue(), 60, true)
+                    .setRange(1, 1000).setWheel(1).setTips("AraTrails.sampleRate.tips"));
         }
     }
 

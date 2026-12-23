@@ -38,7 +38,6 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
-import org.joml.Vector3f;
 
 import java.util.List;
 
@@ -137,7 +136,7 @@ public class PhotonClientListeners {
         var target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
         PhotonEngineUniforms.update(
                 projection, camera.viewRotationMatrix,
-                new Vector3f((float) camera.pos.x, (float) camera.pos.y, (float) camera.pos.z),
+                camera.pos,
                 target.width, target.height);
         IrisCompat.runWithoutPackPrograms(() -> DynamicLightRenderer.prepareWorld(camera.pos,
                 event.getModelViewMatrix(), projection, event.getFrustum(),

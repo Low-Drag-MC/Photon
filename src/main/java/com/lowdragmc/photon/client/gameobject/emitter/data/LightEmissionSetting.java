@@ -27,6 +27,7 @@ import com.lowdragmc.photon.client.light.LightSink;
 import lombok.Getter;
 import lombok.Setter;
 import org.joml.Vector3f;
+import org.joml.Vector3d;
 import org.joml.Vector4f;
 
 /** Unity-style Lights module: a share of the particles become dynamic lights that follow and fade with them. */
@@ -140,6 +141,7 @@ public class LightEmissionSetting extends ToggleGroup {
         private final String rangeKey = "light-range";
         private final String volumetricKey = "light-volumetric";
         private final Vector4f sample = new Vector4f();
+        private final Vector3d worldScratch = new Vector3d();
         public final RuntimeValue<Boolean> enable;
         public final RuntimeValue<NumberFunction> color;
         public final RuntimeValue<NumberFunction> intensity;
@@ -181,7 +183,7 @@ public class LightEmissionSetting extends ToggleGroup {
                         g *= rgba.y;
                         b *= rgba.z;
                     }
-                    var position = particle.getWorldPos(partialTick);
+                    var position = particle.getWorldPosition(partialTick, worldScratch);
                     var light = sink.next().at(position.x, position.y, position.z).color(r, g, b).intensity(intensity).range(range)
                             .shadows(config.castShadows).sourceRadius(config.sourceRadius);
                     if (config.spot.isEnable()) config.spot.aim(light, particle);

@@ -24,6 +24,7 @@ import com.lowdragmc.photon.client.render.PhotonViewSettings;
 import com.lowdragmc.photon.client.render.PhotonWorldRenderState;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Camera;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -373,10 +374,11 @@ public class AraTrailFoldScenario implements UIScenario {
     private static final FloatBuffer STAGED_POINTS = FloatBuffer.allocate(1 << 16);
     private static final FloatBuffer STAGED_INSTANCES = FloatBuffer.allocate(1 << 14);
 
-    /** Fills the instanced path's buffers the way the bake does; false when nothing would be drawn. */
+    /** Fills the instanced path's buffers the way the bake does, preparation included; false when nothing would be drawn. */
     static boolean upload(AraTrailParticleRenderer renderer, AraTrailParticle trail, Camera camera, float partialTicks) {
         STAGED_POINTS.clear();
         STAGED_INSTANCES.clear();
+        AraTrailParticleRenderer.prepareAll(List.of(trail), partialTicks);
         int instances = renderer.fillInstances(List.of(trail), camera, partialTicks, false, STAGED_INSTANCES, STAGED_POINTS, null, null);
         STAGED_POINTS.flip();
         STAGED_INSTANCES.flip();
@@ -440,7 +442,7 @@ public class AraTrailFoldScenario implements UIScenario {
     }
 
     /** Mirrors the ARA_TRAIL_INSTANCE vertex expansion over the staged point texels of one span. */
-    private static MeshCapture expandUploadedRibbon(int points) {
+    static MeshCapture expandUploadedRibbon(int points) {
         var staged = stagedPoints();
         var records = stagedInstances();
         int stride = records.limit() / Math.max(points - 1, 1);
@@ -610,7 +612,7 @@ public class AraTrailFoldScenario implements UIScenario {
         }
     }
 
-    private static float[] pointState(AraTrailParticle trail) {
+    static float[] pointState(AraTrailParticle trail) {
         var points = trail.getPoints();
         var state = new float[points.size() * 11];
         for (int i = 0; i < points.size(); i++) {
@@ -760,6 +762,8 @@ public class AraTrailFoldScenario implements UIScenario {
         final List<Vector3f> positions = new ArrayList<>();
         final List<Vector3f> normals = new ArrayList<>();
         final List<Vector2f> uvs = new ArrayList<>();
+        /** Each vertex's colour as written, 0xRRGGBBAA. */
+        final IntArrayList colors = new IntArrayList();
         int nonFinite;
 
         @Override
@@ -768,6 +772,7 @@ public class AraTrailFoldScenario implements UIScenario {
             positions.add(new Vector3f(x, y, z));
             normals.add(new Vector3f());
             uvs.add(new Vector2f());
+            colors.add(0);
             return this;
         }
 
@@ -780,6 +785,7 @@ public class AraTrailFoldScenario implements UIScenario {
 
         @Override
         public VertexConsumer setColor(int r, int g, int b, int a) {
+            colors.set(colors.size() - 1, (r & 0xFF) << 24 | (g & 0xFF) << 16 | (b & 0xFF) << 8 | a & 0xFF);
             return this;
         }
 

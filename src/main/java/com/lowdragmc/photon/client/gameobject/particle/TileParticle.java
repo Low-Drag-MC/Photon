@@ -3,8 +3,10 @@ package com.lowdragmc.photon.client.gameobject.particle;
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRColorFunction;
 import com.lowdragmc.photon.client.PhotonParticleManager;
+import com.lowdragmc.photon.client.collision.Contact;
 import com.lowdragmc.photon.client.collision.ContactMemory;
 import com.lowdragmc.photon.client.gameobject.FXObject;
+import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.emitter.data.CustomSpace;
@@ -41,7 +43,8 @@ public class TileParticle implements IParticle {
     /**
      * Basic data
      */
-    protected float localX, localY, localZ; // position in simulation space (see IParticleEmitter#getSimToWorld)
+    /** Position in simulation space, World space stored relative to the effect's FX origin (see {@link #getRawSimPos}). */
+    protected float localX, localY, localZ;
     protected float localXo, localYo, localZo;
     /** The frame this particle was born into; {@code null} == identity. @see SpawnFrame */
     @Nullable
@@ -102,6 +105,7 @@ public class TileParticle implements IParticle {
     @Nullable
     protected long[] moduleTriggers;
     protected int moduleTriggerCount;
+    /** In FX space. */
     protected float triggerPrevWorldX, triggerPrevWorldY, triggerPrevWorldZ;
     protected boolean triggerPrevValid;
     /**
@@ -114,6 +118,8 @@ public class TileParticle implements IParticle {
     protected int stuckVersion;
     protected float stuckX, stuckY, stuckZ, stuckNx, stuckNy, stuckNz, stuckHx, stuckHy, stuckHz;
     protected int bounces, impacts;
+    /** While {@link #setup} runs, where {@link #setSimPos} takes what the shape writes as it is. */
+    private boolean settingUp;
     /** Targets this particle already reported, for per-particle de-duplication; game thread. */
     @Nullable
     private ContactMemory reportedTargets;
@@ -159,6 +165,15 @@ public class TileParticle implements IParticle {
     }
 
     public void setup(@Nullable EmitParams emitParams) {
+        settingUp = true;
+        try {
+            setupParticle(emitParams);
+        } finally {
+            settingUp = false;
+        }
+    }
+
+    private void setupParticle(@Nullable EmitParams emitParams) {
         if (emitter instanceof ParticleEmitter particleEmitter) {
             particleBatchIndex = particleEmitter.nextParticleBatchIndex();
             particleBatchCount = particleEmitter.getParticleBatchCount();
@@ -205,29 +220,29 @@ public class TileParticle implements IParticle {
                 setSimPos(localX * hScale.x, localY * hScale.y, localZ * hScale.z, true);
             }
         } else {
-            var hierarchyToWorld = emitter.transform().localToWorldMatrix();
-            var effectiveToWorld = emitter instanceof ParticleEmitter particleEmitter
-                    ? particleEmitter.getEffectiveEmitterToWorld()
-                    : hierarchyToWorld;
-            var posToWorld = scalingMode == ParticleConfig.ScalingMode.Local ? effectiveToWorld : hierarchyToWorld;
-            var worldToSim = emitter.getWorldToSim();
+            var hierarchyToFx = emitter.fxLocalToWorld();
+            var effectiveToFx = emitter instanceof ParticleEmitter particleEmitter
+                    ? particleEmitter.getEffectiveEmitterToFx()
+                    : hierarchyToFx;
+            var posToFx = scalingMode == ParticleConfig.ScalingMode.Local ? effectiveToFx : hierarchyToFx;
+            var fxToSim = emitter.getFxToSim();
             if (!bypassShape) {
-                var pos = new Vector3f(localX, localY, localZ).mulPosition(posToWorld).mulPosition(worldToSim);
+                var pos = new Vector3f(localX, localY, localZ).mulPosition(posToFx).mulPosition(fxToSim);
                 setSimPos(pos, true);
-                var vel = worldToSim.transformDirection(effectiveToWorld.transformDirection(new Vector3f(velocityX, velocityY, velocityZ)));
+                var vel = fxToSim.transformDirection(effectiveToFx.transformDirection(new Vector3f(velocityX, velocityY, velocityZ)));
                 setInternalVelocity(vel);
             }
             // the frame we are born into, shared with every particle emitted at this emitter pose
             this.spawnFrame = emitter instanceof ParticleEmitter particleEmitter
-                    ? particleEmitter.currentSpawnFrame()
-                    : new SpawnFrame(effectiveToWorld, emitter.transform().worldToLocalMatrix(),
-                            worldToSim, emitter.getSimToWorld());
+                    ? particleEmitter.currentFxSpawnFrame()
+                    : new SpawnFrame(effectiveToFx, emitter.fxWorldToLocal(),
+                            fxToSim, emitter.getSimToFx());
         }
         if (emitParams != null && emitParams.position != null) {
             if (emitParams.applyShapeToPosition) {
                 setSimPos(localX + emitParams.position.x, localY + emitParams.position.y, localZ + emitParams.position.z, true);
             } else {
-                setSimPos(emitParams.position, true);
+                setSimPos(emitParams.position.x, emitParams.position.y, emitParams.position.z, true, true);
             }
         }
         if (emitParams == null || emitParams.position == null || emitParams.applyShapeToPosition) {
@@ -452,7 +467,34 @@ public class TileParticle implements IParticle {
         return z ^ (z >>> 31);
     }
 
+    /**
+     * Moves the particle to a position in simulation space, which in World space means world coordinates. While
+     * the particle is set up, a shape writes its emitter-local position here as it is.
+     */
     public void setSimPos(float x, float y, float z, boolean setOrigin) {
+        setSimPos(x, y, z, setOrigin, !settingUp);
+    }
+
+    private void setSimPos(float x, float y, float z, boolean setOrigin, boolean fromWorld) {
+        if (fromWorld && !emitter.isFxOriginZero() && storesFxPositions()) {
+            x = (float) (x - emitter.fxOriginX());
+            y = (float) (y - emitter.fxOriginY());
+            z = (float) (z - emitter.fxOriginZ());
+        }
+        setRawSimPos(x, y, z, setOrigin);
+    }
+
+    public void setSimPos(Vector3f realPos, boolean origin) {
+        setSimPos(realPos.x, realPos.y, realPos.z, origin);
+    }
+
+    /** {@link #setSimPos} in the stored form: World space relative to the effect's FX origin. */
+    public void setRawSimPos(Vector3f position, boolean setOrigin) {
+        setRawSimPos(position.x, position.y, position.z, setOrigin);
+    }
+
+    /** {@link #setSimPos} in the stored form: World space relative to the effect's FX origin. */
+    public void setRawSimPos(float x, float y, float z, boolean setOrigin) {
         this.localX = x;
         this.localY = y;
         this.localZ = z;
@@ -461,10 +503,6 @@ public class TileParticle implements IParticle {
             this.localYo = y;
             this.localZo = z;
         }
-    }
-
-    public void setSimPos(Vector3f realPos, boolean origin) {
-        setSimPos(realPos.x, realPos.y, realPos.z, origin);
     }
 
     public void setInternalVelocity(Vector3f vec) {
@@ -537,8 +575,44 @@ public class TileParticle implements IParticle {
                 Mth.lerp(partialTicks, accumOuterRotZo, accumOuterRotZ));
     }
 
+    @Override
+    public void shiftFxSpace(float dx, float dy, float dz) {
+        if (storesFxPositions()) {
+            localX += dx;
+            localY += dy;
+            localZ += dz;
+            localXo += dx;
+            localYo += dy;
+            localZo += dz;
+            if (spawnFrame != null) spawnFrame = spawnFrame.withOriginOffset(dx, dy, dz);
+        }
+        if (triggerPrevValid) {
+            triggerPrevWorldX += dx;
+            triggerPrevWorldY += dy;
+            triggerPrevWorldZ += dz;
+        }
+        // blocks and fluids hold it relative to the origin, entities and colliders in their own frame
+        if (stuckKind == Contact.BLOCK || stuckKind == Contact.FLUID) {
+            stuckX += dx;
+            stuckY += dy;
+            stuckZ += dz;
+        }
+    }
+
+    /**
+     * The emitter's frame at spawn in simulation space.
+     * @deprecated Photon no longer calls this; use {@link #getFxSpawnFrame}, which stays exact far from the world origin.
+     */
+    @Deprecated
     @Nullable
     public SpawnFrame getSpawnFrame() {
+        if (spawnFrame == null || emitter.isFxOriginZero() || !storesFxPositions()) return spawnFrame;
+        return spawnFrame.withOriginOffset((float) emitter.fxOriginX(), (float) emitter.fxOriginY(), (float) emitter.fxOriginZ());
+    }
+
+    /** {@link #getSpawnFrame} in the stored form: in World space relative to the effect's FX origin. */
+    @Nullable
+    public SpawnFrame getFxSpawnFrame() {
         return spawnFrame;
     }
 
@@ -569,21 +643,30 @@ public class TileParticle implements IParticle {
 
     /** @see #getEmitterRelativePos() */
     public Vector3f getEmitterRelativePos(float partialTicks) {
-        var pos = getSimPos(partialTicks);
+        var pos = getRawSimPos(partialTicks);
         return spawnFrame == null ? pos
                 : pos.sub(spawnFrame.originX(), spawnFrame.originY(), spawnFrame.originZ());
     }
 
     /** End-of-step (partial 1) simulation-space position relative to the emitter's spawn origin. */
     public Vector3f getCurrentEmitterRelativePosWithoutNoise() {
-        var pos = getSimPosWithoutNoise(1);
+        var pos = getRawSimPosWithoutNoise(1);
         return spawnFrame == null ? pos
                 : pos.sub(spawnFrame.originX(), spawnFrame.originY(), spawnFrame.originZ());
     }
 
-    /** End-of-step (partial 1) world position; {@link #getWorldPos()} is the step's start. */
+    /**
+     * End-of-step (partial 1) world position; {@link #getWorldPos()} is the step's start.
+     * @deprecated Photon no longer calls this; use {@link #getCurrentFxPosWithoutNoise}.
+     */
+    @Deprecated
     public Vector3f getCurrentWorldPosWithoutNoise() {
-        return getSimPosWithoutNoise(1).mulPosition(getSpaceTransform());
+        return emitter.fxToWorldFloat(getCurrentFxPosWithoutNoise());
+    }
+
+    /** {@link #getCurrentWorldPosWithoutNoise()} in FX space. */
+    public Vector3f getCurrentFxPosWithoutNoise() {
+        return getRawSimPosWithoutNoise(1).mulPosition(getSpaceToFx());
     }
 
     /** Rotate a direction from the spawn frame's axes into simulation space (in place). */
@@ -600,27 +683,36 @@ public class TileParticle implements IParticle {
      *  axes are absolute, so only the CURRENT simulation space matters. Skipped entirely in World
      *  simulation space, where the two are the same axes and the matrix is the identity. */
     public Vector3f worldDirToSim(Vector3f direction) {
-        return isWorldSimulationSpace() ? direction : getSpaceTransformInverse().transformDirection(direction);
+        return isWorldSimulationSpace() ? direction : getFxToSpace().transformDirection(direction);
     }
 
     /** Rotate a direction from simulation space into world axes (in place). @see #worldDirToSim */
     public Vector3f simDirToWorld(Vector3f direction) {
-        return isWorldSimulationSpace() ? direction : getSpaceTransform().transformDirection(direction);
+        return isWorldSimulationSpace() ? direction : getSpaceToFx().transformDirection(direction);
     }
 
     private boolean isWorldSimulationSpace() {
         return config.getSimulationSpace() == ParticleConfig.Space.World;
     }
 
+    /**
+     * Whether {@link #getRawSimPos} is relative to the effect's FX origin rather than in simulation space: World
+     * simulation space, or one that falls back to it.
+     */
+    public boolean storesFxPositions() {
+        // another emitter's identity space is FX space, see IParticleEmitter.getFxToSim
+        return emitter instanceof ParticleEmitter particleEmitter ? particleEmitter.simulatesInWorldSpace()
+                : (emitter.getWorldToSim().properties() & Matrix4fc.PROPERTY_IDENTITY) != 0;
+    }
+
+    /** The position in simulation space, which in World space means world coordinates. */
     public Vector3f getSimPos(float partialTicks) {
         return getSimPos(partialTicks, new Vector3f());
     }
 
-    /** {@link #getSimPos(float)} written into {@code dest}, for per-frame loops over every particle. */
+    /** {@link #getSimPos(float)} written into {@code dest}. */
     public Vector3f getSimPos(float partialTicks, Vector3f dest) {
-        // field noise moves the particle like a velocity, so it is part of the stored position
-        var pos = getSimPosWithoutNoise(partialTicks, dest);
-        return runtime.noise.isLegacy() ? pos.add(runtime.noise.getLegacyOffset(this, partialTicks)) : pos;
+        return rawToSim(getRawSimPos(partialTicks, dest));
     }
 
     public Vector3f getSimPosWithoutNoise() {
@@ -632,6 +724,36 @@ public class TileParticle implements IParticle {
     }
 
     public Vector3f getSimPosWithoutNoise(float partialTicks, Vector3f dest) {
+        return rawToSim(getRawSimPosWithoutNoise(partialTicks, dest));
+    }
+
+    /** A stored position in simulation space: World space is stored relative to the effect's FX origin. */
+    private Vector3f rawToSim(Vector3f raw) {
+        return settingUp || emitter.isFxOriginZero() || !storesFxPositions() ? raw : emitter.fxToWorldFloat(raw);
+    }
+
+    /**
+     * The position as stored: simulation space, except that World space is relative to the effect's FX origin
+     * ({@link FXObject#getFxOrigin}), so it stays exact far from the world origin. {@link #getSpaceToFx()} maps it to
+     * FX space. The same as {@link #getSimPos(float)} within {@link FXObject#ORIGIN_GRID} of the world origin.
+     */
+    public Vector3f getRawSimPos(float partialTicks) {
+        return getRawSimPos(partialTicks, new Vector3f());
+    }
+
+    /** {@link #getRawSimPos(float)} written into {@code dest}, for per-frame loops over every particle. */
+    public Vector3f getRawSimPos(float partialTicks, Vector3f dest) {
+        // field noise moves the particle like a velocity, so it is part of the stored position
+        var pos = getRawSimPosWithoutNoise(partialTicks, dest);
+        return runtime.noise.isLegacy() ? pos.add(runtime.noise.getLegacyOffset(this, partialTicks)) : pos;
+    }
+
+    /** {@link #getRawSimPos(float)} without the legacy noise offset. */
+    public Vector3f getRawSimPosWithoutNoise(float partialTicks) {
+        return getRawSimPosWithoutNoise(partialTicks, new Vector3f());
+    }
+
+    public Vector3f getRawSimPosWithoutNoise(float partialTicks, Vector3f dest) {
         if (isRemoved) {
             return dest.set(localX, localY, localZ);
         }
@@ -646,16 +768,30 @@ public class TileParticle implements IParticle {
 
     /**
      * from simulation space to world space (read-only matrix)
+     * @deprecated Photon no longer calls this; use {@link #getSpaceToFx}, which maps {@link #getRawSimPos}.
      */
+    @Deprecated
     public Matrix4f getSpaceTransform() {
         return emitter.getSimToWorld();
     }
 
     /**
      * from world space to simulation space (read-only matrix)
+     * @deprecated Photon no longer calls this; use {@link #getFxToSpace}.
      */
+    @Deprecated
     public Matrix4f getSpaceTransformInverse() {
         return emitter.getWorldToSim();
+    }
+
+    /** From the stored position ({@link #getRawSimPos}) to FX space. Read-only. */
+    public Matrix4f getSpaceToFx() {
+        return emitter.getSimToFx();
+    }
+
+    /** From FX space to the stored position ({@link #getRawSimPos}). Read-only. */
+    public Matrix4f getFxToSpace() {
+        return emitter.getFxToSim();
     }
 
     public Vector3f getSpaceScale() {
@@ -667,8 +803,18 @@ public class TileParticle implements IParticle {
     }
 
     public Vector3f getWorldPos(float partialTicks) {
-        var localPosition = getSimPos(partialTicks);
-        return new Vector3f(localPosition).mulPosition(getSpaceTransform());
+        return emitter.fxToWorldFloat(getFxPos(partialTicks));
+    }
+
+    /** The world position in double precision, exact at any distance from the world origin. */
+    public Vector3d getWorldPosition(float partialTicks, Vector3d dest) {
+        return emitter.fxToWorld(getFxPos(partialTicks), dest);
+    }
+
+    /** The position in the FX space of the particle's effect: world space relative to its {@link FXObject#getFxOrigin origin}. */
+    public Vector3f getFxPos(float partialTicks) {
+        var localPosition = getRawSimPos(partialTicks);
+        return new Vector3f(localPosition).mulPosition(getSpaceToFx());
     }
 
     public Vector3f getWorldUp(float partialTicks) {
@@ -684,7 +830,7 @@ public class TileParticle implements IParticle {
     }
 
     public AABB getRealBoundingBox(float partialTicks) {
-        var pos = getWorldPos(partialTicks);
+        var pos = getWorldPosition(partialTicks, new Vector3d());
         return new AABB(-sizeX / 2, -sizeY / 2, -sizeZ / 2, sizeX / 2, sizeY / 2, sizeZ / 2).move(pos.x, pos.y, pos.z);
     }
 
@@ -721,9 +867,14 @@ public class TileParticle implements IParticle {
     }
 
     public int getLightColor() {
-        var pos = getWorldPos();
-        var blockPos = new BlockPos((int) pos.x, (int) pos.y, (int) pos.z);
-        return emitter.getLightColor(blockPos);
+        return emitter.getLightColor(lightBlockPos(emitter, getFxPos(0)));
+    }
+
+    /** The block light is sampled in for an FX-space position: its world position truncated toward zero. */
+    static BlockPos lightBlockPos(IFXObject space, Vector3f fx) {
+        if (!(space instanceof FXObject object)) return new BlockPos((int) fx.x, (int) fx.y, (int) fx.z);
+        var top = object.fxTop();
+        return new BlockPos((int) (top.fxOriginX() + fx.x), (int) (top.fxOriginY() + fx.y), (int) (top.fxOriginZ() + fx.z));
     }
 
     /**
@@ -731,7 +882,7 @@ public class TileParticle implements IParticle {
      */
     public void updateTick(float dt) {
         if (!triggerPrevValid && runtime.triggers.isEnable()) {
-            var pos = getWorldPos(1f);
+            var pos = getFxPos(1f);
             triggerPrevWorldX = pos.x;
             triggerPrevWorldY = pos.y;
             triggerPrevWorldZ = pos.z;
@@ -943,8 +1094,8 @@ public class TileParticle implements IParticle {
         var moveY = velocity.y * dt;
         var moveZ = velocity.z * dt;
         if (moveX != 0.0 || moveY != 0.0 || moveZ != 0.0) {
-            var moveLocal = getSpaceTransformInverse().transformDirection(new Vector3f(moveX, moveY, moveZ));
-            setSimPos(localX + moveLocal.x, localY + moveLocal.y, localZ + moveLocal.z, false);
+            var moveLocal = getFxToSpace().transformDirection(new Vector3f(moveX, moveY, moveZ));
+            setRawSimPos(localX + moveLocal.x, localY + moveLocal.y, localZ + moveLocal.z, false);
         }
         applyForces(dt, false, 0, 0, 0, 0, 0, 0);
     }
@@ -962,13 +1113,13 @@ public class TileParticle implements IParticle {
             if (!fields.isEmpty()) {
                 var multiplier = runtime.externalForces.getMultiplier(this);
                 if (multiplier != 0) {
-                    var worldPos = getWorldPos();
-                    var worldVelocity = getSpaceTransform().transformDirection(new Vector3f(velocityX, velocityY, velocityZ));
+                    var fxPos = getFxPos(0);
+                    var fxVelocity = getSpaceToFx().transformDirection(new Vector3f(velocityX, velocityY, velocityZ));
                     var size = Math.max(sizeX, Math.max(sizeY, sizeZ));
                     for (var field : fields) {
-                        field.apply(worldPos, worldVelocity, size, dt, this, multiplier);
+                        field.applyFx(emitter, fxPos, fxVelocity, size, dt, this, multiplier);
                     }
-                    setInternalVelocity(getSpaceTransformInverse().transformDirection(worldVelocity));
+                    setInternalVelocity(getFxToSpace().transformDirection(fxVelocity));
                 }
             }
         }
@@ -990,7 +1141,7 @@ public class TileParticle implements IParticle {
 
         var gravity = runtime.getGravityModifier(this);
         if (gravity != 0f) {
-            this.addInternalVelocity(getSpaceTransformInverse().transformDirection(
+            this.addInternalVelocity(getFxToSpace().transformDirection(
                     new Vector3f(0, -gravity * ParticleConfig.GRAVITY_PER_TICK_SQ * dt, 0)));
         }
 
@@ -1004,21 +1155,21 @@ public class TileParticle implements IParticle {
                 var keep = (float) Math.pow(runtime.physics.getCollidedFriction(this), dt);
                 if (keep != 1) {
                     // only the slide along the surface slows, relative to the surface (which may be moving)
-                    var world = getSpaceTransform().transformDirection(new Vector3f(velocityX, velocityY, velocityZ));
-                    double rx = world.x - sx, ry = world.y - sy, rz = world.z - sz;
+                    var velocity = getSpaceToFx().transformDirection(new Vector3f(velocityX, velocityY, velocityZ));
+                    double rx = velocity.x - sx, ry = velocity.y - sy, rz = velocity.z - sz;
                     double along = rx * nx + ry * ny + rz * nz;
-                    world.set((float) (sx + along * nx + (rx - along * nx) * keep),
+                    velocity.set((float) (sx + along * nx + (rx - along * nx) * keep),
                             (float) (sy + along * ny + (ry - along * ny) * keep),
                             (float) (sz + along * nz + (rz - along * nz) * keep));
-                    setInternalVelocity(getSpaceTransformInverse().transformDirection(world));
+                    setInternalVelocity(getFxToSpace().transformDirection(velocity));
                 }
             }
         }
     }
 
-    /** The current position plus the legacy noise offset, in world space: where a collision step starts. */
+    /** The current position plus the legacy noise offset, in FX space: where a collision step starts. */
     Vector3f collisionCenter(Vector3f dest) {
-        return collisionNoise(dest).add(localX, localY, localZ).mulPosition(getSpaceTransform());
+        return collisionNoise(dest).add(localX, localY, localZ).mulPosition(getSpaceToFx());
     }
 
     /** This tick's legacy noise offset, in simulation space. */
@@ -1071,19 +1222,40 @@ public class TileParticle implements IParticle {
         return triggerPrevValid;
     }
 
+    /** @deprecated Photon no longer calls this; use {@link #getTriggerPrevFx}. */
+    @Deprecated
     public float getTriggerPrevWorldX() {
-        return triggerPrevWorldX;
+        double origin = emitter.fxOriginX();
+        return origin == 0 ? triggerPrevWorldX : (float) (triggerPrevWorldX + origin);
     }
 
+    /** @deprecated Photon no longer calls this; use {@link #getTriggerPrevFx}. */
+    @Deprecated
     public float getTriggerPrevWorldY() {
-        return triggerPrevWorldY;
+        double origin = emitter.fxOriginY();
+        return origin == 0 ? triggerPrevWorldY : (float) (triggerPrevWorldY + origin);
     }
 
+    /** @deprecated Photon no longer calls this; use {@link #getTriggerPrevFx}. */
+    @Deprecated
     public float getTriggerPrevWorldZ() {
-        return triggerPrevWorldZ;
+        double origin = emitter.fxOriginZ();
+        return origin == 0 ? triggerPrevWorldZ : (float) (triggerPrevWorldZ + origin);
     }
 
+    /** @deprecated Photon no longer calls this; use {@link #setTriggerPrevFx}. */
+    @Deprecated
     public void setTriggerPrevWorld(float x, float y, float z) {
+        var fx = emitter.worldToFx(x, y, z, new Vector3f());
+        setTriggerPrevFx(fx.x, fx.y, fx.z);
+    }
+
+    /** Where the trigger sweep starts, in FX space. */
+    public Vector3f getTriggerPrevFx(Vector3f dest) {
+        return dest.set(triggerPrevWorldX, triggerPrevWorldY, triggerPrevWorldZ);
+    }
+
+    public void setTriggerPrevFx(float x, float y, float z) {
         this.triggerPrevWorldX = x;
         this.triggerPrevWorldY = y;
         this.triggerPrevWorldZ = z;
@@ -1137,7 +1309,7 @@ public class TileParticle implements IParticle {
     }
 
     public Vector3f getRealVelocity(float dt) {
-        var velocity = getSpaceTransform().transformDirection(getInternalVelocity(dt));
+        var velocity = getSpaceToFx().transformDirection(getInternalVelocity(dt));
         if (runtime.forceOverLifetime.isEnable()
                 && runtime.forceOverLifetime.getMode() == ForceOverLifetimeSetting.Mode.Velocity) {
             var force = runtime.forceOverLifetime.getForce(this);
@@ -1242,10 +1414,8 @@ public class TileParticle implements IParticle {
 
     protected void updateLight() {
         if (runtime.lights.isEnable()) return;
-        var pos = getWorldPos();
-        var blockPos = new BlockPos((int) pos.x, (int) pos.y, (int) pos.z);
         // fallback keeps the last light on a (parallel-phase) cache miss; corrected next tick
-        light = emitter.getLightColor(blockPos, Math.max(light, 0));
+        light = emitter.getLightColor(lightBlockPos(emitter, getFxPos(0)), Math.max(light, 0));
     }
 
 }

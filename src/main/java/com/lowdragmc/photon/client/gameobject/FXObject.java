@@ -9,7 +9,9 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.fx.FXRuntime;
 import com.lowdragmc.photon.client.fx.IEffectExecutor;
 import com.lowdragmc.photon.client.fx.ParticleTickHost;
+import com.lowdragmc.photon.client.render.PhotonCameraUtils;
 import com.lowdragmc.photon.client.render.PhotonParticleRenderTypes;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.Accessors;
@@ -24,6 +26,11 @@ import net.minecraft.nbt.EndTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+
+import org.joml.Matrix4f;
+import org.joml.Vector3d;
+import org.joml.Vector3f;
+import org.joml.Vector3fc;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -118,6 +125,33 @@ public abstract class FXObject extends Particle implements IFXObject {
     public float alpha = 1.0F;
     public float roll;
     public float oRoll;
+    /**
+     * Far coordinates. Positions come in three forms: world space in double where an effect meets the world
+     * (entities, blocks, collision, {@link #setWorldPosition}); FX space in float for everything it simulates, which
+     * is world space minus the origin held by its {@link #fxTop() top object}; and camera-relative float for drawing.
+     * The origin is a multiple of {@link #ORIGIN_GRID} picked when the effect is emitted and zero near the world
+     * origin, where FX space is world space and every FX-space value is the transform's own. The float world
+     * positions of the older API ({@code transform().position()}, {@code getWorldPos}) stay as they were.
+     */
+    @Getter(AccessLevel.NONE)
+    private double originX, originY, originZ;
+    // on the top: its tick when a tree that cannot follow last held the origin, so each object skips the walk
+    @Getter(AccessLevel.NONE)
+    private long originHeldAt = -1;
+    @Getter(AccessLevel.NONE)
+    private final boolean followsOwnOrigin = followsFxOrigin(getClass());
+    @Getter(AccessLevel.NONE)
+    private boolean holdsWorldOrigin;
+    @Getter(AccessLevel.NONE)
+    @Nullable
+    private volatile Anchor anchor;
+    @Getter(AccessLevel.NONE)
+    @Nullable
+    private volatile FxMatrix fxLocalToWorld, fxWorldToLocal;
+    // built on first use: only an effect looking at another effect's space needs them
+    @Getter(AccessLevel.NONE)
+    @Nullable
+    private volatile ViewedSpaces viewedToFx, viewedFromFx;
 
     protected FXObject() {
         super(null, 0, 0, 0);
@@ -296,10 +330,446 @@ public abstract class FXObject extends Particle implements IFXObject {
         if (this.realLevel == null) {
             return 0;
         }
-        var pos = transform.position();
+        var pos = fxToWorld(fxPosition(), new Vector3d());
         BlockPos blockPos = BlockPos.containing(pos.x, pos.y, pos.z);
         return this.realLevel.hasChunkAt(blockPos)
                 ? LightCoordsUtil.getLightCoords(this.realLevel, blockPos) : 0;
+    }
+
+    /** The spacing of FX origins: whole multiples keep camera-relative float math exact between origins. */
+    public static final double ORIGIN_GRID = 4096;
+    // off in tests that compare an effect against one keeping its origin
+    private static boolean followOrigin = true;
+    private static final ClassValue<Boolean> FOLLOWS_FX_ORIGIN = new FollowsFxOrigin();
+
+    // named, so the anonymous classes keep the binary names they had
+    private static final class FollowsFxOrigin extends ClassValue<Boolean> {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            if (type.getName().startsWith("com.lowdragmc.photon.")) return true;
+            try {
+                type.getDeclaredMethod("shiftFxSpace", float.class, float.class, float.class);
+                return true;
+            } catch (NoSuchMethodException | LinkageError e) {
+                return false;
+            }
+        }
+    }
+
+    /**
+     * Whether objects of {@code type}, an FX object or a particle class, move what they keep in FX space when their
+     * effect takes a new origin. Photon's own classes do, and a class from another mod does when it overrides
+     * {@code shiftFxSpace} itself. Anything else was written for an older Photon: an effect holding it stays at the
+     * world origin, where FX space is world space, as it was then.
+     */
+    public static boolean followsFxOrigin(Class<?> type) {
+        return FOLLOWS_FX_ORIGIN.get(type);
+    }
+
+    /** Whether this object's effect can take an origin away from the world one; see {@link #followsFxOrigin(Class)}. */
+    public final boolean followsFxOrigin() {
+        return fxTop().followsFxOriginTree();
+    }
+
+    /**
+     * Keeps this object's effect at the world origin from now on, taking it back there at its next tick: for a
+     * particle written for an older Photon, which keeps world positions where Photon keeps FX ones.
+     */
+    protected final void holdWorldOrigin() {
+        holdsWorldOrigin = true;
+    }
+
+    private boolean followsFxOriginTree() {
+        if (holdsWorldOrigin || !followsOwnOrigin) return false;
+        for (var child : transform.children()) {
+            if (child.sceneObject() instanceof FXObject object && !object.followsFxOriginTree()) return false;
+        }
+        return true;
+    }
+
+    /** A world coordinate from an FX-space one: {@code origin + fx}, exactly {@code fx} (-0.0 too) when the origin is zero. */
+    public static double toWorld(double origin, double fx) {
+        return origin == 0 ? fx : origin + fx;
+    }
+
+    /** The origin an effect placed at {@code coordinate} simulates around: zero within {@link #ORIGIN_GRID} of 0. */
+    public static double originFor(double coordinate) {
+        return Math.abs(coordinate) < ORIGIN_GRID || !Double.isFinite(coordinate)
+                ? 0 : Math.rint(coordinate / ORIGIN_GRID) * ORIGIN_GRID;
+    }
+
+    /** The outermost FX object above this one (itself when it has no FX parent); it owns the origin. */
+    public final FXObject fxTop() {
+        var top = this;
+        for (var parent = transform.parent(); parent != null; parent = parent.parent()) {
+            if (parent.sceneObject() instanceof FXObject object) {
+                top = object;
+            } else {
+                break;
+            }
+        }
+        return top;
+    }
+
+    /** Whether this object's effect simulates around the world origin, so FX space is world space. */
+    public final boolean isFxOriginZero() {
+        var top = fxTop();
+        return top.originX == 0 && top.originY == 0 && top.originZ == 0;
+    }
+
+    /** The world position FX space is relative to. */
+    public final Vector3d getFxOrigin(Vector3d dest) {
+        var top = fxTop();
+        return dest.set(top.originX, top.originY, top.originZ);
+    }
+
+    public final double fxOriginX() {
+        return fxTop().originX;
+    }
+
+    public final double fxOriginY() {
+        return fxTop().originY;
+    }
+
+    public final double fxOriginZ() {
+        return fxTop().originZ;
+    }
+
+    /**
+     * Sets the origin of this object's effect (held by {@link #fxTop()}). Particles already simulated in World space
+     * keep their stored coordinates, so this belongs before a playback.
+     */
+    public final void setFxOrigin(double x, double y, double z) {
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+            throw new IllegalArgumentException("FX origin must be finite: " + x + ", " + y + ", " + z);
+        }
+        var top = fxTop();
+        if (x == top.originX && y == top.originY && z == top.originZ) return;
+        top.originX = x;
+        top.originY = y;
+        top.originZ = z;
+        top.invalidateFxSpace();
+    }
+
+    /**
+     * Called by {@link #emit} once the object is placed: a top object playing on its own picks its origin there.
+     * An {@link FXRuntime}'s root has it picked by the runtime, everything else uses its top object's.
+     */
+    public void chooseFxOriginOnEmit() {
+        if (transform.parent() != null) return;
+        if (getScene() instanceof FXRuntime runtime && runtime.root == this) return;
+        chooseFxOrigin();
+    }
+
+    /** Picks the origin of this object's effect from where its top object is now; see {@link #originFor}. */
+    public final void chooseFxOrigin() {
+        var top = fxTop();
+        if (!top.followsFxOriginTree()) {
+            top.setFxOrigin(0, 0, 0);
+            return;
+        }
+        var position = top.getWorldPosition(new Vector3d());
+        top.setFxOrigin(originFor(position.x), 0, originFor(position.z));
+    }
+
+    /** A root's world position in double, valid while its float transform still holds {@code (sx, sy, sz)}. */
+    private record Anchor(double x, double y, double z, float sx, float sy, float sz) {
+    }
+
+    /** The root's anchor, or the float transform's position when that was written since. */
+    private Anchor anchor() {
+        var local = transform.localPosition();
+        var anchor = this.anchor;
+        if (anchor == null || anchor.sx != local.x || anchor.sy != local.y || anchor.sz != local.z) {
+            anchor = new Anchor(local.x, local.y, local.z, local.x, local.y, local.z);
+            this.anchor = anchor;
+        }
+        return anchor;
+    }
+
+    /**
+     * An effect that has moved more than {@link #ORIGIN_GRID} from its origin (a teleport, a long flight) takes the one
+     * where it is now, so it stays as exact as one emitted there.
+     */
+    private void followFxOrigin() {
+        var top = fxTop();
+        boolean atWorldOrigin = top.originX == 0 && top.originY == 0 && top.originZ == 0;
+        // something written for an older Photon joined after the origin was picked
+        if (!atWorldOrigin && (holdsWorldOrigin || !followsOwnOrigin)) {
+            top.moveFxOrigin(0, 0, 0);
+            return;
+        }
+        if (!followOrigin || top.originHeldAt == top.lastTick) return;
+        double x, y, z;
+        // every object of the effect checks every tick: a root reads its anchor and builds nothing
+        if (top.transform.parent() == null) {
+            var anchor = top.anchor();
+            x = anchor.x;
+            y = anchor.y;
+            z = anchor.z;
+        } else {
+            var position = top.getWorldPosition(new Vector3d());
+            x = position.x;
+            y = position.y;
+            z = position.z;
+        }
+        if (!(Math.abs(x - top.originX) > ORIGIN_GRID || Math.abs(z - top.originZ) > ORIGIN_GRID)
+                || !Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+            return;
+        }
+        if (!top.followsFxOriginTree()) {
+            top.originHeldAt = top.lastTick;
+            if (!atWorldOrigin) top.moveFxOrigin(0, 0, 0);
+            return;
+        }
+        top.moveFxOrigin(originFor(x), top.originY, originFor(z));
+        // the move can come across an old particle that got in some other way
+        if (!top.followsFxOriginTree()) {
+            top.originHeldAt = top.lastTick;
+            top.moveFxOrigin(0, 0, 0);
+        }
+    }
+
+    private void moveFxOrigin(double x, double y, double z) {
+        float dx = (float) (originX - x), dy = (float) (originY - y), dz = (float) (originZ - z);
+        originX = x;
+        originY = y;
+        originZ = z;
+        invalidateFxSpace();
+        shiftFxSpaceTree(dx, dy, dz);
+    }
+
+    private void shiftFxSpaceTree(float dx, float dy, float dz) {
+        shiftFxSpace(dx, dy, dz);
+        for (var child : transform.children()) {
+            if (child.sceneObject() instanceof FXObject object) object.shiftFxSpaceTree(dx, dy, dz);
+        }
+    }
+
+    /**
+     * The effect's origin moved by {@code -(dx, dy, dz)}, so every FX-space position this object keeps between ticks
+     * must move by {@code (dx, dy, dz)} to stay where it is in the world. Positions in its own or a simulation space,
+     * and directions, stay as they are. Runs on the client thread between ticks. A class from another mod overrides
+     * it (calling super) to say it keeps up with FX space, see {@link #followsFxOrigin(Class)}.
+     */
+    protected void shiftFxSpace(float dx, float dy, float dz) {
+    }
+
+    private void invalidateFxSpace() {
+        fxLocalToWorld = null;
+        fxWorldToLocal = null;
+        for (var child : transform.children()) {
+            if (child.sceneObject() instanceof FXObject object) object.invalidateFxSpace();
+        }
+    }
+
+    @Override
+    public void onTransformChanged() {
+        // Transform calls this on every object of a changed subtree
+        fxLocalToWorld = null;
+        fxWorldToLocal = null;
+    }
+
+    /** Local to FX space. Read-only; the transform's own matrix while the origin is zero. */
+    public final Matrix4f fxLocalToWorld() {
+        var source = transform.localToWorldMatrix();
+        var cached = fxLocalToWorld;
+        if (cached != null && cached.source == source) return cached.matrix;
+        var matrix = computeFxLocalToWorld();
+        fxLocalToWorld = new FxMatrix(source, matrix);
+        return matrix;
+    }
+
+    /** FX space to local. Read-only; the transform's own matrix while the origin is zero. */
+    public final Matrix4f fxWorldToLocal() {
+        var source = transform.localToWorldMatrix();
+        var cached = fxWorldToLocal;
+        if (cached != null && cached.source == source) return cached.matrix;
+        var matrix = isFxOriginZero() ? transform.worldToLocalMatrix() : fxLocalToWorld().invert(new Matrix4f());
+        fxWorldToLocal = new FxMatrix(source, matrix);
+        return matrix;
+    }
+
+    // keyed on the transform's matrix, which it replaces whenever it or a parent moves
+    private record FxMatrix(Matrix4f source, Matrix4f matrix) {
+    }
+
+    private Matrix4f computeFxLocalToWorld() {
+        if (isFxOriginZero()) return transform.localToWorldMatrix();
+        var parent = transform.parent();
+        if (parent == null) {
+            var anchor = anchor();
+            return new Matrix4f()
+                    .translate((float) (anchor.x - originX), (float) (anchor.y - originY), (float) (anchor.z - originZ))
+                    .rotate(transform.localRotation())
+                    .scale(transform.localScale());
+        }
+        if (parent.sceneObject() instanceof FXObject object) {
+            return new Matrix4f(object.fxLocalToWorld()).mul(transform.localTransformMatrix());
+        }
+        // a top object under a foreign transform: only its float world matrix is known
+        var matrix = new Matrix4f(transform.localToWorldMatrix());
+        return matrix.setTranslation((float) (matrix.m30() - originX), (float) (matrix.m31() - originY), (float) (matrix.m32() - originZ));
+    }
+
+    /** This object's position in FX space, as a new vector ({@code transform().position()} while the origin is zero). */
+    public final Vector3f fxPosition() {
+        if (isFxOriginZero()) return transform.position();
+        var parent = transform.parent();
+        if (parent == null) {
+            var anchor = anchor();
+            return new Vector3f((float) (anchor.x - originX), (float) (anchor.y - originY), (float) (anchor.z - originZ));
+        }
+        if (parent.sceneObject() instanceof FXObject object) {
+            return object.fxLocalToWorld().transformPosition(new Vector3f(transform.localPosition()));
+        }
+        var position = transform.position();
+        return position.set((float) (position.x - originX), (float) (position.y - originY), (float) (position.z - originZ));
+    }
+
+    /** An FX-space point of this object's effect in world space, in double precision. */
+    public final Vector3d fxToWorld(Vector3fc fx, Vector3d dest) {
+        var top = fxTop();
+        if (top.originX == 0 && top.originY == 0 && top.originZ == 0) return dest.set(fx.x(), fx.y(), fx.z());
+        return dest.set(top.originX + fx.x(), top.originY + fx.y(), top.originZ + fx.z());
+    }
+
+    /** An FX-space point of this object's effect in world space, as a float (in place); unchanged while the origin is zero. */
+    public final Vector3f fxToWorldFloat(Vector3f fx) {
+        var top = fxTop();
+        if (top.originX == 0 && top.originY == 0 && top.originZ == 0) return fx;
+        return fx.set((float) (top.originX + fx.x), (float) (top.originY + fx.y), (float) (top.originZ + fx.z));
+    }
+
+    /** {@link #fxLocalToWorld()} of the FX object a transform belongs to, else the transform's own matrix. */
+    public static Matrix4f fxLocalToWorld(Transform transform) {
+        return transform.sceneObject() instanceof FXObject object ? object.fxLocalToWorld() : transform.localToWorldMatrix();
+    }
+
+    /** {@link #fxWorldToLocal()} of the FX object a transform belongs to, else the transform's own matrix. */
+    public static Matrix4f fxWorldToLocal(Transform transform) {
+        return transform.sceneObject() instanceof FXObject object ? object.fxWorldToLocal() : transform.worldToLocalMatrix();
+    }
+
+    /**
+     * A transform's local space to the FX space of {@code viewer}'s effect, which the transform need not be part of:
+     * it may belong to another effect, with an origin of its own, or be no FX object at all. Read-only.
+     */
+    public static Matrix4f fxLocalToWorld(Transform transform, IFXObject viewer) {
+        double x, y, z;
+        Matrix4f matrix;
+        if (transform.sceneObject() instanceof FXObject object) {
+            var top = object.fxTop();
+            if (viewer instanceof FXObject fx && fx.fxTop() == top) return object.fxLocalToWorld();
+            matrix = object.fxLocalToWorld();
+            x = top.originX - viewer.fxOriginX();
+            y = top.originY - viewer.fxOriginY();
+            z = top.originZ - viewer.fxOriginZ();
+        } else {
+            matrix = transform.localToWorldMatrix();
+            x = -viewer.fxOriginX();
+            y = -viewer.fxOriginY();
+            z = -viewer.fxOriginZ();
+        }
+        if (x == 0 && y == 0 && z == 0) return matrix;
+        return viewer instanceof FXObject fx ? fx.viewedSpaces(true).get(matrix, x, y, z, true)
+                : new Matrix4f().translation((float) x, (float) y, (float) z).mul(matrix);
+    }
+
+    /** The inverse of {@link #fxLocalToWorld(Transform, IFXObject)}. Read-only. */
+    public static Matrix4f fxWorldToLocal(Transform transform, IFXObject viewer) {
+        double x, y, z;
+        Matrix4f matrix;
+        if (transform.sceneObject() instanceof FXObject object) {
+            var top = object.fxTop();
+            if (viewer instanceof FXObject fx && fx.fxTop() == top) return object.fxWorldToLocal();
+            matrix = object.fxWorldToLocal();
+            x = viewer.fxOriginX() - top.originX;
+            y = viewer.fxOriginY() - top.originY;
+            z = viewer.fxOriginZ() - top.originZ;
+        } else {
+            matrix = transform.worldToLocalMatrix();
+            x = viewer.fxOriginX();
+            y = viewer.fxOriginY();
+            z = viewer.fxOriginZ();
+        }
+        if (x == 0 && y == 0 && z == 0) return matrix;
+        return viewer instanceof FXObject fx ? fx.viewedSpaces(false).get(matrix, x, y, z, false)
+                : new Matrix4f(matrix).translate((float) x, (float) y, (float) z);
+    }
+
+    private ViewedSpaces viewedSpaces(boolean toFx) {
+        var spaces = toFx ? viewedToFx : viewedFromFx;
+        if (spaces != null) return spaces;
+        // a race only loses one empty cache
+        spaces = new ViewedSpaces();
+        if (toFx) viewedToFx = spaces;
+        else viewedFromFx = spaces;
+        return spaces;
+    }
+
+    /** The last two spaces a viewer saw from another origin, so a lookup per particle builds no matrix. */
+    private static final class ViewedSpaces {
+        private record Seen(Matrix4f source, double x, double y, double z, Matrix4f matrix) {
+            boolean is(Matrix4f source, double x, double y, double z) {
+                return this.source == source && this.x == x && this.y == y && this.z == z;
+            }
+        }
+
+        // particles update in parallel: a race only builds a matrix twice, each entry is whole once published
+        @Nullable
+        private volatile Seen recent, older;
+
+        Matrix4f get(Matrix4f source, double x, double y, double z, boolean toFx) {
+            var seen = recent;
+            if (seen != null && seen.is(source, x, y, z)) return seen.matrix;
+            seen = older;
+            if (seen != null && seen.is(source, x, y, z)) return seen.matrix;
+            var matrix = toFx ? new Matrix4f().translation((float) x, (float) y, (float) z).mul(source)
+                    : new Matrix4f(source).translate((float) x, (float) y, (float) z);
+            older = recent;
+            recent = new Seen(source, x, y, z, matrix);
+            return matrix;
+        }
+    }
+
+    /** A world point in this object's FX space. */
+    public final Vector3f worldToFx(double x, double y, double z, Vector3f dest) {
+        var top = fxTop();
+        return dest.set((float) (x - top.originX), (float) (y - top.originY), (float) (z - top.originZ));
+    }
+
+    /** The eye in this object's FX space ({@link PhotonCameraUtils#eye}): what view-dependent math is measured from. */
+    public final Vector3f fxCameraPosition(Camera camera, Vector3f dest) {
+        var eye = PhotonCameraUtils.eye(camera);
+        return worldToFx(eye.x, eye.y, eye.z, dest);
+    }
+
+    /** What drawn vertices are relative to, in this object's FX space ({@link PhotonCameraUtils#renderOrigin}). */
+    public final Vector3f fxRenderOrigin(Camera camera, Vector3f dest) {
+        var origin = camera.position();
+        return worldToFx(origin.x, origin.y, origin.z, dest);
+    }
+
+    @Override
+    public void setWorldPosition(double x, double y, double z) {
+        var parent = transform.parent();
+        if (parent != null && parent.sceneObject() instanceof FXObject object && !isFxOriginZero()) {
+            transform.localPosition(object.fxWorldToLocal().transformPosition(worldToFx(x, y, z, new Vector3f())));
+            return;
+        }
+        float fx = (float) x, fy = (float) y, fz = (float) z;
+        if (parent == null) anchor = new Anchor(x, y, z, fx, fy, fz);
+        updatePos(new Vector3f(fx, fy, fz));
+    }
+
+    @Override
+    public Vector3d getWorldPosition(Vector3d dest) {
+        if (transform.parent() == null) {
+            var anchor = anchor();
+            return dest.set(anchor.x, anchor.y, anchor.z);
+        }
+        return fxToWorld(fxPosition(), dest);
     }
 
     /**
@@ -320,6 +790,7 @@ public abstract class FXObject extends Particle implements IFXObject {
             lastHostTick = tickHost.tickCount();
         }
         lastTick++;
+        followFxOrigin();
         if (delay > 0) {
             delay--;
             return;

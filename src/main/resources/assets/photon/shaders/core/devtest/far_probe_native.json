@@ -1,0 +1,7 @@
+{
+    "vertex": "photon:particle",
+    "fragment": "photon:devtest/far_probe",
+    "depthConvention": "reverse_z",
+    "samplers": [],
+    "uniforms": []
+}

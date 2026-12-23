@@ -383,7 +383,7 @@ class KilaLockstepTest {
         int box = vsh.indexOf("#ifdef KILA_PROJECTION_PARTICLE");
         assertTrue(box >= 0 && vsh.indexOf("kilaBoxRotation = photon_data_rotation();", box) > box);
         assertTrue(vsh.indexOf("kilaBoxRotation = photon_data_emitter_rotation();", box) > box);
-        assertTrue(vsh.contains("kilaBoxCentre = photon_data_world_position() - KilaCameraPos;"));
+        assertTrue(vsh.contains("kilaBoxCentre = photon_data_camera_relative_position();"));
         assertTrue(vsh.contains("kilaBoxSize = photon_data_size();"));
     }
 

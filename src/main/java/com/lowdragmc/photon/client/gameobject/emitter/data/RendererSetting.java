@@ -19,6 +19,7 @@ import lombok.Setter;
 import net.minecraft.nbt.IntTag;
 import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3d;
 import org.joml.Vector3fc;
 
 import java.util.ArrayList;
@@ -251,10 +252,14 @@ public class RendererSetting {
         public AABB getCullAABB(Emitter particle, float partialTicks) {
             var transform = particle.transform();
             var scale = transform.scale();
-            var pos = transform.position();
-            return new AABB(cullBox.minX * scale.x, cullBox.minY * scale.y, cullBox.minZ * scale.z,
-                    cullBox.maxX * scale.x, cullBox.maxY * scale.y, cullBox.maxZ * scale.z)
-                    .move(pos.x, pos.y, pos.z);
+            var box = new AABB(cullBox.minX * scale.x, cullBox.minY * scale.y, cullBox.minZ * scale.z,
+                    cullBox.maxX * scale.x, cullBox.maxY * scale.y, cullBox.maxZ * scale.z);
+            if (particle.isFxOriginZero()) {
+                var pos = transform.position();
+                return box.move(pos.x, pos.y, pos.z);
+            }
+            var pos = particle.getWorldPosition(new Vector3d());
+            return box.move(pos.x, pos.y, pos.z);
         }
     }
 

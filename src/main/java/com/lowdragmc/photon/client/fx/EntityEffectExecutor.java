@@ -1,11 +1,11 @@
 package com.lowdragmc.photon.client.fx;
 
+import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import org.joml.Math;
 import org.joml.Quaternionf;
-import org.joml.Vector3f;
 
 import java.util.*;
 
@@ -56,7 +56,7 @@ public class EntityEffectExecutor extends FXEffectExecutor {
         if (runtime != null && fxObject == runtime.root) {
             if (!entity.isAlive()) return;
             var position = entity.getEyePosition(partialTicks);
-            runtime.root.updatePos(new Vector3f((float) (position.x + offset.x), (float) (position.y + offset.y), (float) (position.z + offset.z)));
+            runtime.root.setWorldPosition(position.x + offset.x, position.y + offset.y, position.z + offset.z);
             if (autoRotate != AutoRotate.NONE) {
                 switch (autoRotate) {
                     case FORWARD -> {
@@ -101,7 +101,14 @@ public class EntityEffectExecutor extends FXEffectExecutor {
         resetFinishedNotification();
         this.runtime = fx.createRuntime();
         var root = this.runtime.getRoot();
-        root.updatePos(entity.getEyePosition().toVector3f().add(offset.x, offset.y, offset.z));
+        var eye = entity.getEyePosition();
+        var position = eye.toVector3f().add(offset.x, offset.y, offset.z);
+        if (FXObject.originFor(position.x) == 0 && FXObject.originFor(position.z) == 0
+                || !(root instanceof FXObject object && object.followsFxOrigin())) {
+            root.updatePos(position);
+        } else {
+            root.setWorldPosition(eye.x + offset.x, eye.y + offset.y, eye.z + offset.z);
+        }
         root.updateRotation(rotation);
         root.updateScale(scale);
         this.runtime.emit(this, delay, startSection);

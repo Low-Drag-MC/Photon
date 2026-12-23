@@ -7,6 +7,9 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
+import org.joml.Vector3d;
+import org.joml.Vector3f;
 
 /**
  * The context an {@link com.lowdragmc.photon.client.fx.FXRuntime} plays inside: supplies the level
@@ -38,6 +41,34 @@ public interface IEffectExecutor {
      */
     default void updateFXObjectFrame(IFXObject fxObject, float partialTicks) {
 
+    }
+
+    /**
+     * The world pose of an effect's root at {@code partialTicks}, for trails that record their path between ticks
+     * (Frame / Fixed Rate sampling); every trail emitter carries its own offset from the root along. An animation system
+     * that places the root on a bone answers with the bone's real pose there, so a fast swing keeps its arc.
+     * Client thread, from the tick and from the frame; must not move the root.
+     *
+     * @param root         the root asking. Sub-emitter effects share their owner's executor, so answer only for the roots
+     *                     {@link #updateFXObjectFrame} places
+     * @param partialTicks the clock of {@link #updateFXObjectFrame}: 0 is where the root stands for the latest tick, 1
+     *                     the next tick; negative values reach back before the latest tick
+     * @return false (the default) when unknown: the trail then interpolates between the poses it saw
+     */
+    default boolean sampleRootPose(IFXObject root, float partialTicks, Vector3f position, Quaternionf rotation) {
+        return false;
+    }
+
+    /**
+     * {@link #sampleRootPose(IFXObject, float, Vector3f, Quaternionf)} with the position in double precision, which keeps
+     * the pose exact far from the world origin. Photon asks this one; the default answers from the float version, so
+     * override either.
+     */
+    default boolean sampleRootWorldPose(IFXObject root, float partialTicks, Vector3d position, Quaternionf rotation) {
+        var scratch = new Vector3f();
+        if (!sampleRootPose(root, partialTicks, scratch, rotation)) return false;
+        position.set(scratch);
+        return true;
     }
 
     default RandomSource getRandomSource() {

@@ -18,7 +18,7 @@ layout(location = 4) out vec4 lightColor;
 layout(location = 5) out vec3 kilaViewPos;
 layout(location = 6) out vec3 kilaViewNormal;
 #if defined(KILA_WORLD_UV) || defined(KILA_REL_POS)
-// eye-relative, so the fragment adds the camera back at full precision
+// eye-relative: the fragment adds the camera back, its low half first
 layout(location = 7) out vec3 kilaRelPos;
 #endif
 #ifdef KILA_PROJECTION_BOX
@@ -171,7 +171,7 @@ void main() {
     kilaCustom3 = photon_custom_data(3);
 #endif
 #ifdef KILA_PROJECTION_BOX
-    kilaBoxCentre = photon_data_world_position() - KilaCameraPos;
+    kilaBoxCentre = photon_data_camera_relative_position();
 #ifdef KILA_PROJECTION_PARTICLE
     kilaBoxRotation = photon_data_rotation();
 #else
@@ -190,7 +190,7 @@ void main() {
     // the editor's vertices are world space, the world's camera-relative: from the eye, they are the same
     vec3 eye = kila_eye();
 #ifdef KILA_WORLD_UV
-    vec3 world = position - eye + KilaCameraPos;
+    vec3 world = (position - eye + KilaCameraLow) + KilaCameraPos;
 #else
     vec3 world = vec3(0.0);
 #endif
