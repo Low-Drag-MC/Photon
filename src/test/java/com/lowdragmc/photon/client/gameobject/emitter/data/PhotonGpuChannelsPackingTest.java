@@ -16,8 +16,8 @@ class PhotonGpuChannelsPackingTest {
     @Test
     void declaredSlotCountsMatchTheShader() {
         // a tile's stride is per draw (PhotonDataTexels): what it uploads stops at the last slot it reads
-        assertEquals(11, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE));
-        assertEquals(11, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE_MODEL));
+        assertEquals(12, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE));
+        assertEquals(12, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE_MODEL));
         assertEquals(4, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TRAIL));
         assertEquals(4, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.ARA_TRAIL));
         assertEquals(3, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.BEAM));
@@ -37,6 +37,7 @@ class PhotonGpuChannelsPackingTest {
         assertSlot(PhotonGpuChannels.Kind.TILE, "addition_gpu_data.emitter_age", 3, 0);
         assertSlot(PhotonGpuChannels.Kind.TILE, "addition_gpu_data.emitter_position", 3, 1);
         assertSlot(PhotonGpuChannels.Kind.TILE, "addition_gpu_data.emitter_velocity", 4, 0);
+        assertSlot(PhotonGpuChannels.Kind.TILE, "addition_gpu_data.camera_relative_position", 11, 0);
     }
 
     /** The custom-data stride is {@code #define PHOTON_CUSTOM_TEXELS} in particle.glsl. */

@@ -191,17 +191,20 @@ class Phase3RenderingTest {
     @Test
     void gpuChannelsPackUvAndPoseSlots() {
         // record texels, not vertex attributes: the slots are not held to the 16-attribute budget
-        assertEquals(11, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE));
-        assertEquals(11, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE_MODEL));
+        assertEquals(12, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE));
+        assertEquals(12, PhotonGpuChannels.declaredSlotCount(PhotonGpuChannels.Kind.TILE_MODEL));
         for (var kind : List.of(PhotonGpuChannels.Kind.TILE, PhotonGpuChannels.Kind.TILE_MODEL)) {
             assertEquals(new PhotonGpuChannels.SlotRef(7, 0), slot(kind, "addition_gpu_data.world_position"));
             assertEquals(new PhotonGpuChannels.SlotRef(8, 0), slot(kind, "addition_gpu_data.size"));
             assertEquals(new PhotonGpuChannels.SlotRef(9, 0), slot(kind, "addition_gpu_data.rotation"));
             assertEquals(new PhotonGpuChannels.SlotRef(10, 0), slot(kind, "addition_gpu_data.emitter_rotation"));
+            assertEquals(new PhotonGpuChannels.SlotRef(11, 0), slot(kind, "addition_gpu_data.camera_relative_position"));
         }
         for (var kind : List.of(PhotonGpuChannels.Kind.TRAIL, PhotonGpuChannels.Kind.ARA_TRAIL, PhotonGpuChannels.Kind.BEAM)) {
             assertEquals(0L, PhotonGpuChannels.supportedMask(kind) & Objects.requireNonNull(
                     PhotonGpuChannels.byId("addition_gpu_data.world_position")).bit(), "pose channels are tile-only: " + kind);
+            assertEquals(0L, PhotonGpuChannels.supportedMask(kind) & Objects.requireNonNull(
+                    PhotonGpuChannels.byId("addition_gpu_data.camera_relative_position")).bit(), "pose channels are tile-only: " + kind);
         }
 
         var uvBlend = PhotonGpuChannels.byId("addition_gpu_data.uv_blend");

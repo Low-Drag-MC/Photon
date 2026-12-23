@@ -35,6 +35,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.export.
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunctionConfig;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.ColorBytes;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.Gradient;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientColorConfigurator;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientColorSelector;
@@ -423,11 +424,11 @@ public class Phase4GradientColorScenario implements UIScenario {
             for (int i = 0; i < spawned.size(); i++) {
                 var p = spawned.get(i);
                 // the colours as the code before the modes computed them: packed gradient samples, unpacked
-                var wantStart = unpack(startStops.getColor(spawnT.get(i)));
+                var wantStart = unpack(legacyColor(startStops, spawnT.get(i)));
                 float lifeT = p.getT(0);
-                var wantCol = unpack(ColorUtils.blendRGBColor(col0.getColor(lifeT), col1.getColor(lifeT), p.getMemRandom("colorOverLifetime")));
+                var wantCol = unpack(ColorUtils.blendRGBColor(legacyColor(col0, lifeT), legacyColor(col1, lifeT), p.getMemRandom("colorOverLifetime")));
                 float speedT = Math.clamp((p.getRealVelocity().length() * 20 - lo) / (hi - lo), 0f, 1f);
-                var wantBySpeed = unpack(ColorUtils.blendRGBColor(cbs0.getColor(speedT), cbs1.getColor(speedT), p.getMemRandom("colorBySpeed")));
+                var wantBySpeed = unpack(ColorUtils.blendRGBColor(legacyColor(cbs0, speedT), legacyColor(cbs1, speedT), p.getMemRandom("colorBySpeed")));
                 var wantDrawn = new Vector4f(wantStart).mul(wantCol).mul(wantBySpeed);
                 lifeTs.add(Math.round(lifeT * 20));
                 speedTs.add(Math.round(speedT * 20));
@@ -469,6 +470,12 @@ public class Phase4GradientColorScenario implements UIScenario {
         var gradient = new GradientColor();
         ValueIONbt.fromTag(gradient, Platform.getFrozenRegistry(), function.getCompoundOrEmpty("data").getCompoundOrEmpty(key));
         return gradient;
+    }
+
+    /** {@link GradientColor#getColor}'s floats, packed with {@link ColorBytes} as Photon now packs them. */
+    private static int legacyColor(GradientColor gradient, float t) {
+        var rgb = gradient.getRGB(t);
+        return ColorBytes.argb(gradient.getAlpha(t), rgb.x, rgb.y, rgb.z);
     }
 
     private static Vector4f unpack(int argb) {

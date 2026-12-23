@@ -79,6 +79,70 @@ class GradientModeTest {
         assertEquals(b, actual.z, tolerance, message + " b");
     }
 
+    // ---- 8-bit packing ----
+
+    @Test
+    void aStretchBetweenKeysOfOneColourKeepsItsBytes() {
+        for (int k = 0; k < 256; k++) {
+            float v = k / 255f;
+            var gc = gradient(new float[][]{{0, v, v, v}, {0.4f, v, v, v}, {1, v, v, v}}, new float[][]{{0, v}, {1, v}});
+            int expected = ColorUtils.color(k, k, k, k);
+            for (int i = 0; i <= 1000; i++) {
+                float t = i / 1000f;
+                for (var mode : GradientMode.VALUES) {
+                    assertEquals(expected, mode.getColor(gc, t), mode + " colour " + k + " at " + t);
+                }
+            }
+        }
+    }
+
+    @Test
+    void blendPacksTheLegacyColourButForFloatNoise() {
+        var random = new Random(5);
+        int raised = 0;
+        for (int g = 0; g < 300; g++) {
+            int keys = 2 + random.nextInt(3);
+            var rgb = new float[keys][];
+            var alpha = new float[keys][];
+            for (int k = 0; k < keys; k++) {
+                float t = k / (keys - 1f);
+                rgb[k] = new float[]{t, channel(random), channel(random), channel(random)};
+                alpha[k] = new float[]{t, channel(random)};
+            }
+            var gc = gradient(rgb, alpha);
+            for (int i = 0; i <= 200; i++) {
+                float t = i / 200f;
+                raised += assertLegacyColour(gc, t, GradientMode.Blend.getColor(gc, t), "at " + t);
+            }
+        }
+        assertTrue(raised > 0, "the legacy packing does drop steps on keys of one colour");
+    }
+
+    /**
+     * {@code ours} is {@code legacy.getColor(t)} but for channels where float noise left the value a hair under a step,
+     * which the legacy packing dropped to the step below; returns how many channels that was.
+     */
+    private static int assertLegacyColour(GradientColor legacy, float t, int ours, String message) {
+        int packed = legacy.getColor(t);
+        var rgb = legacy.getRGB(t);
+        float[] values = {legacy.getAlpha(t), rgb.x, rgb.y, rgb.z};
+        int raised = 0;
+        for (int c = 0; c < 4; c++) {
+            int shift = 24 - 8 * c;
+            int l = packed >>> shift & 0xFF, o = ours >>> shift & 0xFF;
+            if (o == l) continue;
+            raised++;
+            assertEquals(l + 1, o, message + ": only ever the step above");
+            assertTrue(values[c] * 255f > o - 0x1p-9f, message + ": only where float noise put it under that step");
+        }
+        return raised;
+    }
+
+    /** Half the time a byte a colour picker gives, half the time any float. */
+    private static float channel(Random random) {
+        return random.nextBoolean() ? random.nextInt(256) / 255f : random.nextFloat();
+    }
+
     // ---- Blend ----
 
     @Test
@@ -103,7 +167,7 @@ class GradientModeTest {
             assertEquals(rgb.y, s.y, 0f);
             assertEquals(rgb.z, s.z, 0f);
             assertEquals(gc.getAlpha(t), s.w, 0f);
-            assertEquals(gc.getColor(t), GradientMode.Blend.getColor(gc, t), "packed colour at " + t);
+            assertLegacyColour(gc, t, GradientMode.Blend.getColor(gc, t), "packed colour at " + t);
         }
     }
 
@@ -223,7 +287,7 @@ class GradientModeTest {
             for (float t : new float[]{-1, 0, 0.5f, 1, 2, Float.NaN}) {
                 var s = sample(mode, gc, t);
                 assertTrue(s.isFinite(), mode + " at " + t + ": " + s);
-                assertEquals(mode.getColor(gc, t), ColorUtils.color(s.w, s.x, s.y, s.z), mode + " packs what it samples at " + t);
+                assertEquals(mode.getColor(gc, t), ColorBytes.argb(s.w, s.x, s.y, s.z), mode + " packs what it samples at " + t);
             }
         }
         assertEquals(gc.getColor(0), GradientMode.Blend.getColor(gc, 0), "the packed LDR colour stays the legacy one");
@@ -425,7 +489,7 @@ class GradientModeTest {
         var function = property.sampleFunction(8);
         for (int i = 0; i <= 40; i++) {
             float t = i / 40f;
-            assertEquals(legacy.getColor(t), function.get(t, () -> 0f).intValue(), "clip colour at " + t);
+            assertLegacyColour(legacy, t, function.get(t, () -> 0f).intValue(), "clip colour at " + t);
         }
     }
 

@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.particle.aratrail;
 
+import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.collision.CollisionQuery;
 import com.lowdragmc.photon.client.collision.CollisionScene;
 import com.lowdragmc.photon.client.collision.Contact;
@@ -16,15 +17,20 @@ final class TrailPointCollision {
     private final Contact contact = new Contact();
     private final Vector3f scratch = new Vector3f();
     private final double[] push = new double[3];
-    private final Matrix4f trailToWorld;
-    private final Matrix4f worldToTrail;
+    private final Matrix4f trailToFx;
+    private final Matrix4f fxToTrail;
     private final CollisionScene scene;
     private final double radius, bounce, keep;
+    /** The effect's FX origin: world space is FX space plus it. */
+    private final double ox, oy, oz;
 
-    TrailPointCollision(CollisionScene scene, Matrix4f worldToTrail, AraPhysicsSetting setting) {
+    TrailPointCollision(CollisionScene scene, Matrix4f fxToTrail, double ox, double oy, double oz, AraPhysicsSetting setting) {
         this.scene = scene;
-        this.worldToTrail = worldToTrail;
-        this.trailToWorld = new Matrix4f(worldToTrail).invert();
+        this.fxToTrail = fxToTrail;
+        this.trailToFx = new Matrix4f(fxToTrail).invert();
+        this.ox = ox;
+        this.oy = oy;
+        this.oz = oz;
         this.radius = Math.max(0, setting.collisionRadius);
         this.bounce = Math.clamp(setting.collisionBounce, 0, 1);
         this.keep = 1 - Math.clamp(setting.collisionFriction, 0, 1);
@@ -32,16 +38,17 @@ final class TrailPointCollision {
 
     /** Moves {@code position} by {@code velocity * timestep}, colliding; both updated in place. */
     void move(Vector3f position, Vector3f velocity, float timestep) {
-        var world = trailToWorld.transformPosition(scratch.set(position));
-        if (!world.isFinite()) return;
-        double px = world.x, py = world.y, pz = world.z;
-        var worldVelocity = trailToWorld.transformDirection(scratch.set(velocity));
-        double vx = worldVelocity.x, vy = worldVelocity.y, vz = worldVelocity.z;
+        var fx = trailToFx.transformPosition(scratch.set(position));
+        if (!fx.isFinite()) return;
+        double px = FXObject.toWorld(ox, fx.x), py = FXObject.toWorld(oy, fx.y), pz = FXObject.toWorld(oz, fx.z);
+        var velocityFx = trailToFx.transformDirection(scratch.set(velocity));
+        double vx = velocityFx.x, vy = velocityFx.y, vz = velocityFx.z;
         double rx = vx * timestep, ry = vy * timestep, rz = vz * timestep;
-        double hx = ContactSolver.halfExtent(radius, px), hy = ContactSolver.halfExtent(radius, py),
-                hz = ContactSolver.halfExtent(radius, pz);
+        double hx = ContactSolver.halfExtent(radius, px - ox), hy = ContactSolver.halfExtent(radius, py - oy),
+                hz = ContactSolver.halfExtent(radius, pz - oz);
         var query = CollisionQuery.get();
         try {
+            query.setFloatOrigin(ox, oy, oz);
             query.prepare(scene, px, py, pz, hx, hy, hz, rx, ry, rz);
             // a point emitted at ground level starts in the ground, up to its whole size deep
             if (query.depenetrate(scene, px, py, pz, hx, hy, hz, 1, Math.max(MAX_PUSH, 2 * radius), push)) {
@@ -86,7 +93,7 @@ final class TrailPointCollision {
         } finally {
             query.reset();
         }
-        position.set(worldToTrail.transformPosition(scratch.set((float) px, (float) py, (float) pz)));
-        velocity.set(worldToTrail.transformDirection(scratch.set((float) vx, (float) vy, (float) vz)));
+        position.set(fxToTrail.transformPosition(scratch.set((float) (px - ox), (float) (py - oy), (float) (pz - oz))));
+        velocity.set(fxToTrail.transformDirection(scratch.set((float) vx, (float) vy, (float) vz)));
     }
 }

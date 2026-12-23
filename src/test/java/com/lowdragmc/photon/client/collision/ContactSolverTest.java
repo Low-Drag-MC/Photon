@@ -61,6 +61,9 @@ final class ContactSolverTest {
         CollisionScene scene;
         final ContactSolver.Params params = new ContactSolver.Params();
         float gravity = 1, friction = 1, contactFriction = 0.7f, grow = 1;
+        /** Where particle positions are relative to, as an effect far from the world origin keeps them. */
+        double originX;
+        boolean floatOrigin = true;
         final ContactSolver.Body body = new ContactSolver.Body();
         final Contact contact = new Contact();
         final double[] scratch = new double[3];
@@ -83,7 +86,7 @@ final class ContactSolverTest {
             if (p.dead) return;
             var b = body;
             float half = p.size / 2;
-            b.cx = p.x;
+            b.cx = originX + p.x;
             b.cy = p.y;
             b.cz = p.z;
             b.hx = b.hy = b.hz = half;
@@ -95,21 +98,27 @@ final class ContactSolverTest {
             b.bounces = p.bounces;
             b.impacts = p.hits;
             params.gravityStep = 0.04 * gravity;
-            ContactSolver.step(CollisionQuery.get(), scene, b, params, 1, random, new ContactSolver.Events() {
-                @Override
-                public void impact(Contact contact, double speed) {
-                    p.impacts++;
-                }
-
-                @Override
-                public void killed(Contact contact) {
-                }
-
-                @Override
-                public void triggerEnter(Contact contact) {
-                    p.enters++;
-                }
-            }, contact, scratch);
+            var query = CollisionQuery.get();
+            if (originX != 0 && floatOrigin) query.setFloatOrigin(originX, 0, 0);
+            try {
+                ContactSolver.step(query, scene, b, params, 1, random, new ContactSolver.Events() {
+                    @Override
+                    public void impact(Contact contact, double speed) {
+                        p.impacts++;
+                    }
+    
+                    @Override
+                    public void killed(Contact contact) {
+                    }
+    
+                    @Override
+                    public void triggerEnter(Contact contact) {
+                        p.enters++;
+                    }
+                }, contact, scratch);
+            } finally {
+                if (originX != 0) query.reset();
+            }
             // stored positions are floats, exactly as TileParticle keeps them
             p.x = p.x + (float) b.moveX;
             p.y = p.y + (float) b.moveY;
@@ -418,6 +427,41 @@ final class ContactSolverTest {
                 for (int t = 0; t < 3; t++) world.tick(p);
             }, "at x " + bad);
         }
+    }
+
+    @Test
+    void stepsAroundAFloatOriginMatchTheSameStepsNearTheWorldOrigin() {
+        double origin = 999_424;
+        var near = new World(new Cubes((x, y, z) -> y == 63 || x == 5));
+        var far = new World(new Cubes((x, y, z) -> y == 63 || x == 999_429));
+        var unaware = new World(new Cubes((x, y, z) -> y == 63 || x == 999_429));
+        far.originX = unaware.originX = origin;
+        unaware.floatOrigin = false;
+        for (var world : List.of(near, far, unaware)) {
+            world.params.bounceChance = 0.5f;
+            world.params.bounceRate = 0.4f;
+        }
+        var a = drop(100, -60, 64, 11);
+        var b = drop(100, -60, 64, 11);
+        var c = drop(100, -60, 64, 11);
+        double worst = 0, worstUnaware = 0;
+        for (int i = 0; i < a.size(); i++) {
+            for (var p : List.of(a.get(i), b.get(i), c.get(i))) p.vx = 0.35f;
+            for (int t = 0; t < 120; t++) {
+                near.tick(a.get(i));
+                far.tick(b.get(i));
+                unaware.tick(c.get(i));
+            }
+            worst = Math.max(worst, distance(a.get(i), b.get(i)));
+            worstUnaware = Math.max(worstUnaware, distance(a.get(i), c.get(i)));
+        }
+        assertEquals(0, worst, 1e-4);
+        // the overlap float world coordinates are allowed at a million blocks
+        assertTrue(worstUnaware > 1e-3, "without the float origin: " + worstUnaware);
+    }
+
+    private static double distance(Particle a, Particle b) {
+        return Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2) + Math.pow(a.z - b.z, 2));
     }
 
     @Test

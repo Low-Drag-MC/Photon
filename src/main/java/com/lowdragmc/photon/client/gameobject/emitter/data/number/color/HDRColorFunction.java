@@ -1,6 +1,5 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.number.color;
 
-import com.lowdragmc.lowdraglib2.utils.ColorUtils;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import org.joml.Vector4f;
 
@@ -39,7 +38,7 @@ public interface HDRColorFunction extends NumberFunction {
     default Number get(float t, Supplier<Float> lerp) {
         var sample = new Vector4f();
         sampleHDR(t, lerp, sample);
-        return ColorUtils.color(clamp01(sample.w), clamp01(sample.x), clamp01(sample.y), clamp01(sample.z));
+        return ColorBytes.argb(clamp01(sample.w), clamp01(sample.x), clamp01(sample.y), clamp01(sample.z));
     }
 
     private static float clamp01(float value) {

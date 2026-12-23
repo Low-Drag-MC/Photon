@@ -35,14 +35,38 @@ public final class CollisionQuery {
     @Nullable
     private CollisionScene gatheredScene;
     private double gatheredMinX, gatheredMinY, gatheredMinZ, gatheredMaxX, gatheredMaxY, gatheredMaxZ;
+    private double floatOriginX, floatOriginY, floatOriginZ;
 
     public static CollisionQuery get() {
         return LOCAL.get();
     }
 
-    /** Drops the gathered region and the scene it came from. */
+    /** Drops the gathered region and the scene it came from, and the float origin. */
     public void reset() {
         gatheredScene = null;
+        floatOriginX = floatOriginY = floatOriginZ = 0;
+    }
+
+    /**
+     * The point the caller keeps its positions relative to as floats (an effect's FX origin): the overlap that still
+     * counts as touching follows their rounding there, not the world coordinate's. {@link #reset} sets it back to zero.
+     */
+    public void setFloatOrigin(double x, double y, double z) {
+        floatOriginX = x;
+        floatOriginY = y;
+        floatOriginZ = z;
+    }
+
+    public double floatOriginX() {
+        return floatOriginX;
+    }
+
+    public double floatOriginY() {
+        return floatOriginY;
+    }
+
+    public double floatOriginZ() {
+        return floatOriginZ;
     }
 
     /**
@@ -55,7 +79,7 @@ public final class CollisionQuery {
         if (scene.blocks == null || scene.blockMask == 0) return;
         double reach = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (!(reach <= SEGMENT)) return;
-        double tx = BoxCast.tolerance(cx), ty = BoxCast.tolerance(cy), tz = BoxCast.tolerance(cz);
+        double tx = BoxCast.tolerance(cx - floatOriginX), ty = BoxCast.tolerance(cy - floatOriginY), tz = BoxCast.tolerance(cz - floatOriginZ);
         if (reach <= 1) {
             gather(scene, cx - hx - reach - tx, cy - hy - reach - ty, cz - hz - reach - tz,
                     cx + hx + reach + tx, cy + hy + reach + ty, cz + hz + reach + tz);
@@ -122,7 +146,7 @@ public final class CollisionQuery {
             scene.stats.contacts.increment();
             return HIT;
         }
-        double tx = BoxCast.tolerance(cx), ty = BoxCast.tolerance(cy), tz = BoxCast.tolerance(cz);
+        double tx = BoxCast.tolerance(cx - floatOriginX), ty = BoxCast.tolerance(cy - floatOriginY), tz = BoxCast.tolerance(cz - floatOriginZ);
         for (var entity : scene.entities) {
             long identity = (long) entity.id() * 4 + Contact.ENTITY;
             if (exclusion != null && exclusion.excluded(identity)) continue;
@@ -171,7 +195,7 @@ public final class CollisionQuery {
 
     private int castBlocks(CollisionScene scene, double cx, double cy, double cz, double hx, double hy, double hz,
                            double dx, double dy, double dz, @Nullable Exclusion exclusion, Contact out) {
-        double tx = BoxCast.tolerance(cx), ty = BoxCast.tolerance(cy), tz = BoxCast.tolerance(cz);
+        double tx = BoxCast.tolerance(cx - floatOriginX), ty = BoxCast.tolerance(cy - floatOriginY), tz = BoxCast.tolerance(cz - floatOriginZ);
         if (!gather(scene, Math.min(cx, cx + dx) - hx - tx, Math.min(cy, cy + dy) - hy - ty,
                 Math.min(cz, cz + dz) - hz - tz, Math.max(cx, cx + dx) + hx + tx,
                 Math.max(cy, cy + dy) + hy + ty, Math.max(cz, cz + dz) + hz + tz)) {
@@ -237,7 +261,7 @@ public final class CollisionQuery {
         double total = 0;
         for (int iteration = 0; iteration < 4; iteration++) {
             double x = cx + push[0], y = cy + push[1], z = cz + push[2];
-            double tx = BoxCast.tolerance(x), ty = BoxCast.tolerance(y), tz = BoxCast.tolerance(z);
+            double tx = BoxCast.tolerance(x - floatOriginX), ty = BoxCast.tolerance(y - floatOriginY), tz = BoxCast.tolerance(z - floatOriginZ);
             double depth = 0, nx = 0, ny = 0, nz = 0;
             if (blocks) {
                 if (!gather(scene, x - hx - tx, y - hy - ty, z - hz - tz, x + hx + tx, y + hy + ty, z + hz + tz)) {

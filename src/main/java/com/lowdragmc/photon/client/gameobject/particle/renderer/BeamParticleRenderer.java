@@ -1,7 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
-import com.lowdragmc.photon.client.render.PhotonCameraUtils;
 import com.lowdragmc.photon.client.gameobject.emitter.data.AdditionalGPUDataSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.ColorBytes;
 import com.lowdragmc.photon.client.gameobject.particle.BeamParticle;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -34,8 +34,8 @@ public class BeamParticleRenderer {
     }
 
     private static BeamFrame sampleBeam(BeamParticle particle, float partialTicks) {
-        var from = particle.getWorldPos();
-        var end = particle.getRealEnd(from);
+        var from = particle.getFxPos();
+        var end = particle.getRealEndFx(from);
 
         var offset = -particle.getRealEmit(partialTicks);
         var uvs = particle.getRealUVs(partialTicks);
@@ -63,8 +63,8 @@ public class BeamParticleRenderer {
     private void renderBeam(@Nonnull VertexConsumer pBuffer, BeamParticle particle, @Nonnull Camera camera, float partialTicks) {
         // eye drives the beam-facing plane; origin is what emitted positions are relative to —
         // distinct in the editor scene, where the camera's position() is intentionally ZERO
-        var eye = PhotonCameraUtils.facingEye(camera);
-        var origin = PhotonCameraUtils.renderOrigin(camera);
+        var eye = particle.getEmitter().fxCameraPosition(camera, new Vector3f());
+        var origin = particle.getEmitter().fxRenderOrigin(camera, new Vector3f());
         var frame = sampleBeam(particle, partialTicks);
         var from = frame.from();
         var end = frame.end();
@@ -73,10 +73,10 @@ public class BeamParticleRenderer {
         var u1 = frame.u1();
         var v1 = frame.v1();
         var light = frame.light();
-        var r = TileParticleRenderer.vertexColor(frame.r());
-        var g = TileParticleRenderer.vertexColor(frame.g());
-        var b = TileParticleRenderer.vertexColor(frame.b());
-        var a = TileParticleRenderer.vertexColor(frame.a());
+        int r = ColorBytes.vertex(frame.r());
+        int g = ColorBytes.vertex(frame.g());
+        int b = ColorBytes.vertex(frame.b());
+        int a = ColorBytes.vertex(frame.a());
 
         var direction = new Vector3f(end).sub(from);
 
@@ -107,10 +107,11 @@ public class BeamParticleRenderer {
                              @Nullable FloatBuffer customBuffer) {
         var count = 0;
         // EYE-relative endpoints (see TrailParticleRenderer.fillInstances) + ModelOffset shift-back
-        var cameraPos = PhotonCameraUtils.facingEye(camera);
+        var cameraPos = new Vector3f();
         for (var p : particles) {
             if (!(p instanceof BeamParticle particle) || particle.getDelay() > 0) continue;
             count++;
+            particle.getEmitter().fxCameraPosition(camera, cameraPos);
             var frame = sampleBeam(particle, partialTicks);
             out.put(frame.from().x - cameraPos.x).put(frame.from().y - cameraPos.y).put(frame.from().z - cameraPos.z);
             out.put(frame.width());

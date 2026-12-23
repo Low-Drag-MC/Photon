@@ -8,6 +8,7 @@ import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientColorConfigurator;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientMode;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -117,7 +118,7 @@ public class GradientTexture implements AutoCloseable, IConfigurable, ValueIOSer
         for (int h = 0; h < height && h < gradients.size(); h++) {
             var gradient = gradients.get(h);
             for (int w = 0; w < width; w++) {
-                pixels.setPixel(w, h, gradient.getColor(w / (width - 1f)));
+                pixels.setPixel(w, h, GradientMode.Blend.getColor(gradient, w / (width - 1f)));
             }
         }
         this.gradientTexture.upload();

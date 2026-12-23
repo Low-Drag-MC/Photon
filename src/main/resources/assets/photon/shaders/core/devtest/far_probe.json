@@ -1,0 +1,6 @@
+{
+    "vertex": "photon:particle",
+    "fragment": "photon:devtest/far_probe",
+    "samplers": [],
+    "uniforms": []
+}

@@ -87,6 +87,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 import oshi.util.tuples.Pair;
 
@@ -656,7 +657,7 @@ public class ParticleEmitter extends Emitter {
 
     /** Cached scaling-mode matrices for this emitter, keyed on the transform matrix instance + mode. */
     private record ScalingFrame(Matrix4f source, ParticleConfig.ScalingMode mode,
-                                Matrix4f toWorld, Matrix4f toLocal, Vector3f scale) {
+                                Matrix4f toFx, Matrix4f toLocal, Vector3f scale) {
     }
 
     @Nullable
@@ -668,8 +669,9 @@ public class ParticleEmitter extends Emitter {
         return Float.isFinite(r) ? r : 0f;
     }
 
+    /** In FX space. */
     private ScalingFrame scalingFrame() {
-        var source = transform().localToWorldMatrix();
+        var source = fxLocalToWorld();
         var mode = runtime().getScalingMode();
         var cached = cachedScalingFrame;
         if (cached != null && cached.source == source && cached.mode == mode) {
@@ -677,37 +679,71 @@ public class ParticleEmitter extends Emitter {
         }
         ScalingFrame built;
         if (mode == ParticleConfig.ScalingMode.Hierarchy) {
-            built = new ScalingFrame(source, mode, source, transform().worldToLocalMatrix(), transform().scale());
+            built = new ScalingFrame(source, mode, source, fxWorldToLocal(), transform().scale());
         } else {
             var pos = source.getTranslation(new Vector3f());
             var rot = transform().rotation();
             var scale = mode == ParticleConfig.ScalingMode.Local
                     ? new Vector3f(transform().localScale())
                     : new Vector3f(1f, 1f, 1f);
-            var toWorld = new Matrix4f().translationRotateScale(pos, rot, scale);
+            var toFx = new Matrix4f().translationRotateScale(pos, rot, scale);
             var toLocal = new Matrix4f()
                     .scaling(safeReciprocal(scale.x), safeReciprocal(scale.y), safeReciprocal(scale.z))
                     .rotate(new Quaternionf(rot).conjugate())
                     .translate(-pos.x, -pos.y, -pos.z);
-            built = new ScalingFrame(source, mode, toWorld, toLocal, scale);
+            built = new ScalingFrame(source, mode, toFx, toLocal, scale);
         }
         cachedScalingFrame = built;
         return built;
     }
 
-    /** Emitter-to-world matrix respecting {@link ParticleConfig.ScalingMode} (Hierarchy, Local, or Shape unit-scale). */
+    /**
+     * Emitter-to-world matrix respecting {@link ParticleConfig.ScalingMode} (Hierarchy, Local, or Shape unit-scale).
+     * @deprecated Photon no longer calls this; use {@link #getEffectiveEmitterToFx} with {@link #getFxOrigin}, which
+     * stays exact far from the world origin.
+     */
+    @Deprecated
     public Matrix4f getEffectiveEmitterToWorld() {
-        return scalingFrame().toWorld;
+        return isFxOriginZero() ? scalingFrame().toFx : fxToWorldMatrix(scalingFrame().toFx);
     }
 
-    /** World-to-emitter matrix respecting {@link ParticleConfig.ScalingMode}. */
+    /**
+     * World-to-emitter matrix respecting {@link ParticleConfig.ScalingMode}.
+     * @deprecated Photon no longer calls this; use {@link #getEffectiveEmitterFxToLocal}.
+     */
+    @Deprecated
     public Matrix4f getEffectiveEmitterWorldToLocal() {
+        return isFxOriginZero() ? scalingFrame().toLocal : worldToFxMatrix(scalingFrame().toLocal);
+    }
+
+    /** {@link #getEffectiveEmitterToWorld()} into FX space. Read-only. */
+    public Matrix4f getEffectiveEmitterToFx() {
+        return scalingFrame().toFx;
+    }
+
+    /** {@link #getEffectiveEmitterWorldToLocal()} from FX space. Read-only. */
+    public Matrix4f getEffectiveEmitterFxToLocal() {
         return scalingFrame().toLocal;
+    }
+
+    /** {@code toFx} followed by the move from FX space to world space, as a new matrix. */
+    private Matrix4f fxToWorldMatrix(Matrix4f toFx) {
+        return new Matrix4f().translation((float) fxOriginX(), (float) fxOriginY(), (float) fxOriginZ()).mul(toFx);
+    }
+
+    /** The move from world space to FX space followed by {@code fromFx}, as a new matrix. */
+    private Matrix4f worldToFxMatrix(Matrix4f fromFx) {
+        return new Matrix4f(fromFx).translate((float) -fxOriginX(), (float) -fxOriginY(), (float) -fxOriginZ());
     }
 
     /** Effective emitter scale applied to particle sizes under {@link ParticleConfig.ScalingMode}. */
     public Vector3f getEffectiveEmitterScale() {
         return new Vector3f(scalingFrame().scale);
+    }
+
+    /** Whether particles simulate in world space: World, or a space that falls back to it (see {@link #resolveSimSpaceTransform}). */
+    public boolean simulatesInWorldSpace() {
+        return config.getSimulationSpace() != ParticleConfig.Space.Local && resolveSimSpaceTransform() == null;
     }
 
     /**
@@ -727,13 +763,13 @@ public class ParticleEmitter extends Emitter {
         return config.customSpace.getTransform(getScene());
     }
 
-    /** Cache for {@link #currentSpawnFrame()}, keyed on the matrix instances it was built from. */
+    /** Cache for {@link #currentFxSpawnFrame()}, keyed on the matrix instances it was built from. */
     @Nullable
     private SpawnFrame cachedSpawnFrame;
     @Nullable
-    private Matrix4f cachedFrameEmitterToWorld;
+    private Matrix4f cachedFrameEmitterToFx;
     @Nullable
-    private Matrix4f cachedFrameSimToWorld;
+    private Matrix4f cachedFrameSimToFx;
 
     /**
      * The {@link SpawnFrame} particles emitted right now should be born into, or {@code null} in Local
@@ -743,43 +779,68 @@ public class ParticleEmitter extends Emitter {
      * its cached matrices <b>as new instances</b> whenever the transform changes, so comparing the two
      * source matrices by reference is an exact staleness check — an emitter that moves gets a fresh
      * frame on its very next particle, exactly as if each particle had read the live matrices itself.
+     *
+     * @deprecated Photon no longer calls this; use {@link #currentFxSpawnFrame}.
      */
+    @Deprecated
     @Nullable
     public SpawnFrame currentSpawnFrame() {
+        var frame = currentFxSpawnFrame();
+        if (frame == null || isFxOriginZero() || !simulatesInWorldSpace()) return frame;
+        return frame.withOriginOffset((float) fxOriginX(), (float) fxOriginY(), (float) fxOriginZ());
+    }
+
+    /** {@link #currentSpawnFrame()} as particles store it: in World space relative to the effect's FX origin. */
+    @Nullable
+    public SpawnFrame currentFxSpawnFrame() {
         if (config.getSimulationSpace() == ParticleConfig.Space.Local) {
             return null;
         }
         var frame = scalingFrame();
-        var emitterToWorld = frame.toWorld;
-        var simToWorld = getSimToWorld();
+        var emitterToFx = frame.toFx;
+        var simToFx = getSimToFx();
         if (cachedSpawnFrame != null
-                && cachedFrameEmitterToWorld == emitterToWorld
-                && cachedFrameSimToWorld == simToWorld) {
+                && cachedFrameEmitterToFx == emitterToFx
+                && cachedFrameSimToFx == simToFx) {
             return cachedSpawnFrame;
         }
-        cachedFrameEmitterToWorld = emitterToWorld;
-        cachedFrameSimToWorld = simToWorld;
-        cachedSpawnFrame = new SpawnFrame(emitterToWorld, frame.toLocal,
-                getWorldToSim(), simToWorld);
+        cachedFrameEmitterToFx = emitterToFx;
+        cachedFrameSimToFx = simToFx;
+        cachedSpawnFrame = new SpawnFrame(emitterToFx, frame.toLocal,
+                getFxToSim(), simToFx);
         return cachedSpawnFrame;
     }
 
     @Override
     public Matrix4f getSimToWorld() {
-        if (config.getSimulationSpace() == ParticleConfig.Space.Local) {
-            return scalingFrame().toWorld;
-        }
-        var simSpace = resolveSimSpaceTransform();
-        return simSpace == null ? IDENTITY : simSpace.localToWorldMatrix();
+        if (isFxOriginZero()) return getSimToFx();
+        var simToFx = getSimToFx();
+        return simToFx == IDENTITY ? IDENTITY : fxToWorldMatrix(simToFx);
     }
 
     @Override
     public Matrix4f getWorldToSim() {
+        if (isFxOriginZero()) return getFxToSim();
+        var fxToSim = getFxToSim();
+        return fxToSim == IDENTITY ? IDENTITY : worldToFxMatrix(fxToSim);
+    }
+
+    @Override
+    public Matrix4f getSimToFx() {
+        if (config.getSimulationSpace() == ParticleConfig.Space.Local) {
+            return scalingFrame().toFx;
+        }
+        var simSpace = resolveSimSpaceTransform();
+        return simSpace == null ? IDENTITY : FXObject.fxLocalToWorld(simSpace, this);
+    }
+
+    @Override
+    public Matrix4f getFxToSim() {
         if (config.getSimulationSpace() == ParticleConfig.Space.Local) {
             return scalingFrame().toLocal;
         }
         var simSpace = resolveSimSpaceTransform();
-        return simSpace == null ? IDENTITY : simSpace.worldToLocalMatrix();
+        return simSpace == null ? IDENTITY : FXObject.fxWorldToLocal(simSpace, this);
     }
 
     @Override
@@ -817,6 +878,24 @@ public class ParticleEmitter extends Emitter {
     }
 
     @Override
+    protected void shiftFxSpace(float dx, float dy, float dz) {
+        super.shiftFxSpace(dx, dy, dz);
+        // in World space it is FX space's own origin, which stays at zero
+        if (simOriginValid && !simulatesInWorldSpace()) simOrigin.add(dx, dy, dz);
+        cachedSpawnFrame = null;
+        cachedFrameEmitterToFx = null;
+        cachedFrameSimToFx = null;
+        for (var queue : particles.values()) {
+            for (var particle : queue) {
+                particle.shiftFxSpace(dx, dy, dz);
+                // one that came in some other way: the effect goes back to the world origin at the next tick
+                holdWorldOriginFor(particle);
+            }
+        }
+        for (var particle : waitToAdded) particle.shiftFxSpace(dx, dy, dz);
+    }
+
+    @Override
     protected void onTickBegin() {
         super.onTickBegin();
         var velMode = runtime().getEmitterVelocityMode();
@@ -847,11 +926,15 @@ public class ParticleEmitter extends Emitter {
         // before particles may update via parallelStream.
         transform().localToWorldMatrix();
         transform().worldToLocalMatrix();
+        fxLocalToWorld();
+        fxWorldToLocal();
         scalingFrame();
         var simSpace = resolveSimSpaceTransform();
         if (simSpace != null) {
             simSpace.localToWorldMatrix();
             simSpace.worldToLocalMatrix();
+            FXObject.fxLocalToWorld(simSpace);
+            FXObject.fxWorldToLocal(simSpace);
             simSpace.scale();
             simSpace.rotation();
         }
@@ -998,6 +1081,8 @@ public class ParticleEmitter extends Emitter {
                 // warm the field's transform caches for the parallel particle updates
                 field.transform().localToWorldMatrix();
                 field.transform().worldToLocalMatrix();
+                field.fxLocalToWorld();
+                field.fxWorldToLocal();
                 field.transform().rotation();
                 if (list == null) {
                     list = new ArrayList<>();
@@ -1019,6 +1104,7 @@ public class ParticleEmitter extends Emitter {
     private ColliderTarget[] activeTriggerColliders = CollisionScene.NO_COLLIDERS;
     private long[] triggerMatchScratch = new long[8];
     private int[] triggerIndexScratch = new int[8];
+    private final Vector3f triggerFromScratch = new Vector3f();
     private final ContactMemory reportedTargets = new ContactMemory();
     /** This tick's de-duplication verdicts, so every consumer of one event (sub-emitters, listeners) agrees. */
     private final Map<CollisionEvent, Boolean> dedupeVerdicts = new IdentityHashMap<>();
@@ -1150,8 +1236,8 @@ public class ParticleEmitter extends Emitter {
             List<List<ColliderObject>> exitCols = null, outsideCols = null;
             for (var p : primaryQueue) {
                 if (!(p instanceof TileParticle tile) || !tile.isAlive() || tile.getDelay() > 0f) continue;
-                var currWorld = tile.getWorldPos(1f);
-                tile.setTriggerPrevWorld(currWorld.x, currWorld.y, currWorld.z);
+                var current = tile.getFxPos(1f);
+                tile.setTriggerPrevFx(current.x, current.y, current.z);
                 boolean exited = tile.getModuleTriggerCount() > 0;
                 if (exited) {
                     tile.setModuleTriggers(triggerMatchScratch, 0);
@@ -1197,6 +1283,7 @@ public class ParticleEmitter extends Emitter {
         var outsideAct = triggers.getOutside();
         var enterAct = triggers.getEnter();
         float radiusScale = triggers.getRadiusScale();
+        double ox = fxOriginX(), oy = fxOriginY(), oz = fxOriginZ();
 
         List<TileParticle> insideParticles = null, outsideParticles = null, enterParticles = null, exitParticles = null;
         List<List<ColliderObject>> insideCols = null, outsideCols = null, enterCols = null, exitCols = null;
@@ -1209,26 +1296,30 @@ public class ParticleEmitter extends Emitter {
         for (var p : primaryQueue) {
             if (!(p instanceof TileParticle tile) || !tile.isAlive() || tile.getDelay() > 0f) continue;
 
-            var currWorld = tile.getWorldPos(1f);
+            var current = tile.getFxPos(1f);
             float fromX, fromY, fromZ;
             if (tile.hasTriggerPrevWorld()) {
-                fromX = tile.getTriggerPrevWorldX();
-                fromY = tile.getTriggerPrevWorldY();
-                fromZ = tile.getTriggerPrevWorldZ();
+                var from = tile.getTriggerPrevFx(triggerFromScratch);
+                fromX = from.x;
+                fromY = from.y;
+                fromZ = from.z;
             } else {
-                fromX = currWorld.x;
-                fromY = currWorld.y;
-                fromZ = currWorld.z;
+                fromX = current.x;
+                fromY = current.y;
+                fromZ = current.z;
             }
             var size = tile.getRealSize(1f);
             var scale = tile.getSpaceScale();
             double particleRadius = Math.max(Math.abs(size.x * scale.x),
                     Math.max(Math.abs(size.y * scale.y), Math.abs(size.z * scale.z))) * 0.5 * radiusScale;
 
+            double sweepFromX = toWorld(ox, fromX), sweepFromY = toWorld(oy, fromY), sweepFromZ = toWorld(oz, fromZ);
+            double sweepToX = toWorld(ox, current.x), sweepToY = toWorld(oy, current.y), sweepToZ = toWorld(oz, current.z);
             int matchCount = 0;
             for (int c = 0; c < targets.length; c++) {
                 var target = targets[c];
-                if (target.intersectsSweep(fromX, fromY, fromZ, currWorld.x, currWorld.y, currWorld.z, particleRadius)) {
+                if (target.intersectsSweep(sweepFromX, sweepFromY, sweepFromZ,
+                        sweepToX, sweepToY, sweepToZ, particleRadius)) {
                     triggerMatchScratch[matchCount] = target.index;
                     triggerIndexScratch[matchCount] = c;
                     matchCount++;
@@ -1309,7 +1400,7 @@ public class ParticleEmitter extends Emitter {
             }
 
             tile.setModuleTriggers(triggerMatchScratch, matchCount);
-            tile.setTriggerPrevWorld(currWorld.x, currWorld.y, currWorld.z);
+            tile.setTriggerPrevFx(current.x, current.y, current.z);
 
             if (runtime().subEmitters.isEnable()) {
                 if (entered) {
@@ -1503,7 +1594,7 @@ public class ParticleEmitter extends Emitter {
             return null;
         }
         // targets move relative to the simulation space, which drags Local and Custom particles along
-        var origin = getSimToWorld().getTranslation(new Vector3f());
+        var origin = getSimToFx().getTranslation(new Vector3f());
         simMotionX = simMotionY = simMotionZ = 0;
         if (simOriginValid && origin.distanceSquared(simOrigin) <= CollisionScene.MAX_TARGET_MOTION * CollisionScene.MAX_TARGET_MOTION) {
             simMotionX = origin.x - simOrigin.x;
@@ -1553,7 +1644,9 @@ public class ParticleEmitter extends Emitter {
 
     /** The entities within {@code radius} of where the effect started, taken once per playback. */
     private IntOpenHashSet entitiesNearSource(Level level, double radius) {
-        var origin = getScene() instanceof FXRuntime fxRuntime ? fxRuntime.root.transform().position() : transform().position();
+        var source = getScene() instanceof FXRuntime fxRuntime ? fxRuntime.root : this;
+        var origin = source instanceof FXObject object
+                ? object.fxToWorld(object.fxPosition(), new Vector3d()) : new Vector3d(source.transform().position());
         var near = new IntOpenHashSet();
         for (var entity : level.getEntities((Entity) null, new AABB(origin.x - radius, origin.y - radius, origin.z - radius,
                 origin.x + radius, origin.y + radius, origin.z + radius), entity -> true)) {
@@ -1571,7 +1664,7 @@ public class ParticleEmitter extends Emitter {
      * plus a margin around the emitter for the ones it is about to emit.
      */
     private AABB particleBounds() {
-        var origin = transform().position();
+        var origin = fxPosition();
         double minX = origin.x - NEW_PARTICLE_REACH, minY = origin.y - NEW_PARTICLE_REACH, minZ = origin.z - NEW_PARTICLE_REACH;
         double maxX = origin.x + NEW_PARTICLE_REACH, maxY = origin.y + NEW_PARTICLE_REACH, maxZ = origin.z + NEW_PARTICLE_REACH;
         float steps = Math.max(1, simulationTimeScale());
@@ -1579,7 +1672,7 @@ public class ParticleEmitter extends Emitter {
         for (var queue : particles.values()) {
             for (var particle : queue) {
                 if (!(particle instanceof TileParticle tile) || !tile.isAlive()) continue;
-                var pos = tile.getWorldPos(1);
+                var pos = tile.getFxPos(1);
                 minX = Math.min(minX, pos.x);
                 minY = Math.min(minY, pos.y);
                 minZ = Math.min(minZ, pos.z);
@@ -1590,7 +1683,8 @@ public class ParticleEmitter extends Emitter {
                 reach = Math.max(reach, tile.getRealVelocity().length() * steps + Math.max(size.x, Math.max(size.y, size.z)));
             }
         }
-        return new AABB(minX, minY, minZ, maxX, maxY, maxZ).inflate(reach + 1);
+        var bounds = new AABB(minX, minY, minZ, maxX, maxY, maxZ).inflate(reach + 1);
+        return isFxOriginZero() ? bounds : bounds.move(fxOriginX(), fxOriginY(), fxOriginZ());
     }
 
     private ColliderTarget[] gatherColliders(CollisionSetting.Runtime collision) {
@@ -1862,9 +1956,9 @@ public class ParticleEmitter extends Emitter {
                 particleBatchCursor = 0;
                 boolean interpolatePath = config.getSimulationSpace() != ParticleConfig.Space.Local
                         && tickStartPosition.distanceSquared(tickEndPosition) > 1e-10f;
-                Vector3f deltaWorld = interpolatePath ? new Vector3f() : null;
+                Vector3f deltaFx = interpolatePath ? new Vector3f() : null;
                 Vector3f deltaSim = interpolatePath ? new Vector3f() : null;
-                Matrix4f worldToSim = interpolatePath ? getWorldToSim() : null;
+                Matrix4f fxToSim = interpolatePath ? getFxToSim() : null;
 
                 int added = 0;
                 for (int i = 0; i < available; i++) {
@@ -1872,6 +1966,11 @@ public class ParticleEmitter extends Emitter {
                     float birthFrac = birth < birthFractionScratch.size() ? birthFractionScratch.getFloat(birth) : 1f;
                     var particle = createNewParticle();
                     if (particle.isRemoved()) continue;
+                    if (holdWorldOriginFor(particle) && !isFxOriginZero()) {
+                        waitToAdded.add(particle);
+                        added++;
+                        continue;
+                    }
                     if (interpolatePath) {
                         float tickFrac = tickTotalDt > 1e-6f
                                 ? Math.clamp((tickSubstepElapsed + birthFrac * dt) / tickTotalDt, 0f, 1f)
@@ -1879,11 +1978,11 @@ public class ParticleEmitter extends Emitter {
                         // current emitter transform sits at tickEndPosition; shift back to lerp(start, end, tickFrac)
                         float back = 1f - tickFrac;
                         if (back > 1e-6f) {
-                            deltaWorld.set(
+                            deltaFx.set(
                                     (tickStartPosition.x - tickEndPosition.x) * back,
                                     (tickStartPosition.y - tickEndPosition.y) * back,
                                     (tickStartPosition.z - tickEndPosition.z) * back);
-                            worldToSim.transformDirection(deltaWorld, deltaSim);
+                            fxToSim.transformDirection(deltaFx, deltaSim);
                             particle.applySubTickSpawnOffset(deltaSim.x, deltaSim.y, deltaSim.z);
                             if (particle.isRemoved()) continue;
                         }
@@ -1943,6 +2042,28 @@ public class ParticleEmitter extends Emitter {
     }
 
     private void drainWaitToAdded(int maxParticles) {
+        if (waitToAdded.isEmpty()) return;
+        Queue<IParticle> held = null;
+        if (isFxOriginZero()) {
+            for (var p : waitToAdded) {
+                if (holdWorldOriginFor(p)) break;
+            }
+        } else {
+            // one written for an older Photon waits for the effect to be back at the world origin
+            for (var it = waitToAdded.iterator(); it.hasNext(); ) {
+                var p = it.next();
+                if (holdWorldOriginFor(p)) {
+                    if (held == null) held = new ArrayDeque<>();
+                    held.add(p);
+                    it.remove();
+                }
+            }
+        }
+        drainQueue(maxParticles);
+        if (held != null) waitToAdded.addAll(held);
+    }
+
+    private void drainQueue(int maxParticles) {
         if (waitToAdded.isEmpty()) return;
         int cap = Math.max(16, Math.min(maxParticles, 256));
         boolean ring = maxParticles > 0 && runtime().getRingBufferMode() != ParticleConfig.RingBufferMode.Disabled;
@@ -2179,7 +2300,9 @@ public class ParticleEmitter extends Emitter {
                 }
             }
         } else {
-            runtime().subEmitters.triggerManual(this, index, null, SubEmitterSnapshot.at(transform().position()));
+            var position = fxPosition();
+            runtime().subEmitters.triggerManual(this, index, null,
+                    SubEmitterSnapshot.at(fxToWorldFloat(new Vector3f(position))), position);
         }
     }
 
@@ -2303,7 +2426,15 @@ public class ParticleEmitter extends Emitter {
     public void emitParticle(IParticle particle) {
         // it can die while being set up (no ground to snap to)
         if (particle instanceof TileParticle tile && tile.isRemoved()) return;
+        holdWorldOriginFor(particle);
         waitToAdded.add(particle);
+    }
+
+    // a particle written for an older Photon keeps world positions, and with them its effect at the world origin
+    private boolean holdWorldOriginFor(IParticle particle) {
+        if (particle.getClass() == TileParticle.class || FXObject.followsFxOrigin(particle.getClass())) return false;
+        holdWorldOrigin();
+        return true;
     }
 
     /** Emission order of the next particle; orders what particle updates defer. */
@@ -2338,8 +2469,8 @@ public class ParticleEmitter extends Emitter {
         this.activeTriggerColliders = CollisionScene.NO_COLLIDERS;
         this.cachedScalingFrame = null;
         this.cachedSpawnFrame = null;
-        this.cachedFrameEmitterToWorld = null;
-        this.cachedFrameSimToWorld = null;
+        this.cachedFrameEmitterToFx = null;
+        this.cachedFrameSimToFx = null;
         this.simOriginValid = false;
         this.reportedTargets.clear();
         this.dedupeVerdicts.clear();
@@ -2483,10 +2614,7 @@ public class ParticleEmitter extends Emitter {
                 var pointCapacity = 2;
                 for (var queue : particles.values()) {
                     if (queue.peek() instanceof AraTrailParticle) {
-                        for (var p : queue) {
-                            pointCapacity += ((AraTrailParticle) p).getPoints().size()
-                                    * Math.max(1, trails.araConfig.smoothness) + 2;
-                        }
+                        pointCapacity += AraTrailParticleRenderer.prepareAll(queue, partialTicks);
                     }
                 }
                 var araMesh = araTube ? araTrailExtractRenderer.tubeMesh()
@@ -2827,8 +2955,8 @@ public class ParticleEmitter extends Emitter {
         activeTriggerColliders = CollisionScene.NO_COLLIDERS;
         cachedScalingFrame = null;
         cachedSpawnFrame = null;
-        cachedFrameEmitterToWorld = null;
-        cachedFrameSimToWorld = null;
+        cachedFrameEmitterToFx = null;
+        cachedFrameSimToFx = null;
         if (subEmitterTemplate != null) {
             SubEmitterCapacityPool.unregister(subEmitterTemplate, this);
             subEmitterTemplate = null;
@@ -2868,8 +2996,8 @@ public class ParticleEmitter extends Emitter {
             activeTriggerColliders = CollisionScene.NO_COLLIDERS;
             cachedScalingFrame = null;
             cachedSpawnFrame = null;
-            cachedFrameEmitterToWorld = null;
-            cachedFrameSimToWorld = null;
+            cachedFrameEmitterToFx = null;
+            cachedFrameSimToFx = null;
             if (runtime != null) {
                 runtime.clearRenderOverride(); // free the per-instance override pass's GL on force removal
             }

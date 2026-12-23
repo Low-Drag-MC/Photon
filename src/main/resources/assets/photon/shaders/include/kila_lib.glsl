@@ -99,6 +99,7 @@ vec3 kila_eye() {
 // The eye in the world, which an eye-relative position adds back to become a world one. A thumbnail sits at the
 // origin, whatever camera drew last.
 #define KilaCameraPos (KilaPreview >= 0.0 ? vec3(0.0) : U_CameraPosition.xyz)
+#define KilaCameraLow (KilaPreview >= 0.0 ? vec3(0.0) : U_CameraPositionLow.xyz)
 
 vec2 kila_base_uv(int flags, vec2 meshUv, vec2 screenUv, vec3 world) {
     if ((flags & KILA_UV_SCREEN) != 0) return screenUv;

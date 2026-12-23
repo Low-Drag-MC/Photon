@@ -1182,9 +1182,9 @@ void main() {
     kilaScreenUv = gl_FragCoord.xy / max(ScreenSize, vec2(1.0));
 #ifdef KILA_WORLD_UV
 #ifdef KILA_PROJECTION
-    kilaWorldPos = kilaSurfaceRel + KilaCameraPos;
+    kilaWorldPos = (kilaSurfaceRel + KilaCameraLow) + KilaCameraPos;
 #else
-    kilaWorldPos = kilaRelPos + KilaCameraPos;
+    kilaWorldPos = (kilaRelPos + KilaCameraLow) + KilaCameraPos;
 #endif
 #else
     kilaWorldPos = vec3(0.0);

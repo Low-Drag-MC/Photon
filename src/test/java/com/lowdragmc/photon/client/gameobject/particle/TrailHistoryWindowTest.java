@@ -293,6 +293,34 @@ class TrailHistoryWindowTest {
     }
 
     @Test
+    void aTranslatedCopyMovesEverySampleAndLeavesTheSourceAlone() {
+        var history = new TrailHistoryWindow();
+        for (int tick = 1; tick <= 200; tick++) {
+            history.advance(1f);
+            history.record(new Vector3f(tick, 0.5f * tick, -tick), 0f, 50f);
+            history.evictOlderThan(50f);
+        }
+        // 150..200 plus the one before the cutoff
+        assertEquals(52, history.size());
+        var moved = history.translated(1024, 0, -4096);
+        assertEquals(history.size(), moved.size());
+        assertEquals(history.clock(), moved.clock());
+        var a = new Vector3f();
+        var b = new Vector3f();
+        for (int i = 0; i < history.size(); i++) {
+            history.samplePosition(i, a);
+            moved.samplePosition(i, b);
+            assertEquals(new Vector3f(a.x + 1024, a.y, a.z - 4096), b);
+            assertEquals(history.sampleTime(i), moved.sampleTime(i));
+        }
+        assertEquals(149f, history.samplePosition(0, a).x);
+
+        moved.record(new Vector3f(), 0f, 50f);
+        assertEquals(52, history.size());
+        assertTrue(new TrailHistoryWindow().translated(1, 2, 3).isEmpty());
+    }
+
+    @Test
     void decayMatchesTheLegacyRebuildAndKeepsOrder() {
         var tails = new TrailParticle.TailArray();
         float[] lives = {0.5f, 3f, 1f, 0f, 2.25f, -0f};

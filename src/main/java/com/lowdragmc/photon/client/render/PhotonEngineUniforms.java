@@ -4,6 +4,7 @@ import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
@@ -22,8 +23,8 @@ public final class PhotonEngineUniforms {
 
     public static final String UBO_NAME = "PhotonEngine";
 
-    /** mat4 + mat4 + vec4 + vec4 + vec4. */
-    private static final int STD140_SIZE = 176;
+    /** mat4 + mat4 + vec4 + vec4 + vec4 + vec4. */
+    private static final int STD140_SIZE = 192;
     private static final int VIEWPORT_OFFSET = 144;
 
     @Nullable
@@ -36,6 +37,7 @@ public final class PhotonEngineUniforms {
     private static final Matrix4f INVERSE_PROJECTION = new Matrix4f();
     private static final Matrix4f INVERSE_VIEW = new Matrix4f();
     private static final Vector3f CAMERA_POSITION = new Vector3f();
+    private static final Vector3f CAMERA_POSITION_LOW = new Vector3f();
     private static final Vector4f SCRATCH = new Vector4f();
 
     private static float zNear = 0.05f;
@@ -91,7 +93,7 @@ public final class PhotonEngineUniforms {
     /** Seeds a neutral camera for views drawn before the first world frame; Vulkan fails on an unbound block. */
     public static GpuBufferSlice ensure(float viewportWidth, float viewportHeight) {
         if (buffer == null) {
-            update(NEUTRAL, NEUTRAL, ORIGIN, viewportWidth, viewportHeight);
+            update(NEUTRAL, NEUTRAL, Vec3.ZERO, viewportWidth, viewportHeight);
         }
         return buffer.slice();
     }
@@ -99,6 +101,11 @@ public final class PhotonEngineUniforms {
     /** The {@code U_CameraPosition} last uploaded. */
     public static Vector3fc cameraPosition() {
         return CAMERA_POSITION;
+    }
+
+    /** The {@code U_CameraPositionLow} last uploaded: what the floats of {@link #cameraPosition} dropped. */
+    public static Vector3fc cameraPositionLow() {
+        return CAMERA_POSITION_LOW;
     }
 
     /**
@@ -110,7 +117,6 @@ public final class PhotonEngineUniforms {
     }
 
     private static final Matrix4f NEUTRAL = new Matrix4f();
-    private static final Vector3f ORIGIN = new Vector3f();
 
     /** Rewrites only {@code U_ViewPort}, for views that know their size but not their camera. */
     public static void updateViewport(float width, float height) {
@@ -135,7 +141,7 @@ public final class PhotonEngineUniforms {
     }
 
     /** {@code viewRotation} is camera-relative, as the 1.21 shaders expect. */
-    public static void update(Matrix4fc projection, Matrix4fc viewRotation, Vector3fc cameraPos,
+    public static void update(Matrix4fc projection, Matrix4fc viewRotation, Vec3 cameraPos,
                               float viewportWidth, float viewportHeight) {
         RenderSystem.assertOnRenderThread();
         if (buffer == null) {
@@ -150,25 +156,28 @@ public final class PhotonEngineUniforms {
         }
         projection.invert(INVERSE_PROJECTION);
         viewRotation.invert(INVERSE_VIEW);
-        CAMERA_POSITION.set(cameraPos);
+        CAMERA_POSITION.set((float) cameraPos.x, (float) cameraPos.y, (float) cameraPos.z);
+        CAMERA_POSITION_LOW.set((float) (cameraPos.x - CAMERA_POSITION.x), (float) (cameraPos.y - CAMERA_POSITION.y),
+                (float) (cameraPos.z - CAMERA_POSITION.z));
         captureDepthRange(INVERSE_PROJECTION);
         DepthConventions.forwardProjection(projection, RenderSystem.getDevice().getDeviceInfo().isZZeroToOne(),
                 FORWARD_PROJECTION).invert(INVERSE_FORWARD_PROJECTION);
-        write(buffer, INVERSE_PROJECTION, depthZScale(), depthZBias(), cameraPos, viewportWidth, viewportHeight);
+        write(buffer, INVERSE_PROJECTION, depthZScale(), depthZBias(), viewportWidth, viewportHeight);
         // the legacy convention is GL's whatever the device's clip range: NDC z = depth * 2 - 1
-        write(legacyBuffer, INVERSE_FORWARD_PROJECTION, 2f, -1f, cameraPos, viewportWidth, viewportHeight);
+        write(legacyBuffer, INVERSE_FORWARD_PROJECTION, 2f, -1f, viewportWidth, viewportHeight);
     }
 
     private static void write(GpuBuffer target, Matrix4fc inverseProjection, float zScale, float zBias,
-                              Vector3fc cameraPos, float viewportWidth, float viewportHeight) {
+                              float viewportWidth, float viewportHeight) {
         var bytes = MemoryUtil.memAlloc(STD140_SIZE);
         try {
             Std140Builder.intoBuffer(bytes)
                     .putMat4f(inverseProjection)
                     .putMat4f(INVERSE_VIEW)
-                    .putVec4(cameraPos.x(), cameraPos.y(), cameraPos.z(), 1)
+                    .putVec4(CAMERA_POSITION.x, CAMERA_POSITION.y, CAMERA_POSITION.z, 1)
                     .putVec4(0, 0, viewportWidth, viewportHeight)
-                    .putVec4(zScale, zBias, zNear, zFar);
+                    .putVec4(zScale, zBias, zNear, zFar)
+                    .putVec4(CAMERA_POSITION_LOW.x, CAMERA_POSITION_LOW.y, CAMERA_POSITION_LOW.z, 0);
             bytes.rewind();
             RenderSystem.getDevice().createCommandEncoder().writeToBuffer(target.slice(), bytes);
         } finally {
