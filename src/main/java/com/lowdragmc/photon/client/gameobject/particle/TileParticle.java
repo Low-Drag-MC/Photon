@@ -864,11 +864,11 @@ public class TileParticle implements IParticle {
         return emitter.getLightColor(lightBlockPos(emitter, getFxPos(0)));
     }
 
-    /** The block light is sampled in for an FX-space position: its world position truncated toward zero. */
+    /** The block light is sampled in for an FX-space position: the one holding its world position. */
     static BlockPos lightBlockPos(IFXObject space, Vector3f fx) {
-        if (!(space instanceof FXObject object)) return new BlockPos((int) fx.x, (int) fx.y, (int) fx.z);
+        if (!(space instanceof FXObject object)) return BlockPos.containing(fx.x, fx.y, fx.z);
         var top = object.fxTop();
-        return new BlockPos((int) (top.fxOriginX() + fx.x), (int) (top.fxOriginY() + fx.y), (int) (top.fxOriginZ() + fx.z));
+        return BlockPos.containing(top.fxOriginX() + fx.x, top.fxOriginY() + fx.y, top.fxOriginZ() + fx.z);
     }
 
     /**

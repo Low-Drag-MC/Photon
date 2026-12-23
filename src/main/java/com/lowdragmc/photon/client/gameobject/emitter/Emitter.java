@@ -165,6 +165,8 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
         this.oRoll = this.roll;
     }
 
+    /** @deprecated Photon no longer calls this; use {@link #getLightColor(BlockPos)}. */
+    @Deprecated
     protected int getLightColor(float partialTick) {
         BlockPos blockPos = new BlockPos((int) this.x, (int) this.y, (int) this.z);
         var level = getLevel();
