@@ -201,16 +201,6 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
         this.oRoll = this.roll;
     }
 
-    @Override
-    protected int getLightCoords(float partialTick) {
-        BlockPos blockPos = new BlockPos((int) this.x, (int) this.y, (int) this.z);
-        var level = getLevel();
-        if (level != null && (level.hasChunkAt(blockPos) || level instanceof DummyWorld)) {
-            return LevelRenderer.getLightCoords(level, blockPos);
-        }
-        return 0;
-    }
-
     public float getT(float partialTicks) {
         if (this.lifetime > 0){
             if (!isLooping()) return Math.clamp(t + partialTicks / this.lifetime, 0f, 1f);
