@@ -43,7 +43,6 @@ public class PhotonClientProxy extends PhotonCommonProxy {
         event.register(PhotonParticleRenderTypes.FX, PhotonParticleGroup::new);
     }
 
-    /** Opt-in shader-pack layout readout (/photon_iris overlay). */
     @SubscribeEvent
     public void registerHudLayers(RegisterHudLayersEvent event) {
         event.registerAboveAll(Photon.id("iris_overlay"), IrisOverlay::render);

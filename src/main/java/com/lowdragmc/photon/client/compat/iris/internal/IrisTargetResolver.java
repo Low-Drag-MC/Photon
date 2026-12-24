@@ -203,7 +203,7 @@ final class IrisTargetResolver {
         }
         if (override == IrisCompositeMode.PREMULTIPLIED_ACCUM) return IrisCompositeMode.PREMULTIPLIED_ACCUM;
 
-        var notColour = whyNotAColourTarget(format, primaryIsSceneColor, accumulates, drawBufferCount);
+        var notColour = IrisFrameTarget.whyNotAColourTarget(format, primaryIsSceneColor, accumulates, drawBufferCount);
         if (notColour != null) {
             IrisCompat.degrade("ENCODED_TARGET", "this pack's particle program writes packed gbuffer "
                     + "data rather than colour (" + notColour + "), so FX are composited after the "
@@ -211,38 +211,6 @@ final class IrisTargetResolver {
             return IrisCompositeMode.AFTER_PACK;
         }
         return IrisCompositeMode.PREMULTIPLIED_ACCUM;
-    }
-
-    /**
-     * Why draw buffer 0 cannot be treated as a colour buffer, or null if it can.
-     *
-     * <p>Three independent signals, each of which alone means "packed data, not colour":
-     *
-     * <ul>
-     *   <li><b>Not a floating-point format.</b> A pack cannot store HDR scene radiance in RGBA8, and
-     *       it would not store albedo in a float buffer. BSL and Complementary declare
-     *       {@code colortex0Format = R11F_G11F_B10F}; iterationT declares nothing, so colortex0 is
-     *       RGBA8 — it is the albedo the pack's lighting pass reads, not the picture. Compositing
-     *       there is invisible wherever the lighting pass does not run, which is exactly why FX
-     *       against the sky vanished under it ({@code depth == 1.0} skips shading).</li>
-     *   <li><b>The program replaces instead of blending</b> ({@code blend.<program> = off}, or a
-     *       declared function whose destination factor is {@code ZERO}).</li>
-     *   <li><b>It writes several targets</b> while draw buffer 0 is not the pack's scene-colour
-     *       target — a gbuffer split across attachments.</li>
-     * </ul>
-     */
-    private static @Nullable String whyNotAColourTarget(GpuFormat format, boolean primaryIsSceneColor,
-                                                        boolean accumulates, int drawBufferCount) {
-        if (!IrisFrameTarget.isFloat(format)) {
-            return "the target is a fixed-point format, so it cannot hold HDR scene colour";
-        }
-        if (!accumulates) {
-            return "the program replaces its target instead of blending into it";
-        }
-        if (drawBufferCount > 1 && !primaryIsSceneColor) {
-            return drawBufferCount + " draw buffers, none of them the pack's scene colour";
-        }
-        return null;
     }
 
     /**

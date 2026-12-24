@@ -47,6 +47,7 @@ import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -210,7 +211,6 @@ public final class DynamicLightRenderer {
         return LightPassTimer.smoothedMillis();
     }
 
-    /** A pass pipeline and the layout of a pass it draws in. */
     public record PassPipeline(RenderPipeline pipeline, RenderPassLayout layout) {
         private boolean compiles() {
             return PhotonPipelines.compile(pipeline, layout);
@@ -231,10 +231,19 @@ public final class DynamicLightRenderer {
         return passes;
     }
 
-    /** The passes from the light list to a lit frame of {@code output} colour whose depth is {@code depth}. */
+    private record FrameFormats(GpuFormat output, GpuFormat depth) {
+    }
+
+    private static final Map<FrameFormats, Map<String, PassPipeline>> CHAINS = new HashMap<>();
+
+    /** The passes from the light list to a lit frame of these formats. */
     private static Map<String, PassPipeline> chain(GpuFormat output, GpuFormat depth) {
+        return CHAINS.computeIfAbsent(new FrameFormats(output, depth), DynamicLightRenderer::buildChain);
+    }
+
+    private static Map<String, PassPipeline> buildChain(FrameFormats formats) {
         var buffer = PhotonPassLayouts.of(LightPipelines.BUFFER_FORMAT, null);
-        var frame = PhotonPassLayouts.of(output, null);
+        var frame = PhotonPassLayouts.of(formats.output(), null);
         var passes = new LinkedHashMap<String, PassPipeline>();
         passes.put("pass", new PassPipeline(LightPipelines.PASS, buffer));
         passes.put("blur", new PassPipeline(LightPipelines.BLUR, buffer));
@@ -243,7 +252,8 @@ public final class DynamicLightRenderer {
         passes.put("composite", new PassPipeline(LightPipelines.COMPOSITE, frame));
         passes.put("haze add", new PassPipeline(LightPipelines.HAZE_ADD, frame));
         passes.put("haze absorb", new PassPipeline(LightPipelines.HAZE_ABSORB, frame));
-        passes.put("depth scale", new PassPipeline(LightPipelines.DEPTH_SCALE, PhotonPassLayouts.of(null, depth)));
+        passes.put("depth scale", new PassPipeline(LightPipelines.DEPTH_SCALE,
+                PhotonPassLayouts.of(null, formats.depth())));
         return passes;
     }
 
@@ -882,7 +892,8 @@ public final class DynamicLightRenderer {
         // rebuilt into a second target of the same format, which the pass overwrites whole
         var scaled = scene.scaledDepth.ensureLike(source.texture());
         var step = PhotonUploads.block(STEP_BLOCK_SIZE, b -> b.putVec4(renderScale, 0f, 0f, 0f));
-        draw("Photon light depth scale", LightPipelines.DEPTH_SCALE, null, scaled, null, view, step, pass -> pass.setUniform(LightPipelines.DEPTH, depth, PhotonSceneCapture.sampler()));
+        draw("Photon light depth scale", LightPipelines.DEPTH_SCALE, null, scaled, null, view, step,
+                pass -> pass.setUniform(LightPipelines.DEPTH, depth, PhotonSceneCapture.sampler()));
         return scaled;
     }
 

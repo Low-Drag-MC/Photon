@@ -34,7 +34,6 @@ public final class PhotonDepthCopy {
     private PhotonDepthCopy() {
     }
 
-    /** The format a copy of {@code source} has. */
     public static GpuFormat format(GpuTexture source) {
         return source.getFormat().hasStencilAspect() ? GpuFormat.D32_FLOAT : source.getFormat();
     }
@@ -62,7 +61,6 @@ public final class PhotonDepthCopy {
         return !source.getFormat().hasStencilAspect() && (source.usage() & GpuTexture.USAGE_COPY_SRC) != 0;
     }
 
-    /** Compiles the drawn copy ahead of a frame that needs it. */
     public static void preload() {
         PhotonPipelines.compile(DRAW, PhotonPassLayouts.of(null, GpuFormat.D32_FLOAT));
     }

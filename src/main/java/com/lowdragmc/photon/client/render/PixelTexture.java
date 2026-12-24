@@ -43,7 +43,6 @@ public final class PixelTexture implements TextureHandle, AutoCloseable {
         pixels.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), resources.texture());
     }
 
-    /** Makes the texture reachable under {@code id} until it closes. */
     public PixelTexture register(Identifier id) {
         this.id = id;
         Minecraft.getInstance().getTextureManager().registerProvider(id, new ExternalTextureProvider(resources));

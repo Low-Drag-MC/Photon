@@ -93,7 +93,6 @@ public final class CustomShaderPass {
      */
     public record Info(List<String> samplers, List<UniformSpec> layout, List<UniformSpec> uniforms) {}
 
-    /** A pass shader ready to dispatch: its pipeline plus the value block it binds. */
     public static final class Pass {
         private final String location;
         private final Info info;

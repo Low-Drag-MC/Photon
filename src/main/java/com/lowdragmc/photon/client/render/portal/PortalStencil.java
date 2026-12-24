@@ -44,7 +44,6 @@ public final class PortalStencil {
     public static final int MAX_GROUPS = Byte.MAX_VALUE;
     /** What masks draw their coverage into: the most alpha drawn anywhere, compared against the cutoff. */
     public static final GpuFormat COVERAGE_FORMAT = GpuFormat.RGBA8_UNORM;
-    /** The phase's depth-stencil. */
     public static final GpuFormat DEPTH_FORMAT = GpuFormat.D32_FLOAT_S8_UINT;
     /** Frames a size's attachments may go unused before they are freed. */
     public static final int IDLE_FRAMES = 600;
@@ -131,8 +130,10 @@ public final class PortalStencil {
 
     /**
      * The portal depth as it stands, for the scene-depth samplers of what draws through or around a portal: a soft
-     * particle inside one fades against the sunk depth, not against the wall it opens. Before a pass opens.
+     * particle inside one fades against the sunk depth, not against the wall it opens. Before a pass opens; null when
+     * it could not be copied.
      */
+    @Nullable
     static GpuTextureView interior() {
         return running().interior();
     }
@@ -191,7 +192,6 @@ public final class PortalStencil {
         return builder.build();
     }
 
-    /** {@code pass}: what becomes of the stencil where a fragment passes. */
     private static StencilTest stencil(StencilTest.Op pass, CompareOp compare, int reference) {
         var face = new StencilTest.PerFace(StencilTest.Op.KEEP, pass, StencilTest.Op.KEEP, compare, (byte) 0xFF,
                 (byte) 0xFF, (byte) reference);
@@ -253,16 +253,18 @@ public final class PortalStencil {
             this.coverage = coverage;
         }
 
+        @Nullable
         GpuTextureView interior() {
-            if (interior == null || interiorView == null) {
-                var device = RenderSystem.getDevice();
-                interior = device.createTexture(() -> "Photon portal interior depth", PhotonDepthCopy.USAGE,
-                        PhotonDepthCopy.format(depth), width, height, 1, 1);
-                interiorView = device.createTextureView(interior);
+            if (interior == null) {
+                interior = RenderSystem.getDevice().createTexture(() -> "Photon portal interior depth",
+                        PhotonDepthCopy.USAGE, PhotonDepthCopy.format(depth), width, height, 1, 1);
+            }
+            if (interiorView == null) {
+                interiorView = RenderSystem.getDevice().createTextureView(interior);
                 interiorDirty = true;
             }
             if (interiorDirty) {
-                PhotonDepthCopy.copy("Photon portal interior depth", depthView, interiorView);
+                if (!PhotonDepthCopy.copy("Photon portal interior depth", depthView, interiorView)) return null;
                 interiorDirty = false;
             }
             return interiorView;

@@ -72,7 +72,6 @@ public interface IrisBridge {
         return "Iris is not installed";
     }
 
-    /** Drop the resolved layout. */
     default void invalidate() {
     }
 

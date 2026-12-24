@@ -120,6 +120,7 @@ public class DynamicLightVolumetricScenario implements UIScenario {
                     LightTestConfig.set(options.bobView(), false);
                     LightTestConfig.set(options.fovEffectScale(), 0.0);
                     LightTestConfig.set(options.fov(), 70);
+                    LightTestConfig.set(options.chunkSectionFadeInTime(), 0.0);
                     // drifting clouds would show in the whole-frame comparisons
                     LightTestConfig.set(options.cloudStatus(), CloudStatus.OFF);
                     LightDemoScene.stopLights();

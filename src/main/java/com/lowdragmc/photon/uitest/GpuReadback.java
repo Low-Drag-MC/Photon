@@ -67,7 +67,6 @@ final class GpuReadback {
     }
 
     private interface Copies {
-        /** Records the copies into {@code buffer}. */
         void record(GpuTexture source, GpuBuffer buffer);
     }
 

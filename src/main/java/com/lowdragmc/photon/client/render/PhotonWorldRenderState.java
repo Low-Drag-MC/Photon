@@ -982,9 +982,9 @@ public final class PhotonWorldRenderState {
 
     /**
      * A third party's render type, drawn as its own draw would bind it ({@link RenderType#prepare}) but into Photon's
-     * target and pass, in that pass's form like any draw. Photon writes its own vertex
-     * format whatever the type (1.21's contract), so a type built for another format is skipped, with a warning. It
-     * stays out of the OIT passes ({@link #joinsOit}): drawn after their composite, as 1.21 drew it after the particles.
+     * target and pass, in that pass's form like any draw. Photon writes its own vertex format whatever the type (1.21's
+     * contract), so a type built for another format is skipped, with a warning. It stays out of the OIT passes
+     * ({@link #joinsOit}): drawn after their composite, as 1.21 drew it after the particles.
      */
     @Nullable
     private static Draw resolveForeign(Stage stage, Job job, GpuBufferSlice vertices, int baseVertex, int indexCount,
@@ -1115,7 +1115,6 @@ public final class PhotonWorldRenderState {
             // stacked distortions add into the sum this drain bends — or, for the layer, the one bent once merged
             var distortions = layerMode ? StackedDistortion.LAYER : StackedDistortion.INLINE;
             var indices = Indices.of(stage);
-            // the stencil portals first, over a depth-stencil of their own
             if (stage.portal != null) {
                 var color = sceneColor;
                 var depth = sceneDepth;

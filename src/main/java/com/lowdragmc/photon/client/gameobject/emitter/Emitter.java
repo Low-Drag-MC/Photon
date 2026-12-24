@@ -1373,7 +1373,6 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
         return info;
     }
 
-    /** A pass a pipeline is warmed for: what it makes of the pipeline, and the layout it is compiled for. */
     private record WarmPass(PassState state, RenderPassLayout layout) {
         WarmPass(PassState state) {
             this(state, PhotonPassLayouts.SCENE);

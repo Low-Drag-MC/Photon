@@ -78,6 +78,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
@@ -718,6 +719,27 @@ public class Phase4CurvePopupScenario implements UIScenario {
                     "about the popup's size", graph[2] + "x" + graph[3]);
             ctx.put("left", popup);
         });
+
+        s.step("squash the graph lower than its coordinate readout", ctx -> {
+            var graph = curveConfigurator(ctx).curveGraph;
+            ctx.put("readouts", new AtomicInteger());
+            graph.setCoordFormatter((x, y) -> {
+                ctx.<AtomicInteger>get("readouts").incrementAndGet();
+                return "(%.2f, %.2f)".formatted(x, y);
+            });
+            graph.layout(layout -> layout.maxHeight(4));
+        });
+        s.frames(3).step("hover a point of it", ctx -> {
+            var point = ElementBounds.of(curveConfigurator(ctx).curveGraph.graphView.getChildren().getFirst());
+            ctx.input().moveTo(point.centerX(), point.centerY());
+        });
+        s.frames(3).step("the readout still draws", ctx -> {
+            var graph = curveConfigurator(ctx).curveGraph;
+            ctx.check("the graph is lower than a readout", rect(graph)[3] < 10, "< 10", rect(graph)[3]);
+            ctx.check("the readout was drawn", ctx.<AtomicInteger>get("readouts").get() > 0, "> 0", 0);
+            graph.layout(layout -> layout.maxHeightAuto());
+        });
+        s.frames(3);
 
         clickOn(s, "the post wrap selector", ctx -> wrapSelector(ctx, 1).selector);
         s.waitUntil("the wrap dropdown is open", ctx -> selectorEntry(ctx, "Loop") != null).frames(2);

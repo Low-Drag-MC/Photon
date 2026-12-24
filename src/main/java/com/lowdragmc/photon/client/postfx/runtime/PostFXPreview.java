@@ -107,7 +107,6 @@ public final class PostFXPreview {
         }
         PhotonFullscreenPass.copy("Photon postfx preview capture", cleanScene, colorCapture.view());
 
-        // outline and dof_composite read depth
         if (cleanDepth != null) DEPTH_CAPTURE.copyOf(cleanDepth);
     }
 

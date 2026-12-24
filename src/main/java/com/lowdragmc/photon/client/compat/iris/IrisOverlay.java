@@ -22,7 +22,6 @@ public final class IrisOverlay {
         enabled = value;
     }
 
-    /** A HUD layer: appends to the frame's draw list rather than drawing. */
     public static void render(GuiGraphicsExtractor graphics) {
         if (!enabled || !IrisCompat.isModInstalled()) return;
         var font = Minecraft.getInstance().font;

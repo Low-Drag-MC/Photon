@@ -93,7 +93,6 @@ public class PassFormsScenario implements UIScenario {
         return PremultipliedBlendPlan.blendOf(pipeline);
     }
 
-    /** The layout of the pass {@code state} draws in. */
     private static RenderPassLayout layoutOf(PassState state) {
         if (state.portal() == null) return PhotonPassLayouts.SCENE;
         return state.portal() == PassForm.PORTAL_COVERAGE ? PhotonPassLayouts.PORTAL_COVERAGE : PhotonPassLayouts.PORTAL;
@@ -125,7 +124,6 @@ public class PassFormsScenario implements UIScenario {
         for (var base : bases) PhotonPipelines.release(base.pipeline());
     }
 
-    /** The stencil test {@code pipeline} draws with. */
     private static Optional<StencilTest> stencilOf(RenderPipeline pipeline) {
         var state = pipeline.getDepthStencilState();
         return Optional.ofNullable(state == null ? null : state.stencilTest());

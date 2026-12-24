@@ -102,7 +102,6 @@ public final class IrisBridgeImpl implements IrisBridge {
     public ShaderPackSelection shaderPackSelection() {
         var config = Iris.getIrisConfig();
         if (config == null) {
-            // Iris loaded but not initialised
             return new ShaderPackSelection(null, false);
         }
         var name = config.getShaderPackName().orElse(null);

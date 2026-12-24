@@ -424,8 +424,7 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
         if (index < 0 || index > segments.size()) return;
         var lo = index > 0 ? segments.get(index - 1).p0.x() + MIN_POINT_GAP : 0f;
         var hi = index < segments.size() ? segments.get(index).p1.x() - MIN_POINT_GAP : 1f;
-        // max-of-min, not clamp: when the neighbours are closer than 2 gaps (lo > hi) the lower bound wins
-        movePointTo(segments, index, Math.max(lo, Math.min(hi, px)), py);
+        movePointTo(segments, index, clamp(px, lo, hi), py);
     }
 
     /** Move every selected point by the same delta relative to its drag origin, with the x delta clamped so
@@ -455,7 +454,7 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
                 hi = Math.min(hi, segments.get(i).p1.x() - MIN_POINT_GAP - orig.x);
             }
         }
-        dx = lo <= hi ? Math.clamp(dx, lo, hi) : lo;
+        dx = clamp(dx, lo, hi);
         for (var entry : dragOrigins.entrySet()) {
             var id = entry.getKey();
             var orig = entry.getValue();
@@ -509,7 +508,15 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
 
     /** Clamp a control x into its segment's x span so the segment stays an explicit y = f(x) curve. */
     private static float clampHandleX(ExplicitCubicBezierCurve2 seg, float x) {
-        return Math.clamp(x, seg.p0.x(), seg.p1.x());
+        return clamp(x, seg.p0.x(), seg.p1.x());
+    }
+
+    /**
+     * The lower bound wins where the bounds cross (neighbours closer than two gaps, a graph lower than its readout),
+     * which {@link Math#clamp} throws at.
+     */
+    static float clamp(float value, float lo, float hi) {
+        return Math.max(lo, Math.min(hi, value));
     }
 
     // ------------------------------------------------------------------ add / remove
@@ -695,7 +702,7 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
             segments.addFirst(new ExplicitCubicBezierCurve2(
                     new Vector2f(x, y),
                     new Vector2f(x + span / 3f, y),
-                    new Vector2f(Math.clamp(right.x() + (right.x() - rightCP.x()), x, right.x()), right.y() + (right.y() - rightCP.y())),
+                    new Vector2f(clamp(right.x() + (right.x() - rightCP.x()), x, right.x()), right.y() + (right.y() - rightCP.y())),
                     right));
         } else if (index > segments.size()) {
             var left = segments.getLast().p1;
@@ -703,7 +710,7 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
             float span = x - left.x();
             segments.add(new ExplicitCubicBezierCurve2(
                     left,
-                    new Vector2f(Math.clamp(left.x() + (left.x() - leftCP.x()), left.x(), x), left.y() + (left.y() - leftCP.y())),
+                    new Vector2f(clamp(left.x() + (left.x() - leftCP.x()), left.x(), x), left.y() + (left.y() - leftCP.y())),
                     new Vector2f(x - span / 3f, y),
                     new Vector2f(x, y)));
         } else {
@@ -713,9 +720,9 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
             segments.add(index, new ExplicitCubicBezierCurve2(
                     new Vector2f(x, y),
                     new Vector2f(x + rightSpan / 3f, y),
-                    new Vector2f(Math.clamp(curve.c1.x(), x, curve.p1.x()), curve.c1.y()),
+                    new Vector2f(clamp(curve.c1.x(), x, curve.p1.x()), curve.c1.y()),
                     new Vector2f(curve.p1)));
-            curve.c0 = new Vector2f(Math.clamp(curve.c0.x(), curve.p0.x(), x), curve.c0.y());
+            curve.c0 = new Vector2f(clamp(curve.c0.x(), curve.p0.x(), x), curve.c0.y());
             curve.c1 = new Vector2f(x - leftSpan / 3f, y);
             curve.p1 = new Vector2f(x, y);
         }
@@ -801,7 +808,7 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
         var text = coordFormatter.apply(coord.x(), coord.y());
         var tw = Minecraft.getInstance().font.width(text);
         var tx = mouseX + 6 + tw > x + width ? mouseX - 6 - tw : mouseX + 6;
-        var ty = Math.clamp(mouseY - 10, y, y + height - 10);
+        var ty = clamp(mouseY - 10, y, y + height - 10);
         DrawerHelperClient.drawSolidRect(graphics, tx - 1, ty - 1, tw + 2, 10, ColorPattern.BLACK.color);
         DrawerHelperClient.drawText(graphics, text, tx, ty, 1f, ColorPattern.WHITE.color);
     }

@@ -59,7 +59,6 @@ public final class PhotonFrameSeams {
             this.bindings = bindings;
         }
 
-        /** Whether the OIT draws of this view bloom: {@link PhotonOitComposite} then resolves them in HDR. */
         boolean bloomsOit() {
             for (var frame : frames) {
                 if (frame.bloomsOit()) return true;

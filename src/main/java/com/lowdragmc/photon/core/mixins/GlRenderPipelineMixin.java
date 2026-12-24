@@ -18,7 +18,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = "com.mojang.renderpearl.backend.opengl.GlRenderPipeline")
 public abstract class GlRenderPipelineMixin {
 
-    /** Whether the last pipeline bound left the test on. */
     @Unique
     private static boolean photon$stencilOn;
 

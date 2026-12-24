@@ -51,7 +51,6 @@ public class SpriteMaterial extends ShaderInstanceMaterial {
         return ParticleResources.SPRITE_SETS.get(ResourceKey.create(ClientRegistries.PARTICLE_PROVIDER, spriteLocation));
     }
 
-    /** The particle types that have a sprite set. */
     public static List<Identifier> spriteSets() {
         return ParticleResources.SPRITE_SETS.keySet().stream().map(ResourceKey::identifier).toList();
     }

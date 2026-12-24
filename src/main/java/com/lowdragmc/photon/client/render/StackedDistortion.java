@@ -49,7 +49,6 @@ public final class StackedDistortion {
     private static final Set<RenderPipeline> STACKED = ConcurrentHashMap.newKeySet();
     /** A fringing stacked pipeline's twin that adds its fringe instead of its push (KILA_SCREEN_STACK_FRINGE). */
     private static final Map<RenderPipeline, RenderPipeline> FRINGES = new ConcurrentHashMap<>();
-    /** The bend of a frame, and the one that also splits its channels by a fringe sum (KILA_STACK_FRINGE). */
     private static final RenderPipeline BEND = bendPipeline(false);
     private static final RenderPipeline BEND_FRINGE = bendPipeline(true);
 

@@ -252,7 +252,6 @@ public final class PhotonOit {
         VARIANTS.clear();
     }
 
-    /** A view starts its OIT pass. */
     public static void beginView() {
         drew = false;
         PhotonOitComposite.discard();
@@ -277,7 +276,6 @@ public final class PhotonOit {
         return compositedLastFrame;
     }
 
-    /** Photon drew into the accumulation of the view under way. */
     static boolean drew() {
         return drew;
     }

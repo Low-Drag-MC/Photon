@@ -56,7 +56,6 @@ public class EntityEffectCommand extends EffectCommand {
         return TYPE;
     }
 
-    /** {@code none}, {@code forward}, {@code look} or {@code xrot}. */
     public static final class AutoRotateArgument extends StringRepresentableArgument<EntityEffectExecutor.AutoRotate> {
         private static final AutoRotateArgument INSTANCE = new AutoRotateArgument();
         public static final SerializableArgument.Type<AutoRotateArgument> TYPE = SerializableArgument.singletonType(INSTANCE);

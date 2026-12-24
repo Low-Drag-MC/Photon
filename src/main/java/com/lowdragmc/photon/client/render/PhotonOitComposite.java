@@ -49,7 +49,6 @@ public final class PhotonOitComposite {
         return builder.build();
     }
 
-    /** Compiles the composite ahead of the first frame that blooms its OIT draws. */
     public static void preload() {
         PhotonPipelines.compile(RenderPipelines.OIT_COMPOSITE, HDR);
     }
@@ -104,7 +103,6 @@ public final class PhotonOitComposite {
         }
     }
 
-    /** Forgets the view under way. */
     static void discard() {
         kept = null;
         tookOver = false;

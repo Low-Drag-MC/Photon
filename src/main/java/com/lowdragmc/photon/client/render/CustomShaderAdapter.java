@@ -13,10 +13,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Adapts custom shaders written for earlier versions to the current rules (26.3's). The game compiles both stages with shaderc to SPIR-V,
- * with no automatic location mapping, on OpenGL and Vulkan alike: every vertex input, varying and fragment output needs
- * an explicit {@code layout(location = N)}, the stages are paired by location (not by name), and includes are
- * {@code #include} rather than {@code #moj_import}. The adapter:
+ * Adapts custom shaders written for 26.2 and earlier to the current rules. The game compiles both stages with shaderc
+ * to SPIR-V, with no automatic location mapping, on OpenGL and Vulkan alike: every vertex input, varying and fragment
+ * output needs an explicit {@code layout(location = N)}, the stages are paired by location (not by name), and includes
+ * are {@code #include} rather than {@code #moj_import}. The adapter:
  * <ul>
  *   <li>turns {@code #moj_import} into {@code #include}, and raises {@code #version} to 330 with
  *       {@code GL_ARB_separate_shader_objects}, which locations on varyings need there;</li>

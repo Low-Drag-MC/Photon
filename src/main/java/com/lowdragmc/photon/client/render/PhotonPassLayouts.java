@@ -23,13 +23,9 @@ public final class PhotonPassLayouts {
 
     /** Where materials draw: an HDR target (the frame's, the deferred layer, a distortion sum) over a scene depth. */
     public static final RenderPassLayout SCENE = of(PhotonPipelines.HDR_FORMAT, GpuFormat.D32_FLOAT);
-    /** A fullscreen step onto an HDR target. */
     public static final RenderPassLayout HDR = of(PhotonPipelines.HDR_FORMAT, null);
-    /** The custom mask and its own depth. */
     public static final RenderPassLayout MASK = of(PhotonPipelines.MASK_FORMAT, GpuFormat.D32_FLOAT);
-    /** What draws through or around a stencil portal, over the portal's depth-stencil. */
     public static final RenderPassLayout PORTAL = of(PhotonPipelines.HDR_FORMAT, PortalStencil.DEPTH_FORMAT);
-    /** A portal's masks into their coverage. */
     public static final RenderPassLayout PORTAL_COVERAGE = of(PortalStencil.COVERAGE_FORMAT, PortalStencil.DEPTH_FORMAT);
     /** The portal's own steps, which only write its depth-stencil. */
     public static final RenderPassLayout PORTAL_DEPTH = of(null, PortalStencil.DEPTH_FORMAT);
@@ -37,7 +33,6 @@ public final class PhotonPassLayouts {
     private PhotonPassLayouts() {
     }
 
-    /** One colour attachment and one depth attachment, either of them optional. */
     public static RenderPassLayout of(@Nullable GpuFormat color, @Nullable GpuFormat depth) {
         return LAYOUTS.computeIfAbsent(new Key(color, depth), PhotonPassLayouts::create);
     }
