@@ -61,12 +61,10 @@ class CompositeCutsTest {
         CompositeCuts.onCut("composite");
         CompositeCuts.onCut("composite5");
         CompositeCuts.onCut(CompositeCuts.FINAL);
-        assertTrue(CompositeCuts.firedThisFrame());
+        assertFalse(CompositeCuts.firedLastFrame());
         CompositeCuts.onFrameEnd();
-        assertFalse(CompositeCuts.firedThisFrame());
         assertTrue(CompositeCuts.firedLastFrame());
         assertEquals(List.of("composite", "composite5", CompositeCuts.FINAL), CompositeCuts.passesLastFrame());
-        assertEquals(List.of(), CompositeCuts.passesThisFrame());
         CompositeCuts.onFrameEnd();
         assertFalse(CompositeCuts.firedLastFrame());
         assertEquals(List.of(), CompositeCuts.passesLastFrame());
@@ -84,6 +82,27 @@ class CompositeCutsTest {
         CompositeCuts.dispatch(new StubContext("composite4"));
         assertArrayEquals(new String[]{"first composite3", "third composite3", "first composite4", "third composite4"},
                 calls.toArray());
+    }
+
+    @Test
+    void aListenerThatCannotSayWhatItWantsGetsNothing() {
+        List<String> calls = new ArrayList<>();
+        register(new CompositeCutListener() {
+            @Override
+            public void beforePass(String passName, CompositeCutContext context) {
+                calls.add("broken " + passName);
+            }
+
+            @Override
+            public boolean wants(String passName) {
+                throw new IllegalStateException("boom");
+            }
+        });
+        assertFalse(CompositeCuts.onCut("composite"));
+        register((pass, context) -> calls.add("sound " + pass));
+        assertTrue(CompositeCuts.onCut("composite"));
+        CompositeCuts.dispatch(new StubContext("composite"));
+        assertEquals(List.of("sound composite"), calls);
     }
 
     @Test

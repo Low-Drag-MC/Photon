@@ -46,24 +46,6 @@ public record CompositeCutLayout(String pack, int bufferWidth, int bufferHeight,
                        @Nullable Set<Integer> samples) {
     }
 
-    public @Nullable Pass pass(String name) {
-        for (var pass : passes) {
-            if (pass.name().equals(name)) return pass;
-        }
-        return null;
-    }
-
-    /** {@code colortexK} as {@code passName} will read it, or null when the pass, the target or the half is unknown. */
-    public @Nullable CompositeCutTexture resolve(String passName, int k) {
-        var pass = pass(passName);
-        if (pass == null || pass.readsFromAlt() == null || k < 0 || k >= colortex.size()) return null;
-        var target = colortex.get(k);
-        if (!target.exists()) return null;
-        boolean alt = pass.readsFromAlt().contains(k);
-        return new CompositeCutTexture(k, alt ? target.alt() : target.main(), alt, target.internalFormat(),
-                target.width(), target.height(), target.integerFormat());
-    }
-
     /**
      * The read set of the pass at {@code index}. A compute-only slot records none, but it cannot flip
      * anything either, so it reads what the next drawing pass reads — or, past the last one, what the

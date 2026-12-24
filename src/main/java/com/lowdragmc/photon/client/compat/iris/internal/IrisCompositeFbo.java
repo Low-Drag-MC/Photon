@@ -45,6 +45,20 @@ final class IrisCompositeFbo {
     }
 
     /**
+     * Lets go of the texture but keeps the framebuffer. An attached texture outlives the pipeline that deletes it,
+     * and the next pipeline's textures may carry the same names, which {@link #get} would take for this one.
+     */
+    static void detach() {
+        if (attachedTexture == 0) return;
+        int saved = GlStateManager.getBoundFramebuffer();
+        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo);
+        GlStateManager._glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0,
+                GL30.GL_TEXTURE_2D, 0, 0);
+        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, saved);
+        attachedTexture = 0;
+    }
+
+    /**
      * Drop the framebuffer. Must also clear {@link #attachedTexture} rather than relying on the id
      * compare: GL recycles texture names, so after a pack reload the "same" id can be a different
      * texture.

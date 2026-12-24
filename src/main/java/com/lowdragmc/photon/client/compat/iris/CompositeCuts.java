@@ -18,15 +18,17 @@ import java.util.Set;
  *
  * <p>The hook always records which passes ran (a few field writes per pass), but does no GL work at a
  * cut unless a {@link CompositeCutListener} wants it or {@link CompositeCutProbe} has a request there.
- * Render thread only.
+ * Listeners may be registered from any thread; the rest is for the render thread.
  */
 public final class CompositeCuts {
 
     /** The cut after the last composite pass, before Iris' final pass. */
     public static final String FINAL = "final";
 
-    private static CompositeCutListener[] listeners = new CompositeCutListener[0];
-    private static final Set<CompositeCutListener> FAILED = Collections.newSetFromMap(new IdentityHashMap<>());
+    // copied on write: a listener may come or go while the current ones are being called
+    private static volatile CompositeCutListener[] listeners = new CompositeCutListener[0];
+    private static final Set<CompositeCutListener> FAILED =
+            Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
     private static boolean probeFailureLogged;
 
     private static ArrayList<String> seenThisFrame = new ArrayList<>();
@@ -38,13 +40,13 @@ public final class CompositeCuts {
     }
 
     /** Listeners run in registration order; registering twice runs twice. */
-    public static void register(CompositeCutListener listener) {
+    public static synchronized void register(CompositeCutListener listener) {
         var grown = Arrays.copyOf(listeners, listeners.length + 1);
         grown[listeners.length] = listener;
         listeners = grown;
     }
 
-    public static void unregister(CompositeCutListener listener) {
+    public static synchronized void unregister(CompositeCutListener listener) {
         for (int i = 0; i < listeners.length; i++) {
             if (listeners[i] == listener) {
                 var shrunk = new CompositeCutListener[listeners.length - 1];
@@ -58,19 +60,11 @@ public final class CompositeCuts {
     }
 
     /**
-     * Whether a cut ran since the current frame began. Liveness signal: false under a pack means the
-     * hook did not apply or the pipeline is not Iris' own.
+     * Whether a cut ran during the last finished frame: false under a pack means the hook did not apply
+     * or the pipeline is not Iris' own.
      */
-    public static boolean firedThisFrame() {
-        return firedThisFrame;
-    }
-
     public static boolean firedLastFrame() {
         return firedLastFrame;
-    }
-
-    public static List<String> passesThisFrame() {
-        return List.copyOf(seenThisFrame);
     }
 
     public static List<String> passesLastFrame() {
@@ -89,9 +83,18 @@ public final class CompositeCuts {
         seenThisFrame.add(passName);
         boolean wanted = CompositeCutProbe.onCut(passName);
         for (var listener : listeners) {
-            wanted |= listener.wants(passName);
+            wanted |= wants(listener, passName);
         }
         return wanted;
+    }
+
+    private static boolean wants(CompositeCutListener listener, String passName) {
+        try {
+            return listener.wants(passName);
+        } catch (Throwable t) {
+            listenerFailed(listener, passName, t);
+            return false;
+        }
     }
 
     /** Called by the Iris hook, inside its GL save/restore. Nothing thrown here may reach the pack's chain. */
@@ -103,24 +106,25 @@ public final class CompositeCuts {
         } catch (Throwable t) {
             probeFailed(passName, t);
         }
-        // a listener unregistering itself replaces the array, not this snapshot
-        var current = listeners;
-        for (var listener : current) {
+        for (var listener : listeners) {
+            if (!wants(listener, passName)) continue;
             try {
-                if (listener.wants(passName)) {
-                    listener.beforePass(passName, context);
-                }
+                listener.beforePass(passName, context);
             } catch (Throwable t) {
-                if (FAILED.add(listener)) {
-                    Photon.LOGGER.error("Composite cut listener {} failed at {}; further failures are not logged",
-                            listener, passName, t);
-                }
+                listenerFailed(listener, passName, t);
             }
         }
         try {
             CompositeCutProbe.afterListeners(context);
         } catch (Throwable t) {
             probeFailed(passName, t);
+        }
+    }
+
+    private static void listenerFailed(CompositeCutListener listener, String passName, Throwable t) {
+        if (FAILED.add(listener)) {
+            Photon.LOGGER.error("Composite cut listener {} failed at {}; further failures are not logged",
+                    listener, passName, t);
         }
     }
 
@@ -133,7 +137,7 @@ public final class CompositeCuts {
 
     @ApiStatus.Internal
     public static void onFrameEnd() {
-        CompositeCutProbe.onFrameEnd();
+        CompositeCutProbe.onFrameEnd(firedThisFrame);
         var recycled = seenLastFrame;
         seenLastFrame = seenThisFrame;
         seenThisFrame = recycled;

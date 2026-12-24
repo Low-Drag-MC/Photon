@@ -88,9 +88,12 @@ public final class CompositeCutDispatcher {
         // the previous pass's sampler objects are still bound until Iris unbinds them after the computes
         Program.unbind();
         resetShaderInstanceCache();
+        // the particle passes share the framebuffer and may have left another pipeline's texture in it
+        IrisCompositeFbo.detach();
         try {
             CompositeCuts.dispatch(CONTEXT);
         } finally {
+            IrisCompositeFbo.detach();
             restore(quad, insideCompositeLoop);
             CONTEXT.clear();
         }

@@ -14,6 +14,8 @@ package com.lowdragmc.photon.client.compat.iris;
  *   <li>bind textures and programs only through {@code RenderSystem}/{@code GlStateManager}: Iris skips
  *       a texture bind when the cached binding already matches, so a raw bind makes the pack sample ours;</li>
  *   <li>put back any SSBO, UBO or image binding it borrows: the pack binds its own once per pipeline;</li>
+ *   <li>put back any stencil state it changes;</li>
+ *   <li>set every state it relies on: the listeners of one cut run after each other with nothing restored between them;</li>
  *   <li>draw through {@link CompositeCutContext#framebuffer}, never the pass's own framebuffer, which
  *       targets the other half.</li>
  * </ul>

@@ -17,10 +17,6 @@ public interface CompositeCutContext {
      */
     int passIndex();
 
-    default boolean isFinal() {
-        return passIndex() < 0;
-    }
-
     /**
      * The texture the pass about to run reads as {@code colortex k}, or null when the pack never created
      * that target or Photon cannot tell which half is current.
@@ -35,7 +31,7 @@ public interface CompositeCutContext {
 
     /**
      * Photon's framebuffer with {@code texture} as its only colour attachment and no depth. There is one
-     * such framebuffer: asking for another texture re-points it.
+     * such framebuffer: asking for another texture re-points it, and after the cut it has none.
      */
     int framebuffer(int texture);
 

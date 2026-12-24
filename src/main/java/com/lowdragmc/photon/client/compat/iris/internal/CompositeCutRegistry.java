@@ -18,6 +18,7 @@ import net.irisshaders.iris.targets.DepthTexture;
 import net.irisshaders.iris.targets.RenderTargets;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -30,12 +31,13 @@ import java.util.Set;
  */
 final class CompositeCutRegistry {
 
-    private @Nullable IrisRenderingPipeline pipeline;
+    // weak: nothing tells the registry when shaders go off, and a dead pipeline is a lot of memory
+    private WeakReference<IrisRenderingPipeline> pipeline = new WeakReference<>(null);
     // index = pass list index; glGetUniformLocation per program and name, so once per pipeline
     private @Nullable List<Set<Integer>> samples;
 
     void invalidate() {
-        pipeline = null;
+        pipeline = new WeakReference<>(null);
         samples = null;
     }
 
@@ -44,9 +46,9 @@ final class CompositeCutRegistry {
             invalidate();
             return null;
         }
-        if (current != pipeline) {
+        if (current != pipeline.get()) {
             invalidate();
-            pipeline = current;
+            pipeline = new WeakReference<>(current);
         }
         var accessor = (IrisRenderingPipelineAccessor) current;
         var renderTargets = accessor.photon$renderTargets();
@@ -83,7 +85,6 @@ final class CompositeCutRegistry {
                 CompositeCuts.passesLastFrame());
     }
 
-    /** See {@link CompositeCutLayout#readsFromAltAt}. */
     static @Nullable ImmutableSet<Integer> readsFromAltAt(ImmutableList<?> passes, int index,
                                                          @Nullable ImmutableSet<Integer> finalReads) {
         return CompositeCutLayout.readsFromAltAt(Lists.transform(passes, CompositeCutRegistry::declaredReads),

@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -36,28 +35,6 @@ class CompositeCutLayoutTest {
         var declared = Arrays.asList(A, null);
         assertEquals(FINAL, CompositeCutLayout.readsFromAltAt(declared, 1, FINAL));
         assertNull(CompositeCutLayout.readsFromAltAt(declared, 1, null));
-    }
-
-    @Test
-    void resolvePicksTheHalfThePassReads() {
-        var layout = layout();
-        var fromMain = layout.resolve("composite", 0);
-        assertEquals(10, fromMain.texture());
-        assertFalse(fromMain.alt());
-        var fromAlt = layout.resolve("composite1", 0);
-        assertEquals(11, fromAlt.texture());
-        assertTrue(fromAlt.alt());
-        assertEquals(GL30.GL_RGBA16F, fromAlt.internalFormat());
-        assertEquals(960, fromAlt.width());
-    }
-
-    @Test
-    void resolveIsNullWhenAnythingIsUnknown() {
-        var layout = layout();
-        assertNull(layout.resolve("composite9", 0), "a pass the pack does not have");
-        assertNull(layout.resolve("composite", 1), "a target the pack never created");
-        assertNull(layout.resolve("composite", 16), "out of range");
-        assertNull(layout.resolve(CompositeCuts.FINAL, 0), "the final read set was not captured");
     }
 
     @Test

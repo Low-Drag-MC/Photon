@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.lowdragmc.photon.Photon;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL21;
@@ -26,12 +27,14 @@ import java.util.concurrent.CompletableFuture;
  * field.
  *
  * <p>All entry points are render thread only. Requests are counted down per frame in which a cut ran,
- * so one aimed at a pass the pack does not have still expires; with no shader pack in use everything
- * pending is dropped at the next frame end.
+ * so one aimed at a pass the pack does not have still expires. With no shader pack in use everything
+ * pending is dropped at the next frame end, and with a pack whose cuts never come after
+ * {@value #MAX_FRAMES_WITHOUT_CUT} frames of the world.
  */
 public final class CompositeCutProbe {
 
     public static final int DEFAULT_TIMEOUT_FRAMES = 30;
+    static final int MAX_FRAMES_WITHOUT_CUT = 600;
 
     // full-screen reads go in strips so a 4K float readback does not need a 130 MB buffer
     private static final int MAX_FLOATS_PER_READ = 1 << 20;
@@ -41,6 +44,7 @@ public final class CompositeCutProbe {
     // completed off the GL path, at frame end, so callbacks never run inside the pack's chain
     private static final List<PendingReadback> FINISHED = new ArrayList<>();
     private static long frame;
+    private static int framesWithoutCut;
     private static int colourReadFramebuffer;
     private static int depthReadFramebuffer;
 
@@ -83,7 +87,6 @@ public final class CompositeCutProbe {
         private int framesLeft;
         private boolean sawCut;
         private int draws;
-        private boolean armed = true;
         private @Nullable String problem;
 
         private ArmedMarker(Marker marker, int frames) {
@@ -91,17 +94,9 @@ public final class CompositeCutProbe {
             this.framesLeft = frames;
         }
 
-        public Marker marker() {
-            return marker;
-        }
-
         /** How many cuts it was drawn at so far. */
         public int draws() {
             return draws;
-        }
-
-        public boolean isArmed() {
-            return armed;
         }
 
         /** Why the last matching cut could not draw it, or null. */
@@ -114,7 +109,6 @@ public final class CompositeCutProbe {
         }
 
         private void finish(String reason) {
-            armed = false;
             var json = marker.toJson();
             json.addProperty("reason", reason);
             json.addProperty("draws", draws);
@@ -204,6 +198,7 @@ public final class CompositeCutProbe {
     /** Draws {@code marker} at every matching cut for {@code frames} frames, or until disarmed when {@code frames <= 0}. */
     public static ArmedMarker arm(Marker marker, int frames) {
         var armed = new ArmedMarker(marker, frames);
+        if (!isArmed()) framesWithoutCut = 0;
         MARKERS.add(armed);
         var json = marker.toJson();
         json.addProperty("frames", frames);
@@ -231,6 +226,7 @@ public final class CompositeCutProbe {
                                                        float minX, float minY, float maxX, float maxY,
                                                        int timeoutFrames) {
         var request = new PendingReadback(pass, colortex, minX, minY, maxX, maxY, Math.max(1, timeoutFrames));
+        if (!isArmed()) framesWithoutCut = 0;
         READBACKS.add(request);
         return request.future;
     }
@@ -291,15 +287,25 @@ public final class CompositeCutProbe {
         }
     }
 
-    static void onFrameEnd() {
+    static void onFrameEnd(boolean cutRan) {
         frame++;
         if (!isArmed() && FINISHED.isEmpty()) return;
-        boolean packInUse = IrisCompat.isUsingShaderPack();
+        endFrame(IrisCompat.isUsingShaderPack(), cutRan, Minecraft.getInstance().level != null);
+    }
+
+    static void endFrame(boolean packInUse, boolean cutRan, boolean inWorld) {
+        if (cutRan) {
+            framesWithoutCut = 0;
+        } else if (inWorld) {
+            framesWithoutCut++;
+        }
+        String noCuts = !packInUse ? "no shader pack in use"
+                : framesWithoutCut >= MAX_FRAMES_WITHOUT_CUT ? "the hook did not fire" : null;
         for (int i = 0; i < MARKERS.size(); i++) {
             var armed = MARKERS.get(i);
-            if (!packInUse) {
+            if (noCuts != null) {
                 MARKERS.remove(i--);
-                armed.finish("no shader pack in use");
+                armed.finish(noCuts);
             } else if (armed.sawCut) {
                 armed.sawCut = false;
                 if (armed.framesLeft > 0 && --armed.framesLeft == 0) {
@@ -310,10 +316,8 @@ public final class CompositeCutProbe {
         }
         for (int i = 0; i < READBACKS.size(); i++) {
             var request = READBACKS.get(i);
-            String problem = null;
-            if (!packInUse) {
-                problem = "no shader pack in use";
-            } else if (request.sawCut) {
+            String problem = noCuts;
+            if (problem == null && request.sawCut) {
                 request.sawCut = false;
                 if (--request.framesLeft == 0) problem = "pass did not run";
             }
