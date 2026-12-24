@@ -8,12 +8,12 @@ import org.jetbrains.annotations.Nullable;
  */
 public interface CompositeCutContext {
 
-    /** {@code composite5} and so on, or {@link CompositeCuts#FINAL}. */
+    /** {@code composite5} and so on, {@link CompositeCuts#FINAL} or {@link CompositeCuts#FINAL_DRAW}. */
     String passName();
 
     /**
-     * Position of the pass in Iris' pass list, or -1 at {@link CompositeCuts#FINAL}. Not the composite
-     * number: programs the pack disables are absent from the list.
+     * Position of the pass in Iris' pass list, or -1 for the final pass. Not the composite number: programs
+     * the pack disables are absent from the list.
      */
     int passIndex();
 

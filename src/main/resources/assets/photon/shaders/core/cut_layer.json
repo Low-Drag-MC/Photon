@@ -1,0 +1,16 @@
+{
+    "vertex": "ldlib2:fast_blit",
+    "fragment": "photon:cut_layer",
+    "samplers": [
+        { "name": "Scene" },
+        { "name": "Layer" },
+        { "name": "ToneTable" },
+        { "name": "ToneInverse" }
+    ],
+    "uniforms": [
+        { "name": "ToneRange", "type": "float", "count": 2, "values": [ -8.0, 4.0 ] },
+        { "name": "Factor", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "PictureSize", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
+        { "name": "SeenThrough", "type": "int", "count": 1, "values": [ 0 ] }
+    ]
+}

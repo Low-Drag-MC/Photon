@@ -1,0 +1,11 @@
+{
+    "vertex": "ldlib2:fast_blit",
+    "fragment": "photon:tone_overview",
+    "samplers": [
+        { "name": "Source" }
+    ],
+    "uniforms": [
+        { "name": "Corner", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
+        { "name": "Size", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] }
+    ]
+}

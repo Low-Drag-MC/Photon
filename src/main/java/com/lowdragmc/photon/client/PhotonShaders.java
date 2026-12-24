@@ -70,6 +70,20 @@ public class PhotonShaders {
     private static ShaderInstance kilaStackShader;
     @Getter
     private static ShaderInstance portalShader;
+    @Getter
+    private static ShaderInstance tonePatchesShader;
+    @Getter
+    private static ShaderInstance toneGatherShader;
+    @Getter
+    private static ShaderInstance toneDenoiseShader;
+    @Getter
+    private static ShaderInstance toneSmoothShader;
+    @Getter
+    private static ShaderInstance toneInvertShader;
+    @Getter
+    private static ShaderInstance toneOverviewShader;
+    @Getter
+    private static ShaderInstance cutLayerShader;
 
     /** How many {@link ShaderInstance}s were created this session; a draw that raises it compiled on the spot. */
     public static int shaderInstancesCreated() {
@@ -183,6 +197,27 @@ public class PhotonShaders {
             registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
                             Photon.id("portal"), DefaultVertexFormat.POSITION),
                     shaderInstance -> portalShader = shaderInstance);
+            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
+                            Photon.id("tone_patches"), DefaultVertexFormat.POSITION),
+                    shaderInstance -> tonePatchesShader = shaderInstance);
+            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
+                            Photon.id("tone_gather"), DefaultVertexFormat.POSITION),
+                    shaderInstance -> toneGatherShader = shaderInstance);
+            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
+                            Photon.id("tone_denoise"), DefaultVertexFormat.POSITION),
+                    shaderInstance -> toneDenoiseShader = shaderInstance);
+            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
+                            Photon.id("tone_smooth"), DefaultVertexFormat.POSITION),
+                    shaderInstance -> toneSmoothShader = shaderInstance);
+            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
+                            Photon.id("tone_invert"), DefaultVertexFormat.POSITION),
+                    shaderInstance -> toneInvertShader = shaderInstance);
+            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
+                            Photon.id("tone_overview"), DefaultVertexFormat.POSITION),
+                    shaderInstance -> toneOverviewShader = shaderInstance);
+            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
+                            Photon.id("cut_layer"), DefaultVertexFormat.POSITION),
+                    shaderInstance -> cutLayerShader = shaderInstance);
         } catch (IOException e) {
             throw new RuntimeException(e);
         }

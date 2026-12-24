@@ -1,0 +1,15 @@
+{
+    "vertex": "ldlib2:fast_blit",
+    "fragment": "photon:tone_gather",
+    "samplers": [
+        { "name": "Shown" },
+        { "name": "Blacks" }
+    ],
+    "uniforms": [
+        { "name": "Corner", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
+        { "name": "First", "type": "int", "count": 1, "values": [ 0 ] },
+        { "name": "Width", "type": "int", "count": 1, "values": [ 1 ] },
+        { "name": "Weight", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "WithoutHaze", "type": "int", "count": 1, "values": [ 0 ] }
+    ]
+}

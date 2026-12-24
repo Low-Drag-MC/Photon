@@ -1,0 +1,15 @@
+{
+    "vertex": "ldlib2:fast_blit",
+    "fragment": "photon:tone_patches",
+    "samplers": [
+        { "name": "Values" }
+    ],
+    "uniforms": [
+        { "name": "Corner", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
+        { "name": "Mode", "type": "int", "count": 1, "values": [ 0 ] },
+        { "name": "First", "type": "int", "count": 1, "values": [ 0 ] },
+        { "name": "Range", "type": "float", "count": 2, "values": [ -8.0, 4.0 ] },
+        { "name": "Blacks", "type": "int", "count": 1, "values": [ 0 ] },
+        { "name": "Picture", "type": "float", "count": 4, "values": [ 0.0, 0.0, 1.0, 1.0 ] }
+    ]
+}

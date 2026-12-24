@@ -25,6 +25,10 @@ public record GlslReach(Set<String> functions, String text) {
     private static final Pattern CALL = Pattern.compile("\\b([A-Za-z_]\\w*)\\s*\\(");
     private static final Pattern STORED = Pattern.compile("\\bimage(?:Store|Atomic\\w+)\\s*\\(\\s*colorimg(\\d+)\\b");
     private static final Pattern IMAGE = Pattern.compile("\\bcolorimg(\\d+)\\b");
+    private static final Pattern BUFFER = Pattern.compile("\\bbuffer\\b");
+    private static final Pattern READ_ONLY = Pattern.compile("\\breadonly\\b");
+    private static final Pattern NAME = Pattern.compile("\\s*(\\w+)");
+    private static final Pattern MEMBER = Pattern.compile("(\\w+)\\s*(?:\\[[^\\]]*\\]\\s*)*[;,]");
 
     public static GlslReach of(String source) {
         String text = COMMENT.matcher(source).replaceAll(" ");
@@ -56,6 +60,58 @@ public record GlslReach(Set<String> functions, String text) {
     /** N of every {@code colorimgN} used other than as the target of a store. */
     public Set<Integer> loadedImages() {
         return numbers(IMAGE, STORED.matcher(text).replaceAll(" "));
+    }
+
+    /** What a stage does to the shader storage buffers, the most far-reaching last. */
+    public enum Storage {
+        UNTOUCHED,
+        /** It sets values without looking at the ones it sets: running it again right before it runs changes nothing. */
+        OVERWRITTEN,
+        /** New values are made from old ones, as in a histogram or an exposure that adapts. */
+        CARRIED_ON;
+
+        public Storage and(Storage other) {
+            return other.compareTo(this) > 0 ? other : this;
+        }
+    }
+
+    /** @param source the whole of what this was made from, where the blocks are declared */
+    public Storage storage(String source) {
+        var storage = Storage.UNTOUCHED;
+        if (!source.contains("buffer")) return storage;
+        String code = COMMENT.matcher(source).replaceAll(" ");
+        Matcher word = BUFFER.matcher(code);
+        while (word.find() && storage != Storage.CARRIED_ON) {
+            int open = word.end();
+            while (open < code.length() && !separates(code.charAt(open))) open++;
+            int close = open < code.length() && code.charAt(open) == '{' ? code.indexOf('}', open) : -1;
+            if (close < 0) continue;
+            int start = word.start();
+            while (start > 0 && !separates(code.charAt(start - 1))) start--;
+            if (READ_ONLY.matcher(code.substring(start, open)).find()) continue;
+            Matcher name = NAME.matcher(code).region(close + 1, code.length());
+            if (name.lookingAt()) {
+                storage = storage.and(storageOf(name.group(1)));
+                continue;
+            }
+            Matcher member = MEMBER.matcher(code.substring(open + 1, close));
+            while (member.find()) storage = storage.and(storageOf(member.group(1)));
+        }
+        return storage;
+    }
+
+    private static boolean separates(char c) {
+        return c == ';' || c == '{' || c == '}';
+    }
+
+    private Storage storageOf(String variable) {
+        String path = "\\b" + variable + "(?:\\s*\\.\\s*\\w+|\\s*\\[[^\\]]*\\])*\\s*";
+        if (Pattern.compile("\\batomic\\w+\\s*\\(\\s*" + variable + "\\b|(?:\\+\\+|--)\\s*" + path + "|" + path
+                + "(?:(?:[-+*/%&|^]|<<|>>)=|\\+\\+|--)").matcher(text).find()) return Storage.CARRIED_ON;
+        Matcher set = Pattern.compile(path + "=(?!=)").matcher(text);
+        if (!set.find()) return Storage.UNTOUCHED;
+        return Pattern.compile("\\b" + variable + "\\b").matcher(set.replaceAll(" ")).find() ? Storage.CARRIED_ON
+                : Storage.OVERWRITTEN;
     }
 
     private static Set<Integer> numbers(Pattern pattern, String text) {

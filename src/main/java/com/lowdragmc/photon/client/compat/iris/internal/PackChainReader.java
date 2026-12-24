@@ -126,7 +126,7 @@ final class PackChainReader {
         var source = pack.get(ProgramId.Final).orElse(null);
         if (source == null) {
             // without a final program Iris shows colortex0 as it is
-            var copy = new PackChain.Program(false, Set.of(0), Set.of(), false, Set.of());
+            var copy = new PackChain.Program(false, Set.of(0), Set.of(), false, GlslReach.Storage.UNTOUCHED, Set.of());
             result.add(new PackChain.Pass(CompositeCuts.FINAL, finalReads, Set.of(), List.of(copy)));
         } else {
             if (last.photon$program() == null) return null;
@@ -158,7 +158,8 @@ final class PackChainReader {
     private PackChain.Program program(boolean compute, int id, String source, String vertexSource,
                                       Set<Integer> writtenBefore) {
         var code = GlslReach.of(source);
-        var vertexCode = vertexSource.contains("colorimg") ? GlslReach.of(vertexSource) : GlslReach.NOTHING;
+        var vertexCode = vertexSource.contains("colorimg") || vertexSource.contains("buffer") ? GlslReach.of(vertexSource)
+                : GlslReach.NOTHING;
         Set<Integer> reads = new HashSet<>(code.loadedImages());
         reads.addAll(vertexCode.loadedImages());
         for (int k = 0; k < bufferCount; k++) {
@@ -166,7 +167,8 @@ final class PackChainReader {
         }
         Set<Integer> stores = new HashSet<>(code.storedImages());
         stores.addAll(vertexCode.storedImages());
-        return new PackChain.Program(compute, reads, stores, has(id, SHADOW_MAPS), code.functions());
+        return new PackChain.Program(compute, reads, stores, has(id, SHADOW_MAPS),
+                code.storage(source).and(vertexCode.storage(vertexSource)), code.functions());
     }
 
     @SuppressWarnings("deprecation")

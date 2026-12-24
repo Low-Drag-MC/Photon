@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.photon.PhotonConfig;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
+import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
 import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
 import com.lowdragmc.photon.client.postfx.runtime.PostFXTargetPool;
@@ -121,6 +122,7 @@ public final class PhotonPostFX {
         boolean shaderPack = IrisCompat.isUsingShaderPack();
         boolean hadPendingLayer = RenderPassPipeline.isLateLayerPending();
         RenderPassPipeline.compositePendingLateLayer();
+        PackScene.onLevelRendered();
         if (shaderPack) {
             if (!PhotonConfig.INSTANCE.enableCustomEffectsWithShaderPack.get()) return;
         } else if (!hadPendingLayer) {

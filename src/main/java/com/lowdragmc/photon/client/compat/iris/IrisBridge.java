@@ -101,6 +101,23 @@ public interface IrisBridge {
         return null;
     }
 
+    /** See {@link PackScene#planned()}. */
+    default PackScene.@Nullable Plan packScenePlan() {
+        return null;
+    }
+
+    /** From now on {@link #packScenePlan()} is null for the pipeline in use. */
+    default void abandonPackScene(String reason) {
+    }
+
+    /** One line on how far {@link PackScene} has got with the active pack; null without one. */
+    default @Nullable String packSceneStatus() {
+        return null;
+    }
+
+    default void onFrameEnd() {
+    }
+
     /** Iris masks colour+depth while a shader it does not manage is applied; if that lock leaks, every Photon draw silently writes nothing. */
     default boolean isDepthColorLocked() {
         return false;

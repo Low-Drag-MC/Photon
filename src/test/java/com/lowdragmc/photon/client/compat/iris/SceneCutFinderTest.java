@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static com.lowdragmc.photon.client.compat.iris.GlslReach.Storage.UNTOUCHED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -31,7 +32,7 @@ class SceneCutFinderTest {
 
         Chain pass(String name, Set<Integer> reads, Set<Integer> draws, String... functions) {
             passes.add(new PackChain.Pass(name, Set.copyOf(flipped), draws,
-                    List.of(new PackChain.Program(false, reads, Set.of(), false, Set.of(functions)))));
+                    List.of(new PackChain.Program(false, reads, Set.of(), false, UNTOUCHED, Set.of(functions)))));
             for (int k : draws) {
                 if (!flipped.remove(k)) flipped.add(k);
             }
@@ -40,7 +41,7 @@ class SceneCutFinderTest {
 
         Chain compute(String name, Set<Integer> reads, Set<Integer> stores, String... functions) {
             passes.add(new PackChain.Pass(name, Set.copyOf(flipped), Set.of(),
-                    List.of(new PackChain.Program(true, reads, stores, false, Set.of(functions)))));
+                    List.of(new PackChain.Program(true, reads, stores, false, UNTOUCHED, Set.of(functions)))));
             return this;
         }
 
@@ -48,7 +49,7 @@ class SceneCutFinderTest {
             pass(name, reads, draws);
             var pass = passes.removeLast();
             passes.add(new PackChain.Pass(name, pass.readsFromAlt(), draws,
-                    List.of(new PackChain.Program(false, reads, Set.of(), true, Set.of()))));
+                    List.of(new PackChain.Program(false, reads, Set.of(), true, UNTOUCHED, Set.of()))));
             return this;
         }
 
@@ -66,8 +67,8 @@ class SceneCutFinderTest {
         assertEquals(new SceneCutFinder.Cut(pass, colortex, writer, temporal), result.cut(), () -> result.trace().toString());
     }
 
-    private static void assertDisplay(String pass, int out, int finalColortex, SceneCutFinder.Result result) {
-        assertEquals(new SceneCutFinder.Display(pass, out, finalColortex), result.display());
+    private static void assertDisplay(SceneCutFinder.Result result, String pass, SceneCutFinder.Step... after) {
+        assertEquals(new SceneCutFinder.Display(pass, List.of(after)), result.display());
     }
 
     private static void assertNone(String reason, SceneCutFinder.Result result) {
@@ -83,7 +84,7 @@ class SceneCutFinderTest {
                 .pass("composite2", Set.of(0, 1), Set.of(2), "main", "tonemap")
                 .finish(Set.of(2)).find();
         assertCut("composite1", 0, "composite", null, result);
-        assertDisplay("composite2", 2, 2, result);
+        assertDisplay(result, "composite2", new SceneCutFinder.Step("final", 2));
     }
 
     @Test
@@ -114,11 +115,11 @@ class SceneCutFinderTest {
                 .pass("composite", Set.of(0, 3), Set.of(0))
                 .finish(Set.of(0), "ACESFilm").find();
         assertCut("final", 0, "composite", null, result);
-        assertDisplay("final", -1, -1, result);
+        assertDisplay(result, "final");
     }
 
     @Test
-    void theDisplaysOutputIsTheBufferThePictureGoesOnIn() {
+    void whatComesAfterTheToneCurveIsPartOfTheDisplay() {
         // sharpening behind the tone curve, in another buffer, and a second output nobody shows
         var result = new Chain()
                 .pass("composite", Set.of(0, 3), Set.of(0))
@@ -126,7 +127,7 @@ class SceneCutFinderTest {
                 .pass("composite2", Set.of(1), Set.of(2))
                 .finish(Set.of(2)).find();
         assertCut("composite1", 0, "composite", null, result);
-        assertDisplay("composite1", 1, 2, result);
+        assertDisplay(result, "composite1", new SceneCutFinder.Step("composite2", 1), new SceneCutFinder.Step("final", 2));
     }
 
     @Test

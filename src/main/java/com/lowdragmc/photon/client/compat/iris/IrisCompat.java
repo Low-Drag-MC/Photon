@@ -154,6 +154,23 @@ public final class IrisCompat {
         return BRIDGE.sceneCut();
     }
 
+    static PackScene.@Nullable Plan packScenePlan() {
+        return BRIDGE.packScenePlan();
+    }
+
+    static void abandonPackScene(String reason) {
+        BRIDGE.abandonPackScene(reason);
+    }
+
+    /** See {@link IrisBridge#packSceneStatus()}. */
+    public static @Nullable String packSceneStatus() {
+        return BRIDGE.packSceneStatus();
+    }
+
+    static void onFrameEnd() {
+        BRIDGE.onFrameEnd();
+    }
+
     public static boolean isDepthColorLocked() {
         return BRIDGE.isDepthColorLocked();
     }

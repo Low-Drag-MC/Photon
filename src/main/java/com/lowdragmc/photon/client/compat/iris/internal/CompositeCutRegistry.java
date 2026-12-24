@@ -4,7 +4,9 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Lists;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.compat.iris.CompositeCutContext;
 import com.lowdragmc.photon.client.compat.iris.CompositeCutLayout;
+import com.lowdragmc.photon.client.compat.iris.CompositeCutListener;
 import com.lowdragmc.photon.client.compat.iris.CompositeCuts;
 import com.lowdragmc.photon.client.compat.iris.PackChain;
 import com.lowdragmc.photon.client.compat.iris.SceneCutFinder;
@@ -27,18 +29,54 @@ import java.util.List;
  * names are fixed per {@code IrisRenderingPipeline} (one per pack, option set and dimension); sizes are
  * read live because a window resize keeps the texture names. Render thread only.
  */
-final class CompositeCutRegistry {
+final class CompositeCutRegistry implements CompositeCutListener {
 
-    // weak: nothing tells the registry when shaders go off, and a dead pipeline is a lot of memory
+    // weak: a dead pipeline is a lot of memory, and nothing tells the registry when shaders go off
     private WeakReference<IrisRenderingPipeline> pipeline = new WeakReference<>(null);
     // both once per pipeline: they read every program and its source
     private @Nullable PackChain chain;
     private @Nullable SceneCutFinder.Result sceneCut;
+    // holds on to much of its pipeline, so onFrameEnd() looks after it
+    private @Nullable PackScreen screen;
 
     void invalidate() {
         pipeline = new WeakReference<>(null);
         chain = null;
         sceneCut = null;
+        if (screen != null) screen.close();
+        screen = null;
+    }
+
+    void onFrameEnd() {
+        if (screen != null && !isCurrent()) invalidate();
+    }
+
+    private boolean isCurrent() {
+        return Iris.getPipelineManager().getPipelineNullable() == pipeline.get();
+    }
+
+    /** The one place that draws into the pack, for the pipeline in use; null without one. */
+    @Nullable PackScreen screen() {
+        var current = current();
+        if (current == null) return null;
+        if (screen == null) screen = new PackScreen(current, chain, sceneCut());
+        return screen;
+    }
+
+    @Nullable String status() {
+        if (!(Iris.getPipelineManager().getPipelineNullable() instanceof IrisRenderingPipeline)) return null;
+        return screen == null ? "nothing has asked for it" : screen.toString();
+    }
+
+    @Override
+    public boolean wants(String passName) {
+        // another pipeline's passes may have the same names
+        return screen != null && isCurrent() && screen.wants(passName);
+    }
+
+    @Override
+    public void beforePass(String passName, CompositeCutContext context) {
+        if (screen != null) screen.beforePass(passName);
     }
 
     /** The pipeline in use, with what is known about it up to date; null without one of Iris' own. */
@@ -111,6 +149,23 @@ final class CompositeCutRegistry {
                                                          @Nullable ImmutableSet<Integer> finalReads) {
         return CompositeCutLayout.readsFromAltAt(Lists.transform(passes, CompositeCutRegistry::declaredReads),
                 index, finalReads);
+    }
+
+    /** The same by the pass's name, for a pipeline whose chain could be read. */
+    static ImmutableSet<Integer> readsFromAltAt(IrisRenderingPipeline pipeline, String passName) {
+        var accessor = (IrisRenderingPipelineAccessor) pipeline;
+        var passes = ((CompositeRendererAccessor) accessor.photon$compositeRenderer()).photon$passes();
+        var finalReads = finalReadsFromAlt(accessor.photon$finalPassRenderer());
+        int index = 0;
+        while (index < passes.size() && !((CompositePassAccessor) passes.get(index)).photon$name().equals(passName)) index++;
+        var reads = readsFromAltAt(passes, index, finalReads);
+        if (reads == null) throw new UnsupportedOperationException("the textures " + passName + " reads are not known");
+        return reads;
+    }
+
+    static int half(RenderTargets targets, int colortex, boolean alt) {
+        var target = targets.get(colortex);
+        return alt ? target.getAltTexture() : target.getMainTexture();
     }
 
     static @Nullable ImmutableSet<Integer> finalReadsFromAlt(@Nullable FinalPassRenderer renderer) {

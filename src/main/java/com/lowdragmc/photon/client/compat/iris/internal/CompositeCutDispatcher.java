@@ -76,7 +76,15 @@ public final class CompositeCutDispatcher {
         run(false);
     }
 
-    private static void run(boolean insideCompositeLoop) {
+    /** Inside Iris' final pass, whose quad is bound just like the composite chain's. */
+    public static void beforeFinalDraw(RenderTargets renderTargets, @Nullable ImmutableSet<Integer> readsFromAlt) {
+        if (!CompositeCuts.onCut(CompositeCuts.FINAL_DRAW)) return;
+        CONTEXT.set(CompositeCuts.FINAL_DRAW, -1, readsFromAlt, renderTargets);
+        run(true);
+    }
+
+    /** @param insideIrisQuad between {@code begin()} and {@code end()} of Iris' full screen quad */
+    private static void run(boolean insideIrisQuad) {
         var quad = ((FullScreenQuadRendererAccessor) (Object) FullScreenQuadRenderer.INSTANCE).photon$quad();
         // isRenderingWorld is already false here, so a held lock leaked from earlier in the frame and
         // would silently swallow every mask a listener sets
@@ -84,7 +92,7 @@ public final class CompositeCutDispatcher {
             IrisCompat.degrade("CUT_LOCK", "Iris held the depth/colour lock inside the composite chain; released it");
             DepthColorStorage.unlockDepthColor();
         }
-        save(quad, insideCompositeLoop);
+        save(quad, insideIrisQuad);
         // the previous pass's sampler objects are still bound until Iris unbinds them after the computes
         Program.unbind();
         resetShaderInstanceCache();
@@ -94,12 +102,12 @@ public final class CompositeCutDispatcher {
             CompositeCuts.dispatch(CONTEXT);
         } finally {
             IrisCompositeFbo.detach();
-            restore(quad, insideCompositeLoop);
+            restore(quad, insideIrisQuad);
             CONTEXT.clear();
         }
     }
 
-    private static void save(VertexBuffer quad, boolean insideCompositeLoop) {
+    private static void save(VertexBuffer quad, boolean insideIrisQuad) {
         savedDrawFramebuffer = GlStateManager._getInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         savedReadFramebuffer = GlStateManager._getInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         savedViewportX = GlStateManager.Viewport.x();
@@ -111,7 +119,7 @@ public final class CompositeCutDispatcher {
         savedDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK);
         savedCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
         savedCullFace = GlStateManager._getInteger(GL11.GL_CULL_FACE_MODE);
-        if (!insideCompositeLoop) {
+        if (!insideIrisQuad) {
             // between the chains nobody needs Iris' saved binding until the final pass's begin() rewrites it
             ((VertexBufferHelper) quad).saveBinding();
         }
@@ -129,10 +137,10 @@ public final class CompositeCutDispatcher {
         if (shader != null) shader.clear();
     }
 
-    private static void restore(VertexBuffer quad, boolean insideCompositeLoop) {
+    private static void restore(VertexBuffer quad, boolean insideIrisQuad) {
         Program.unbind();
         resetShaderInstanceCache();
-        if (insideCompositeLoop) {
+        if (insideIrisQuad) {
             // never begin()/end(): those overwrite the binding Iris restores after the chain
             BufferUploader.reset();
             quad.bind();

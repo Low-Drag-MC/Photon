@@ -1,0 +1,9 @@
+{
+    "vertex": "ldlib2:fast_blit",
+    "fragment": "photon:tone_smooth",
+    "samplers": [
+        { "name": "Measured" }
+    ],
+    "uniforms": [
+    ]
+}

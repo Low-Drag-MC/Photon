@@ -81,10 +81,11 @@ public record PackChain(List<Pass> passes, Map<Integer, Format> formats, Set<Int
      * @param reads      buffers it samples or loads as images, without those a pack texture stands in for
      * @param stores     buffers it writes as images
      * @param shadowMaps whether it reads the shadow maps
+     * @param storage    what it does to the shader storage buffers
      * @param functions  the functions its code can reach
      */
     public record Program(boolean compute, Set<Integer> reads, Set<Integer> stores, boolean shadowMaps,
-                          Set<String> functions) {
+                          GlslReach.Storage storage, Set<String> functions) {
     }
 
     public Format format(int buffer) {

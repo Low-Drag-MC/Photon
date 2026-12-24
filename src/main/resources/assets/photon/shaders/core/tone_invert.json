@@ -1,0 +1,13 @@
+{
+    "vertex": "ldlib2:fast_blit",
+    "fragment": "photon:tone_invert",
+    "samplers": [
+        { "name": "Table" },
+        { "name": "Previous" }
+    ],
+    "uniforms": [
+        { "name": "Range", "type": "float", "count": 2, "values": [ -8.0, 4.0 ] },
+        { "name": "PreviousRange", "type": "float", "count": 2, "values": [ -8.0, 4.0 ] },
+        { "name": "Turn", "type": "int", "count": 1, "values": [ -1 ] }
+    ]
+}

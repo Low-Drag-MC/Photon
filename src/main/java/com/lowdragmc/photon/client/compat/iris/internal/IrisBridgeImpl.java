@@ -1,10 +1,12 @@
 package com.lowdragmc.photon.client.compat.iris.internal;
 
 import com.lowdragmc.photon.client.compat.iris.CompositeCutLayout;
+import com.lowdragmc.photon.client.compat.iris.CompositeCuts;
 import com.lowdragmc.photon.client.compat.iris.IrisBridge;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
 import com.lowdragmc.photon.client.compat.iris.IrisFrameTarget;
 import com.lowdragmc.photon.client.compat.iris.PackChain;
+import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.compat.iris.SceneCutFinder;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.api.v0.IrisApi;
@@ -25,6 +27,10 @@ public final class IrisBridgeImpl implements IrisBridge {
 
     private final IrisTargetResolver resolver = new IrisTargetResolver();
     private final CompositeCutRegistry cuts = new CompositeCutRegistry();
+
+    public IrisBridgeImpl() {
+        CompositeCuts.register(cuts);
+    }
 
     @Override
     public boolean isModInstalled() {
@@ -112,6 +118,28 @@ public final class IrisBridgeImpl implements IrisBridge {
     @Override
     public @Nullable SceneCutFinder.Result sceneCut() {
         return cuts.sceneCut();
+    }
+
+    @Override
+    public PackScene.@Nullable Plan packScenePlan() {
+        var screen = cuts.screen();
+        return screen == null ? null : screen.plan();
+    }
+
+    @Override
+    public void abandonPackScene(String reason) {
+        var screen = cuts.screen();
+        if (screen != null) screen.refuse(reason);
+    }
+
+    @Override
+    public @Nullable String packSceneStatus() {
+        return cuts.status();
+    }
+
+    @Override
+    public void onFrameEnd() {
+        cuts.onFrameEnd();
     }
 
     @Override

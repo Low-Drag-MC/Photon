@@ -58,11 +58,15 @@ public final class SceneCutFinder {
     /**
      * Which of its inputs is the scene and which are bloom or masks does not show from here.
      *
-     * @param pass          the pass with the tone curve
-     * @param out           the buffer it leaves the picture in; -1 when it is the final pass itself
-     * @param finalColortex the buffer the final pass takes that picture from, or -1
+     * @param pass  the pass with the tone curve
+     * @param after the passes the picture still goes through before it is on the screen: sharpening, grading, and
+     *              the final pass unless that is the one with the tone curve
      */
-    public record Display(String pass, int out, int finalColortex) {
+    public record Display(String pass, List<Step> after) {
+    }
+
+    /** @param colortex the buffer the pass takes the picture from */
+    public record Step(String pass, int colortex) {
     }
 
     private enum Kind {
@@ -238,9 +242,8 @@ public final class SceneCutFinder {
         }
         if (shown < 0) return none("the tone curve of " + tonemap.pass.name() + " is not on the picture's way", null, trace);
         // a stop is only added behind one that has a scene
-        var display = new Display(tonemap.pass.name(),
-                shown == 0 ? -1 : Objects.requireNonNull(way.get(shown - 1).scene).buffer,
-                shown == 0 ? -1 : Objects.requireNonNull(way.getFirst().scene).buffer);
+        var display = new Display(tonemap.pass.name(), way.subList(0, shown).reversed().stream()
+                .map(stop -> new Step(stop.part.node.pass.name(), Objects.requireNonNull(stop.scene).buffer)).toList());
 
         Node temporal = null;
         int built = -1;

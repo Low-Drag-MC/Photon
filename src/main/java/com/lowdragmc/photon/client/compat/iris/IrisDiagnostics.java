@@ -26,6 +26,8 @@ public final class IrisDiagnostics {
         lines.add("iris %s   pack \"%s\"   inUse=%s   shadowPass=%s"
                 .formatted(orUnknown(IrisCompat.irisVersion()), orUnknown(IrisCompat.packName()),
                         IrisCompat.isUsingShaderPack(), IrisCompat.isShadowPass()));
+        var packScene = IrisCompat.packSceneStatus();
+        if (packScene != null) lines.add("into the pack  " + packScene);
         if (target == null) {
             lines.add("no frame target resolved — Photon renders on the plain path");
             var reason = IrisCompat.lastFailure();

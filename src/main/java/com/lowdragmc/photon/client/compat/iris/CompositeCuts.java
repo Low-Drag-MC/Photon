@@ -12,8 +12,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Cut points inside the shader pack's composite chain: right before each composite pass, and right
- * before the final pass ({@link #FINAL}). Passes are named as Iris names them ({@code composite5});
+ * Cut points inside the shader pack's composite chain: right before each composite pass, right before the
+ * final pass ({@link #FINAL}) and inside it ({@link #FINAL_DRAW}). Passes are named as Iris names them ({@code composite5});
  * a program the pack disables is simply absent.
  *
  * <p>The hook always records which passes ran (a few field writes per pass), but does no GL work at a
@@ -24,6 +24,12 @@ public final class CompositeCuts {
 
     /** The cut after the last composite pass, before Iris' final pass. */
     public static final String FINAL = "final";
+
+    /**
+     * Inside the final pass, right before it draws. Its computes and the mipmaps it samples are done by now, so
+     * neither knows of anything that is drawn here. A pack without a final program has no such cut.
+     */
+    public static final String FINAL_DRAW = "final draw";
 
     // copied on write: a listener may come or go while the current ones are being called
     private static volatile CompositeCutListener[] listeners = new CompositeCutListener[0];
