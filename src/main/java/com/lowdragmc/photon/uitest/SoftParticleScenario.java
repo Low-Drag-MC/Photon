@@ -107,6 +107,9 @@ public class SoftParticleScenario implements UIScenario {
             }));
         })
 
+        // under a pack the materials read the pack's own textures, and nothing is copied
+        .step("no shader pack", ctx -> LightTestConfig.selectShaderPack(null))
+        .frames(20)
         .step("look slightly down at the ground ahead", SoftParticleScenario::aimCamera)
         .frames(4)
         .screenshot("empty");
@@ -164,7 +167,8 @@ public class SoftParticleScenario implements UIScenario {
                     .step("stop the effect (" + tag + ")", SoftParticleScenario::stopQuad);
         }
 
-        s.teardown("stop any effect", SoftParticleScenario::stopQuad);
+        s.teardown("stop any effect", SoftParticleScenario::stopQuad)
+                .teardown("restore", ctx -> LightTestConfig.restore());
     }
 
     /**
