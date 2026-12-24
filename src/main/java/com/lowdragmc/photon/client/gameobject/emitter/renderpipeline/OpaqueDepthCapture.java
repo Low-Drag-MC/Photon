@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.emitter.renderpipeline;
 
 import com.lowdragmc.photon.PhotonConfig;
+import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.postfx.graph.TargetFormat;
 import com.lowdragmc.photon.client.postfx.runtime.FormatTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -104,6 +105,8 @@ public final class OpaqueDepthCapture {
      */
     private static boolean isWanted() {
         if (!ParticleQueueRenderType.TRANSLUCENT_QUEUE.hasQueuedParticles()) return false;
+        // what is drawn into a pack tests against the pack's depth
+        if (IrisCompat.isUsingShaderPack() && IrisCompat.hasInRenderTarget()) return false;
         return demandedLastFrame
                 || PhotonConfig.INSTANCE.fxCompositeMode.get() == FXCompositeMode.LATE;
     }
