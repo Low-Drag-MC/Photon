@@ -1054,13 +1054,7 @@ public class RenderPassPipeline extends BufferBuilder {
         RenderSystem.setShader(GameRenderer::getParticleShader);
     }
 
-    /**
-     * Whether a build has parked an FX layer that still has to be composited this frame.
-     *
-     * <p>Deliberately NOT {@code lateLayerStarted}: that flag lives until the frame boundary
-     * (RenderFrameEvent.Post), i.e. past the GUI, so an editor screen opened over a world with late
-     * FX would see it still set and defer its own effect chain to a composite that already happened.
-     */
+    /** Whether a build has parked an FX layer that still has to be composited this frame. */
     public static boolean isLateLayerPending() {
         return pendingLateLayer != null;
     }
@@ -1082,6 +1076,8 @@ public class RenderPassPipeline extends BufferBuilder {
         var layer = pendingLateLayer;
         if (layer == null) return;
         pendingLateLayer = null;
+        // the level may be rendered again this frame, and starts a layer of its own
+        lateLayerStarted = false;
         // Nothing else will ever see these pixels, so no other bloom can reach them — ours is the
         // only one they can get. It runs here, once, on the layer both queues finished accumulating.
         int colorTexture = bloomedColorOf(layer, pendingLateBloom);
