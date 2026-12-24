@@ -1,9 +1,8 @@
 package com.lowdragmc.photon.client.fx.timeline;
 
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -42,7 +41,7 @@ public class TrackGroup extends Track {
     }
 
     @Override
-    protected void writeExtra(CompoundTag tag, HolderLookup.Provider provider) {
+    protected void writeExtra(CompoundTag tag, HolderGetter.Provider provider) {
         var list = new ListTag();
         for (var child : children) {
             list.add(Timeline.writeTrack(child, provider));
@@ -51,7 +50,7 @@ public class TrackGroup extends Track {
     }
 
     @Override
-    protected void readExtra(CompoundTag tag, HolderLookup.Provider provider) {
+    protected void readExtra(CompoundTag tag, HolderGetter.Provider provider) {
         children.clear();
         for (var t : tag.getListOrEmpty("children")) {
             if (t instanceof CompoundTag c) {

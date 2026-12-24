@@ -38,14 +38,14 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMat
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextureField;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.ShapeTextureSetting;
+import com.lowdragmc.photon.core.mixins.accessor.TextureManagerAccessor;
 import com.lowdragmc.photon.gui.editor.FXEditor;
 import com.lowdragmc.photon.gui.editor.FXProject;
 import com.lowdragmc.photon.gui.editor.resource.TextureResource;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
-import net.minecraft.client.renderer.texture.SimpleTexture;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
@@ -55,7 +55,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -131,19 +130,19 @@ public class TextureResourceScenario implements UIScenario {
                 })
                 .step("the import replaced the cached missing texture without freeing it", ctx -> {
                     var cached = cached(FIXTURE);
-                    ctx.check("the png is loaded", cached instanceof SimpleTexture && widthOf(cached) != MISSING_SIZE,
-                            "a SimpleTexture", cached);
+                    ctx.check("the png is loaded", cached != null && widthOf(cached) != MISSING_SIZE,
+                            "not the missing texture", cached);
                     ctx.check("the shared missing texture still has its pixels", missingTextureWidth() == MISSING_SIZE,
                             MISSING_SIZE, missingTextureWidth());
                 })
                 .step("a png changed in place is read again and the old texture is freed", ctx -> {
                     var old = Objects.requireNonNull(cached(FIXTURE));
-                    var oldGpu = old.getTexture();
+                    var oldGpu = old.texture();
                     int size = widthOf(old) * 2;
                     writeSquare(fixturePng(), size);
                     TextureResource.refresh(FIXTURE);
                     var fresh = cached(FIXTURE);
-                    ctx.check("a new texture is cached", fresh instanceof SimpleTexture && fresh != old, "a new one", fresh);
+                    ctx.check("a new texture is cached", fresh != null && fresh != old, "a new one", fresh);
                     ctx.check("it has the new pixels", fresh != null && widthOf(fresh) == size, size,
                             fresh == null ? "none" : widthOf(fresh));
                     ctx.check("the old GPU texture was closed", oldGpu.isClosed(), "closed", "still alive");
@@ -427,25 +426,14 @@ public class TextureResourceScenario implements UIScenario {
         return missing == null ? 0 : widthOf(missing);
     }
 
-    private static int widthOf(AbstractTexture texture) {
-        try {
-            var gpu = texture.getTexture();
-            return gpu.isClosed() ? 0 : gpu.getWidth(0);
-        } catch (IllegalStateException closed) {
-            return 0;
-        }
+    private static int widthOf(TextureResources texture) {
+        return texture.texture().isClosed() ? 0 : texture.texture().getWidth(0);
     }
 
-    /** What the texture manager holds for the location, without loading it as getTexture would. */
-    @SuppressWarnings("unchecked")
-    private static @Nullable AbstractTexture cached(Identifier location) {
-        try {
-            var field = net.minecraft.client.renderer.texture.TextureManager.class.getDeclaredField("byPath");
-            field.setAccessible(true);
-            return ((Map<Identifier, AbstractTexture>) field.get(Minecraft.getInstance().getTextureManager())).get(location);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
-        }
+    /** What the texture manager has loaded for the location, without loading it as getTexture would. */
+    private static @Nullable TextureResources cached(Identifier location) {
+        var entry = ((TextureManagerAccessor) Minecraft.getInstance().getTextureManager()).photon$byPath().get(location);
+        return entry == null ? null : (TextureResources) entry.photon$current();
     }
 
     private static void writeSpark(File file) {
@@ -494,7 +482,7 @@ public class TextureResourceScenario implements UIScenario {
         global().checkAndUpdateResourceProvider();
         var textures = Minecraft.getInstance().getTextureManager();
         for (var location : List.of(FIXTURE, COPIED)) {
-            if (cached(location) instanceof SimpleTexture) textures.release(location);
+            if (cached(location) != null) textures.release(location);
         }
     }
 

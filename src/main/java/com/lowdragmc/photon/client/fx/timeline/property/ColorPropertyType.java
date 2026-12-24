@@ -12,7 +12,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.HDRColorFunction;
 import com.lowdragmc.photon.utils.ValueIONbt;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.FloatTag;
 import net.minecraft.nbt.IntTag;
@@ -162,7 +162,7 @@ public class ColorPropertyType implements AnimatedPropertyType {
     }
 
     @Override
-    public CompoundTag serialize(HolderLookup.Provider provider, AnimatedProperty property) {
+    public CompoundTag serialize(HolderGetter.Provider provider, AnimatedProperty property) {
         var tag = new CompoundTag();
         tag.putString("type", name());
         tag.putString("path", storeKey);
@@ -205,7 +205,7 @@ public class ColorPropertyType implements AnimatedPropertyType {
     }
 
     @Override
-    public AnimatedProperty deserialize(HolderLookup.Provider provider, CompoundTag tag) {
+    public AnimatedProperty deserialize(HolderGetter.Provider provider, CompoundTag tag) {
         var property = new ColorAnimatedProperty(this);
         property.setHDR(tag.getBooleanOr("hdr", false)); // absent in pre-HDR saves, which are all LDR
         var stops = tag.getListOrEmpty("stops");

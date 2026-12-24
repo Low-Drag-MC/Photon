@@ -18,7 +18,6 @@ import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 import lombok.Setter;
 import net.minecraft.client.Minecraft;
-import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
 import org.joml.Vector2fc;
@@ -409,9 +408,9 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
         var py = 1 - (event.y - graphView.getContentY()) / height;
         var segments = curvesList.get(dragSeries).getSegments();
         if (groupDrag) { // only ever set for a point (kind 0) drag
-            dragMoveGroup(Mth.clamp(px, 0, 1), Mth.clamp(py, 0, 1));
+            dragMoveGroup(Math.clamp(px, 0, 1), Math.clamp(py, 0, 1));
         } else if (dragKind == 0) {
-            dragMovePoint(segments, Mth.clamp(px, 0, 1), Mth.clamp(py, 0, 1));
+            dragMovePoint(segments, Math.clamp(px, 0, 1), Math.clamp(py, 0, 1));
         } else {
             dragMoveHandle(segments, px, py);
         }
@@ -456,14 +455,14 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
                 hi = Math.min(hi, segments.get(i).p1.x() - MIN_POINT_GAP - orig.x);
             }
         }
-        dx = lo <= hi ? Mth.clamp(dx, lo, hi) : lo;
+        dx = lo <= hi ? Math.clamp(dx, lo, hi) : lo;
         for (var entry : dragOrigins.entrySet()) {
             var id = entry.getKey();
             var orig = entry.getValue();
             var s = pointSeries(id);
             if (s >= curvesList.size()) continue;
             var segments = curvesList.get(s).getSegments();
-            movePointTo(segments, pointIndex(id), orig.x + dx, Mth.clamp(orig.y + dy, 0, 1));
+            movePointTo(segments, pointIndex(id), orig.x + dx, Math.clamp(orig.y + dy, 0, 1));
         }
     }
 
@@ -510,7 +509,7 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
 
     /** Clamp a control x into its segment's x span so the segment stays an explicit y = f(x) curve. */
     private static float clampHandleX(ExplicitCubicBezierCurve2 seg, float x) {
-        return Mth.clamp(x, seg.p0.x(), seg.p1.x());
+        return Math.clamp(x, seg.p0.x(), seg.p1.x());
     }
 
     // ------------------------------------------------------------------ add / remove
@@ -696,7 +695,7 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
             segments.addFirst(new ExplicitCubicBezierCurve2(
                     new Vector2f(x, y),
                     new Vector2f(x + span / 3f, y),
-                    new Vector2f(Mth.clamp(right.x() + (right.x() - rightCP.x()), x, right.x()), right.y() + (right.y() - rightCP.y())),
+                    new Vector2f(Math.clamp(right.x() + (right.x() - rightCP.x()), x, right.x()), right.y() + (right.y() - rightCP.y())),
                     right));
         } else if (index > segments.size()) {
             var left = segments.getLast().p1;
@@ -704,7 +703,7 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
             float span = x - left.x();
             segments.add(new ExplicitCubicBezierCurve2(
                     left,
-                    new Vector2f(Mth.clamp(left.x() + (left.x() - leftCP.x()), left.x(), x), left.y() + (left.y() - leftCP.y())),
+                    new Vector2f(Math.clamp(left.x() + (left.x() - leftCP.x()), left.x(), x), left.y() + (left.y() - leftCP.y())),
                     new Vector2f(x - span / 3f, y),
                     new Vector2f(x, y)));
         } else {
@@ -714,9 +713,9 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
             segments.add(index, new ExplicitCubicBezierCurve2(
                     new Vector2f(x, y),
                     new Vector2f(x + rightSpan / 3f, y),
-                    new Vector2f(Mth.clamp(curve.c1.x(), x, curve.p1.x()), curve.c1.y()),
+                    new Vector2f(Math.clamp(curve.c1.x(), x, curve.p1.x()), curve.c1.y()),
                     new Vector2f(curve.p1)));
-            curve.c0 = new Vector2f(Mth.clamp(curve.c0.x(), curve.p0.x(), x), curve.c0.y());
+            curve.c0 = new Vector2f(Math.clamp(curve.c0.x(), curve.p0.x(), x), curve.c0.y());
             curve.c1 = new Vector2f(x - leftSpan / 3f, y);
             curve.p1 = new Vector2f(x, y);
         }
@@ -802,7 +801,7 @@ public abstract class AbstractCurveGraph<T> extends BindableUIElement<T> {
         var text = coordFormatter.apply(coord.x(), coord.y());
         var tw = Minecraft.getInstance().font.width(text);
         var tx = mouseX + 6 + tw > x + width ? mouseX - 6 - tw : mouseX + 6;
-        var ty = Mth.clamp(mouseY - 10, y, y + height - 10);
+        var ty = Math.clamp(mouseY - 10, y, y + height - 10);
         DrawerHelperClient.drawSolidRect(graphics, tx - 1, ty - 1, tw + 2, 10, ColorPattern.BLACK.color);
         DrawerHelperClient.drawText(graphics, text, tx, ty, 1f, ColorPattern.WHITE.color);
     }

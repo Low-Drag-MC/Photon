@@ -426,7 +426,7 @@ public class AraTrailParticle implements IParticle {
         float span = tickSpan();
         if (!(span > 0f)) return;
         frameSpan = span;
-        sampleUntil(clock + Mth.clamp(partialTicks, 0f, 1f) * span, clock, span);
+        sampleUntil(clock + Math.clamp(partialTicks, 0f, 1f) * span, clock, span);
     }
 
     @Override
@@ -505,7 +505,7 @@ public class AraTrailParticle implements IParticle {
         // the emitter's velocity between samples, smoothed as the tick smooths it once a tick
         double since = time - sampleClock.cursor();
         if (since > 1e-6) {
-            float kept = (float) Math.pow(1 - Mth.clamp(runtime.physics.velocitySmoothing.get(), 0f, 1f), since);
+            float kept = (float) Math.pow(1 - Math.clamp(runtime.physics.velocitySmoothing.get(), 0f, 1f), since);
             velocity.lerp(lastSampled.sub(fxPos).mul((float) (-20 / since)), 1 - kept);
         }
         lastSampled.set(fxPos);
@@ -533,7 +533,7 @@ public class AraTrailParticle implements IParticle {
     private Matrix4f spaceAt(double time) {
         double span = spaceNowTime - spaceThenTime;
         if (!(span > 1e-6)) return spaceNow;
-        return spaceThen.lerp(spaceNow, (float) Mth.clamp((time - spaceThenTime) / span, 0, 1), spaceBetween);
+        return spaceThen.lerp(spaceNow, (float) Math.clamp((time - spaceThenTime) / span, 0, 1), spaceBetween);
     }
 
     private void ageBirths(float dt) {
@@ -625,7 +625,7 @@ public class AraTrailParticle implements IParticle {
 
     private static void integrate(Vector3f position, Vector3f velocity, Vector3f gravity, float damping, float timestep,
                                   @Nullable TrailPointCollision collision) {
-        velocity.fma(timestep, gravity).mul((float) Math.pow(1 - Mth.clamp(damping, 0, 1), timestep));
+        velocity.fma(timestep, gravity).mul((float) Math.pow(1 - Math.clamp(damping, 0, 1), timestep));
         if (collision != null) {
             collision.move(position, velocity, timestep);
         } else {
@@ -724,7 +724,7 @@ public class AraTrailParticle implements IParticle {
         boolean ownPoint;
         float life = lifeTime;
         if (samplingMode() != TrailSamplingMode.Tick) {
-            double frameTime = clock + Mth.clamp(partialTicks, 0f, 1f) * tickSpan();
+            double frameTime = clock + Math.clamp(partialTicks, 0f, 1f) * tickSpan();
             ownPoint = sampleClock.cursor() < frameTime - 1e-6;
         } else {
             // emissionStep's test on the coming tick's pose, the way the two are drawing apart since this tick. A frame
@@ -732,7 +732,7 @@ public class AraTrailParticle implements IParticle {
             // keeps the newest point on the head
             boolean behind = getFxPosition().sub(prevPosition).dot(lastStep) < 0f;
             ownPoint = !behind && accumTime + tickSpan() / 20f >= runtime.timeInterval.get()
-                    && position.distance(newest.position) >= runtime.minDistance.get() * Mth.clamp(partialTicks, 0f, 1f);
+                    && position.distance(newest.position) >= runtime.minDistance.get() * Math.clamp(partialTicks, 0f, 1f);
             // as old as the point that tick emits there is once the tick has aged it, so the head doesn't age at the tick
             life = lifeTime - tickSpan() / 20f;
         }

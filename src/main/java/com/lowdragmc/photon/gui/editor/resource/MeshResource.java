@@ -18,7 +18,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ResourceMeshSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.Identifier;
@@ -70,12 +70,12 @@ public class MeshResource extends Resource<MeshData> {
 
     @Nullable
     @Override
-    public Tag serializeResource(MeshData meshData, HolderLookup.Provider provider) {
+    public Tag serializeResource(MeshData meshData, HolderGetter.Provider provider) {
         return meshData.serializeNBT(provider);
     }
 
     @Override
-    public MeshData deserializeResource(Tag tag, HolderLookup.Provider provider) {
+    public MeshData deserializeResource(Tag tag, HolderGetter.Provider provider) {
         if (tag instanceof CompoundTag compoundTag) {
             return new MeshData(compoundTag);
         }

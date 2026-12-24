@@ -21,7 +21,6 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.client.Camera;
 import net.minecraft.util.LightCoordsUtil;
-import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
@@ -738,7 +737,7 @@ public class AraTrailParticleRenderer {
                         partialLength / totalLength :
                         (totalLength - partialLength) / totalLength;
                 partialLength += sectionLength;
-                walkNormalizedSegmentLife = Float.isInfinite(lifeTime) ? 1 : Mth.clamp(1 - data[i].life / lifeTime, 0, 1);
+                walkNormalizedSegmentLife = Float.isInfinite(lifeTime) ? 1 : Math.clamp(1 - data[i].life / lifeTime, 0, 1);
 
                 // Calculate vertex color:
                 var lengthColor = colorOverLength.get(walkNormalizedLength, lengthColorRandom).intValue();
@@ -813,7 +812,7 @@ public class AraTrailParticleRenderer {
     /** How opaque a point {@code fromHead} along the trail stays as it nears the Max Length cut. */
     static float lengthFadeAlpha(float fromHead, float maxLength, float fade) {
         if (!(maxLength > 0f) || !Float.isFinite(maxLength) || !(fade > 0f)) return 1;
-        return Mth.clamp((maxLength - fromHead) / (Math.min(fade, 1f) * maxLength), 0f, 1f);
+        return Math.clamp((maxLength - fromHead) / (Math.min(fade, 1f) * maxLength), 0f, 1f);
     }
 
     /**

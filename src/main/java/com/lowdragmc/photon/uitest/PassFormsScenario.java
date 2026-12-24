@@ -14,6 +14,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.render.FXCompositeMode;
+import com.lowdragmc.photon.client.render.PhotonPassLayouts;
 import com.lowdragmc.photon.client.render.PhotonPipelines;
 import com.lowdragmc.photon.client.render.PhotonRenderTypes;
 import com.lowdragmc.photon.client.render.PhotonStage;
@@ -22,23 +23,23 @@ import com.lowdragmc.photon.client.render.pass.PassForm;
 import com.lowdragmc.photon.client.render.pass.PassForms;
 import com.lowdragmc.photon.client.render.pass.PassState;
 import com.lowdragmc.photon.client.render.portal.PortalStencil;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.BlendFactor;
 import com.mojang.renderpearl.api.pipeline.BlendOp;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
-import com.mojang.renderpearl.api.pipeline.ShaderType;
-import net.minecraft.client.renderer.RenderPipelines;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
+import com.mojang.renderpearl.api.pipeline.StencilTest;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.DebugPrimitiveRenderPipelineVariant;
+import net.minecraft.client.renderer.pipeline.variant.ParticleRenderPipelineVariant;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.neoforged.neoforge.client.stencil.StencilOperation;
-import net.neoforged.neoforge.client.stencil.StencilTest;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -46,8 +47,9 @@ import java.util.Optional;
 
 /**
  * The pass forms ({@link PassForm}, {@link PassForms}, {@link PassState}) on their own, without a frame: what each
- * form makes of a pipeline, that a form is derived once (per portal id for the stencilled ones), that a third party's
- * pipeline is taken into Photon's targets as authored, and that releasing a base, or a reload, takes its forms with it.
+ * form makes of a pipeline and that it compiles for the pass it draws in, that a form is derived once (per portal id for
+ * the stencilled ones), that a third party's pipeline draws into Photon's passes as authored, and that releasing a base,
+ * or a reload, takes its forms with it.
  */
 @LDLRegisterClient(name = "pass_forms", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
@@ -68,10 +70,10 @@ public class PassFormsScenario implements UIScenario {
     }
 
     private static RenderPipeline base(String name, @Nullable BlendFunction blend) {
-        return RenderPipelines.TRANSLUCENT_PARTICLE.toBuilder()
+        return RenderPipelines.particle(new RenderPipelines.ParticleParameters(
+                        ParticleRenderPipelineVariant.TRANSLUCENT, null)).toBuilder()
                 .withLocation(Photon.id("uitest/pass_forms/" + name))
-                .withColorTargetState(0, new ColorTargetState(Optional.ofNullable(blend), PhotonPipelines.HDR_FORMAT,
-                        ColorTargetState.WRITE_ALL))
+                .withColorTargetState(0, new ColorTargetState(Optional.ofNullable(blend), ColorTargetState.WRITE_ALL))
                 .build();
     }
 
@@ -91,6 +93,12 @@ public class PassFormsScenario implements UIScenario {
         return PremultipliedBlendPlan.blendOf(pipeline);
     }
 
+    /** The layout of the pass {@code state} draws in. */
+    private static RenderPassLayout layoutOf(PassState state) {
+        if (state.portal() == null) return PhotonPassLayouts.SCENE;
+        return state.portal() == PassForm.PORTAL_COVERAGE ? PhotonPassLayouts.PORTAL_COVERAGE : PhotonPassLayouts.PORTAL;
+    }
+
     private static void layer(TestContext ctx) {
         var bases = bases();
         for (var base : bases) {
@@ -105,9 +113,8 @@ public class PassFormsScenario implements UIScenario {
             ctx.check(base.name() + ": a blend that already accumulates is its own layer form",
                     unchanged == (layer == pipeline), unchanged ? "the base" : "a derived pipeline",
                     layer.getLocation());
-            var target = Objects.requireNonNull(layer.getColorTargetStates().getFirst());
-            ctx.check(base.name() + ": into the same target format", target.format() == PhotonPipelines.HDR_FORMAT,
-                    PhotonPipelines.HDR_FORMAT, target.format());
+            ctx.check(base.name() + ": it compiles for the layer",
+                    PhotonPipelines.compiled(layer, PhotonPassLayouts.SCENE) != null, "compiled", "failed");
         }
         var lit = base("lit", BlendFunction.ADDITIVE);
         PhotonPipelines.markLit(lit);
@@ -118,7 +125,7 @@ public class PassFormsScenario implements UIScenario {
         for (var base : bases) PhotonPipelines.release(base.pipeline());
     }
 
-    /** The stencil test {@code pipeline} draws with: part of its depth state on 26.3. */
+    /** The stencil test {@code pipeline} draws with. */
     private static Optional<StencilTest> stencilOf(RenderPipeline pipeline) {
         var state = pipeline.getDepthStencilState();
         return Optional.ofNullable(state == null ? null : state.stencilTest());
@@ -127,13 +134,10 @@ public class PassFormsScenario implements UIScenario {
     private static void portal(TestContext ctx) {
         var pipeline = base("portal", BlendFunction.TRANSLUCENT);
         var coverage = PassForms.apply(PassForm.PORTAL_COVERAGE, pipeline);
-        var target = Objects.requireNonNull(coverage.getColorTargetStates().getFirst());
-        ctx.check("coverage blends by the most alpha drawn, into the coverage target",
-                Objects.equals(blendOf(coverage), new BlendFunction(BlendFactor.ONE, BlendFactor.ONE, BlendOp.MAX))
-                        && target.format() == PortalStencil.COVERAGE_FORMAT,
-                "MAX into " + PortalStencil.COVERAGE_FORMAT, blendOf(coverage) + " into " + target.format());
-        ctx.check("and its stencil test passes everywhere and keeps the stencil",
-                stencilOf(coverage).equals(Optional.of(PassForm.UNTESTED)), PassForm.UNTESTED, stencilOf(coverage));
+        ctx.check("coverage blends by the most alpha drawn",
+                Objects.equals(blendOf(coverage), new BlendFunction(BlendFactor.ONE, BlendFactor.ONE, BlendOp.MAX)),
+                "MAX", blendOf(coverage));
+        ctx.check("and tests no stencil", stencilOf(coverage).isEmpty(), "none", stencilOf(coverage));
         var depth = Objects.requireNonNull(coverage.getDepthStencilState());
         var baseDepth = Objects.requireNonNull(pipeline.getDepthStencilState());
         // reverse-Z: nearer is larger, so a positive bias pulls nearer
@@ -144,29 +148,18 @@ public class PassFormsScenario implements UIScenario {
         ctx.check("coverage names no portal", PassForms.apply(PassForm.PORTAL_COVERAGE, 5, pipeline) == coverage,
                 "one coverage form", "one per id");
 
-        var unclipped = PassForms.apply(PassForm.PORTAL_UNCLIPPED, pipeline);
-        ctx.check("unclipped: its stencil test passes everywhere and keeps the stencil",
-                stencilOf(unclipped).equals(Optional.of(PassForm.UNTESTED)), PassForm.UNTESTED, stencilOf(unclipped));
-        ctx.check("unclipped: depth-tested and blended as its base",
-                Objects.equals(blendOf(unclipped), blendOf(pipeline)) && unclipped.getDepthStencilState() != null
-                        && unclipped.getDepthStencilState().depthTest() == baseDepth.depthTest()
-                        && unclipped.getDepthStencilState().writeDepth() == baseDepth.writeDepth(),
-                pipeline.getDepthStencilState(), unclipped.getDepthStencilState());
-        ctx.check("unclipped names no portal", PassForms.apply(PassForm.PORTAL_UNCLIPPED, 5, pipeline) == unclipped,
-                "one unclipped form", "one per id");
-
         for (var form : List.of(PassForm.PORTAL_INSIDE, PassForm.PORTAL_OUTSIDE)) {
             var compare = form == PassForm.PORTAL_INSIDE ? CompareOp.EQUAL : CompareOp.NOT_EQUAL;
-            for (var id : List.of(1, 2, 255)) {
+            for (var id : List.of(1, 2, PortalStencil.MAX_GROUPS)) {
                 var clipped = PassForms.apply(form, id, pipeline);
                 var test = stencilOf(clipped).orElse(null);
-                var keeps = test != null && test.front().fail() == StencilOperation.KEEP
-                        && test.front().depthFail() == StencilOperation.KEEP
-                        && test.front().pass() == StencilOperation.KEEP && test.front().equals(test.back());
+                var keeps = test != null && test.front().fail() == StencilTest.Op.KEEP
+                        && test.front().depthFail() == StencilTest.Op.KEEP
+                        && test.front().pass() == StencilTest.Op.KEEP && test.front().equals(test.back());
                 ctx.check(form + " " + id + ": compares the portal's id, and keeps the stencil",
-                        test != null && keeps && test.front().compare() == compare && test.referenceValue() == id
-                                && test.readMask() == PassForm.STENCIL_MASK
-                                && test.writeMask() == PassForm.STENCIL_MASK,
+                        test != null && keeps && test.front().compare() == compare
+                                && Byte.toUnsignedInt(test.front().reference()) == id
+                                && test.front().compareMask() == (byte) 0xFF && test.front().writeMask() == 0,
                         compare + " against " + id + ", KEEP", test);
                 ctx.check(form + " " + id + ": derived once", clipped == PassForms.apply(form, id, pipeline),
                         "the same pipeline", "another");
@@ -179,25 +172,24 @@ public class PassFormsScenario implements UIScenario {
         PhotonPipelines.release(pipeline);
 
         // a base that never tests depth: its portal forms still carry a stencil test, and still don't test depth
-        var depthless = RenderPipelines.TRANSLUCENT_PARTICLE.toBuilder()
+        var depthless = RenderPipelines.particle(new RenderPipelines.ParticleParameters(
+                        ParticleRenderPipelineVariant.TRANSLUCENT, null)).toBuilder()
                 .withLocation(Photon.id("uitest/pass_forms/depthless"))
-                .withColorTargetState(0, new ColorTargetState(Optional.of(BlendFunction.TRANSLUCENT),
-                        PhotonPipelines.HDR_FORMAT, ColorTargetState.WRITE_ALL))
+                .withColorTargetState(0, new ColorTargetState(BlendFunction.TRANSLUCENT))
                 .withDepthStencilState(Optional.empty())
                 .build();
-        for (var form : List.of(PassForm.PORTAL_COVERAGE, PassForm.PORTAL_UNCLIPPED, PassForm.PORTAL_INSIDE,
-                PassForm.PORTAL_OUTSIDE)) {
+        for (var form : List.of(PassForm.PORTAL_COVERAGE, PassForm.PORTAL_INSIDE, PassForm.PORTAL_OUTSIDE)) {
             var state = PassForms.apply(form, 1, depthless).getDepthStencilState();
-            ctx.check("depthless " + form + ": a stencil test, depth neither tested nor written",
-                    state != null && state.stencilTest() != null && state.depthTest() == CompareOp.ALWAYS_PASS
-                            && !state.writeDepth(), "ALWAYS_PASS, no write, a stencil test", state);
+            ctx.check("depthless " + form + ": depth neither tested nor written, the stencil only by a clipped form",
+                    state != null && (state.stencilTest() != null) == form.stencilled()
+                            && state.depthTest() == CompareOp.ALWAYS_PASS && !state.writeDepth(),
+                    "ALWAYS_PASS, no write", state);
         }
         PhotonPipelines.release(depthless);
     }
 
     private static List<PassState> states() {
-        var states = new ArrayList<PassState>(List.of(PassState.IN_PLACE, PassState.LAYER, PassState.COVERAGE,
-                PassState.IN_PLACE.in(PassForm.PORTAL_UNCLIPPED, 0), PassState.LAYER.in(PassForm.PORTAL_UNCLIPPED, 0)));
+        var states = new ArrayList<PassState>(List.of(PassState.IN_PLACE, PassState.LAYER, PassState.COVERAGE));
         for (var form : List.of(PassForm.PORTAL_INSIDE, PassForm.PORTAL_OUTSIDE)) {
             for (var id : List.of(1, 3)) {
                 states.add(PassState.LAYER.in(form, id));
@@ -220,20 +212,23 @@ public class PassFormsScenario implements UIScenario {
             if (state.portal() != null) expected = PassForms.apply(state.portal(), state.reference(), expected);
             ctx.check(name + " " + state + ": the layer's form first, the portal's over it", formed == expected,
                     expected.getLocation(), formed.getLocation());
-            var format = state.portal() == PassForm.PORTAL_COVERAGE ? PortalStencil.COVERAGE_FORMAT
-                    : PhotonPipelines.HDR_FORMAT;
-            // a portal form always carries a stencil test: its id, or 0 when it only passes
-            var reference = state.portal() == null ? null : state.portal().stencilled() ? state.reference() : 0;
-            var target = Objects.requireNonNull(formed.getColorTargetStates().getFirst());
-            var stencil = stencilOf(formed).map(StencilTest::referenceValue).orElse(null);
-            ctx.check(name + " " + state + ": into its target, clipped by its portal",
-                    target.format() == format && Objects.equals(stencil, reference),
-                    format + ", stencil " + reference, target.format() + ", stencil " + stencil);
+            var reference = state.portal() != null && state.portal().stencilled() ? state.reference() : null;
+            var stencil = stencilOf(formed).map(test -> (int) test.front().reference()).orElse(null);
+            ctx.check(name + " " + state + ": clipped by its portal", Objects.equals(stencil, reference),
+                    "stencil " + reference, "stencil " + stencil);
+            var layout = layoutOf(state);
+            ctx.check(name + " " + state + ": compiles for its pass", PhotonPipelines.compiled(formed, layout) != null,
+                    layout.name(), "failed");
         }
     }
 
+    private static RenderPipeline.Builder debugQuads() {
+        return RenderPipelines.debugPrimitive(new RenderPipelines.DebugPrimitiveParameters(
+                DebugPrimitiveRenderPipelineVariant.QUADS, null)).toBuilder();
+    }
+
     private static RenderPipeline foreignPipeline(String name, BlendFunction blend) {
-        return RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
+        return debugQuads()
                 .withLocation(Photon.id("uitest/pass_forms/foreign_" + name))
                 .withColorTargetState(new ColorTargetState(blend))
                 .withVertexBinding(0, PhotonPipelines.PARTICLE_FORMAT)
@@ -241,41 +236,11 @@ public class PassFormsScenario implements UIScenario {
                 .build();
     }
 
-    /** A render type's pipeline targets the main target; Photon's draw it into its own. */
+    /** A render type's pipeline is made for the game's passes; Photon draws the same one into its own. */
     private static void foreign(TestContext ctx) {
-        var pipeline = foreignPipeline("adopted", BlendFunction.TRANSLUCENT);
-        var adopted = PhotonPipelines.adopt(pipeline);
-        var target = Objects.requireNonNull(adopted.getColorTargetStates().getFirst());
-        ctx.check("adopted into Photon's target format", target.format() == PhotonPipelines.HDR_FORMAT,
-                PhotonPipelines.HDR_FORMAT, target.format());
-        ctx.check("blended, depth-tested and laid out as authored",
-                Objects.equals(blendOf(adopted), blendOf(pipeline))
-                        && Objects.equals(adopted.getDepthStencilState(), pipeline.getDepthStencilState())
-                        && adopted.getVertexFormatBinding(0) == pipeline.getVertexFormatBinding(0)
-                        && adopted.getShaders().get(ShaderType.VERTEX).equals(pipeline.getShaders().get(ShaderType.VERTEX)),
-                "as authored", adopted);
-        ctx.check("adopted once", adopted == PhotonPipelines.adopt(pipeline), "the same pipeline", "another");
-        ctx.check("a pipeline already in the format is its own", PhotonPipelines.adopt(adopted) == adopted,
-                "itself", "a copy");
-        checkPasses(ctx, "adopted", adopted);
-
-        var unused = RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
-                .withLocation(Photon.id("uitest/pass_forms/foreign_unused_target"))
-                .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
-                .withUnusedColorTargetState(1)
-                .withVertexBinding(0, PhotonPipelines.PARTICLE_FORMAT)
-                .withPrimitiveTopology(PrimitiveTopology.QUADS)
-                .build();
-        var adoptedUnused = PhotonPipelines.adopt(unused);
-        for (var copy : List.of(adoptedUnused, PassForms.apply(PassForm.PORTAL_INSIDE, 1, adoptedUnused))) {
-            var targets = copy.getColorTargetStates();
-            ctx.check(copy.getLocation() + ": keeps the unused target after its own",
-                    targets.size() == 2 && targets.get(0) != null
-                            && targets.get(0).format() == PhotonPipelines.HDR_FORMAT && targets.get(1) == null,
-                    "[" + PhotonPipelines.HDR_FORMAT + ", unused]", targets.toString());
-        }
-        PassForms.release(adopted);
-        PassForms.release(adoptedUnused);
+        var pipeline = foreignPipeline("own", BlendFunction.TRANSLUCENT);
+        checkPasses(ctx, "foreign", pipeline);
+        PhotonPipelines.release(pipeline);
     }
 
     private static void deferral(TestContext ctx) {
@@ -312,7 +277,7 @@ public class PassFormsScenario implements UIScenario {
 
         ForeignMaterial(String name, BlendFunction blend) {
             type = RenderType.create("photon_uitest_pass_forms_" + name,
-                    RenderSetup.builder(foreignPipeline(name, blend)).createRenderSetup());
+                    RenderSetup.nonOitBuilder(foreignPipeline(name, blend)).createRenderSetup());
         }
 
         @Override

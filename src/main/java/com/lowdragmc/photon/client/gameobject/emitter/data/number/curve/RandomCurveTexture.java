@@ -1,6 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.number.curve;
 
-import net.minecraft.client.renderer.RenderPipelines;
+import com.lowdragmc.lowdraglib2.client.shader.LDLibRenderPipelines;
 import com.lowdragmc.lowdraglib2.gui.ColorPattern;
 import com.lowdragmc.lowdraglib2.gui.texture.TransformTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.rendering.RegisteredGuiTextureRenderer;
@@ -56,8 +56,8 @@ public class RandomCurveTexture extends TransformTexture {
             var p2 = getPointPosition.apply(new Vector2f(x1, curves1.get(x1)));
             var p3 = getPointPosition.apply(new Vector2f(x0, curves1.get(x0)));
 
-            graphics.fillTriangle(RenderPipelines.GUI, p0, p1, p2, ColorPattern.T_RED.color);
-            graphics.fillTriangle(RenderPipelines.GUI, p2, p3, p0, ColorPattern.T_RED.color);
+            graphics.fillTriangle(LDLibRenderPipelines.GUI_TRIANGLE, p0, p1, p2, ColorPattern.T_RED.color);
+            graphics.fillTriangle(LDLibRenderPipelines.GUI_TRIANGLE, p2, p3, p0, ColorPattern.T_RED.color);
         }
 
         // render lines

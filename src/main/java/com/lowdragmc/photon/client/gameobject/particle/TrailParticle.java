@@ -368,7 +368,7 @@ public class TrailParticle implements IParticle {
             frameTails = frameRawTails;
             return;
         }
-        float pt = Mth.clamp(partialTicks, 0f, 1f);
+        float pt = Math.clamp(partialTicks, 0f, 1f);
         float renderClock = frameStartClock + pt * Math.max(0f, history.clock() - frameStartClock);
         float window = Mth.lerp(pt, frameStartWindow >= 0 ? frameStartWindow : tickWindow, tickWindow);
         history.projectFrame(renderClock, window, isRemoved() ? null : historySpaceHead(partialTicks), frameRawTails);
@@ -388,7 +388,7 @@ public class TrailParticle implements IParticle {
         var mode = config.getSamplingMode();
         if (mode == TrailSamplingMode.Tick || isRemoved() || tickWindow < 0) return;
         float span = Math.max(0f, history.clock() - frameStartClock);
-        float renderClock = frameStartClock + Mth.clamp(partialTicks, 0f, 1f) * span;
+        float renderClock = frameStartClock + Math.clamp(partialTicks, 0f, 1f) * span;
         sampleHistory(mode, renderClock, frameStartClock, span, historySpaceHead(partialTicks));
     }
 
@@ -1002,7 +1002,7 @@ public class TrailParticle implements IParticle {
             for (int j = size - 1; j >= 0; j--) {
                 float dx = posX[j] - nx, dy = posY[j] - ny, dz = posZ[j] - nz;
                 fromHead += (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
-                colorA[j] *= Mth.clamp((maxLength - fromHead) / span, 0f, 1f);
+                colorA[j] *= Math.clamp((maxLength - fromHead) / span, 0f, 1f);
                 nx = posX[j];
                 ny = posY[j];
                 nz = posZ[j];

@@ -29,14 +29,13 @@ final class GpuReadback {
     /** Texels {@code (x, y)} of {@code texture}, in the order asked. */
     static void texels(GpuTexture texture, List<int[]> points, Consumer<List<float[]>> result) {
         var format = texture.getFormat();
-        read(texture, points.size(), (source, buffer, landed) -> {
+        read(texture, points.size(), (source, buffer) -> {
             var encoder = RenderSystem.getDevice().createCommandEncoder();
             for (int i = 0; i < points.size(); i++) {
                 var point = points.get(i);
-                encoder.copyTextureToBuffer(source, buffer, (long) i * format.blockSize(), landed, 0,
+                encoder.copyTextureToBuffer(source, buffer, (long) i * format.blockSize(), 0,
                         point[0], point[1], 1, 1);
             }
-            return points.size();
         }, data -> {
             var values = new ArrayList<float[]>(points.size());
             for (int i = 0; i < points.size(); i++) values.add(decode(data, i, format));
@@ -55,11 +54,8 @@ final class GpuReadback {
     /** The {@code width} x {@code height} texels from {@code (x, y)}, indexed {@code [row][column]}. */
     static void region(GpuTexture texture, int x, int y, int width, int height, Consumer<float[][][]> result) {
         var format = texture.getFormat();
-        read(texture, width * height, (source, buffer, landed) -> {
-            RenderSystem.getDevice().createCommandEncoder()
-                    .copyTextureToBuffer(source, buffer, 0L, landed, 0, x, y, width, height);
-            return 1;
-        }, data -> {
+        read(texture, width * height, (source, buffer) -> RenderSystem.getDevice().createCommandEncoder()
+                .copyTextureToBuffer(source, buffer, 0L, 0, x, y, width, height), data -> {
             var values = new float[height][width][];
             for (int row = 0; row < height; row++) {
                 for (int column = 0; column < width; column++) {
@@ -71,13 +67,8 @@ final class GpuReadback {
     }
 
     private interface Copies {
-        /** Records the copies into {@code buffer}, each running {@code landed} once it has; returns how many. */
-        int record(GpuTexture source, GpuBuffer buffer, Runnable landed);
-    }
-
-    private static final class Pending {
-        int copies;
-        boolean abandoned;
+        /** Records the copies into {@code buffer}. */
+        void record(GpuTexture source, GpuBuffer buffer);
     }
 
     private static void read(GpuTexture texture, int texels, Copies copies, Consumer<ByteBuffer> decode) {
@@ -85,7 +76,6 @@ final class GpuReadback {
         var format = texture.getFormat();
         checkFormat(format);
         var device = RenderSystem.getDevice();
-        var pending = new Pending();
         GpuTexture copy = null;
         GpuBuffer buffer = null;
         try {
@@ -95,7 +85,7 @@ final class GpuReadback {
                         GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_RENDER_ATTACHMENT, format,
                         texture.getWidth(0), texture.getHeight(0), 1, 1);
                 try (var from = device.createTextureView(texture); var to = device.createTextureView(copy)) {
-                    PhotonFullscreenPass.copy("Photon test readback copy", from, to, null);
+                    PhotonFullscreenPass.copy("Photon test readback copy", from, to);
                 }
                 source = copy;
             }
@@ -103,9 +93,8 @@ final class GpuReadback {
                     GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, (long) texels * format.blockSize());
             var ownedBuffer = buffer;
             var ownedCopy = copy;
-            // the callbacks run after a later submit, never while the copies are being recorded
-            pending.copies = copies.record(source, buffer, () -> {
-                if (pending.abandoned || --pending.copies > 0) return;
+            copies.record(source, buffer);
+            RenderSystem.queueFencedTask(() -> {
                 try (var view = ownedBuffer.map(true, false)) {
                     decode.accept(view.data().order(ByteOrder.nativeOrder()));
                 } finally {
@@ -113,7 +102,6 @@ final class GpuReadback {
                 }
             });
         } catch (RuntimeException e) {
-            pending.abandoned = true;
             close(buffer, copy);
             throw e;
         }

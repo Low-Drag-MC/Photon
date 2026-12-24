@@ -22,7 +22,7 @@ public final class IrisOverlay {
         enabled = value;
     }
 
-    /** 26.1's GUI is extraction-based: this appends to the frame's draw list rather than drawing. */
+    /** A HUD layer: appends to the frame's draw list rather than drawing. */
     public static void render(GuiGraphicsExtractor graphics) {
         if (!enabled || !IrisCompat.isModInstalled()) return;
         var font = Minecraft.getInstance().font;

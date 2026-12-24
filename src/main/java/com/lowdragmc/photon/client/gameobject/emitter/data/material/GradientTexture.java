@@ -9,9 +9,8 @@ import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientColorConfigurator;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientMode;
+import com.lowdragmc.photon.client.render.PixelTexture;
 import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.storage.ValueInput;
@@ -35,7 +34,7 @@ public class GradientTexture implements AutoCloseable, IConfigurable, ValueIOSer
     // runtime
     private boolean isDirty = false;
     @Nullable
-    private DynamicTexture gradientTexture;
+    private PixelTexture gradientTexture;
 
     public GradientTexture(int width, int height) {
         this.width = width;
@@ -55,38 +54,24 @@ public class GradientTexture implements AutoCloseable, IConfigurable, ValueIOSer
         this.gradients.remove(gradient);
     }
 
-    public DynamicTexture getGradientTexture() {
+    public PixelTexture getGradientTexture() {
         uploadTexture();
         return gradientTexture;
     }
 
     @Override
     public void close() {
-        if (registeredId != null) {
-            // release() drops the registration AND closes the texture
-            Minecraft.getInstance().getTextureManager().release(registeredId);
-            registeredId = null;
-            gradientTexture = null;
-            return;
-        }
         if (gradientTexture != null) {
             gradientTexture.close();
             gradientTexture = null;
         }
     }
 
-    /** Registration id, so the drain (which resolves samplers by {@link net.minecraft.resources.Identifier} before opening its
-     *  pass) can bind this live texture. Allocated on first use; released with the texture. */
-    @Nullable
-    private Identifier registeredId;
-    private static final AtomicInteger ID_SEQ =
-            new AtomicInteger();
+    private static final AtomicInteger ID_SEQ = new AtomicInteger();
 
     /**
-     * Upload if dirty, then hand back the {@link net.minecraft.resources.Identifier} this sampler is registered under. 1.21 bound
-     * the {@code DynamicTexture} straight to the shader ({@code shaderHolder.addDynamicSampler}); 26.1's
-     * draw path takes texture IDENTIFIERS and resolves them through the {@code TextureManager} before the
-     * pass opens, so the texture has to live in the registry. Render thread only.
+     * Upload if dirty, then hand back the {@link Identifier} the texture is registered under: a draw takes texture
+     * identifiers, and resolves them before its pass opens. Render thread only.
      */
     @Nullable
     public Identifier textureId() {
@@ -94,13 +79,11 @@ public class GradientTexture implements AutoCloseable, IConfigurable, ValueIOSer
         if (texture == null) {
             return null;
         }
-        if (registeredId == null) {
-            registeredId = Photon.id("dynamic/gradient/" + ID_SEQ.getAndIncrement());
-            Minecraft.getInstance().getTextureManager().register(registeredId, texture);
+        if (texture.id() == null) {
+            texture.register(Photon.id("dynamic/gradient/" + ID_SEQ.getAndIncrement()));
         }
-        return registeredId;
+        return texture.id();
     }
-
 
     /**
      * One row per gradient, {@code width} samples across — the 1.21 layout. {@code GradientColor.getColor}
@@ -110,18 +93,17 @@ public class GradientTexture implements AutoCloseable, IConfigurable, ValueIOSer
     public void uploadTexture() {
         if (!isDirty) return;
         RenderSystem.assertOnRenderThread();
-        if (gradientTexture == null || gradientTexture.getPixels() == null) {
-            this.gradientTexture = new DynamicTexture(() -> "Photon gradient sampler", width, height, false);
+        if (gradientTexture == null) {
+            gradientTexture = new PixelTexture(() -> "Photon gradient sampler", width, height);
         }
-        var pixels = gradientTexture.getPixels();
-        if (pixels == null) return;
+        var pixels = gradientTexture.pixels();
         for (int h = 0; h < height && h < gradients.size(); h++) {
             var gradient = gradients.get(h);
             for (int w = 0; w < width; w++) {
                 pixels.setPixel(w, h, GradientMode.Blend.getColor(gradient, w / (width - 1f)));
             }
         }
-        this.gradientTexture.upload();
+        gradientTexture.upload();
         isDirty = false;
     }
 

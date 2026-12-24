@@ -1,7 +1,7 @@
 package com.lowdragmc.photon.utils;
 
 import com.lowdragmc.photon.Photon;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.level.storage.TagValueInput;
@@ -18,7 +18,7 @@ public final class ValueIONbt {
     private ValueIONbt() {
     }
 
-    public static CompoundTag toTag(ValueIOSerializable value, HolderLookup.Provider provider) {
+    public static CompoundTag toTag(ValueIOSerializable value, HolderGetter.Provider provider) {
         try (var reporter = new ProblemReporter.ScopedCollector(Photon.LOGGER)) {
             var output = TagValueOutput.createWithContext(reporter, provider);
             value.serialize(output);
@@ -26,7 +26,7 @@ public final class ValueIONbt {
         }
     }
 
-    public static void fromTag(ValueIOSerializable value, HolderLookup.Provider provider, CompoundTag tag) {
+    public static void fromTag(ValueIOSerializable value, HolderGetter.Provider provider, CompoundTag tag) {
         try (var reporter = new ProblemReporter.ScopedCollector(Photon.LOGGER)) {
             value.deserialize(TagValueInput.create(reporter, provider, tag));
         }

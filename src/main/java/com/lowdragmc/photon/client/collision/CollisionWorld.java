@@ -319,7 +319,7 @@ public final class CollisionWorld implements BlockBoxSource {
                 var above = aboveSection == null || aboveSection == SectionSnapshot.EMPTY ? null
                         : aboveSection.palette[aboveSection.paletteIndex(SectionSnapshot.cell(x, y + 1, z))];
                 // only the top of a body of fluid is a surface
-                if (above == null || !above.getFluidState().getType().isSame(fluid.getType())) {
+                if (above == null || !above.getFluidState().is(fluid.getType())) {
                     double height = fluid.getOwnHeight();
                     if (x + 1 > minX && x < maxX && y + height > minY && y < maxY && z + 1 > minZ && z < maxZ) {
                         out.add(x, y, z, x + 1, y + height, z + 1, BoxBuffer.FLUID, BlockPos.asLong(x, y, z), state);

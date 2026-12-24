@@ -545,7 +545,7 @@ public class KilaMaterial extends ShaderInstanceMaterial {
                 var texture = layout.textures.get(i);
                 if (texture.texture() != null) {
                     // the first use of a texture uploads it: here, before the pass opens
-                    views[i] = textureManager.getTexture(texture.texture().getTexture()).getTextureView();
+                    views[i] = textureManager.getTexture(texture.texture().getTexture()).textureView();
                     samplers[i] = KilaSamplers.of(texture.texture());
                 } else if (texture.dynamic() != null) {
                     views[i] = texture.dynamic().textureView();

@@ -19,12 +19,11 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTex
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
+import com.lowdragmc.photon.client.render.PixelTexture;
 import com.lowdragmc.photon.client.render.StackedDistortion;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.client.CloudStatus;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.resources.Identifier;
@@ -98,8 +97,8 @@ public class KilaScreenEncodingScenario implements UIScenario {
                     READ.clear();
                     REQUESTED.clear();
                     FACTS.clear();
-                    register(ctx, UNIFORM, new int[][]{{255, 191, 0, 128}});
-                    register(ctx, SPLIT, new int[][]{{255, 128, 0, 255}, {0, 128, 0, 255}});
+                    register(UNIFORM, new int[][]{{255, 191, 0, 128}});
+                    register(SPLIT, new int[][]{{255, 128, 0, 255}, {0, 128, 0, 255}});
                 })
                 .server("pin the sun at noon", sc -> {
                     var level = sc.level();
@@ -221,8 +220,8 @@ public class KilaScreenEncodingScenario implements UIScenario {
                     if (CLOUDS.get() != null) ctx.mc().options.cloudStatus().set(CLOUDS.getAndSet(null));
                     var player = ctx.mc().player;
                     if (player != null) player.setXRot(0);
-                    ctx.mc().getTextureManager().release(UNIFORM);
-                    ctx.mc().getTextureManager().release(SPLIT);
+                    TEXTURES.forEach(PixelTexture::close);
+                    TEXTURES.clear();
                 })
                 .teardownServer("put the world back", sc -> {
                     for (var pos : BUILT) sc.level().setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
@@ -250,13 +249,15 @@ public class KilaScreenEncodingScenario implements UIScenario {
                 .step("stop " + tag, KilaScreenEncodingScenario::stop);
     }
 
-    private static void register(TestContext ctx, Identifier location, int[][] texels) {
+    private static final List<PixelTexture> TEXTURES = new ArrayList<>();
+
+    private static void register(Identifier location, int[][] texels) {
         var image = new NativeImage(NativeImage.Format.RGBA, texels.length, 1, false);
         for (int x = 0; x < texels.length; x++) {
             var t = texels[x];
             image.setPixel(x, 0, t[3] << 24 | t[0] << 16 | t[1] << 8 | t[2]);
         }
-        ctx.mc().getTextureManager().register(location, new DynamicTexture(location::toString, image));
+        TEXTURES.add(new PixelTexture(location::toString, image).register(location));
     }
 
     private static KilaMaterial unlit() {

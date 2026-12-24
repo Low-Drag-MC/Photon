@@ -19,7 +19,6 @@ import com.lowdragmc.photon.client.light.FogSink;
 import com.lowdragmc.photon.client.light.FogVolume;
 import com.lowdragmc.photon.gui.editor.view.scene.SceneView;
 import com.lowdragmc.lowdraglib2.client.utils.RenderUtils;
-import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
@@ -135,8 +134,8 @@ public class FogVolumeObject extends LifetimeFXObject implements FogProvider {
         var world = fxToWorld(center, new Vector3d());
         var fog = sink.next().at(world.x, world.y, world.z).density(density)
                 .shape(config.getShape() == FogVolumeConfig.Shape.Sphere ? FogVolume.Shape.SPHERE : FogVolume.Shape.BOX)
-                .absorption(Mth.clamp(rt.absorption.get(), 0f, 1f))
-                .edgeFalloff(Mth.clamp(rt.edgeFalloff.get(), 0f, 1f));
+                .absorption(Math.clamp(rt.absorption.get(), 0f, 1f))
+                .edgeFalloff(Math.clamp(rt.edgeFalloff.get(), 0f, 1f));
         matrix.get3x3(fog.axes);
         rt.sampleColor(t, random, sample);
         fog.color(sample.x, sample.y, sample.z);

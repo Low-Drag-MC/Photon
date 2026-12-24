@@ -211,7 +211,7 @@ final class PhotonModelBaker {
      * The live atlas, where ModelManager's own baker uses the reload-time
      * {@code SpriteLoader.Preparations}. Block atlas only — that is the one Photon's models live in.
      * <p>
-     * 26.3's {@link MaterialBaker} bakes through the {@code Preparations} it is given: the live atlas goes in as a
+     * {@link MaterialBaker} bakes through the {@code Preparations} it is given: the live atlas goes in as a
      * block preparation whose regions look sprites up on demand, the item atlas as an empty one.
      */
     private static final class LiveAtlasMaterials extends MaterialBaker {

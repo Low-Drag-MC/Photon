@@ -33,13 +33,14 @@ import com.lowdragmc.photon.client.render.PhotonWorldRenderState;
 import com.lowdragmc.photon.client.render.StackedDistortion;
 import com.lowdragmc.photon.client.render.portal.PortalPass;
 import com.lowdragmc.photon.client.render.portal.PortalStencil;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.DebugPrimitiveRenderPipelineVariant;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import org.jetbrains.annotations.Nullable;
@@ -451,7 +452,8 @@ public class StencilPortalScenario implements UIScenario {
         @Override
         public RenderType getRenderType(MaterialSetting setting, PrimitiveTopology mode) {
             return TYPES.computeIfAbsent(mode, m -> RenderType.create("photon_uitest_foreign",
-                    RenderSetup.builder(RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
+                    RenderSetup.nonOitBuilder(RenderPipelines.debugPrimitive(new RenderPipelines.DebugPrimitiveParameters(
+                                    DebugPrimitiveRenderPipelineVariant.QUADS, null)).toBuilder()
                             .withLocation(Photon.id("pipeline/uitest_foreign_" + m.name().toLowerCase(Locale.ROOT)))
                             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
                             .withCull(false)
@@ -562,17 +564,16 @@ public class StencilPortalScenario implements UIScenario {
         ctx.check("an outside sheet whose portal never opens covers what a plain one does",
                 alone.inside(coverPlain) > coverPlain.count * 9 / 10, "> " + coverPlain.count * 9 / 10 + " px",
                 alone.inside(coverPlain) + " px");
-        ctx.check("drawn unclipped", DRAWN.getOrDefault("outside_alone", Set.of()).stream()
-                        .anyMatch(p -> p.getLocation().getPath().endsWith("/form/portal_unclipped")),
-                "a portal_unclipped form", names(DRAWN.getOrDefault("outside_alone", Set.of())));
-        // Vulkan binds no pipeline for one without a stencil test into the portal's depth-stencil
+        ctx.check("drawn unclipped", DRAWN.containsKey("outside_alone") && DRAWN.get("outside_alone").stream()
+                        .noneMatch(p -> p.getLocation().getPath().contains("/form/portal_")),
+                "no portal form", names(DRAWN.getOrDefault("outside_alone", Set.of())));
         for (var entry : DRAWN.entrySet()) {
             for (var pipeline : entry.getValue()) {
-                if (!pipeline.getLocation().getPath().contains("/form/portal_")) continue;
+                var path = pipeline.getLocation().getPath();
+                if (!path.contains("/form/portal_inside") && !path.contains("/form/portal_outside")) continue;
                 var state = pipeline.getDepthStencilState();
-                ctx.check("a portal form tests the stencil (" + entry.getKey() + ")",
-                        state != null && state.stencilTest() != null, "a stencil test",
-                        pipeline.getLocation().getPath());
+                ctx.check("a clipped form tests the stencil (" + entry.getKey() + ")",
+                        state != null && state.stencilTest() != null, "a stencil test", path);
             }
         }
         // a stacked distortion as a portal's content: bends the frame itself, on its side of the opening only
@@ -597,13 +598,13 @@ public class StencilPortalScenario implements UIScenario {
 
         var one = DRAWN.getOrDefault("inside", Set.of());
         var both = DRAWN.getOrDefault("inside_two", Set.of());
-        // the stencil reference is part of a pipeline (NeoForge's StencilTest), so a second group adds its own id's
+        // the stencil reference is part of a pipeline, so a second group adds its own id's
         // clipped forms of the very pipelines the first one draws with, and nothing else
         var expectedTwo = new TreeSet<String>();
         for (var pipeline : one) {
             expectedTwo.add(pipeline.getLocation().getPath());
             if (pipeline.getDepthStencilState() != null && pipeline.getDepthStencilState().stencilTest() != null
-                    && pipeline.getDepthStencilState().stencilTest().referenceValue() == 1) {
+                    && pipeline.getDepthStencilState().stencilTest().front().reference() == 1) {
                 expectedTwo.add(pipeline.getLocation().getPath().replaceFirst("_1$", "_2"));
             }
         }

@@ -1,10 +1,9 @@
 package com.lowdragmc.photon.client.fx.timeline;
 
 import com.lowdragmc.photon.client.gameobject.FXObject;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -87,7 +86,7 @@ public class AnimationTrack extends Track {
     }
 
     @Override
-    protected void writeExtra(CompoundTag tag, HolderLookup.Provider provider) {
+    protected void writeExtra(CompoundTag tag, HolderGetter.Provider provider) {
         var list = new ListTag();
         for (var property : properties) {
             list.add(property.serializeNBT(provider));
@@ -96,7 +95,7 @@ public class AnimationTrack extends Track {
     }
 
     @Override
-    protected void readExtra(CompoundTag tag, HolderLookup.Provider provider) {
+    protected void readExtra(CompoundTag tag, HolderGetter.Provider provider) {
         properties.clear();
         for (var t : tag.getListOrEmpty("properties")) {
             if (t instanceof CompoundTag c) {

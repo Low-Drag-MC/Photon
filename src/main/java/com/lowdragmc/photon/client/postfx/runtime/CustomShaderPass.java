@@ -6,10 +6,12 @@ import com.google.gson.JsonObject;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.postfx.shadergraph.PhotonFullscreenCompiler;
 import com.lowdragmc.photon.client.render.PhotonFullscreenPass;
+import com.lowdragmc.photon.client.render.PhotonPassLayouts;
 import com.lowdragmc.photon.client.render.PhotonShaderSources;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
@@ -20,7 +22,6 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,8 +42,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * ({@link Info#layout()}) and the node's ports ({@link Info#uniforms()}); {@code PostFXShaderAssetsTest}
  * fails the build if a shipped {@code .fsh} block and its JSON ever drift.</p>
  *
- * <p>Uniform buffers and parsed infos are cached per location string, pipelines per location and output
- * format, all dropped on resource reload.
+ * <p>Uniform buffers, parsed infos and pipelines are cached per location string and dropped on resource reload.
  * Failures memo-log once. Render thread only.</p>
  */
 public final class CustomShaderPass {
@@ -93,12 +93,14 @@ public final class CustomShaderPass {
      */
     public record Info(List<String> samplers, List<UniformSpec> layout, List<UniformSpec> uniforms) {}
 
-    /** A pass shader ready to dispatch: its pipeline per output format plus the value block it binds. */
+    /** A pass shader ready to dispatch: its pipeline plus the value block it binds. */
     public static final class Pass {
         private final String location;
         private final Info info;
         private final PassUniforms uniforms;
-        private final Map<GpuFormat, RenderPipeline> pipelines = new EnumMap<>(GpuFormat.class);
+        @Nullable
+        private RenderPipeline pipeline;
+        private boolean failed;
 
         private Pass(String location, Info info, PassUniforms uniforms) {
             this.location = location;
@@ -114,15 +116,25 @@ public final class CustomShaderPass {
             return uniforms;
         }
 
-        /** Null when the shader fails to compile (logged once, until a resource reload). */
+        /**
+         * Null when the shader does not compile into a {@code format} target (logged once, until a resource reload).
+         * Checked here rather than at setPipeline: a broken shader inside an open pass throws and takes the frame
+         * with it, whereas a null pipeline just skips the effect (chain passthrough).
+         */
         @Nullable
         public RenderPipeline pipeline(GpuFormat format) {
-            if (pipelines.containsKey(format)) {
-                return pipelines.get(format);
+            if (pipeline == null) {
+                pipeline = build(location, info);
             }
-            var pipeline = build(location, info, format);
-            pipelines.put(format, pipeline);
-            return pipeline;
+            if (PhotonPipelines.compile(pipeline, PhotonPassLayouts.of(format, null))) {
+                return pipeline;
+            }
+            if (!failed) {
+                failed = true;
+                Photon.LOGGER.warn("post-effect pass shader '{}' failed to compile (values in a std140 PhotonPass "
+                        + "block, no loose uniforms)", location);
+            }
+            return null;
         }
     }
 
@@ -156,8 +168,7 @@ public final class CustomShaderPass {
         return pass;
     }
 
-    @Nullable
-    private static RenderPipeline build(String location, Info info, GpuFormat format) {
+    private static RenderPipeline build(String location, Info info) {
         var rl = Identifier.parse(location);
         var layout = BindGroupLayout.builder();
         info.samplers().forEach(name -> layout.withUniform(name, UniformType.COMBINED_IMAGE_SAMPLER));
@@ -168,20 +179,12 @@ public final class CustomShaderPass {
         var adapted = PhotonShaderSources.adapt(Photon.id(PhotonFullscreenPass.VERTEX_SHADER_PATH),
                 Identifier.fromNamespaceAndPath(rl.getNamespace(), "core/" + rl.getPath()), 1, Set.of(), Set.of(),
                 false);
-        var pipeline = PhotonFullscreenPass.builder(adapted.fragment())
+        return PhotonFullscreenPass.builder(adapted.fragment())
                 .withVertexShader(adapted.vertex())
                 .withLocation(Photon.id("pipeline/postfx_" + PIPELINE_ID.getAndIncrement()))
                 .withBindGroupLayout(layout.build())
-                .withColorTargetState(PhotonFullscreenPass.opaqueTarget(format))
+                .withColorTargetState(ColorTargetState.DEFAULT)
                 .build();
-        // validate here rather than at setPipeline: a broken shader inside an open pass throws and takes
-        // the frame with it, whereas a null pipeline just skips the effect (chain passthrough, logged once)
-        if (!PhotonPipelines.compile(pipeline)) {
-            Photon.LOGGER.warn("post-effect pass shader '{}' failed to compile (values in a std140 PhotonPass block, "
-                    + "no loose uniforms)", location);
-            return null;
-        }
-        return pipeline;
     }
 
     /** The parsed pass interface of {@code location} ("ns:path"), or null when missing/broken. */

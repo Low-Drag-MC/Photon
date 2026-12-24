@@ -132,7 +132,7 @@ public final class TrailHistoryWindow {
             }
             float span = nextTime - prevTime;
             if (nextTime - cutoff > 1e-4f && span > 1e-6f) {
-                float alpha = Mth.clamp((cutoff - prevTime) / span, 0f, 1f);
+                float alpha = Math.clamp((cutoff - prevTime) / span, 0f, 1f);
                 addDistinct(out, Mth.lerp(alpha, posX[prev], nx), Mth.lerp(alpha, posY[prev], ny),
                         Mth.lerp(alpha, posZ[prev], nz), 0f);
             }

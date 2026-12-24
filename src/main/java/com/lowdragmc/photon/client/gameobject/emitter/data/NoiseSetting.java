@@ -20,7 +20,7 @@ import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
@@ -265,7 +265,7 @@ public class NoiseSetting extends ToggleGroup {
         }
 
         private static float applyRemap(NumberFunction curve, float raw) {
-            float u = Mth.clamp((raw + 1f) * 0.5f, 0f, 1f);
+            float u = Math.clamp((raw + 1f) * 0.5f, 0f, 1f);
             float mapped = curve.get(u, () -> 0f).floatValue();
             return Float.isFinite(mapped) ? mapped : 0f;
         }
@@ -521,8 +521,8 @@ public class NoiseSetting extends ToggleGroup {
                             frequency, octaves, octaveMultiplier, octaveScale, scratch);
                     float raw = axis == 0 ? scratch.x : scratch.y;
                     float field = currentRemap == null ? raw
-                            : currentRemap.get(Mth.clamp((raw + 1f) * 0.5f, 0f, 1f), () -> 0f).floatValue();
-                    float value = (Mth.clamp(field * gain, -1f, 1f) + 1f) * 0.5f;
+                            : currentRemap.get(Math.clamp((raw + 1f) * 0.5f, 0f, 1f), () -> 0f).floatValue();
+                    float value = (Math.clamp(field * gain, -1f, 1f) + 1f) * 0.5f;
                     cachedValues[i * sampledRows + j] = Float.isFinite(value) ? value : 0.5f;
                 }
             }
@@ -539,7 +539,7 @@ public class NoiseSetting extends ToggleGroup {
             if (effectiveQuality == Quality.Noise1D) {
                 for (int i = 0; i < cols; i++) {
                     int c = grayscale(cachedValues[i]);
-                    graphics.fill(RenderPipelines.GUI, x + i * cellW, y, x + (i + 1) * cellW, y + height, c, c, c, c);
+                    graphics.fill(GuiPipeline.DEFAULT, x + i * cellW, y, x + (i + 1) * cellW, y + height, c, c, c, c);
                 }
             } else {
                 float cellH = height / rows;
@@ -549,7 +549,7 @@ public class NoiseSetting extends ToggleGroup {
                     int base = i * rows;
                     for (int j = 0; j < rows; j++) {
                         int c = grayscale(cachedValues[base + j]);
-                        graphics.fill(RenderPipelines.GUI, x0, y + j * cellH, x1, y + (j + 1) * cellH, c, c, c, c);
+                        graphics.fill(GuiPipeline.DEFAULT, x0, y + j * cellH, x1, y + (j + 1) * cellH, c, c, c, c);
                     }
                 }
             }

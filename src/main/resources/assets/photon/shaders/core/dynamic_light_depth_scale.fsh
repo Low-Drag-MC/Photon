@@ -3,14 +3,12 @@
 
 // Full-screen depth from a shader pack that draws its world into the lower-left DepthScale of the screen and upscales
 // only the colour: bilinear within a plane (window depth is affine on screen there), the nearest texel across an edge,
-// where blending would float pixels between the two surfaces. Drawn with colour writes off and depth always written.
+// where blending would float pixels between the two surfaces. Drawn into a depth target alone, always written.
 // StepParams.x: the pack's render scale.
 
 #include <photon:dynamic_light_frame.glsl>
 
 uniform sampler2D DepthSampler;
-
-layout(location = 0) out vec4 fragColor;
 
 ivec2 lastTexel;
 
@@ -40,5 +38,4 @@ void main() {
             && straight(tap(i + ivec2(0, -1)), d00, d01, tap(i + ivec2(0, 2)))
             && straight(tap(i + ivec2(1, -1)), d10, d11, tap(i + ivec2(1, 2)));
     gl_FragDepth = planar ? mix(mix(d00, d10, f.x), mix(d01, d11, f.x), f.y) : tap(ivec2(gl_FragCoord.xy * depthScale));
-    fragColor = vec4(0.0);
 }

@@ -54,13 +54,13 @@ public final class ShapeTextureCache {
             if (!Float.isFinite(u) || !Float.isFinite(v)) {
                 return 0;
             }
-            float su = wrap ? wrap01(u) : Mth.clamp(u, 0f, 1f);
-            float sv = wrap ? wrap01(v) : Mth.clamp(v, 0f, 1f);
+            float su = wrap ? wrap01(u) : Math.clamp(u, 0f, 1f);
+            float sv = wrap ? wrap01(v) : Math.clamp(v, 0f, 1f);
             float fx = su * width;
             float fy = sv * height;
             if (!bilinear) {
-                int ix = wrap ? floorMod(Mth.floor(fx), width) : Mth.clamp(Mth.floor(fx), 0, width - 1);
-                int iy = wrap ? floorMod(Mth.floor(fy), height) : Mth.clamp(Mth.floor(fy), 0, height - 1);
+                int ix = wrap ? floorMod(Mth.floor(fx), width) : Math.clamp(Mth.floor(fx), 0, width - 1);
+                int iy = wrap ? floorMod(Mth.floor(fy), height) : Math.clamp(Mth.floor(fy), 0, height - 1);
                 return argb[iy * width + ix];
             }
             float px = fx - 0.5f;
@@ -69,10 +69,10 @@ public final class ShapeTextureCache {
             int y0 = Mth.floor(py);
             float tx = px - x0;
             float ty = py - y0;
-            int ix0 = wrap ? floorMod(x0, width) : Mth.clamp(x0, 0, width - 1);
-            int ix1 = wrap ? floorMod(x0 + 1, width) : Mth.clamp(x0 + 1, 0, width - 1);
-            int iy0 = wrap ? floorMod(y0, height) : Mth.clamp(y0, 0, height - 1);
-            int iy1 = wrap ? floorMod(y0 + 1, height) : Mth.clamp(y0 + 1, 0, height - 1);
+            int ix0 = wrap ? floorMod(x0, width) : Math.clamp(x0, 0, width - 1);
+            int ix1 = wrap ? floorMod(x0 + 1, width) : Math.clamp(x0 + 1, 0, width - 1);
+            int iy0 = wrap ? floorMod(y0, height) : Math.clamp(y0, 0, height - 1);
+            int iy1 = wrap ? floorMod(y0 + 1, height) : Math.clamp(y0 + 1, 0, height - 1);
             int c00 = argb[iy0 * width + ix0];
             int c10 = argb[iy0 * width + ix1];
             int c01 = argb[iy1 * width + ix0];

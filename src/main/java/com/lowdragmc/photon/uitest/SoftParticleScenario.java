@@ -25,7 +25,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.render.PhotonPipelines;
 import com.lowdragmc.photon.client.render.PhotonSceneCapture;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ProblemReporter;
@@ -339,7 +339,7 @@ public class SoftParticleScenario implements UIScenario {
 
     /** Any registered particle sprite set; prefer flame, whose core is solid enough to read in a diff. */
     private static Identifier pickSpriteSet(TestContext ctx) {
-        var sets = ctx.mc().particleEngine.resourceManager.spriteSets.keySet();
+        var sets = SpriteMaterial.spriteSets();
         ctx.require("the particle engine has sprite sets registered", !sets.isEmpty());
         var flame = Identifier.withDefaultNamespace("flame");
         // the lowest, not "the first one": HashMap order would make the capture differ run to run

@@ -5,7 +5,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
-import com.lowdragmc.lowdraglib2.client.scene.SceneOitTargets;
 import com.lowdragmc.lowdraglib2.client.scene.SceneRenderContext;
 import com.lowdragmc.lowdraglib2.client.scene.WorldSceneRenderer;
 import com.lowdragmc.photon.client.render.PhotonFrameSeams;
@@ -19,6 +18,7 @@ import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
@@ -26,7 +26,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * The frame seams of an LDLib2 scene ({@link PhotonFrameSeams}): its one pass is split before the translucent features
  * and before the see-through ones, so the editor's gizmos and overlays still draw over the FX. The rest of
  * {@code drawWorld} continues in the replacement pass ({@code pass}, {@code dispatchCtx}). A scene drawn with improved
- * transparency has no pass open before its OIT phases, and its composite is Photon's when Photon's draws bloom.
+ * transparency has no pass open around its OIT pass, whose composite is Photon's when Photon's draws bloom
+ * ({@link SceneOitTargetsMixin}).
  */
 @Mixin(WorldSceneRenderer.class)
 public abstract class WorldSceneRendererMixin {
@@ -51,18 +52,23 @@ public abstract class WorldSceneRendererMixin {
     private void photon$beforeOit(CallbackInfo ci) {
         var scene = PhotonFrameSeams.currentScene();
         if (scene != null) {
-            PhotonOit.beginLevel();
+            PhotonOit.beginView();
             PhotonFrameSeams.afterOpaque(scene);
         }
     }
 
-    @WrapMethod(method = "compositeOit")
-    private void photon$compositeOit(SceneOitTargets targets, GpuTextureView color, GpuTextureView depth,
-                                     Operation<Void> original) {
-        if (PhotonFrameSeams.currentScene() == null || !PhotonOitComposite.composite(targets.accumulate(),
-                targets.transmittance(), targets.depthBounds(), color, depth)) {
-            original.call(targets, color, depth);
-        }
+    @Inject(method = "drawTranslucentOit", at = @At("RETURN"))
+    private void photon$afterOit(CallbackInfo ci) {
+        PhotonOitComposite.finish();
+    }
+
+    /** The scene's own water mask, for the pass Photon opens in place of the one it is bound to. */
+    @WrapOperation(method = "drawWorld", at = @At(value = "INVOKE",
+            target = "Lcom/lowdragmc/lowdraglib2/client/scene/SceneWaterMask;bind(Lcom/mojang/renderpearl/api/commands/RenderPass;)V"))
+    private void photon$waterMask(@Coerce Object mask, RenderPass pass, Operation<Void> original) {
+        original.call(mask, pass);
+        var scene = PhotonFrameSeams.currentScene();
+        if (scene != null) scene.setPassBindings(next -> original.call(mask, next));
     }
 
     @Inject(method = "drawWorld", at = @At(value = "INVOKE",

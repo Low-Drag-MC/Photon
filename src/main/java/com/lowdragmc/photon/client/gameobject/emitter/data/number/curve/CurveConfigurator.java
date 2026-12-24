@@ -19,7 +19,6 @@ import org.jetbrains.annotations.Nullable;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.FlexWrap;
 import dev.vfyjxf.taffy.style.TaffyPosition;
-import net.minecraft.util.Mth;
 import org.jetbrains.annotations.NotNull;
 
 import javax.annotation.Nonnull;
@@ -48,7 +47,7 @@ public class CurveConfigurator extends ValueConfigurator<Curve> {
         upperBound.setNumbersOnlyFloat(value.getMin(), value.getMax());
         upperBound.setText(value.getUpper() + "");
         upperBound.setTextResponder(text -> {
-            value.setUpper(Mth.clamp(Float.parseFloat(text), value.getMin(), value.getMax()));
+            value.setUpper(Math.clamp(Float.parseFloat(text), value.getMin(), value.getMax()));
             updateValue();
         });
         upperBound.layout(layout -> {
@@ -59,7 +58,7 @@ public class CurveConfigurator extends ValueConfigurator<Curve> {
         lowerBound.setNumbersOnlyFloat(value.getMin(), value.getMax());
         lowerBound.setText(value.getLower() + "");
         lowerBound.setTextResponder(text -> {
-            value.setLower(Mth.clamp(Float.parseFloat(text), value.getMin(), value.getMax()));
+            value.setLower(Math.clamp(Float.parseFloat(text), value.getMin(), value.getMax()));
             updateValue();
         });
         lowerBound.layout(layout -> {

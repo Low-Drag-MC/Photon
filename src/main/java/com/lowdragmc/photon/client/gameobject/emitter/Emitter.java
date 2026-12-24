@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.gameobject.emitter;
 
 import com.lowdragmc.photon.client.gameobject.particle.MemRandom;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.lowdragmc.lowdraglib2.utils.virtuallevel.DummyWorld;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.collision.BlockBoxSource;
@@ -20,20 +21,20 @@ import com.lowdragmc.photon.client.gameobject.particle.renderer.CpuParticleRecor
 import com.lowdragmc.photon.client.gameobject.particle.renderer.ParticleSorter;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.render.*;
+import com.lowdragmc.photon.client.render.PhotonPassLayouts;
 import com.lowdragmc.photon.client.render.pass.PassForm;
 import com.lowdragmc.photon.client.render.pass.PassState;
 import com.lowdragmc.photon.client.render.portal.PortalPart;
 import com.lowdragmc.photon.client.render.portal.PortalStencil;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
 import lombok.Getter;
-import net.minecraft.client.renderer.oit.OitStage;
 import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.util.LightCoordsUtil;
@@ -1320,8 +1321,10 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
                 }
             }
             if (mask) {
-                if (onCpu) precompile(PhotonPipelines.mask(null, mode));
-                if (instanced) precompile(PhotonPipelines.mask(geometry, PrimitiveTopology.QUADS));
+                if (onCpu) PhotonPipelines.compile(PhotonPipelines.mask(null, mode), PhotonPassLayouts.MASK);
+                if (instanced) {
+                    PhotonPipelines.compile(PhotonPipelines.mask(geometry, PrimitiveTopology.QUADS), PhotonPassLayouts.MASK);
+                }
             }
         });
     }
@@ -1370,42 +1373,50 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
         return info;
     }
 
-    /**
-     * Every pass {@code renderer}'s draws can be drawn in, as what each makes of their pipelines ({@link PassState}): in
-     * place, and in the deferred layer when it may go there or a shader pack takes every draw there; as a portal's, the
-     * form of its part — for the first group's id, which is the one a frame with one portal group opens. A portal group
-     * the view holds in place ({@code PortalPass.route}) still draws in place, so a deferrable portal warms both.
-     */
-    private static List<PassState> passesOf(RendererSetting.Runtime renderer) {
-        var passes = new ArrayList<PassState>();
-        passes.add(PassState.IN_PLACE);
-        if (renderer.effectiveStage() == PhotonStage.DEFERRED || IrisCompat.isUsingShaderPack()) {
-            passes.add(PassState.LAYER);
+    /** A pass a pipeline is warmed for: what it makes of the pipeline, and the layout it is compiled for. */
+    private record WarmPass(PassState state, RenderPassLayout layout) {
+        WarmPass(PassState state) {
+            this(state, PhotonPassLayouts.SCENE);
         }
+    }
+
+    /**
+     * Every pass {@code renderer}'s draws can be drawn in: in place, and in the deferred layer when it may go there or a
+     * shader pack takes every draw there; as a portal's, the form of its part — for the first group's id, which is the
+     * one a frame with one portal group opens. A portal group the view holds in place ({@code PortalPass.route}) still
+     * draws in place, so a deferrable portal warms both.
+     */
+    private static List<WarmPass> passesOf(RendererSetting.Runtime renderer) {
+        var states = new ArrayList<PassState>();
+        states.add(PassState.IN_PLACE);
+        if (renderer.effectiveStage() == PhotonStage.DEFERRED || IrisCompat.isUsingShaderPack()) {
+            states.add(PassState.LAYER);
+        }
+        var passes = new ArrayList<WarmPass>();
         var portal = PortalPart.of(renderer);
         if (portal == null) {
+            for (var state : states) passes.add(new WarmPass(state));
             return passes;
         }
-        PortalStencil.preload(PhotonPipelines.HDR_FORMAT);
-        var parts = new ArrayList<PassState>();
-        for (var pass : passes) {
+        PortalStencil.preload();
+        for (var state : states) {
             switch (portal.role()) {
                 // a visible mask draws again over what it opened
-                case MASK -> parts.add(pass);
-                case INSIDE -> parts.add(pass.in(PassForm.PORTAL_INSIDE, 1));
+                case MASK -> passes.add(new WarmPass(state));
+                case INSIDE -> passes.add(new WarmPass(state.in(PassForm.PORTAL_INSIDE, 1), PhotonPassLayouts.PORTAL));
                 // a content with no portal of its group open draws outside unclipped
                 case OUTSIDE -> {
-                    parts.add(pass.in(PassForm.PORTAL_UNCLIPPED, 0));
-                    parts.add(pass.in(PassForm.PORTAL_OUTSIDE, 1));
+                    passes.add(new WarmPass(state, PhotonPassLayouts.PORTAL));
+                    passes.add(new WarmPass(state.in(PassForm.PORTAL_OUTSIDE, 1), PhotonPassLayouts.PORTAL));
                 }
                 case HIDDEN_MASK -> {
                 }
             }
         }
         if (portal.role().isMask()) {
-            parts.add(PassState.COVERAGE);
+            passes.add(new WarmPass(PassState.COVERAGE, PhotonPassLayouts.PORTAL_COVERAGE));
         }
-        return parts;
+        return passes;
     }
 
     /**
@@ -1418,37 +1429,27 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
     }
 
     /**
-     * {@code pipeline} as each of {@code passes} draws it; {@code oit}: also its order-independent variants
-     * ({@link PhotonOit#set}, which compiles them), built from the pipeline as authored.
+     * {@code pipeline} as each of {@code passes} draws it; {@code oit}: also its order-independent variants, built from
+     * the pipeline as authored.
      */
-    private static void precompile(@Nullable RenderPipeline pipeline, List<PassState> passes,
+    private static void precompile(@Nullable RenderPipeline pipeline, List<WarmPass> passes,
                                    boolean backFacesFirst, boolean oit) {
         if (pipeline == null) return;
         for (var pass : passes) {
-            var drawn = pass.pipeline(pipeline);
-            precompile(drawn, backFacesFirst);
-            precompile(StackedDistortion.fringeOf(drawn), false);
+            var drawn = pass.state().pipeline(pipeline);
+            precompile(drawn, pass.layout(), backFacesFirst);
+            precompile(StackedDistortion.fringeOf(drawn), pass.layout(), false);
         }
-        var variants = oit ? PhotonOit.set(pipeline) : null;
-        if (variants != null && backFacesFirst) {
-            for (var stage : OitStage.values()) {
-                precompile(variants.getPipeline(stage), true);
-            }
-        }
+        if (oit) PhotonOit.precompile(pipeline, backFacesFirst);
     }
 
-    private static void precompile(@Nullable RenderPipeline pipeline) {
-        precompile(pipeline, false);
-    }
-
-    private static void precompile(@Nullable RenderPipeline pipeline, boolean backFacesFirst) {
+    private static void precompile(@Nullable RenderPipeline pipeline, RenderPassLayout layout, boolean backFacesFirst) {
         if (pipeline == null) return;
-        PhotonPipelines.compile(pipeline);
+        PhotonPipelines.compile(pipeline, layout);
         // a stacked distortion's first draw also builds the pass that bends the frame by it
         if (StackedDistortion.isStacked(pipeline)) StackedDistortion.preload();
         if (backFacesFirst) {
-            var back = PhotonPipelines.reversedWinding(pipeline);
-            if (back != pipeline) PhotonPipelines.compile(back);
+            PhotonPipelines.compile(PhotonPipelines.reversedWinding(pipeline), layout);
         }
     }
 
@@ -1546,7 +1547,7 @@ public abstract class Emitter extends FXObject implements IParticleEmitter {
         if (drawState.primitiveTopology() != PrimitiveTopology.QUADS || quadsPerGroup < 1) {
             return null;
         }
-        var stride = drawState.format().getVertexSize();
+        var stride = PhotonPipelines.PARTICLE_FORMAT.getVertexSize();
         var groupVertices = 4 * quadsPerGroup;
         var groups = drawState.vertexCount() / groupVertices;
         if (groups < 2) {

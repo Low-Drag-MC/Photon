@@ -5,8 +5,6 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
 import com.lowdragmc.photon.client.fx.FXHelper;
 import com.mojang.brigadier.Command;
-import com.mojang.brigadier.arguments.BoolArgumentType;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -19,7 +17,9 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.BooleanArgument;
 import net.minecraft.commands.arguments.IdentifierArgument;
+import net.minecraft.commands.arguments.IntegerArgument;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.commands.arguments.coordinates.Vec3Argument;
 import net.minecraft.core.BlockPos;
@@ -63,21 +63,21 @@ public class BlockEffectCommand extends EffectCommand {
                                         .executes(c -> execute(c, true, true, false, false, false, false, false))
                                         .then(Commands.argument("scale", Vec3Argument.vec3(false))
                                                 .executes(c -> execute(c, true, true, true, false, false, false, false))
-                                                .then(Commands.argument("delay", IntegerArgumentType.integer(0))
+                                                .then(Commands.argument("delay", IntegerArgument.integer(0))
                                                         .executes(c -> execute(c, true, true, true, true, false, false, false))
-                                                        .then(Commands.argument("force death", BoolArgumentType.bool())
+                                                        .then(Commands.argument("force death", BooleanArgument.bool())
                                                                 .executes(c -> execute(c, true, true, true, true, true, false, false))
-                                                                .then(Commands.argument("allow multi", BoolArgumentType.bool())
+                                                                .then(Commands.argument("allow multi", BooleanArgument.bool())
                                                                         .executes(c -> execute(c, true, true, true, true, true, true, false))
-                                                                        .then(Commands.argument("check state", BoolArgumentType.bool())
+                                                                        .then(Commands.argument("check state", BooleanArgument.bool())
                                                                                 .executes(c -> execute(c, true, true, true, true, true, true, true)))))))
-                                        .then(Commands.argument("delay", IntegerArgumentType.integer(0))
+                                        .then(Commands.argument("delay", IntegerArgument.integer(0))
                                                 .executes(c -> execute(c, true, true, false, true, false, false, false))
-                                                .then(Commands.argument("force death", BoolArgumentType.bool())
+                                                .then(Commands.argument("force death", BooleanArgument.bool())
                                                         .executes(c -> execute(c, true, true, false, true, true, false, false))
-                                                        .then(Commands.argument("allow multi", BoolArgumentType.bool())
+                                                        .then(Commands.argument("allow multi", BooleanArgument.bool())
                                                                 .executes(c -> execute(c, true, true, false, true, true, true, false))
-                                                                .then(Commands.argument("check state", BoolArgumentType.bool())
+                                                                .then(Commands.argument("check state", BooleanArgument.bool())
                                                                         .executes(c -> execute(c, true, true, false, true, true, true, true))))))
                                 )));
     }
@@ -103,16 +103,16 @@ public class BlockEffectCommand extends EffectCommand {
             command.setScale(Vec3Argument.getVec3(context, "scale"));
         }
         if (delay) {
-            command.setDelay(IntegerArgumentType.getInteger(context, "delay"));
+            command.setDelay(IntegerArgument.getInteger(context, "delay"));
         }
         if (forceDeath) {
-            command.setForcedDeath(BoolArgumentType.getBool(context, "force death"));
+            command.setForcedDeath(BooleanArgument.getBool(context, "force death"));
         }
         if (allowMulti) {
-            command.setAllowMulti(BoolArgumentType.getBool(context, "allow multi"));
+            command.setAllowMulti(BooleanArgument.getBool(context, "allow multi"));
         }
         if (checkState) {
-            command.setCheckState(BoolArgumentType.getBool(context, "check state"));
+            command.setCheckState(BooleanArgument.getBool(context, "check state"));
         }
         PacketDistributor.sendToPlayersTrackingChunk(context.getSource().getLevel(), ChunkPos.containing(command.pos), command);
         return Command.SINGLE_SUCCESS;

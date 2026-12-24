@@ -1,7 +1,8 @@
 #version 330
 #extension GL_ARB_separate_shader_objects : require
 
-// The stencil portal's fullscreen steps (client.render.portal.PortalStencil); every one writes depth or stencil, never colour.
+// The stencil portal's fullscreen steps (client.render.portal.PortalStencil); every one writes depth or stencil, and
+// draws into nothing else.
 //  PORTAL_COPY: the depth the drain tests against (DiffuseSampler) into the portal's own depth-stencil
 //  PORTAL_SINK: the depth to the far plane (0 under reverse-Z), under a stencil test that keeps it inside the
 //               open portals
@@ -18,8 +19,6 @@ layout(std140) uniform PortalParams {
 };
 #endif
 
-layout(location = 0) out vec4 fragColor;
-
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
 #if defined(PORTAL_COPY)
@@ -29,5 +28,4 @@ void main() {
 #else
     if (texelFetch(DiffuseSampler, texel, 0).a <= PortalCutoff.x) discard;
 #endif
-    fragColor = vec4(0.0);
 }

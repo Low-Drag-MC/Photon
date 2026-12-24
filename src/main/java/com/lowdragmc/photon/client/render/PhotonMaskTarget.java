@@ -23,9 +23,6 @@ import java.util.Map;
  */
 public final class PhotonMaskTarget implements AutoCloseable {
 
-    private static final int USAGE = GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT
-            | GpuTexture.USAGE_COPY_DST;
-
     private static final Map<Long, PhotonMaskTarget> INSTANCES = new HashMap<>();
     private static long frameCounter;
     /** ~2 s at 60 fps, matching {@code PostFXTargetPool.EVICT_AFTER_FRAMES}: long enough to survive a
@@ -34,11 +31,10 @@ public final class PhotonMaskTarget implements AutoCloseable {
 
     /**
      * The mask target for this size, cleared and depth-seeded if this is the frame's first use.
-     * {@code sceneDepth} supplies both the format (a depth copy needs matching formats) and the initial
-     * contents.
+     * {@code sceneDepth} supplies both the depth's format and its initial contents.
      */
     public static PhotonMaskTarget acquire(int width, int height, GpuTextureView sceneDepth) {
-        var format = sceneDepth.texture().getFormat();
+        var format = PhotonDepthCopy.format(sceneDepth.texture());
         var key = ((long) width << 32) | (height & 0xFFFFFFFFL);
         var target = INSTANCES.get(key);
         if (target != null && target.depthFormat != format) {
@@ -60,9 +56,9 @@ public final class PhotonMaskTarget implements AutoCloseable {
 
     private static PhotonMaskTarget create(int width, int height, GpuFormat depthFormat) {
         var device = RenderSystem.getDevice();
-        var color = device.createTexture(() -> "Photon custom mask", USAGE, PhotonPipelines.MASK_FORMAT,
+        var color = device.createTexture(() -> "Photon custom mask", PhotonDepthCopy.USAGE, PhotonPipelines.MASK_FORMAT,
                 Math.max(1, width), Math.max(1, height), 1, 1);
-        var depth = device.createTexture(() -> "Photon custom depth", USAGE, depthFormat,
+        var depth = device.createTexture(() -> "Photon custom depth", PhotonDepthCopy.USAGE, depthFormat,
                 Math.max(1, width), Math.max(1, height), 1, 1);
         return new PhotonMaskTarget(color, depth, depthFormat);
     }
@@ -115,13 +111,10 @@ public final class PhotonMaskTarget implements AutoCloseable {
     private void prepare(GpuTextureView sceneDepth) {
         wroteFrame = -1;
         clearPending = true;
-        var source = sceneDepth.texture();
-        var encoder = RenderSystem.getDevice().createCommandEncoder();
-        if ((source.usage() & GpuTexture.USAGE_COPY_SRC) != 0) {
-            encoder.copyTextureToTexture(source, depth, 0, 0, 0, 0, 0, color.getWidth(0), color.getHeight(0));
-        } else {
+        if (!PhotonDepthCopy.copy("Photon custom mask depth", sceneDepth, depthView)) {
             // uncopyable scene: start at the far plane, so only flagged geometry occludes the mask
-            encoder.clearDepthTexture(depth, RenderSystem.DEFAULT_DEPTH_CLEAR_VALUE);
+            RenderSystem.getDevice().createCommandEncoder()
+                    .clearDepthTexture(depth, RenderSystem.DEFAULT_DEPTH_CLEAR_VALUE);
         }
     }
 

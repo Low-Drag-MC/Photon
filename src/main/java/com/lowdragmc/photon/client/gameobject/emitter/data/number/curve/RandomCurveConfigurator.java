@@ -16,7 +16,6 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.configurator.P
 import com.lowdragmc.photon.gui.editor.resource.CurveResource;
 import com.lowdragmc.photon.gui.editor.resource.ResourceDialogs;
 import org.jetbrains.annotations.Nullable;
-import net.minecraft.util.Mth;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 import org.jetbrains.annotations.NotNull;
@@ -45,7 +44,7 @@ public class RandomCurveConfigurator extends ValueConfigurator<RandomCurve> {
         upperBound.setNumbersOnlyFloat(value.getMin(), value.getMax());
         upperBound.setText(value.getUpper() + "");
         upperBound.setTextResponder(text -> {
-            value.setUpper(Mth.clamp(Float.parseFloat(text), value.getMin(), value.getMax()));
+            value.setUpper(Math.clamp(Float.parseFloat(text), value.getMin(), value.getMax()));
             updateValue();
         });
         upperBound.layout(layout -> {
@@ -56,7 +55,7 @@ public class RandomCurveConfigurator extends ValueConfigurator<RandomCurve> {
         lowerBound.setNumbersOnlyFloat(value.getMin(), value.getMax());
         lowerBound.setText(value.getLower() + "");
         lowerBound.setTextResponder(text -> {
-            value.setLower(Mth.clamp(Float.parseFloat(text), value.getMin(), value.getMax()));
+            value.setLower(Math.clamp(Float.parseFloat(text), value.getMin(), value.getMax()));
             updateValue();
         });
         lowerBound.layout(layout -> {

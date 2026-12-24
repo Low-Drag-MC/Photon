@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.client.render;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.systems.ScissorState;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.Minecraft;
 
@@ -10,7 +8,7 @@ import java.util.ArrayDeque;
 
 /**
  * The surface Photon draws into right now: an editor scene's target while one is pushed ({@link #push}), otherwise the
- * game's main target. 26.3 has no global output override, so whoever hands Photon a surface names it. Render thread.
+ * game's main target. The game has no global output override, so whoever hands Photon a surface names it. Render thread.
  */
 public final class PhotonRenderOutput {
 
@@ -62,26 +60,5 @@ public final class PhotonRenderOutput {
     public static GpuTextureView depth() {
         var top = STACK.peek();
         return top != null ? top.depth() : Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTextureView();
-    }
-
-    /**
-     * The engine's render-type scissor clamped to the target; a box outside the render area is rejected. Check
-     * {@link #isEmpty} before drawing.
-     */
-    public static ScissorState scissor(int width, int height) {
-        var clip = new ScissorState(RenderSystem.getScissorStateForRenderTypeDraws());
-        if (!clip.enabled()) {
-            return clip;
-        }
-        int x0 = Math.max(0, clip.x());
-        int y0 = Math.max(0, clip.y());
-        int x1 = Math.min(width, clip.x() + clip.width());
-        int y1 = Math.min(height, clip.y() + clip.height());
-        clip.enable(x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0));
-        return clip;
-    }
-
-    public static boolean isEmpty(ScissorState clip) {
-        return clip.enabled() && (clip.width() <= 0 || clip.height() <= 0);
     }
 }

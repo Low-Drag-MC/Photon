@@ -8,25 +8,24 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.LitParticles;
 import com.lowdragmc.photon.client.render.pass.PassForms;
 import com.lowdragmc.photon.client.shadergraph.PhotonShaderCompiler;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.lowdragmc.kilagraph.rendertype.runtime.KGPipelines;
-import com.lowdragmc.photon.core.mixins.accessor.PipelineCacheAccessor;
 import com.lowdragmc.photon.core.mixins.accessor.RenderSystemAccessor;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.PolygonMode;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.resources.Identifier;
-import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -44,8 +43,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Photon's render pipelines, derived per state combination and cached.
  * <p>
  * Every layout names exactly what its shaders declare: Vulkan keeps unused declarations, so optional resources
- * sit behind a define set together with the layout entry. Colour targets use {@link #HDR_FORMAT}; depth is
- * reverse-Z.
+ * sit behind a define set together with the layout entry. A pipeline says nothing of the formats it draws into: it is
+ * compiled for the pass that draws it ({@link PhotonPassLayouts}). Depth is reverse-Z.
  */
 public final class PhotonPipelines {
 
@@ -250,24 +249,32 @@ public final class PhotonPipelines {
     // ---- compiling --------------------------------------------------------------------------------
 
     /**
-     * Compiles {@code pipeline} into the current pipeline cache before any pass opens; false if it doesn't compile
-     * (remembered until the next shader reload). Render thread.
+     * Compiles {@code pipeline} for the pass materials draw in ({@link PhotonPassLayouts#SCENE}); false if it doesn't
+     * compile (remembered until the next shader reload). Render thread.
      */
     public static boolean compile(RenderPipeline pipeline) {
-        return KGPipelines.ensureCompiled(pipeline);
+        return compile(pipeline, PhotonPassLayouts.SCENE);
+    }
+
+    /** {@link #compile(RenderPipeline)} for a pass of one subpass. */
+    public static boolean compile(RenderPipeline pipeline, RenderPassLayout layout) {
+        return KGPipelines.ensureCompiled(pipeline, layout.subpass(0));
     }
 
     /**
-     * The compiled form of {@code pipeline}, or null when it doesn't compile (the draw is skipped). Read straight from the
-     * pipeline cache: {@code RenderSystem.getCompiledPipeline} is where Iris swaps shader-pack programs in. Render thread.
+     * {@code pipeline} compiled for {@code subpass}, or null when it doesn't compile (the draw is skipped). Read
+     * straight from the pipeline cache: {@code RenderSystem.getCompiledPipeline} is where Iris swaps shader-pack
+     * programs in. Render thread.
      */
     @Nullable
-    public static CompiledRenderPipeline compiled(RenderPipeline pipeline) {
-        if (!compile(pipeline)) {
-            return null;
-        }
+    public static CompiledRenderPipeline compiled(RenderPipeline pipeline, RenderPassLayout.Subpass subpass) {
         var cache = RenderSystemAccessor.photon$currentPipelineCache();
-        return cache == null ? null : ((PipelineCacheAccessor) cache).photon$cache().get(pipeline);
+        return cache != null && KGPipelines.ensureCompiled(pipeline, subpass) ? cache.get(pipeline, subpass) : null;
+    }
+
+    @Nullable
+    public static CompiledRenderPipeline compiled(RenderPipeline pipeline, RenderPassLayout layout) {
+        return compiled(pipeline, layout.subpass(0));
     }
 
     // ---- layout plumbing -------------------------------------------------------------------------
@@ -342,38 +349,8 @@ public final class PhotonPipelines {
         }
     }
 
-    private static ColorTargetState hdrTarget(@Nullable BlendFunction blend) {
-        return new ColorTargetState(Optional.ofNullable(blend), HDR_FORMAT, ColorTargetState.WRITE_ALL);
-    }
-
-    /** Third parties' pipelines as Photon's targets draw them; see {@link #adopt}. */
-    private static final Map<RenderPipeline, RenderPipeline> ADOPTED = new ConcurrentHashMap<>();
-
-    /**
-     * A third party's pipeline drawing into Photon's targets: itself, its colour targets in {@link #HDR_FORMAT} — a
-     * Vulkan pipeline is built for the attachment formats it draws into. Blend, depth, stencil and layout stay as
-     * authored. Derived once, and kept: a render type's pipeline is never released.
-     */
-    public static RenderPipeline adopt(RenderPipeline foreign) {
-        return ADOPTED.computeIfAbsent(foreign, PhotonPipelines::retarget);
-    }
-
-    private static RenderPipeline retarget(RenderPipeline foreign) {
-        var targets = foreign.getColorTargetStates();
-        var matches = true;
-        for (var target : targets) {
-            if (target != null && target.format() != HDR_FORMAT) matches = false;
-        }
-        if (matches) return foreign;
-        var builder = copyOf(foreign, foreign.getLocation().withSuffix("/photon_target"));
-        for (int i = 0; i < targets.size(); i++) {
-            var target = targets.get(i);
-            if (target != null) {
-                builder.withColorTargetState(i, new ColorTargetState(target.blendFunction(), HDR_FORMAT,
-                        target.writeMask()));
-            }
-        }
-        return builder.build();
+    private static ColorTargetState colorTarget(@Nullable BlendFunction blend) {
+        return new ColorTargetState(Optional.ofNullable(blend), ColorTargetState.WRITE_ALL);
     }
 
     /** What {@code photon:lit_particle.glsl} reads under {@link #LIT_DEFINE}. Register the result with
@@ -407,7 +384,7 @@ public final class PhotonPipelines {
 
     /** The emitter's half of a pipeline a material builds itself: {@code key}'s blend, depth and cull. */
     public static RenderPipeline.Builder applyState(RenderPipeline.Builder builder, ParticlePipelineKey key) {
-        return builder.withColorTargetState(hdrTarget(key.blend()))
+        return builder.withColorTargetState(colorTarget(key.blend()))
                 .withDepthStencilState(depthState(key))
                 .withCull(key.cull());
     }
@@ -544,7 +521,7 @@ public final class PhotonPipelines {
                     .withFragmentShader(hk.fragmentShader())
                     .withVertexBinding(0, PARTICLE_FORMAT)
                     .withPrimitiveTopology(k.mode())
-                    .withColorTargetState(hdrTarget(k.blend()))
+                    .withColorTargetState(colorTarget(k.blend()))
                     .withDepthStencilState(depthState(k))
                     .withCull(k.cull());
             applySoftParticles(builder, layout, k);
@@ -662,7 +639,7 @@ public final class PhotonPipelines {
                     .withLocation(Photon.id("pipeline/hdr_particle_instanced_" + VARIANT_ID.getAndIncrement()))
                     .withVertexShader(Photon.id("core/particle"))
                     .withFragmentShader(ik.fragmentShader())
-                    .withColorTargetState(hdrTarget(k.blend()))
+                    .withColorTargetState(colorTarget(k.blend()))
                     .withDepthStencilState(depthState(k))
                     .withCull(k.cull());
             applyInstancedGeometry(builder, g.layout());
@@ -697,8 +674,7 @@ public final class PhotonPipelines {
                     .withLocation(Photon.id("pipeline/mask_" + VARIANT_ID.getAndIncrement()))
                     .withVertexShader(Photon.id("core/mask"))
                     .withFragmentShader(Photon.id("core/mask"))
-                    .withColorTargetState(new ColorTargetState(Optional.empty(), MASK_FORMAT,
-                            ColorTargetState.WRITE_ALL))
+                    .withColorTargetState(ColorTargetState.DEFAULT)
                     .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, true))
                     .withCull(false);
             if (mk.geometry() == null) {
@@ -760,7 +736,7 @@ public final class PhotonPipelines {
                     .withLocation(Photon.id("pipeline/graph_" + VARIANT_ID.getAndIncrement()))
                     .withVertexShader(shaderId)
                     .withFragmentShader(shaderId)
-                    .withColorTargetState(hdrTarget(k.blend()))
+                    .withColorTargetState(colorTarget(k.blend()))
                     .withDepthStencilState(depthState(k))
                     .withCull(k.cull());
             // no snippet: the generated source declares every block itself
@@ -778,35 +754,25 @@ public final class PhotonPipelines {
         });
     }
 
-    private record FullscreenGraphKey(String contentHash, GpuFormat format) {
-    }
-
-    private static final Map<FullscreenGraphKey, RenderPipeline> FULLSCREEN_GRAPHS = new ConcurrentHashMap<>();
+    private static final Map<String, RenderPipeline> FULLSCREEN_GRAPHS = new ConcurrentHashMap<>();
 
     /**
-     * One fullscreen-graph pass writing {@code format}. The only vanilla block it may declare is DynamicTransforms,
-     * which {@code RenderGraphExecutor.dispatchGraph} binds a neutral copy of.
+     * One fullscreen-graph pass. The only vanilla block it may declare is DynamicTransforms, which
+     * {@code RenderGraphExecutor.dispatchGraph} binds a neutral copy of.
      */
-    public static RenderPipeline fullscreenGraph(CompiledShaderGraph compiled, GpuFormat format) {
-        return FULLSCREEN_GRAPHS.computeIfAbsent(new FullscreenGraphKey(compiled.contentHash(), format), fk -> {
-            var shaderId = DynamicShaderSourceRegistry.shaderId(fk.contentHash());
+    public static RenderPipeline fullscreenGraph(CompiledShaderGraph compiled) {
+        return FULLSCREEN_GRAPHS.computeIfAbsent(compiled.contentHash(), hash -> {
+            var shaderId = DynamicShaderSourceRegistry.shaderId(hash);
             var builder = PhotonFullscreenPass.builder()
                     .withLocation(Photon.id("pipeline/postfx_graph_" + VARIANT_ID.getAndIncrement()))
                     .withVertexShader(shaderId)
                     .withFragmentShader(shaderId)
-                    .withColorTargetState(new ColorTargetState(Optional.empty(), fk.format(),
-                            ColorTargetState.WRITE_ALL));
+                    .withColorTargetState(ColorTargetState.DEFAULT);
             var layout = new LayoutBuilder(Set.of());
             applyGraphResources(layout, compiled);
             layout.applyTo(builder);
             return builder.build();
         });
-    }
-
-    public static void register(RegisterRenderPipelinesEvent event) {
-        // precompile the common case with the reload; optional, so a pipeline that fails to compile (an outdated
-        // resource pack overriding one of Photon's shaders, say) is logged rather than failing the reload
-        event.registerOptionalPipeline(hdrParticle(ParticlePipelineKey.DEFAULT));
     }
 
     // ---- custom user shaders (user vsh + fsh, the 1.21 JSON is the metadata) ----------------------
@@ -869,7 +835,7 @@ public final class PhotonPipelines {
         var pk = key.pipelineKey();
         builder.withVertexShader(sources.vertex())
                 .withFragmentShader(sources.fragment())
-                .withColorTargetState(hdrTarget(pk.blend()))
+                .withColorTargetState(colorTarget(pk.blend()))
                 .withDepthStencilState(depthState(pk))
                 .withCull(pk.cull());
         key.defines().entrySet().stream()

@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client;
 
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.PhotonCommonProxy;
+import com.lowdragmc.photon.client.compat.iris.IrisOverlay;
 import com.lowdragmc.photon.client.fx.FXHelper;
 import com.lowdragmc.photon.client.fx.FXPreloader;
 import com.lowdragmc.photon.client.fx.fxpack.FXPacks;
@@ -12,7 +13,6 @@ import com.lowdragmc.photon.client.postfx.runtime.MaskGroups;
 import com.lowdragmc.photon.client.postfx.runtime.RenderGraphRuntime;
 import com.lowdragmc.photon.client.render.PhotonParticleGroup;
 import com.lowdragmc.photon.client.render.PhotonParticleRenderTypes;
-import com.lowdragmc.photon.client.render.PhotonPipelines;
 import com.lowdragmc.photon.client.render.PhotonRenderTypes;
 import com.lowdragmc.photon.client.shadergraph.ShaderGraph;
 import net.minecraft.server.packs.PackType;
@@ -21,8 +21,8 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.AddClientReloadListenersEvent;
+import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterParticleGroupsEvent;
-import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 import net.neoforged.neoforge.event.AddPackFindersEvent;
 
 
@@ -33,19 +33,20 @@ public class PhotonClientProxy extends PhotonCommonProxy {
         eventBus.addListener(this::clientSetup);
         eventBus.addListener(this::registerReloadListeners);
         eventBus.addListener(this::addPackFinders);
-        eventBus.addListener(this::registerRenderPipelines);
         eventBus.addListener(this::registerParticleGroups);
-    }
-
-    @SubscribeEvent
-    public void registerRenderPipelines(RegisterRenderPipelinesEvent event) {
-        PhotonPipelines.register(event);
+        eventBus.addListener(this::registerHudLayers);
     }
 
     /** Fired per ParticleEngine construction — world and editor scene engines all get the group. */
     @SubscribeEvent
     public void registerParticleGroups(RegisterParticleGroupsEvent event) {
         event.register(PhotonParticleRenderTypes.FX, PhotonParticleGroup::new);
+    }
+
+    /** Opt-in shader-pack layout readout (/photon_iris overlay). */
+    @SubscribeEvent
+    public void registerHudLayers(RegisterHudLayersEvent event) {
+        event.registerAboveAll(Photon.id("iris_overlay"), IrisOverlay::render);
     }
 
     /** Mount every .fxpack as a hidden, always-on, lowest-priority resource pack; see {@link FXPacks}. */

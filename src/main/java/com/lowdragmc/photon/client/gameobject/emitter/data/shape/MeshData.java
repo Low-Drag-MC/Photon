@@ -26,7 +26,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import lombok.Getter;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.Identifier;
@@ -479,7 +479,7 @@ public final class MeshData implements IConfigurable, IPersistedSerializable {
     }
 
     /** Tag-level bridge kept for editor resources and copy/paste payloads (see {@code MeshResource}). */
-    public CompoundTag serializeNBT(HolderLookup.@NotNull Provider provider) {
+    public CompoundTag serializeNBT(HolderGetter.@NotNull Provider provider) {
         try (var reporter = new ProblemReporter.ScopedCollector(Photon.LOGGER)) {
             var output = TagValueOutput.createWithContext(reporter, provider);
             serialize(output);
@@ -488,7 +488,7 @@ public final class MeshData implements IConfigurable, IPersistedSerializable {
     }
 
     /** Tag-level bridge kept for editor resources and copy/paste payloads (see {@code MeshResource}). */
-    public void deserializeNBT(HolderLookup.@NotNull Provider provider, @NotNull CompoundTag nbt) {
+    public void deserializeNBT(HolderGetter.@NotNull Provider provider, @NotNull CompoundTag nbt) {
         try (var reporter = new ProblemReporter.ScopedCollector(Photon.LOGGER)) {
             deserialize(TagValueInput.create(reporter, provider, nbt));
         }

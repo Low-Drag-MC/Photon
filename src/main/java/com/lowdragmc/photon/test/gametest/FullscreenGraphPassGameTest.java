@@ -155,7 +155,7 @@ public final class FullscreenGraphPassGameTest {
         bound.add(RenderGraphExecutor.BOUND_BUILTIN_UNIFORM);
         bound.add(MaterialUniformLayout.UBO_NAME);
         compiled.uniformBlocks().forEach(block -> bound.add(block.uboName()));
-        var pipeline = PhotonPipelines.fullscreenGraph(compiled, PhotonPipelines.HDR_FORMAT);
+        var pipeline = PhotonPipelines.fullscreenGraph(compiled);
         for (var uniform : BindGroupLayout.flattenUniforms(pipeline.getBindGroupLayouts())) {
             // samplers are checked by assertEveryPipelineSamplerIsBound
             if (uniform.type() == UniformType.COMBINED_IMAGE_SAMPLER) continue;
@@ -173,7 +173,7 @@ public final class FullscreenGraphPassGameTest {
         var bound = new HashSet<>(compiled.layout().samplers());
         if (compiled.usesSceneColor()) bound.add(ShaderGraphCompiler.SCENE_COLOR_SAMPLER);
         if (compiled.usesSceneDepth()) bound.add(ShaderGraphCompiler.SCENE_DEPTH_SAMPLER);
-        var pipeline = PhotonPipelines.fullscreenGraph(compiled, PhotonPipelines.HDR_FORMAT);
+        var pipeline = PhotonPipelines.fullscreenGraph(compiled);
         for (var uniform : BindGroupLayout.flattenUniforms(pipeline.getBindGroupLayouts())) {
             if (uniform.type() != UniformType.COMBINED_IMAGE_SAMPLER) continue;
             assertTrue(helper, "pipeline sampler '" + uniform.name() + "' is bound at dispatch",

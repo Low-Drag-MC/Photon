@@ -60,7 +60,7 @@ public final class MaterialRenderTypes {
         var key0 = pipelineKey.withSoftParticles(uniforms.usesSoftParticles())
                 .withLitParticles(uniforms.usesLitParticles());
         return CACHE.computeIfAbsent(new Key(texture, fragmentShader, key0, uniforms), key -> {
-            var setup = RenderSetup.builder(PhotonPipelines.hdrParticle(key.fragmentShader(), key.pipelineKey()))
+            var setup = RenderSetup.nonOitBuilder(PhotonPipelines.hdrParticle(key.fragmentShader(), key.pipelineKey()))
                     .withTexture("Sampler0", key.texture())
                     .useLightmap();
             // what the drain fills from this frame's capture; demand-driven, so a frame with no soft

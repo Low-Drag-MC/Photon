@@ -14,20 +14,18 @@ import com.lowdragmc.photon.client.postfx.shadergraph.FullscreenShaderGraph;
 import com.lowdragmc.photon.client.render.PhotonPipelines;
 import com.lowdragmc.photon.gui.editor.resource.FullscreenShaderGraphResource;
 import com.lowdragmc.photon.gui.editor.resource.PhotonShaderFunctionGraphResource;
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import lombok.Getter;
 import net.minecraft.nbt.CompoundTag;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
 
 /**
  * The shared compile cache for {@link FullscreenShaderGraph} resources — the fullscreen twin of
  * {@code ShaderGraphRuntime}: one {@link Entry} per graph resource path holding the compiled GLSL and
- * its lazily-built pipelines, one per output format. Every effect pass referencing the same
+ * its lazily-built pipeline. Every effect pass referencing the same
  * graph shares one entry; the executor stages its own values before each dispatch.
  *
  * <p>Staleness is detected by tag identity — the stored {@link CompoundTag} instance is replaced when
@@ -57,7 +55,8 @@ public final class FullscreenGraphRuntime {
          *  first dispatch; null when KilaGraph rejected the pipeline (logged there). */
         @Nullable
         private RenderTypeGraphMaterial material;
-        private final Map<GpuFormat, RenderPipeline> pipelines = new EnumMap<>(GpuFormat.class);
+        @Nullable
+        private RenderPipeline pipeline;
         private boolean materialFailed;
 
         private Entry(CompoundTag sourceTag, @Nullable FullscreenShaderGraph graph,
@@ -73,15 +72,15 @@ public final class FullscreenGraphRuntime {
         }
 
         /**
-         * The value store this pass stages into, or null when the graph is broken / its pipeline failed.
+         * The value store this pass stages into, or null when the graph is broken.
          * The 1.21 {@code KGMaterialValues} equivalent — same role, but the values now live in a std140
          * UBO the material owns.
          */
         @Nullable
         public RenderTypeGraphMaterial material() {
             if (material == null && !materialFailed && compiled != null) {
-                // the value store of a fullscreen pass, never drawn as a render type: no OIT pipelines
-                material = RenderTypeFactory.createPreviewMaterial(compiled);
+                // only the value store: the pass draws through a pipeline of its own
+                material = RenderTypeFactory.createUncompiledMaterial(compiled);
                 if (material == null) {
                     materialFailed = true; // KilaGraph logged why; don't retry every frame
                 }
@@ -91,11 +90,14 @@ public final class FullscreenGraphRuntime {
 
         /** Null until {@link #material()} succeeds. */
         @Nullable
-        public RenderPipeline pipeline(GpuFormat format) {
+        public RenderPipeline pipeline() {
             if (material() == null || compiled == null) {
                 return null;
             }
-            return pipelines.computeIfAbsent(format, f -> PhotonPipelines.fullscreenGraph(compiled, f));
+            if (pipeline == null) {
+                pipeline = PhotonPipelines.fullscreenGraph(compiled);
+            }
+            return pipeline;
         }
 
         private void close() {
@@ -103,7 +105,7 @@ public final class FullscreenGraphRuntime {
                 material.close(); // releases KilaGraph's refcount on the generated pipeline + GLSL
                 material = null;
             }
-            pipelines.clear();
+            pipeline = null;
         }
     }
 

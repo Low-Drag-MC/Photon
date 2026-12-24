@@ -4,17 +4,15 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
-import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.BlendEquation;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.BlendFactor;
 import com.mojang.renderpearl.api.pipeline.BlendOp;
 import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.systems.ScissorState;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -23,7 +21,6 @@ import org.joml.Vector4f;
 
 import javax.annotation.Nullable;
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -34,7 +31,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * so hazes in front of each other bend together. rg is the push in screen uv, b how far the tints darken, a the nearest
  * one's {@code 1 / (1 + eye)}, kept by a MAX on alpha ({@link #STACK_BLEND}). A distortion with a colour fringe also
  * adds its fringe into a second sum, by drawing again as its pipeline's fringe twin ({@link #fringeOf}): 1.21 wrote
- * both from one draw, and a pass here has one colour target. {@link #INLINE} is bent at the end of
+ * both from one draw, and a pass of Photon's has one colour target. {@link #INLINE} is bent at the end of
  * each in-place drain, {@link #LAYER} once the deferred layer is merged. Under a shader pack only for
  * {@link IrisCompositeMode#AFTER_PACK}: every other mode merges the FX into the pack's own targets mid-frame, and the
  * frame is the pack's.
@@ -52,12 +49,9 @@ public final class StackedDistortion {
     private static final Set<RenderPipeline> STACKED = ConcurrentHashMap.newKeySet();
     /** A fringing stacked pipeline's twin that adds its fringe instead of its push (KILA_SCREEN_STACK_FRINGE). */
     private static final Map<RenderPipeline, RenderPipeline> FRINGES = new ConcurrentHashMap<>();
-    /** The bend, per format of the frame it bends (the in-place draw target, or the output a layer merged onto) and
-     *  whether it splits the channels by a fringe sum. */
-    private static final Map<BendKey, RenderPipeline> BENDS = new ConcurrentHashMap<>();
-
-    private record BendKey(GpuFormat format, boolean fringe) {
-    }
+    /** The bend of a frame, and the one that also splits its channels by a fringe sum (KILA_STACK_FRINGE). */
+    private static final RenderPipeline BEND = bendPipeline(false);
+    private static final RenderPipeline BEND_FRINGE = bendPipeline(true);
 
     public static final Accumulator INLINE = new Accumulator("Photon stacked distortion");
     public static final Accumulator LAYER = new Accumulator("Photon stacked distortion (layer)");
@@ -78,12 +72,16 @@ public final class StackedDistortion {
         return IrisCompat.compositeMode() == IrisCompositeMode.AFTER_PACK;
     }
 
-    /** Compile the bends of the formats a frame comes in ahead of the first stacked draw. */
+    /**
+     * Compile the bends for the frames they bend, the in-place draw target and the output a layer merged onto, ahead of
+     * the first stacked draw.
+     */
     public static void preload() {
-        var output = Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTexture().getFormat();
-        for (var fringe : new boolean[]{false, true}) {
-            PhotonPipelines.compile(bendPipeline(PhotonPipelines.HDR_FORMAT, fringe));
-            PhotonPipelines.compile(bendPipeline(output, fringe));
+        var output = PhotonPassLayouts.of(
+                Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTexture().getFormat(), null);
+        for (var bend : new RenderPipeline[]{BEND, BEND_FRINGE}) {
+            PhotonPipelines.compile(bend, PhotonPassLayouts.HDR);
+            PhotonPipelines.compile(bend, output);
         }
     }
 
@@ -122,27 +120,22 @@ public final class StackedDistortion {
         LAYER.endFrame();
     }
 
-    /** {@code fringe}: the bend that also splits the channels by the fringe sum (KILA_STACK_FRINGE). */
-    private static RenderPipeline bendPipeline(GpuFormat format, boolean fringe) {
-        return BENDS.computeIfAbsent(new BendKey(format, fringe), key -> {
-            var layout = BindGroupLayout.builder()
-                    .withUniform("DiffuseSampler", UniformType.COMBINED_IMAGE_SAMPLER)
-                    .withUniform("OffsetSampler", UniformType.COMBINED_IMAGE_SAMPLER)
-                    .withUniform("DepthSampler", UniformType.COMBINED_IMAGE_SAMPLER)
-                    .withUniform(PhotonEngineUniforms.UBO_NAME, UniformType.UNIFORM_BUFFER);
-            var builder = PhotonFullscreenPass.builder(Photon.id("core/kila_stack"))
-                    .withLocation(Photon.id("pipeline/kila_stack_" + key.format().name().toLowerCase(Locale.ROOT)
-                            + (key.fringe() ? "_fringe" : "")))
-                    // the frame's alpha is not ours: in the editor it is the coverage the PIP composite reads
-                    .withColorTargetState(new ColorTargetState(Optional.empty(), key.format(),
-                            ColorTargetState.WRITE_COLOR));
-            if (key.fringe()) {
-                // declared only under the define: Vulkan keeps an unread declaration, and a declared one is bound
-                builder.withShaderDefine("KILA_STACK_FRINGE");
-                layout.withUniform("FringeSampler", UniformType.COMBINED_IMAGE_SAMPLER);
-            }
-            return builder.withBindGroupLayout(layout.build()).build();
-        });
+    private static RenderPipeline bendPipeline(boolean fringe) {
+        var layout = BindGroupLayout.builder()
+                .withUniform("DiffuseSampler", UniformType.COMBINED_IMAGE_SAMPLER)
+                .withUniform("OffsetSampler", UniformType.COMBINED_IMAGE_SAMPLER)
+                .withUniform("DepthSampler", UniformType.COMBINED_IMAGE_SAMPLER)
+                .withUniform(PhotonEngineUniforms.UBO_NAME, UniformType.UNIFORM_BUFFER);
+        var builder = PhotonFullscreenPass.builder(Photon.id("core/kila_stack"))
+                .withLocation(Photon.id("pipeline/kila_stack" + (fringe ? "_fringe" : "")))
+                // the frame's alpha is not ours: in the editor it is the coverage the PIP composite reads
+                .withColorTargetState(new ColorTargetState(Optional.empty(), ColorTargetState.WRITE_COLOR));
+        if (fringe) {
+            // declared only under the define: Vulkan keeps an unread declaration, and a declared one is bound
+            builder.withShaderDefine("KILA_STACK_FRINGE");
+            layout.withUniform("FringeSampler", UniformType.COMBINED_IMAGE_SAMPLER);
+        }
+        return builder.withBindGroupLayout(layout.build()).build();
     }
 
     /**
@@ -233,10 +226,9 @@ public final class StackedDistortion {
 
         /**
          * Bend {@code frame} by what was summed for its size and start over; {@code depth} the frame's own, sampled
-         * through a copy. Inside {@code scissor} when one is given.
+         * through a copy.
          */
-        public void bend(@Nullable GpuTextureView frame, @Nullable GpuTextureView depth,
-                         @Nullable ScissorState scissor) {
+        public void bend(@Nullable GpuTextureView frame, @Nullable GpuTextureView depth) {
             if (frame == null || depth == null) return;
             var buffers = bySize.get(size(frame.getWidth(0), frame.getHeight(0)));
             if (buffers == null || !buffers.pending) return;
@@ -250,7 +242,7 @@ public final class StackedDistortion {
             var linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
             var nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
             PhotonFullscreenPass.draw("Photon stacked distortion bend",
-                    bendPipeline(frame.texture().getFormat(), fringe), frame, scissor, pass -> {
+                    fringe ? BEND_FRINGE : BEND, frame, pass -> {
                         pass.setUniform("DiffuseSampler", frameCopy, linear);
                         pass.setUniform("OffsetSampler", buffers.offsetsView, nearest);
                         if (fringe) pass.setUniform("FringeSampler", buffers.fringeView, nearest);

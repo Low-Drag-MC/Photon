@@ -7,7 +7,6 @@ import com.lowdragmc.photon.client.fx.EntityEffectExecutor;
 import com.lowdragmc.photon.client.fx.FXEffectExecutor;
 import com.lowdragmc.photon.client.fx.timeline.SectionControl;
 import com.mojang.brigadier.Command;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
@@ -16,6 +15,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.IdentifierArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -76,7 +76,7 @@ public class EffectSectionCommand implements CustomPacketPayload {
             var location = Commands.argument("location", IdentifierArgument.id())
                     .executes(c -> execute(c, block, action, true));
             if (action.named()) {
-                literal.then(Commands.argument("section", StringArgumentType.string())
+                literal.then(Commands.argument("section", StringArgument.string())
                         .executes(c -> execute(c, block, action, false))
                         .then(location));
             } else {
@@ -91,7 +91,7 @@ public class EffectSectionCommand implements CustomPacketPayload {
             throws CommandSyntaxException {
         var command = new EffectSectionCommand();
         command.action = action;
-        if (action.named()) command.section = StringArgumentType.getString(context, "section");
+        if (action.named()) command.section = StringArgument.getString(context, "section");
         if (location) command.location = IdentifierArgument.getId(context, "location");
         if (block) {
             command.pos = BlockPosArgument.getLoadedBlockPos(context, "pos");

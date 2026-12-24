@@ -32,7 +32,6 @@ import dev.vfyjxf.taffy.style.TaffyDisplay;
 import net.minecraft.client.Camera;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
@@ -611,7 +610,7 @@ public class TrailMaxLengthScenario implements UIScenario {
     }
 
     private static float fade(float fromHead) {
-        return Mth.clamp((MAX - fromHead) / (FADE * MAX), 0f, 1f);
+        return Math.clamp((MAX - fromHead) / (FADE * MAX), 0f, 1f);
     }
 
     /** Every alpha must be the one drawn without the fade, times the fade at its distance from the head. */

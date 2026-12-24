@@ -7,10 +7,10 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.BlendFactor;
 import com.mojang.renderpearl.api.pipeline.BlendOp;
 import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
@@ -86,7 +86,7 @@ public final class PhotonBloom implements AutoCloseable {
 
     /** Composites keep the target's alpha: it is coverage for the editor scene and the FX layer. */
     private static ColorTargetState rgbOnly(BlendFunction blend) {
-        return new ColorTargetState(Optional.of(blend), PhotonPipelines.HDR_FORMAT, ColorTargetState.WRITE_COLOR);
+        return new ColorTargetState(Optional.of(blend), ColorTargetState.WRITE_COLOR);
     }
 
     private static final Map<Float, RenderPipeline> BRIGHT_VARIANTS = new HashMap<>();
@@ -114,7 +114,7 @@ public final class PhotonBloom implements AutoCloseable {
             brightStartPipeline = fullscreenBuilder("bright_pass", INPUT_AND_PARAMS)
                     .withLocation(Photon.id("pipeline/bloom_bright_start"))
                     .withShaderDefine("OUTPUT_SCALE", 1f)
-                    .withColorTargetState(PhotonFullscreenPass.opaqueTarget(PhotonPipelines.HDR_FORMAT))
+                    .withColorTargetState(ColorTargetState.DEFAULT)
                     .build();
         }
         return brightStartPipeline;
@@ -140,7 +140,7 @@ public final class PhotonBloom implements AutoCloseable {
         PhotonFullscreenPass.precompileCopy(PhotonPipelines.HDR_FORMAT);
         for (var pipeline : List.of(brightStartPipeline(), downPipeline(), upPipeline(),
                 brightPipeline(intensity), blitPipeline(intensity))) {
-            PhotonPipelines.compile(pipeline);
+            PhotonPipelines.compile(pipeline, PhotonPassLayouts.HDR);
         }
     }
 
@@ -157,7 +157,7 @@ public final class PhotonBloom implements AutoCloseable {
         if (downPipeline == null) {
             downPipeline = fullscreenBuilder("down_sampling", INPUT_AND_PARAMS)
                     .withLocation(Photon.id("pipeline/bloom_down"))
-                    .withColorTargetState(PhotonFullscreenPass.opaqueTarget(PhotonPipelines.HDR_FORMAT))
+                    .withColorTargetState(ColorTargetState.DEFAULT)
                     .build();
         }
         return downPipeline;
@@ -167,8 +167,7 @@ public final class PhotonBloom implements AutoCloseable {
         if (upPipeline == null) {
             upPipeline = fullscreenBuilder("up_sampling", INPUT_AND_PARAMS)
                     .withLocation(Photon.id("pipeline/bloom_up"))
-                    .withColorTargetState(new ColorTargetState(Optional.of(ADDITIVE), PhotonPipelines.HDR_FORMAT,
-                            ColorTargetState.WRITE_ALL))
+                    .withColorTargetState(new ColorTargetState(ADDITIVE))
                     .build();
         }
         return upPipeline;
@@ -257,14 +256,14 @@ public final class PhotonBloom implements AutoCloseable {
         // a stage that doesn't compile would leave the next one blending stale mips onto the target
         for (var pipeline : new RenderPipeline[]{brightStartPipeline(), downPipeline(), upPipeline(),
                 brightPipeline(intensity), blitPipeline(intensity)}) {
-            if (PhotonPipelines.compiled(pipeline) == null) return;
+            if (!PhotonPipelines.compile(pipeline, PhotonPassLayouts.HDR)) return;
         }
 
         // Snapshot the HDR scene. The chain could sample targetColor directly — it already holds exactly
         // what bloom needs, un-clamped — except the sharp-highlight subtract below both READS its input and
         // WRITES targetColor, and sampling a texture bound as the render attachment is undefined. One
         // full-screen copy buys that separation; it replaces re-drawing every emitter a second time.
-        PhotonFullscreenPass.copy("Photon bloom source", targetColor, sourceView, null);
+        PhotonFullscreenPass.copy("Photon bloom source", targetColor, sourceView);
 
         fullscreenPass(brightStartPipeline(), mipViews[0], sourceView, brightParams(threshold));
         for (int i = 1; i < mips.length; i++) {

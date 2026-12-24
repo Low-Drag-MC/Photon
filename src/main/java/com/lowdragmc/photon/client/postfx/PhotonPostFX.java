@@ -133,7 +133,7 @@ public final class PhotonPostFX {
         boolean hadPendingLayer = PhotonDeferredLayer.isPending();
         PhotonDeferredLayer.compositePending();
         // after the merge, so the layer's stacked distortions bend it together with the frame — and before the chain
-        StackedDistortion.LAYER.bend(PhotonRenderOutput.color(), PhotonRenderOutput.depth(), null);
+        StackedDistortion.LAYER.bend(PhotonRenderOutput.color(), PhotonRenderOutput.depth());
         if (shaderPack) {
             if (!PhotonConfig.INSTANCE.enableCustomEffectsWithShaderPack.get()) return;
         } else if (!hadPendingLayer) {

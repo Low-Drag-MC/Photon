@@ -19,7 +19,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.gui.editor.resource.GradientResource;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -44,7 +44,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class GradientModeTest {
     private static final float BYTE = 1 / 255f;
-    private static final HolderLookup.Provider PROVIDER = RegistryAccess.EMPTY;
+    private static final HolderGetter.Provider PROVIDER = RegistryAccess.EMPTY;
 
     @BeforeAll
     static void initNumberFunctionRegistry() {

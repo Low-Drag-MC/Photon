@@ -13,7 +13,7 @@ import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.postfx.runtime.CompiledEffect;
 import com.lowdragmc.photon.client.postfx.runtime.PostFXPreview;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
+import net.minecraft.client.renderer.texture.TextureResources;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.sdl.SDLVideo;
 
@@ -133,7 +133,7 @@ public class PostFxPreviewResizeScenario implements UIScenario {
     }
 
     private static boolean isClosed(TestContext ctx, Object result) {
-        return ctx.<GpuTextureView>getField(result, "view").isClosed();
+        return ctx.<TextureResources>getField(result, "texture").textureView().isClosed();
     }
 
     @Nullable

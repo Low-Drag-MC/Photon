@@ -41,9 +41,9 @@ import com.lowdragmc.photon.client.render.FXCompositeMode;
 import com.lowdragmc.photon.client.render.PhotonEngineUniforms;
 import com.lowdragmc.photon.client.render.PhotonPipelines;
 import com.lowdragmc.photon.client.render.PhotonSceneCapture;
+import com.lowdragmc.photon.client.render.PixelTexture;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import org.joml.Vector3f;
 
@@ -118,7 +118,8 @@ public class KilaEffectsScenario implements UIScenario {
             new Round("contact_broken", () -> contact(0.3f, contact -> contact.contactBreakup = 1), SUNK),
             new Round("contact_pulse", () -> contact(0.6f, contact -> {
                 contact.contactPulses = 3;
-                contact.contactPulseSpeed = 3;
+                // slow enough that the later picture, a few ticks on, never lands a whole pulse further
+                contact.contactPulseSpeed = 1;
             }), SUNK),
             new Round("contact_shape", () -> roundContact(true), SUNK),
             new Round("contact_fill", () -> roundContact(false), SUNK),
@@ -406,12 +407,11 @@ public class KilaEffectsScenario implements UIScenario {
     private static void registerRows() {
         if (rowsRegistered) return;
         rowsRegistered = true;
-        var textures = Minecraft.getInstance().getTextureManager();
         var image = new NativeImage(4, 4, false);
         for (int y = 0; y < 4; y++) {
             for (int x = 0; x < 4; x++) image.setPixel(x, y, ROW_COLORS[y]);
         }
-        textures.register(ROWS, new DynamicTexture(() -> "Kila uitest rows", image));
+        new PixelTexture(() -> "Kila uitest rows", image).register(ROWS);
     }
 
     /** The camera's left in the world, for a light that comes from one side of the screen. */

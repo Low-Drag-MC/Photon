@@ -12,6 +12,7 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.PhotonRegistries;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.mojang.serialization.Codec;
+import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ExtraCodecs;
@@ -46,11 +47,11 @@ final class KilaTestSupport {
         AccessorRegistries.registerAccessor(CustomDirectAccessor.builder(Identifier.class).codec(Identifier.CODEC)
                 .streamCodec(Identifier.STREAM_CODEC).build(), 100);
         AccessorRegistries.registerAccessor(CustomDirectAccessor.builder(Vector2f.class).codec(LDLibExtraCodecs.VECTOR2F)
-                .streamCodec(ByteBufCodecs.fromCodec(LDLibExtraCodecs.VECTOR2F)).copyMark(Vector2f::new).build(), 1000);
+                .streamCodec(ByteBufCodecs.fromCodec(LDLibExtraCodecs.VECTOR2F, NbtAccounter::defaultQuota)).copyMark(Vector2f::new).build(), 1000);
         AccessorRegistries.registerAccessor(CustomDirectAccessor.builder(Vector3fc.class, true).codec(ExtraCodecs.VECTOR3F)
                 .streamCodec(ByteBufCodecs.VECTOR3F).copyMark(Vector3f::new).build(), 1000);
         AccessorRegistries.registerAccessor(CustomDirectAccessor.builder(Vector4fc.class, true).codec(ExtraCodecs.VECTOR4F)
-                .streamCodec(ByteBufCodecs.fromCodec(ExtraCodecs.VECTOR4F)).copyMark(Vector4f::new).build(), 1000);
+                .streamCodec(ByteBufCodecs.fromCodec(ExtraCodecs.VECTOR4F, NbtAccounter::defaultQuota)).copyMark(Vector4f::new).build(), 1000);
         AccessorRegistries.registerAccessor(new ValueIOSerializableReadOnlyAccessor(), 2000);
         ready = true;
     }

@@ -7,10 +7,10 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.systems.ScissorState;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -18,11 +18,6 @@ import net.minecraft.resources.Identifier;
 import org.lwjgl.system.MemoryUtil;
 
 import javax.annotation.Nullable;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-import java.util.OptionalDouble;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
@@ -56,43 +51,36 @@ public final class PhotonFullscreenPass {
                 .withFragmentShader(fragmentShader);
     }
 
-    public static ColorTargetState opaqueTarget(GpuFormat format) {
-        return new ColorTargetState(Optional.empty(), format, ColorTargetState.WRITE_ALL);
-    }
-
     /**
      * {@code bind} must bind everything the pipeline declares; no default uniforms are bound. False when nothing was
      * drawn — the pipeline does not compile — so a caller handing the target on knows it holds stale contents.
      */
     public static boolean draw(String label, RenderPipeline pipeline, GpuTextureView target,
                                Consumer<RenderPass> bind) {
-        return draw(label, pipeline, target, null, bind);
-    }
-
-    public static boolean draw(String label, RenderPipeline pipeline, GpuTextureView target,
-                               @Nullable ScissorState scissor, Consumer<RenderPass> bind) {
-        return draw(label, pipeline, target, null, scissor, bind);
+        return draw(label, pipeline, target, null, null, bind);
     }
 
     /**
-     * With a depth attachment, for a pipeline whose state tests or writes depth (Vulkan requires the pair). Opens its
-     * own pass, so no pass may be open. A pipeline that does not compile is skipped (and reported where it failed).
+     * Into a colour target, a depth(-stencil) one, or both; at least one is given. A pipeline whose state tests or
+     * writes depth needs the depth one. Opens its own pass, so no pass may be open; {@code area} is what of the targets
+     * it draws, null for all of them. A pipeline that does not compile is skipped (and reported where it failed).
      */
-    public static boolean draw(String label, RenderPipeline pipeline, GpuTextureView target,
-                               @Nullable GpuTextureView depth, @Nullable ScissorState scissor,
+    public static boolean draw(String label, RenderPipeline pipeline, @Nullable GpuTextureView target,
+                               @Nullable GpuTextureView depth, @Nullable RenderPass.RenderArea area,
                                Consumer<RenderPass> bind) {
         // allocated before the pass opens
         var geometry = triangle();
-        var compiled = PhotonPipelines.compiled(pipeline);
+        var layout = PhotonPassLayouts.of(target, depth);
+        var compiled = PhotonPipelines.compiled(pipeline, layout);
         if (compiled == null) {
             return false;
         }
+        var descriptor = RenderPassDescriptor.builder(() -> label, layout);
+        if (target != null) descriptor.withAttachment(target);
+        if (depth != null) descriptor.withAttachment(depth);
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                () -> label, target, Optional.empty(), depth, OptionalDouble.empty())) {
+                area != null ? descriptor.build(area) : descriptor.build())) {
             pass.setPipeline(compiled);
-            if (scissor != null && scissor.enabled()) {
-                pass.enableScissor(scissor.x(), scissor.y(), scissor.width(), scissor.height());
-            }
             bind.accept(pass);
             pass.setVertexBuffer(0, geometry.slice());
             pass.draw(3, 1, 0, 0);
@@ -119,25 +107,20 @@ public final class PhotonFullscreenPass {
 
     // ---- format-converting copies ---------------------------------------------------------------
 
-    private static final Map<GpuFormat, RenderPipeline> COPY_PIPELINES = new ConcurrentHashMap<>();
-
-    private static RenderPipeline copyPipeline(GpuFormat format) {
-        return COPY_PIPELINES.computeIfAbsent(format, f -> builder(Photon.id("core/photon_copy"))
-                .withLocation(Photon.id("pipeline/copy_" + f.name().toLowerCase(Locale.ROOT)))
-                .withBindGroupLayout(BindGroupLayout.builder().withUniform("InSampler", UniformType.COMBINED_IMAGE_SAMPLER).build())
-                .withColorTargetState(opaqueTarget(f))
-                .build());
-    }
+    private static final RenderPipeline COPY = builder(Photon.id("core/photon_copy"))
+            .withLocation(Photon.id("pipeline/copy"))
+            .withBindGroupLayout(BindGroupLayout.builder()
+                    .withUniform("InSampler", UniformType.COMBINED_IMAGE_SAMPLER).build())
+            .withColorTargetState(ColorTargetState.DEFAULT)
+            .build();
 
     public static void precompileCopy(GpuFormat format) {
-        PhotonPipelines.compile(copyPipeline(format));
+        PhotonPipelines.compile(COPY, PhotonPassLayouts.of(format, null));
     }
 
     /** A same-size copy across formats (e.g. RGBA8 ↔ RGBA16F), which {@code copyTextureToTexture} cannot do. */
-    public static void copy(String label, GpuTextureView source, GpuTextureView destination,
-                            @Nullable ScissorState scissor) {
+    public static void copy(String label, GpuTextureView source, GpuTextureView destination) {
         var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        draw(label, copyPipeline(destination.texture().getFormat()), destination, scissor,
-                pass -> pass.setUniform("InSampler", source, sampler));
+        draw(label, COPY, destination, pass -> pass.setUniform("InSampler", source, sampler));
     }
 }

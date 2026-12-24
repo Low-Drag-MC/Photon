@@ -802,7 +802,7 @@ final class PrecisionHarness {
     private static float[] positions(MeshData mesh) {
         var state = mesh.drawState();
         var bytes = mesh.vertexBuffer();
-        int stride = state.format().getVertexSize();
+        int stride = PhotonPipelines.PARTICLE_FORMAT.getVertexSize();
         var positions = new float[state.vertexCount() * 3];
         for (int v = 0; v < positions.length; v++) {
             positions[v] = bytes.getFloat(bytes.position() + v / 3 * stride + v % 3 * Float.BYTES);

@@ -20,7 +20,6 @@ import com.lowdragmc.photon.client.gameobject.particle.renderer.TrailParticleRen
 import com.lowdragmc.photon.uitest.TrailReviewFixesScenario.StripCapture;
 import net.minecraft.client.Camera;
 import net.minecraft.core.BlockPos;
-import net.minecraft.util.Mth;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -181,7 +180,7 @@ public class TrailFoldScenario implements UIScenario {
         s.teardown("stop effects, unpause", ctx -> {
             if (ctx.mc().gui.screen() instanceof AraTrailFoldScenario.FreezeScreen) ctx.mc().gui.setScreen(null);
             stopAll();
-            ctx.mc().getTextureManager().release(AraTrailFoldScenario.BANDS_TEX);
+            AraTrailFoldScenario.releaseBandTexture();
         });
     }
 
@@ -429,7 +428,7 @@ public class TrailFoldScenario implements UIScenario {
         Vector3f at(float partialTicks) {
             var from = path.get(Math.max(index - 1, 0));
             var to = path.get(Math.min(index, path.size() - 1));
-            return new Vector3f(from).lerp(to, Mth.clamp(partialTicks, 0f, 1f));
+            return new Vector3f(from).lerp(to, Math.clamp(partialTicks, 0f, 1f));
         }
     }
 

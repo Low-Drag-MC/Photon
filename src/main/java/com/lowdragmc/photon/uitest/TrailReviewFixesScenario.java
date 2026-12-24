@@ -34,7 +34,7 @@ import com.lowdragmc.photon.client.gameobject.particle.TrailParticle;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.TrailParticleRenderer;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Camera;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -579,7 +579,7 @@ public class TrailReviewFixesScenario implements UIScenario {
         })
 
         .step("lifetimeMode NBT: disabled module, old saves, stamped saves, TrailConfig", ctx -> {
-            HolderLookup.Provider provider = ctx.level() != null ? ctx.level().registryAccess() : RegistryAccess.EMPTY;
+            HolderGetter.Provider provider = ctx.level() != null ? ctx.level().registryAccess() : RegistryAccess.EMPTY;
             var setting = new TrailsSetting();
             setting.setEnable(false);
             setting.setLifetimeMode(TrailLifetimeMode.PerVertex);

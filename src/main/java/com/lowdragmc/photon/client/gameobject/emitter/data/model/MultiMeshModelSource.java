@@ -14,7 +14,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshDataConfigu
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -213,7 +213,7 @@ public class MultiMeshModelSource implements IModelSource {
     }
 
     @Override
-    public Tag serializeAdditionalNBT(HolderLookup.@NotNull Provider provider) {
+    public Tag serializeAdditionalNBT(HolderGetter.@NotNull Provider provider) {
         var tag = new CompoundTag();
         var list = new ListTag();
         for (var entry : entries) {
@@ -230,7 +230,7 @@ public class MultiMeshModelSource implements IModelSource {
     }
 
     @Override
-    public void deserializeAdditionalNBT(Tag tag, HolderLookup.@NotNull Provider provider) {
+    public void deserializeAdditionalNBT(Tag tag, HolderGetter.@NotNull Provider provider) {
         entries.clear();
         if (!(tag instanceof CompoundTag compound)) return;
         var list = compound.getListOrEmpty("entries");

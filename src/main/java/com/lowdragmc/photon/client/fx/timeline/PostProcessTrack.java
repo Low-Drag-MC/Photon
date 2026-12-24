@@ -2,7 +2,7 @@ package com.lowdragmc.photon.client.fx.timeline;
 
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
@@ -23,7 +23,7 @@ public class PostProcessTrack extends Track {
     }
 
     @Override
-    protected void writeClipExtra(Clip clip, CompoundTag clipTag, HolderLookup.Provider provider) {
+    protected void writeClipExtra(Clip clip, CompoundTag clipTag, HolderGetter.Provider provider) {
         if (clip instanceof PostProcessClip post) {
             if (!post.effect().isEmpty()) clipTag.putString("effect", post.effect());
             clipTag.put("weight", post.weight().serializeWrapper());
@@ -57,7 +57,7 @@ public class PostProcessTrack extends Track {
     }
 
     @Override
-    protected void readClipExtra(Clip clip, CompoundTag clipTag, HolderLookup.Provider provider) {
+    protected void readClipExtra(Clip clip, CompoundTag clipTag, HolderGetter.Provider provider) {
         if (clip instanceof PostProcessClip post) {
             if (clipTag.contains("effect")) post.effect(clipTag.getStringOr("effect", ""));
             post.maskCulling(clipTag.getBooleanOr("maskCulling", false));

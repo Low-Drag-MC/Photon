@@ -47,7 +47,7 @@ void photon_write(vec4 color) {
     gl_FragDepth = gl_FragCoord.z;
             #endif
     color = vec4(color.rgb, coverage)
-            * sampleTransmittance(ivec2(gl_FragCoord.xy), normalizeDepth(gl_FragCoord.z), 1.0 - coverage);
+            * sampleTransmittance(normalizeDepth(gl_FragCoord.z), 1.0 - coverage);
         #else
             #ifdef PHOTON_OIT_ADDITIVE_ONE
     color.a = 1.0;

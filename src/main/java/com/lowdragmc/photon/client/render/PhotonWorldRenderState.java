@@ -20,10 +20,9 @@ import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.systems.ScissorState;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -371,10 +370,6 @@ public final class PhotonWorldRenderState {
             return false;
         }
 
-        int vertexBindings() {
-            return instances == null ? 1 : 2;
-        }
-
         boolean wireframe() {
             return PhotonPipelines.isWireframe(pipeline);
         }
@@ -382,11 +377,6 @@ public final class PhotonWorldRenderState {
         /** Drawn into the stacked-distortion sum rather than the frame. */
         boolean stacked() {
             return StackedDistortion.isStacked(pipeline);
-        }
-
-        /** A pass holds draws with the same vertex-binding count and the same colour target. */
-        boolean sharesPass(Draw other) {
-            return vertexBindings() == other.vertexBindings() && stacked() == other.stacked();
         }
     }
 
@@ -585,15 +575,20 @@ public final class PhotonWorldRenderState {
             var recorded = recordInto(pass, oit.draws, oitIndices,
                     draw -> skipLight && PhotonOit.addsLight(draw.pipeline()) ? null
                             : PhotonOit.variant(draw.pipeline(), stage),
-                    null, oitSceneDepth, oitLegacyDepth, stage == OitStage.ACCUMULATE, true);
+                    null, oitSceneDepth, oitLegacyDepth, stage == OitStage.ACCUMULATE);
             // hand the pass back as it came: what draws after us has no instance stream
             pass.setVertexBuffer(1, null);
             PhotonRenderStats.gpuEnd(pass);
             PhotonRenderStats.end(PhotonRenderStats.Cpu.RECORD, began);
             if (stage == OitStage.ACCUMULATE && recorded > 0) {
                 oitDrawn = true;
-                PhotonOit.noteDrawn(PhotonConfig.INSTANCE.enableBloom.get() && settings.bloom(), recorded);
+                PhotonOit.noteDrawn(recorded);
             }
+        }
+
+        /** Whether the OIT draws bloom, which takes their sum in HDR ({@link PhotonOitComposite}). */
+        boolean bloomsOit() {
+            return !oit.isEmpty() && oitIndices != null && PhotonConfig.INSTANCE.enableBloom.get() && settings.bloom();
         }
 
         /**
@@ -710,7 +705,7 @@ public final class PhotonWorldRenderState {
                 return false;
             }
         }
-        return PhotonOit.set(pipeline) != null;
+        return PhotonOit.variants(pipeline) != null;
     }
 
     /** {@code jobs} with the ones that draw alike side by side, in the order each kind first comes. */
@@ -732,10 +727,7 @@ public final class PhotonWorldRenderState {
         if (stage.maskDraws.isEmpty() || outputColor == null || depthTexture == null) {
             return;
         }
-        var scissor = PhotonRenderOutput.scissor(outputColor.getWidth(0), outputColor.getHeight(0));
-        if (!PhotonRenderOutput.isEmpty(scissor)) {
-            maskSubPass(stage, maskStack, outputColor, depthTexture, scissor);
-        }
+        maskSubPass(stage, maskStack, outputColor, depthTexture);
     }
 
     // ---- prepare: resolve jobs into draws -------------------------------------------------------
@@ -924,7 +916,7 @@ public final class PhotonWorldRenderState {
         var bound = new ArrayList<BoundTexture>(textures.size());
         for (var entry : textures.entrySet()) {
             var texture = manager.getTexture(entry.getValue());
-            bound.add(new BoundTexture(entry.getKey(), texture.getTextureView(), texture.getSampler()));
+            bound.add(new BoundTexture(entry.getKey(), texture.textureView(), texture.sampler()));
         }
         return bound;
     }
@@ -990,7 +982,7 @@ public final class PhotonWorldRenderState {
 
     /**
      * A third party's render type, drawn as its own draw would bind it ({@link RenderType#prepare}) but into Photon's
-     * target and pass, in that pass's form like any draw ({@link PhotonPipelines#adopt}). Photon writes its own vertex
+     * target and pass, in that pass's form like any draw. Photon writes its own vertex
      * format whatever the type (1.21's contract), so a type built for another format is skipped, with a warning. It
      * stays out of the OIT passes ({@link #joinsOit}): drawn after their composite, as 1.21 drew it after the particles.
      */
@@ -1010,7 +1002,7 @@ public final class PhotonWorldRenderState {
             textures.add(new BoundTexture(texture.name(), texture.textureView(), texture.sampler()));
         }
         needSequential(stage, mode, indexCount, job.backFacesFirst());
-        return new Draw(PhotonPipelines.adopt(prepared.pipeline()), prepared.dynamicTransforms(), null, null,
+        return new Draw(prepared.pipelineProvider().apply(null), prepared.dynamicTransforms(), null, null,
                 textures, null, null, List.of(), false,
                 vertices, null, null, null, null, null, null, null, null, null,
                 null, IndexType.INT, mode, indexCount, 1, baseVertex,
@@ -1061,7 +1053,7 @@ public final class PhotonWorldRenderState {
                 RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(),
                         new Vector4f(NO_MODULATION), new Vector3f(positionOffset), new Matrix4f()),
                 PhotonMaskUniforms.sliceFor(mask),
-                new BoundTexture("Sampler0", texture.getTextureView(), texture.getSampler()),
+                new BoundTexture("Sampler0", texture.textureView(), texture.sampler()),
                 geometry);
     }
 
@@ -1076,10 +1068,6 @@ public final class PhotonWorldRenderState {
         var outputColor = PhotonRenderOutput.color();
         var depthTexture = PhotonRenderOutput.depth();
         if (outputColor == null || depthTexture == null) {
-            return;
-        }
-        var scissor = PhotonRenderOutput.scissor(outputColor.getWidth(0), outputColor.getHeight(0));
-        if (PhotonRenderOutput.isEmpty(scissor)) {
             return;
         }
 
@@ -1100,7 +1088,7 @@ public final class PhotonWorldRenderState {
             }
         } else {
             drawTarget = PhotonDrawTarget.acquire(outputColor.getWidth(0), outputColor.getHeight(0));
-            drawTarget.copyFrom(outputColor, scissor);
+            drawTarget.copyFrom(outputColor);
             colorTexture = drawTarget.view();
         }
 
@@ -1127,28 +1115,24 @@ public final class PhotonWorldRenderState {
             // stacked distortions add into the sum this drain bends — or, for the layer, the one bent once merged
             var distortions = layerMode ? StackedDistortion.LAYER : StackedDistortion.INLINE;
             var indices = Indices.of(stage);
-            try {
-                // the stencil portals first, over a depth-stencil of their own
-                if (stage.portal != null) {
-                    var color = sceneColor;
-                    var depth = sceneDepth;
-                    var legacy = legacyDepth;
-                    PortalPass.run(stage.portal, colorTexture, depthTexture, sceneDepth, scissor,
-                            (draws, target, portalDepth, interior) -> recordDraws(draws, indices, target,
-                                    portalDepth, scissor, color, interior != null ? interior : depth,
-                                    interior != null && legacy != null && draws.stream().anyMatch(Draw::legacyDepth)
-                                            ? PhotonSceneCapture.legacyInteriorDepth(interior) : legacy,
-                                    distortions));
-                }
-                recordDraws(stage.draws, indices, colorTexture, depthTexture, scissor, sceneColor, sceneDepth,
-                        legacyDepth, distortions);
-            } finally {
-                IrisCompat.endSceneSampling();
+            // the stencil portals first, over a depth-stencil of their own
+            if (stage.portal != null) {
+                var color = sceneColor;
+                var depth = sceneDepth;
+                var legacy = legacyDepth;
+                PortalPass.run(stage.portal, colorTexture, depthTexture, sceneDepth,
+                        (draws, target, portalDepth, interior) -> recordDraws(draws, indices, target,
+                                portalDepth, color, interior != null ? interior : depth,
+                                interior != null && legacy != null && draws.stream().anyMatch(Draw::legacyDepth)
+                                        ? PhotonSceneCapture.legacyInteriorDepth(interior) : legacy,
+                                distortions));
             }
+            recordDraws(stage.draws, indices, colorTexture, depthTexture, sceneColor, sceneDepth,
+                    legacyDepth, distortions);
             // in place, the frame is bent once every effect is on it and before bloom sees it; the layer's
             // distortions bend after the layer is merged (PhotonPostFX.onLevelRenderComplete), with the frame
             if (!layerMode) {
-                StackedDistortion.INLINE.bend(colorTexture, depthTexture, scissor);
+                StackedDistortion.INLINE.bend(colorTexture, depthTexture);
             }
         }
 
@@ -1157,7 +1141,7 @@ public final class PhotonWorldRenderState {
             bloom.run(target);
         };
 
-        var mask = maskSubPass(stage, stack, colorTexture, depthTexture, scissor);
+        var mask = maskSubPass(stage, stack, colorTexture, depthTexture);
 
         if (runChain) {
             // bloom runs inside the chain at priority 0
@@ -1174,7 +1158,7 @@ public final class PhotonWorldRenderState {
         }
 
         if (drawTarget != null) {
-            drawTarget.compositeTo(outputColor, scissor);
+            drawTarget.compositeTo(outputColor);
         }
     }
 
@@ -1199,13 +1183,12 @@ public final class PhotonWorldRenderState {
     }
 
     /**
-     * One pass per run of draws sharing the vertex-binding count (a pass cannot drop a binding) and the colour
-     * target: stacked distortions draw into the sum, against {@code depthTexture}; a fringing one's twins then draw
-     * again into the fringe sum, in a pass of their own — one colour target a pass, where 1.21 wrote both at once.
-     * The twin declares what the stacked pipeline does, so it binds the same way.
+     * One pass per run of draws sharing the colour target: stacked distortions draw into the sum, against
+     * {@code depthTexture}; a fringing one's twins then draw again into the fringe sum, in a pass of their own, where
+     * 1.21 wrote both at once. The twin declares what the stacked pipeline does, so it binds the same way.
      */
     private static void recordDraws(List<Draw> draws, Indices indices, GpuTextureView colorTexture,
-                                    GpuTextureView depthTexture, ScissorState scissor,
+                                    GpuTextureView depthTexture,
                                     @Nullable GpuTextureView sceneColor, @Nullable GpuTextureView sceneDepth,
                                     @Nullable GpuTextureView legacyDepth,
                                     StackedDistortion.Accumulator distortions) {
@@ -1214,17 +1197,17 @@ public final class PhotonWorldRenderState {
         while (index < draws.size()) {
             var first = draws.get(index);
             var start = index;
-            while (index < draws.size() && draws.get(index).sharesPass(first)) index++;
+            while (index < draws.size() && draws.get(index).stacked() == first.stacked()) index++;
             var run = draws.subList(start, index);
             if (!first.stacked()) {
-                recordPass("Photon fx", run, colorTexture, depthTexture, scissor, indices, scene);
+                recordPass("Photon fx", run, colorTexture, depthTexture, indices, scene);
                 continue;
             }
             // the sums are made and cleared before their first pass opens
             var width = colorTexture.getWidth(0);
             var height = colorTexture.getHeight(0);
             var offsets = distortions.target(width, height);
-            recordPass("Photon fx (stacked distortion)", run, offsets, depthTexture, scissor, indices, scene);
+            recordPass("Photon fx (stacked distortion)", run, offsets, depthTexture, indices, scene);
             var twins = new ArrayList<Draw>();
             for (var draw : run) {
                 var twin = StackedDistortion.fringeOf(draw.pipeline());
@@ -1233,7 +1216,7 @@ public final class PhotonWorldRenderState {
             if (!twins.isEmpty()) {
                 var fringe = distortions.fringeTarget(width, height);
                 if (fringe != null) {
-                    recordPass("Photon fx (distortion fringe)", twins, fringe, depthTexture, scissor, indices, scene);
+                    recordPass("Photon fx (distortion fringe)", twins, fringe, depthTexture, indices, scene);
                 }
             }
         }
@@ -1244,28 +1227,24 @@ public final class PhotonWorldRenderState {
     }
 
     private static void recordPass(String label, List<Draw> draws, GpuTextureView target,
-                                   GpuTextureView depthTexture, ScissorState scissor, Indices indices,
-                                   SceneViews scene) {
+                                   GpuTextureView depthTexture, Indices indices, SceneViews scene) {
         try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                () -> label, target, Optional.empty(), depthTexture, OptionalDouble.empty())) {
+                () -> label, PhotonPassLayouts.of(target, depthTexture), target, Optional.empty(), depthTexture,
+                OptionalDouble.empty())) {
             PhotonRenderStats.pass();
-            if (scissor.enabled()) {
-                pass.enableScissor(scissor.x(), scissor.y(), scissor.width(), scissor.height());
-            }
             RenderSystem.bindDefaultUniforms(pass);
-            recordInto(pass, draws, indices, Draw::pipeline, scene.color(), scene.depth(), scene.legacyDepth(), true,
-                    false);
+            recordInto(pass, draws, indices, Draw::pipeline, scene.color(), scene.depth(), scene.legacyDepth(), true);
         }
     }
 
     /**
-     * {@code draws} into {@code pass}, each through {@code pipelineOf(draw)} (its own pipeline, or an OIT variant;
-     * null skips it). {@code dropInstances}: the pass mixes draws with and without an instance stream (vanilla's).
+     * {@code draws} into {@code pass}'s active subpass, each through {@code pipelineOf(draw)} (its own pipeline, or an
+     * OIT variant; null skips it).
      */
     private static int recordInto(RenderPass pass, List<Draw> draws, Indices indices,
                                    Function<Draw, RenderPipeline> pipelineOf,
                                    @Nullable GpuTextureView sceneColor, @Nullable GpuTextureView sceneDepth,
-                                   @Nullable GpuTextureView legacyDepth, boolean observe, boolean dropInstances) {
+                                   @Nullable GpuTextureView legacyDepth, boolean observe) {
         var lightmap = Minecraft.getInstance().gameRenderer.lightmap();
         var lightmapSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
         var engine = PhotonEngineUniforms.currentSlice();
@@ -1274,15 +1253,12 @@ public final class PhotonWorldRenderState {
         var recorded = 0;
         for (var draw : draws) {
             var pipeline = pipelineOf.apply(draw);
-            var compiled = pipeline == null ? null : PhotonPipelines.compiled(pipeline);
+            var compiled = pipeline == null ? null : PhotonPipelines.compiled(pipeline, pass.activeSubpass());
             if (compiled == null) {
                 continue; // reported where it failed; the frame goes on without it
             }
             if (observe && drawObserver != null) {
                 drawObserver.accept(draw.pipeline(), draw.cpuData() != null);
-            }
-            if (dropInstances && draw.instances() == null) {
-                pass.setVertexBuffer(1, null);
             }
             pass.setPipeline(compiled);
             PhotonRenderStats.bind();
@@ -1363,21 +1339,20 @@ public final class PhotonWorldRenderState {
      */
     private static void drawGeometry(RenderPass pass, Draw draw, RenderPipeline pipeline, Indices indices) {
         pass.setVertexBuffer(0, draw.vertices());
-        if (draw.instances() != null) {
-            pass.setVertexBuffer(1, draw.instances());
-        }
+        // null for CPU geometry: a pass mixes both, and must not keep the last draw's stream
+        pass.setVertexBuffer(1, draw.instances());
         if (draw.backFacesFirst()) {
             var reversed = draw.indices() != null ? draw.reversedIndices()
                     : indices.reversed().get(draw.sequentialTopology());
             if (reversed != null) {
                 // same layout, so everything bound stays bound across the switch
                 var back = PhotonPipelines.reversedWinding(pipeline);
-                var backCompiled = back == pipeline ? null : PhotonPipelines.compiled(back);
+                var backCompiled = back == pipeline ? null : PhotonPipelines.compiled(back, pass.activeSubpass());
                 if (back == pipeline || backCompiled != null) {
                     if (backCompiled != null) pass.setPipeline(backCompiled);
                     pass.setIndexBuffer(reversed, IndexType.INT);
                     drawIndexed(pass, draw);
-                    var front = backCompiled == null ? null : PhotonPipelines.compiled(pipeline);
+                    var front = backCompiled == null ? null : PhotonPipelines.compiled(pipeline, pass.activeSubpass());
                     if (front != null) pass.setPipeline(front);
                 }
             }
@@ -1403,8 +1378,7 @@ public final class PhotonWorldRenderState {
      */
     @Nullable
     private static PhotonMaskTarget maskSubPass(Stage stage, @Nullable PostEffectStack maskStack,
-                                                GpuTextureView colorTexture, GpuTextureView depthTexture,
-                                                ScissorState scissor) {
+                                                GpuTextureView colorTexture, GpuTextureView depthTexture) {
         if (maskStack == null || !maskStack.hasPendingMaskConsumer() || stage.maskDraws.isEmpty()) {
             // an earlier stage may have written it
             return PhotonMaskTarget.writtenThisFrame(colorTexture.getWidth(0), colorTexture.getHeight(0));
@@ -1414,30 +1388,20 @@ public final class PhotonWorldRenderState {
         // cleared by the frame's first mask pass
         var clear = target.takeClear() ? Optional.<Vector4fc>of(new Vector4f(0, 0, 0, 0))
                 : Optional.<Vector4fc>empty();
-        var index = 0;
-        while (index < stage.maskDraws.size()) {
-            var bindings = stage.maskDraws.get(index).geometry().vertexBindings();
-            try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                    () -> "Photon custom mask", target.colorView(), clear, target.depthView(),
-                    OptionalDouble.empty())) {
-                PhotonRenderStats.pass();
-                clear = Optional.empty();
-                if (scissor.enabled()) {
-                    pass.enableScissor(scissor.x(), scissor.y(), scissor.width(), scissor.height());
-                }
-                RenderSystem.bindDefaultUniforms(pass);
-                while (index < stage.maskDraws.size()
-                        && stage.maskDraws.get(index).geometry().vertexBindings() == bindings) {
-                    var draw = stage.maskDraws.get(index++);
-                    var compiled = PhotonPipelines.compiled(draw.pipeline());
-                    if (compiled == null) continue;
-                    pass.setPipeline(compiled);
-                    pass.setUniform("DynamicTransforms", draw.transforms());
-                    pass.setUniform(PhotonMaskUniforms.UBO_NAME, draw.block());
-                    pass.setUniform(draw.clip().sampler(), draw.clip().view(), draw.clip().samplerState());
-                    bindSideBuffers(pass, draw.geometry());
-                    drawGeometry(pass, draw.geometry(), draw.pipeline(), indices);
-                }
+        try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                () -> "Photon custom mask", PhotonPassLayouts.of(target.colorView(), target.depthView()),
+                target.colorView(), clear, target.depthView(), OptionalDouble.empty())) {
+            PhotonRenderStats.pass();
+            RenderSystem.bindDefaultUniforms(pass);
+            for (var draw : stage.maskDraws) {
+                var compiled = PhotonPipelines.compiled(draw.pipeline(), pass.activeSubpass());
+                if (compiled == null) continue;
+                pass.setPipeline(compiled);
+                pass.setUniform("DynamicTransforms", draw.transforms());
+                pass.setUniform(PhotonMaskUniforms.UBO_NAME, draw.block());
+                pass.setUniform(draw.clip().sampler(), draw.clip().view(), draw.clip().samplerState());
+                bindSideBuffers(pass, draw.geometry());
+                drawGeometry(pass, draw.geometry(), draw.pipeline(), indices);
             }
         }
         target.markWritten();
@@ -1493,7 +1457,6 @@ public final class PhotonWorldRenderState {
         if (mode != IrisCompositeMode.PREMULTIPLIED_ACCUM && mode != IrisCompositeMode.SCENE_REPLACE) {
             return null;
         }
-        var view = IrisCompat.compositeTarget(frame);
-        return view == null ? null : new PackTarget(view, !frame.primaryIsSceneColor());
+        return new PackTarget(frame.primary(), !frame.primaryIsSceneColor());
     }
 }

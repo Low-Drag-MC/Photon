@@ -4,14 +4,16 @@ import com.lowdragmc.lowdraglib2.gui.texture.GuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.render.PhotonFullscreenPass;
+import com.lowdragmc.photon.client.render.PhotonTextureCopy;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.api.GpuFormat;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
@@ -39,10 +41,7 @@ public final class PostFXPreview {
     /** The clean scene as the chain received it (color + depth), refreshed while a preview is open. */
     @Nullable
     private static PostFXTargetPool.Target colorCapture;
-    @Nullable
-    private static GpuTexture depthCapture;
-    @Nullable
-    private static GpuTextureView depthCaptureView;
+    private static final PhotonTextureCopy DEPTH_CAPTURE = new PhotonTextureCopy("Photon postfx preview depth");
 
     /** What the panel asked to preview this frame — consumed by {@link #processPending()}. */
     private record Request(CompiledEffect effect, Map<String, Object> params) {}
@@ -59,10 +58,10 @@ public final class PostFXPreview {
     private static Result retired;
     private static int resultSeq;
 
-    private record Result(GpuTextureView view, Identifier id, int width, int height) {
+    private record Result(TextureResources texture, Identifier id, int width, int height) {
         void close() {
-            // release() removes the registration and closes the AbstractTexture, which owns both
             Minecraft.getInstance().getTextureManager().release(id);
+            texture.close();
         }
     }
 
@@ -106,25 +105,10 @@ public final class PostFXPreview {
             colorCapture = PostFXTargetPool.acquire(width, height);
             if (colorCapture == null) return;
         }
-        PhotonFullscreenPass.copy("Photon postfx preview capture", cleanScene, colorCapture.view(), null);
+        PhotonFullscreenPass.copy("Photon postfx preview capture", cleanScene, colorCapture.view());
 
-        // outline and dof_composite read depth; it can only be copied, so no COPY_SRC means no depth preview
-        if (cleanDepth == null || (cleanDepth.texture().usage() & GpuTexture.USAGE_COPY_SRC) == 0) return;
-        if (depthCapture != null && depthCapture.getFormat() != cleanDepth.texture().getFormat()) {
-            depthCaptureView.close();
-            depthCapture.close();
-            depthCapture = null;
-            depthCaptureView = null;
-        }
-        if (depthCapture == null) {
-            // a texture copy requires matching formats
-            depthCapture = RenderSystem.getDevice().createTexture(() -> "Photon postfx preview depth",
-                    GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_DST,
-                    cleanDepth.texture().getFormat(), width, height, 1, 1);
-            depthCaptureView = RenderSystem.getDevice().createTextureView(depthCapture);
-        }
-        RenderSystem.getDevice().createCommandEncoder()
-                .copyTextureToTexture(cleanDepth.texture(), depthCapture, 0, 0, 0, 0, 0, width, height);
+        // outline and dof_composite read depth
+        if (cleanDepth != null) DEPTH_CAPTURE.copyOf(cleanDepth);
     }
 
     /** Run the requested effect over the capture. {@code RenderFrameEvent.Pre} only — no pass is open. */
@@ -139,7 +123,7 @@ public final class PostFXPreview {
             if (!captureWanted()) releaseAll();
             return;
         }
-        var inputs = RenderGraphExecutor.FrameInputs.of(colorCapture.view(), depthCaptureView);
+        var inputs = RenderGraphExecutor.FrameInputs.of(colorCapture.view(), DEPTH_CAPTURE.view());
         var output = RenderGraphExecutor.execute(request.effect(), 1f, request.params(), inputs);
         // a broken or no-op effect previews the clean scene, which is more useful than a blank panel
         var shown = output != null ? output.view() : colorCapture.view();
@@ -155,21 +139,16 @@ public final class PostFXPreview {
         }
         if (result == null) {
             var device = RenderSystem.getDevice();
-            // NOT named `texture`/`textureView`: those are AbstractTexture's own field names, and the
-            // initializer below would then assign the fields to themselves instead of these
             var color = device.createTexture(() -> "Photon postfx preview",
                     GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT,
                     GpuFormat.RGBA8_UNORM, width, height, 1, 1);
-            var colorView = device.createTextureView(color);
+            var texture = new TextureResources(color, device.createTextureView(color),
+                    RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
             var id = Photon.id("postfx_preview/" + resultSeq++);
-            Minecraft.getInstance().getTextureManager().register(id, new AbstractTexture() {{
-                this.texture = color;
-                this.textureView = colorView;
-                this.sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
-            }});
-            result = new Result(colorView, id, width, height);
+            Minecraft.getInstance().getTextureManager().registerProvider(id, new ExternalTextureProvider(texture));
+            result = new Result(texture, id, width, height);
         }
-        PhotonFullscreenPass.copy("Photon postfx preview", view, result.view(), null);
+        PhotonFullscreenPass.copy("Photon postfx preview", view, result.texture().textureView());
     }
 
     /**
@@ -185,7 +164,7 @@ public final class PostFXPreview {
             float aspect = (float) current.width() / current.height();
             float drawWidth = Math.min(width, height * aspect);
             float drawHeight = drawWidth / aspect;
-            context.blit(RenderPipelines.GUI_TEXTURED, current.id(),
+            context.blit(GuiPipeline.TEXTURED, current.id(),
                     x + (width - drawWidth) / 2f, y + (height - drawHeight) / 2f, drawWidth, drawHeight,
                     0f, 1f, 1f, 0f, -1);
         });
@@ -194,14 +173,7 @@ public final class PostFXPreview {
     private static void releaseCaptures() {
         PostFXTargetPool.release(colorCapture);
         colorCapture = null;
-        if (depthCaptureView != null) {
-            depthCaptureView.close();
-            depthCaptureView = null;
-        }
-        if (depthCapture != null) {
-            depthCapture.close();
-            depthCapture = null;
-        }
+        DEPTH_CAPTURE.close();
     }
 
     private static void releaseAll() {

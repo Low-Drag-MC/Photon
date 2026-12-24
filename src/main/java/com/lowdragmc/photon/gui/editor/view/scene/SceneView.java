@@ -40,7 +40,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
@@ -446,7 +445,7 @@ public class SceneView extends View implements FXSceneOptions {
                             }),
                     drawModeToggles,
                     sceneRangeScroller.setRange(1, 10).setValue((float) getSceneRange(), false)
-                            .setScrollBarSize(10).setOnValueChanged(value -> setSceneRange(Mth.clamp((int) value, 1, 10))).layout(layout -> {
+                            .setScrollBarSize(10).setOnValueChanged(value -> setSceneRange(Math.clamp((int) value, 1, 10))).layout(layout -> {
                         layout.heightPercent(100);
                         layout.flex(1);
                     })

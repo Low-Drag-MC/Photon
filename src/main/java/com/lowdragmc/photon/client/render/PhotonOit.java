@@ -2,35 +2,36 @@ package com.lowdragmc.photon.client.render;
 
 import com.lowdragmc.photon.PhotonConfig;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.BlendFactor;
 import com.mojang.renderpearl.api.pipeline.BlendOp;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.oit.OitPipelineSet;
 import net.minecraft.client.renderer.oit.OitStage;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.WeakHashMap;
 import java.util.regex.Pattern;
 
 /**
- * Photon's translucent draws in 26.3's improved (order-independent) transparency. A draw joins vanilla's three OIT
- * passes ({@link PhotonFeatureRenderer#executeGroup}) through variants of its own pipeline, built here, when its blend is
- * one OIT can express and its fragment shader writes through an OIT tail ({@code photon:oit.glsl}, a custom shader's
- * twin from {@link CustomShaderAdapter}, a KilaGraph graph's own); an LDLib2 scene drawn with improved transparency
- * runs the same passes. Destination-reading blends, depth-test-off and scene-colour materials and shader packs stay on
- * the classic path. Render thread only.
+ * Photon's translucent draws in vanilla's improved (order-independent) transparency. A draw joins the three phases of
+ * vanilla's OIT pass, each a subpass of it ({@link PhotonFeatureRenderer#executeGroup}), through variants of its own
+ * pipeline, built here, when its blend is one OIT can express and its fragment shader writes through an OIT tail
+ * ({@code photon:oit.glsl}, a custom shader's twin from {@link CustomShaderAdapter}, a KilaGraph graph's own); an LDLib2
+ * scene drawn with improved transparency runs the same pass. Destination-reading blends, depth-test-off and scene-colour
+ * materials and shader packs stay on the classic path. Render thread only.
  */
 public final class PhotonOit {
 
@@ -55,11 +56,10 @@ public final class PhotonOit {
 
     private static final Pattern COMMENTS = Pattern.compile("(?s)/\\*.*?\\*/|//[^\\n]*");
     /** Built once per pipeline; empty when the pipeline cannot take part. Weak: released pipelines drop out. */
-    private static final Map<RenderPipeline, Optional<OitPipelineSet>> SETS = new WeakHashMap<>();
+    private static final Map<RenderPipeline, Optional<Map<OitStage, RenderPipeline>>> VARIANTS = new WeakHashMap<>();
 
-    /** Photon drew into the accumulation of the level render under way, and whether one of those views blooms. */
+    /** Photon drew into the accumulation of the view under way. */
     private static boolean drew;
-    private static boolean bloom;
     /** For the UI tests: OIT draws, and whether Photon resolved the sum, this frame and the last. */
     private static int drawsThisFrame;
     private static int drawsLastFrame;
@@ -114,13 +114,13 @@ public final class PhotonOit {
         return blend == Blend.ADDITIVE || blend == Blend.ADDITIVE_ONE;
     }
 
-    /** The three compiled OIT variants of {@code base}; null when it can't take part (the draw then stays classic). */
+    /** {@code base}'s compiled variant for each phase; null when it can't take part (the draw then stays classic). */
     @Nullable
-    public static OitPipelineSet set(RenderPipeline base) {
-        var cached = SETS.get(base);
+    public static Map<OitStage, RenderPipeline> variants(RenderPipeline base) {
+        var cached = VARIANTS.get(base);
         if (cached == null) {
             cached = Optional.ofNullable(build(base));
-            SETS.put(base, cached);
+            VARIANTS.put(base, cached);
         }
         return cached.orElse(null);
     }
@@ -128,12 +128,20 @@ public final class PhotonOit {
     /** {@code base}'s variant for {@code stage}; null when it takes no part. */
     @Nullable
     public static RenderPipeline variant(RenderPipeline base, OitStage stage) {
-        var set = set(base);
-        return set == null ? null : set.getPipeline(stage);
+        var variants = variants(base);
+        return variants == null ? null : variants.get(stage);
+    }
+
+    /** Compiles what {@code base} draws with in the OIT pass ahead of its first draw there. */
+    public static void precompile(RenderPipeline base, boolean backFacesFirst) {
+        var variants = variants(base);
+        if (variants == null || !backFacesFirst) return;
+        variants.forEach((stage, variant) ->
+                PhotonPipelines.compiled(PhotonPipelines.reversedWinding(variant), stage.subpass()));
     }
 
     @Nullable
-    private static OitPipelineSet build(RenderPipeline base) {
+    private static Map<OitStage, RenderPipeline> build(RenderPipeline base) {
         var blend = blendOf(base);
         var depth = base.getDepthStencilState();
         var fragment = base.getShaders().get(ShaderType.FRAGMENT);
@@ -147,13 +155,13 @@ public final class PhotonOit {
         if (code == null || !code.contains("photon:oit.glsl") && !code.contains("executeAlphaOnlyPhase")) {
             return null;
         }
-        var built = new OitPipelineSet(
-                variant(base, twin, blend, RenderPipelines.OIT_DEPTH_BOUNDS_SNIPPET, "depth_bounds"),
-                variant(base, twin, blend, RenderPipelines.OIT_TRANSMITTANCE_SNIPPET, "transmittance"),
-                variant(base, twin, blend, RenderPipelines.OIT_ACCUMULATE_SNIPPET, "accumulate"));
+        var built = new EnumMap<OitStage, RenderPipeline>(OitStage.class);
         for (var stage : OitStage.values()) {
-            if (PhotonPipelines.compiled(built.getPipeline(stage)) == null) {
-                release(built);
+            built.put(stage, variant(base, twin, blend, stage));
+        }
+        for (var entry : built.entrySet()) {
+            if (PhotonPipelines.compiled(entry.getValue(), entry.getKey().subpass()) == null) {
+                built.values().forEach(PhotonPipelines::release);
                 return null;
             }
         }
@@ -165,12 +173,17 @@ public final class PhotonOit {
      * (a graph's own layout names Globals and Projection, and a pipeline may not declare a name twice).
      */
     private static RenderPipeline variant(RenderPipeline base, @Nullable Identifier fragment, Blend blend,
-                                          RenderPipeline.Snippet phase, String name) {
+                                          OitStage stage) {
         var location = base.getLocation();
+        var phase = switch (stage) {
+            case DEPTH_BOUNDS -> RenderPipelines.OIT_DEPTH_BOUNDS_SNIPPET;
+            case TRANSMITTANCE -> RenderPipelines.OIT_TRANSMITTANCE_SNIPPET;
+            case ACCUMULATE -> RenderPipelines.OIT_ACCUMULATE_SNIPPET;
+        };
         // everything but the colour target: the snippet's targets fill the slot, and its depth state replaces ours
         var builder = base.toBuilder()
                 .withLocation(Identifier.fromNamespaceAndPath(location.getNamespace(),
-                        "pipeline/oit_" + name + "_" + location.getPath().replace('/', '_')))
+                        "pipeline/oit_" + stage.name().toLowerCase(Locale.ROOT) + "_" + location.getPath().replace('/', '_')))
                 .withUnusedColorTargetState(0)
                 .withSnippet(withoutDeclared(phase, base));
         if (fragment != null) {
@@ -227,33 +240,26 @@ public final class PhotonOit {
 
     /** Drops what was built for {@code base} (it will never be drawn again). */
     static void release(RenderPipeline base) {
-        var cached = SETS.remove(base);
+        var cached = VARIANTS.remove(base);
         if (cached != null) {
-            cached.ifPresent(PhotonOit::release);
-        }
-    }
-
-    private static void release(OitPipelineSet set) {
-        for (var stage : OitStage.values()) {
             // with a back-faces-first draw's reversed twin
-            PhotonPipelines.release(set.getPipeline(stage));
+            cached.ifPresent(variants -> variants.values().forEach(PhotonPipelines::release));
         }
     }
 
     /** Pipelines rebuilt after a shader reload: what was derived from the old ones goes with them. */
     static void onResourceReload() {
-        SETS.clear();
+        VARIANTS.clear();
     }
 
-    /** A level render starts its OIT passes. */
-    public static void beginLevel() {
+    /** A view starts its OIT pass. */
+    public static void beginView() {
         drew = false;
-        bloom = false;
+        PhotonOitComposite.discard();
     }
 
-    static void noteDrawn(boolean blooms, int draws) {
+    static void noteDrawn(int draws) {
         drew = true;
-        bloom |= blooms;
         drawsThisFrame += draws;
     }
 
@@ -271,18 +277,14 @@ public final class PhotonOit {
         return compositedLastFrame;
     }
 
-    /** Photon drew into the accumulation of the level render under way. */
-    public static boolean drew() {
+    /** Photon drew into the accumulation of the view under way. */
+    static boolean drew() {
         return drew;
-    }
-
-    static boolean blooms() {
-        return bloom;
     }
 
     static void endFrame() {
         RenderSystem.assertOnRenderThread();
-        beginLevel();
+        beginView();
         drawsLastFrame = drawsThisFrame;
         drawsThisFrame = 0;
         compositedLastFrame = compositedThisFrame;

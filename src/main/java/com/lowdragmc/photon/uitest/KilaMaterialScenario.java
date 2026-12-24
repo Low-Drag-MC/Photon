@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.uitest;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.lowdragmc.kilagraph.rendertype.nodes.channel.SplitNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.fragment.FragmentAlphaBlock;
@@ -11,6 +12,7 @@ import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
@@ -51,7 +53,6 @@ import com.lowdragmc.photon.client.shadergraph.PhotonShaderCompiler;
 import com.lowdragmc.photon.client.shadergraph.ShaderGraph;
 import com.lowdragmc.photon.client.shadergraph.nodes.CustomDataNode;
 import com.lowdragmc.kilagraph.rendertype.runtime.KGPipelines;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.BlendFactor;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -126,6 +127,12 @@ public class KilaMaterialScenario implements UIScenario {
             new Round("grey_raw", Path.INSTANCED, 0.35f, false),
             new Round("grey_srgb", Path.INSTANCED, 0.35f, true),
             new Round("grey_srgb_cpu", Path.CPU, 0.35f, true));
+
+    @Override
+    public void configure(ScenarioOptions options) {
+        // a couple of hundred programs, compiled cold beside other clients
+        options.scenarioTimeoutMs(300_000);
+    }
 
     @Override
     public void define(ScenarioBuilder s) {
@@ -600,7 +607,7 @@ public class KilaMaterialScenario implements UIScenario {
         lease.close();
         ctx.check("let go, Kila holds none of them", KilaPipelines.heldCount() == before, before,
                 KilaPipelines.heldCount());
-        // 26.3 compiles a pipeline's shader modules for it alone, so evicting the pipeline frees them too
+        // the game compiles a pipeline's shader modules for it alone, so evicting the pipeline frees them too
         ctx.check("and the device freed every program", pipelines.stream()
                 .noneMatch(KGPipelines::isCompiled), "none", pipelines.stream()
                 .filter(KGPipelines::isCompiled).count());

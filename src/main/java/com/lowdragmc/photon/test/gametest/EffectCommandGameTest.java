@@ -2,9 +2,10 @@ package com.lowdragmc.photon.test.gametest;
 
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.command.EffectSectionCommand;
-import com.mojang.brigadier.CommandDispatcher;
 import io.netty.buffer.Unpooled;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.ParseBox;
+import net.minecraft.commands.ParseContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -36,7 +37,7 @@ public final class EffectCommandGameTest {
         PhotonGameTests.registerFunction(SECTION_COMMAND_RUNS, helper -> {
             var level = helper.getLevel();
             var source = level.getServer().createCommandSourceStack().withLevel(level).withSuppressedOutput();
-            var dispatcher = level.getServer().getCommands().getDispatcher();
+            var commands = level.getServer().getCommands().parseBox();
             var pos = helper.absolutePos(BlockPos.ZERO);
             var block = "block " + pos.getX() + " " + pos.getY() + " " + pos.getZ();
             var entity = "entity " + helper.spawn(EntityTypes.ARMOR_STAND, BlockPos.ZERO.above()).getUUID();
@@ -45,7 +46,7 @@ public final class EffectCommandGameTest {
                 for (var action : actions) {
                     for (var location : List.of("", " photon:gametest/effect")) {
                         var command = "photon fx section " + target + " " + action + location;
-                        if (!run(helper, dispatcher, source, command)) return;
+                        if (!run(helper, commands, source, command)) return;
                     }
                 }
             }
@@ -91,10 +92,12 @@ public final class EffectCommandGameTest {
         });
     }
 
-    private static boolean run(GameTestHelper helper, CommandDispatcher<CommandSourceStack> dispatcher,
-                               CommandSourceStack source, String command) {
+    private static boolean run(GameTestHelper helper, ParseBox commands, CommandSourceStack source,
+                               String command) {
         try {
-            var result = dispatcher.execute(command, source);
+            var result = commands.parse(command, ParseContext.of(source)).unpack()
+                    .executeAll(source, (context, success, value) -> {
+                    });
             if (result != 1) {
                 helper.fail(Component.literal("/" + command + " returned " + result));
                 return false;

@@ -17,7 +17,7 @@ import com.lowdragmc.photon.gui.editor.resource.PhotonShaderFunctionGraphResourc
 import com.lowdragmc.photon.gui.editor.resource.RenderGraphResource;
 import com.lowdragmc.photon.gui.editor.resource.ShaderGraphResource;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.ListTag;
@@ -92,7 +92,7 @@ public final class FXPackExporter {
     public record Result(Identifier fxId, int fileCount, List<String> warnings) {
     }
 
-    private final HolderLookup.Provider provider;
+    private final HolderGetter.Provider provider;
     /** Collected pack files (insertion-ordered for deterministic zips). */
     private final Map<Identifier, byte[]> files = new LinkedHashMap<>();
     private final List<String> warnings = new ArrayList<>();
@@ -102,7 +102,7 @@ public final class FXPackExporter {
     /** Asset locations already handled (packed or deliberately skipped). */
     private final Set<Identifier> handledAssets = new HashSet<>();
 
-    private FXPackExporter(HolderLookup.Provider provider) {
+    private FXPackExporter(HolderGetter.Provider provider) {
         this.provider = provider;
     }
 
@@ -115,7 +115,7 @@ public final class FXPackExporter {
      * @throws FXPacks.PackInUseException when another program holds the pack file open
      */
     public static Result exportInto(File fxpackFile, String namespace, String fxName, FX fx,
-                                    HolderLookup.Provider provider) throws IOException {
+                                    HolderGetter.Provider provider) throws IOException {
         var exporter = new FXPackExporter(provider);
         var root = fx.serializeNBT(provider); // fresh serialization = scratch copy, safe to rewrite
         exporter.walk(root);

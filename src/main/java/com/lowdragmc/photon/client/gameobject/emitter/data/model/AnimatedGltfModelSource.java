@@ -23,7 +23,7 @@ import dev.vfyjxf.taffy.style.AlignItems;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LoadingOverlay;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
@@ -506,7 +506,7 @@ public class AnimatedGltfModelSource implements IModelSource, IDynamicMesh {
     }
 
     @Override
-    public Tag serializeAdditionalNBT(HolderLookup.@NotNull Provider provider) {
+    public Tag serializeAdditionalNBT(HolderGetter.@NotNull Provider provider) {
         if (animationFiles.isEmpty()) return IModelSource.super.serializeAdditionalNBT(provider);
         var tag = new CompoundTag();
         var list = new ListTag();
@@ -518,7 +518,7 @@ public class AnimatedGltfModelSource implements IModelSource, IDynamicMesh {
     }
 
     @Override
-    public void deserializeAdditionalNBT(Tag tag, HolderLookup.@NotNull Provider provider) {
+    public void deserializeAdditionalNBT(Tag tag, HolderGetter.@NotNull Provider provider) {
         animationFiles.clear();
         if (!(tag instanceof CompoundTag compound)) return;
         // 26.1: getList is Optional-returning and no longer takes an element-type filter, so the

@@ -23,7 +23,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.RandomCu
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import lombok.Getter;
 import net.minecraft.client.Camera;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -434,7 +434,7 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
     // ---------------------------------------------------------------------
 
     @Override
-    public Tag serializeAdditionalNBT(HolderLookup.@NotNull Provider provider) {
+    public Tag serializeAdditionalNBT(HolderGetter.@NotNull Provider provider) {
         if (!supportsCustomData()) return super.serializeAdditionalNBT(provider);
         var tag = new CompoundTag();
         var list = new ListTag();
@@ -446,7 +446,7 @@ public abstract class AdditionalGPUDataSetting extends ToggleGroup {
     }
 
     @Override
-    public void deserializeAdditionalNBT(Tag tag, HolderLookup.@NotNull Provider provider) {
+    public void deserializeAdditionalNBT(Tag tag, HolderGetter.@NotNull Provider provider) {
         if (!supportsCustomData() || !(tag instanceof CompoundTag compound)) return;
         var streams = customDataList();
         streams.clear();

@@ -1,6 +1,5 @@
 package com.lowdragmc.photon.client.compat.iris;
 
-import com.mojang.renderpearl.api.textures.GpuTextureView;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -73,47 +72,8 @@ public interface IrisBridge {
         return "Iris is not installed";
     }
 
-    /**
-     * A cached framebuffer with exactly one colour attachment (the target's primary texture) and no
-     * depth. Writing through it is what keeps the pack's other draw buffers untouched — a fullscreen
-     * quad with a single fragment output into a multi-attachment FBO leaves attachments 1..n
-     * undefined across the whole screen.
-     */
-    /**
-     * A view over the pack's resolved colour attachment, for the composite to draw into. Null when the
-     * layout offers nothing writable. 26.1 composites through a {@code RenderPipeline}, so this is a
-     * texture view rather than 1.21's owned framebuffer id.
-     */
-    default @Nullable GpuTextureView compositeTarget(IrisFrameTarget target) {
-        return null;
-    }
-
-    /**
-     * The pack's scene colour, for the materials that sample {@code SamplerSceneColor}. Under a pack
-     * Minecraft's own colour target holds no world at all — Iris draws the frame into its colortex — so
-     * this, not a capture of that target, is the scene they mean. Null when the layout names none.
-     * Every call must be followed by {@link #endSceneSampling()} once the draws that sample it are done.
-     */
-    default @Nullable GpuTextureView sceneColor(IrisFrameTarget target) {
-        return null;
-    }
-
-    /** Hand back what sampling {@link #sceneColor} changed on the pack's texture. */
-    default void endSceneSampling() {
-    }
-
-    /** Drop every cached framebuffer / resolved layout. Safe to call off a pack reload. */
+    /** Drop the resolved layout. */
     default void invalidate() {
-    }
-
-    /** Iris masks colour+depth while a shader it does not manage is applied; if that lock leaks, every Photon draw silently writes nothing. */
-    default boolean isDepthColorLocked() {
-        return false;
-    }
-
-    /** The analogous blend lock — while held, every {@code MaterialSetting.pre()} no-ops. */
-    default boolean isBlendLocked() {
-        return false;
     }
 
     /** Runs {@code work} with pack-program substitution off: Photon draws its own programs into its own targets. */
@@ -132,9 +92,6 @@ public interface IrisBridge {
     /** For tests: saves the selection to Iris' config and reloads. */
     default boolean selectShaderPack(ShaderPackSelection selection) {
         return false;
-    }
-
-    default void unlockDepthColorIfLocked() {
     }
 
 }

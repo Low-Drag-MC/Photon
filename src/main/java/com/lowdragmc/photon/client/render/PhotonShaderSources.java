@@ -72,7 +72,7 @@ public final class PhotonShaderSources {
         SOURCES.put(new Key(id, ShaderType.VERTEX), result.vertex());
         SOURCES.put(new Key(id, ShaderType.FRAGMENT), result.fragment());
         if (REPORTED.add(vertex + "|" + fragment + "|" + String.join(",", result.notes()))) {
-            Photon.LOGGER.info("custom shader {} + {} adapted for 26.3 ({})", vertex, fragment,
+            Photon.LOGGER.info("custom shader {} + {} adapted ({})", vertex, fragment,
                     String.join("; ", result.notes()));
         }
         registerOitTwin(id, result);

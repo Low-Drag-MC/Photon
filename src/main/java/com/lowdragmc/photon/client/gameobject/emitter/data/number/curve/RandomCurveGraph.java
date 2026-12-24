@@ -1,6 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.number.curve;
 
-import net.minecraft.client.renderer.RenderPipelines;
+import com.lowdragmc.lowdraglib2.client.shader.LDLibRenderPipelines;
 import com.lowdragmc.lowdraglib2.gui.ColorPattern;
 import lombok.Getter;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
@@ -57,8 +57,8 @@ public class RandomCurveGraph extends AbstractCurveGraph<Pair<ECBCurves, ECBCurv
             var p2 = toScreen(new Vector2f(x1, sampleY(value.getB(), x1)), x, y, width, height);
             var p3 = toScreen(new Vector2f(x0, sampleY(value.getB(), x0)), x, y, width, height);
 
-            graphics.fillTriangle(RenderPipelines.GUI, p0, p1, p2, ColorPattern.T_WHITE.color);
-            graphics.fillTriangle(RenderPipelines.GUI, p2, p3, p0, ColorPattern.T_WHITE.color);
+            graphics.fillTriangle(LDLibRenderPipelines.GUI_TRIANGLE, p0, p1, p2, ColorPattern.T_WHITE.color);
+            graphics.fillTriangle(LDLibRenderPipelines.GUI_TRIANGLE, p2, p3, p0, ColorPattern.T_WHITE.color);
         }
     }
 }

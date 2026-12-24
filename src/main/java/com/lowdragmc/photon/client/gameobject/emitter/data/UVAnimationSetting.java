@@ -23,7 +23,7 @@ import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.FlexWrap;
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -408,7 +408,7 @@ public class UVAnimationSetting extends ToggleGroup {
     }
 
     @Override
-    public Tag serializeAdditionalNBT(HolderLookup.@NotNull Provider provider) {
+    public Tag serializeAdditionalNBT(HolderGetter.@NotNull Provider provider) {
         if (sprites.isEmpty()) return super.serializeAdditionalNBT(provider);
         var tag = new CompoundTag();
         var list = new ListTag();
@@ -426,7 +426,7 @@ public class UVAnimationSetting extends ToggleGroup {
     }
 
     @Override
-    public void deserializeAdditionalNBT(Tag tag, HolderLookup.@NotNull Provider provider) {
+    public void deserializeAdditionalNBT(Tag tag, HolderGetter.@NotNull Provider provider) {
         sprites.clear();
         if (!(tag instanceof CompoundTag compound)) return;
         var list = compound.getListOrEmpty("sprites");

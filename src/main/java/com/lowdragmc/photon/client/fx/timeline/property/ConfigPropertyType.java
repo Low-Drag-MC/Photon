@@ -11,10 +11,9 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3Config;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunctionConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
 
 import javax.annotation.Nullable;
 import java.lang.reflect.Field;
@@ -309,7 +308,7 @@ public class ConfigPropertyType implements AnimatedPropertyType {
     }
 
     @Override
-    public CompoundTag serialize(HolderLookup.Provider provider, AnimatedProperty property) {
+    public CompoundTag serialize(HolderGetter.Provider provider, AnimatedProperty property) {
         var tag = AnimatedPropertyType.super.serialize(provider, property);
         tag.putString("path", storeKey);
         tag.putString("valueType", valueType.name());
@@ -335,7 +334,7 @@ public class ConfigPropertyType implements AnimatedPropertyType {
     }
 
     @Override
-    public AnimatedProperty deserialize(HolderLookup.Provider provider, CompoundTag tag) {
+    public AnimatedProperty deserialize(HolderGetter.Provider provider, CompoundTag tag) {
         var base = AnimatedProperty.readFloatsFromTag(tag.getListOrEmpty("base"));
         var channels = AnimatedProperty.readChannels(provider, tag, channelCount());
         var fixedBase = new float[channelCount()];

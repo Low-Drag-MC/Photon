@@ -16,8 +16,7 @@ import javax.annotation.Nullable;
 public final class OpaqueDepthCapture {
 
     /** COPY_SRC: scene-depth materials in the layer sample a copy of this snapshot. */
-    private static final int USAGE = GpuTexture.USAGE_RENDER_ATTACHMENT
-            | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_COPY_SRC;
+    private static final int USAGE = PhotonDepthCopy.USAGE | GpuTexture.USAGE_COPY_SRC;
 
     @Nullable
     private static GpuTexture texture;
@@ -56,24 +55,22 @@ public final class OpaqueDepthCapture {
         var outputDepth = PhotonRenderOutput.depth();
         if (outputDepth == null) return;
         var source = outputDepth.texture();
-        if ((source.usage() & GpuTexture.USAGE_COPY_SRC) == 0) {
+        if (!PhotonDepthCopy.canCopy(source)) {
             return; // the layer then tests against the live depth
         }
         int w = source.getWidth(0);
         int h = source.getHeight(0);
-        if (texture == null || w != width || h != height || source.getFormat() != format) {
+        var copied = PhotonDepthCopy.format(source);
+        if (texture == null || w != width || h != height || copied != format) {
             release();
             width = w;
             height = h;
-            // a depth copy needs identical formats
-            format = source.getFormat();
+            format = copied;
             var device = RenderSystem.getDevice();
-            var declared = format;
-            texture = device.createTexture(() -> "Photon opaque depth", USAGE, declared, w, h, 1, 1);
+            texture = device.createTexture(() -> "Photon opaque depth", USAGE, copied, w, h, 1, 1);
             view = device.createTextureView(texture);
         }
-        RenderSystem.getDevice().createCommandEncoder().copyTextureToTexture(source, texture, 0, 0, 0, 0, 0, w, h);
-        capturedFrom = source;
+        if (PhotonDepthCopy.copy("Photon opaque depth", outputDepth, view)) capturedFrom = source;
     }
 
     /** Frame boundary: a snapshot no frame asked for is not kept. */

@@ -141,26 +141,17 @@ public final class IrisCompat {
         return configured == IrisCompositeMode.AUTO ? null : configured;
     }
 
-    /** Where the composite draws — a view over the pack's own colour attachment. */
-    public static @Nullable GpuTextureView compositeTarget(IrisFrameTarget target) {
-        return BRIDGE.compositeTarget(target);
-    }
-
     /**
-     * The pack's scene colour to sample — lit, pre-tonemap, in the pack's colour space, without the FX
-     * of this frame — or null. Close every use with {@link #endSceneSampling()}.
+     * The pack's scene colour to sample — lit, pre-tonemap, in the pack's colour space, without the FX of this frame —
+     * or null. Under a pack Minecraft's own colour target holds no world at all, so this, not a capture of that target,
+     * is the scene the materials sampling {@code SamplerSceneColor} mean.
      */
     public static @Nullable GpuTextureView sceneColor(IrisFrameTarget target) {
-        var view = BRIDGE.sceneColor(target);
-        if (view != null) {
-            degrade("SCENE_SAMPLER", "materials sampling scene colour read the pack's colortex0 (lit, "
-                    + "pre-tonemap, pack colour space) instead of the finished frame");
+        if (target.sceneColor() != null) {
+            degrade("SCENE_SAMPLER", "materials sampling scene colour read the pack's colortex%d (lit, "
+                    .formatted(target.sceneColortex()) + "pre-tonemap, pack colour space) instead of the finished frame");
         }
-        return view;
-    }
-
-    public static void endSceneSampling() {
-        BRIDGE.endSceneSampling();
+        return target.sceneColor();
     }
 
     public static void invalidate() {
@@ -168,21 +159,9 @@ public final class IrisCompat {
         DEGRADATIONS.clear();
     }
 
-    public static boolean isDepthColorLocked() {
-        return BRIDGE.isDepthColorLocked();
-    }
-
-    public static boolean isBlendLocked() {
-        return BRIDGE.isBlendLocked();
-    }
-
     /** @see IrisBridge#runWithoutPackPrograms */
     public static void runWithoutPackPrograms(Runnable work) {
         BRIDGE.runWithoutPackPrograms(work);
-    }
-
-    public static void unlockDepthColorIfLocked() {
-        BRIDGE.unlockDepthColorIfLocked();
     }
 
     public static void setModeOverride(@Nullable IrisCompositeMode mode) {

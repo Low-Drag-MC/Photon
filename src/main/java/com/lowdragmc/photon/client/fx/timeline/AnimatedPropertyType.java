@@ -3,10 +3,9 @@ package com.lowdragmc.photon.client.fx.timeline;
 import com.lowdragmc.lowdraglib2.configurator.IConfigurable;
 import com.lowdragmc.photon.PhotonRegistries;
 import com.lowdragmc.photon.client.gameobject.FXObject;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
 
 import javax.annotation.Nullable;
 
@@ -127,7 +126,7 @@ public interface AnimatedPropertyType {
 
     /** Serialize a property of this type. Writes {@code type}/{@code base}/{@code channels}/range; override
      *  (super + extra) for per-type data. */
-    default CompoundTag serialize(HolderLookup.Provider provider, AnimatedProperty property) {
+    default CompoundTag serialize(HolderGetter.Provider provider, AnimatedProperty property) {
         var tag = new CompoundTag();
         tag.putString("type", name());
         tag.put("base", AnimatedProperty.floatsToTag(property.base()));
@@ -143,7 +142,7 @@ public interface AnimatedPropertyType {
     }
 
     /** Deserialize a property of this type (counterpart of {@link #serialize}). */
-    default AnimatedProperty deserialize(HolderLookup.Provider provider, CompoundTag tag) {
+    default AnimatedProperty deserialize(HolderGetter.Provider provider, CompoundTag tag) {
         var base = AnimatedProperty.readFloatsFromTag(tag.getListOrEmpty("base"));
         var channels = AnimatedProperty.readChannels(provider, tag, channelCount());
         // tolerate a base shorter/longer than the current channel count (type changed)

@@ -2,19 +2,13 @@ package com.lowdragmc.photon.command;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.photon.Photon;
-import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
 import com.lowdragmc.photon.client.fx.EntityEffectExecutor;
 import com.lowdragmc.photon.client.fx.FXHelper;
 import com.mojang.brigadier.Command;
-import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.arguments.ArgumentType;
-import com.mojang.brigadier.arguments.BoolArgumentType;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import com.mojang.brigadier.suggestion.Suggestions;
-import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import net.minecraft.client.Minecraft;
@@ -24,18 +18,19 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.BooleanArgument;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.IdentifierArgument;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.SerializableArgument;
+import net.minecraft.commands.arguments.StringRepresentableArgument;
 import net.minecraft.commands.arguments.coordinates.Vec3Argument;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 import javax.annotation.Nonnull;
-import java.util.Arrays;
-import java.util.Collection;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 
 /**
  * @author KilaBash
@@ -61,41 +56,22 @@ public class EntityEffectCommand extends EffectCommand {
         return TYPE;
     }
 
-    public static class AutoRotateType implements ArgumentType<EntityEffectExecutor.AutoRotate> {
-        private static final Collection<String> EXAMPLES = Arrays.asList("none", "forward", "look", "xrot");
+    /** {@code none}, {@code forward}, {@code look} or {@code xrot}. */
+    public static final class AutoRotateArgument extends StringRepresentableArgument<EntityEffectExecutor.AutoRotate> {
+        private static final AutoRotateArgument INSTANCE = new AutoRotateArgument();
+        public static final SerializableArgument.Type<AutoRotateArgument> TYPE = SerializableArgument.singletonType(INSTANCE);
 
-        public AutoRotateType() {
-        }
-
-        public static EntityEffectExecutor.AutoRotate getValue(final CommandContext<?> context, final String name) {
-            return context.getArgument(name, EntityEffectExecutor.AutoRotate.class);
-        }
-
-        @Override
-        public EntityEffectExecutor.AutoRotate parse(final StringReader reader) throws CommandSyntaxException {
-            return EntityEffectExecutor.AutoRotate.valueOf(reader.readString().toUpperCase());
+        private AutoRotateArgument() {
+            super(EntityEffectExecutor.AutoRotate.CODEC, EntityEffectExecutor.AutoRotate::values);
         }
 
         @Override
-        public <S> CompletableFuture<Suggestions> listSuggestions(final CommandContext<S> context, final SuggestionsBuilder builder) {
-            if ("none".startsWith(builder.getRemainingLowerCase())) {
-                builder.suggest("none");
-            }
-            if ("forward".startsWith(builder.getRemainingLowerCase())) {
-                builder.suggest("forward");
-            }
-            if ("look".startsWith(builder.getRemainingLowerCase())) {
-                builder.suggest("look");
-            }
-            if ("xrot".startsWith(builder.getRemainingLowerCase())) {
-                builder.suggest("xrot");
-            }
-            return builder.buildFuture();
+        public SerializableArgument.Type<AutoRotateArgument> type() {
+            return TYPE;
         }
 
-        @Override
-        public Collection<String> getExamples() {
-            return EXAMPLES;
+        static ArgumentType<EntityEffectExecutor.AutoRotate> autoRotate() {
+            return INSTANCE.toBrigadier();
         }
     }
 
@@ -109,20 +85,20 @@ public class EntityEffectCommand extends EffectCommand {
                                         .executes(c -> execute(c, true, true, false, false, false, false, false))
                                         .then(Commands.argument("scale", Vec3Argument.vec3(false))
                                                 .executes(c -> execute(c, true, true, true, false, false, false, false))
-                                                .then(Commands.argument("delay", IntegerArgumentType.integer(0))
+                                                .then(Commands.argument("delay", IntegerArgument.integer(0))
                                                         .executes(c -> execute(c, true, true, true, true, false, false, false))
-                                                        .then(Commands.argument("force death", BoolArgumentType.bool())
+                                                        .then(Commands.argument("force death", BooleanArgument.bool())
                                                                 .executes(c -> execute(c, true, true, true, true, true, false, false))
-                                                                .then(Commands.argument("allow multi", BoolArgumentType.bool())
+                                                                .then(Commands.argument("allow multi", BooleanArgument.bool())
                                                                         .executes(c -> execute(c, true, true, true, true, true, true, false))
-                                                                        .then(Commands.argument("auto rotate", new AutoRotateType())
+                                                                        .then(Commands.argument("auto rotate", AutoRotateArgument.autoRotate())
                                                                                 .executes(c -> execute(c, true, true, true, true, true, true, true))
                                                                         )))))
-                                        .then(Commands.argument("delay", IntegerArgumentType.integer(0))
+                                        .then(Commands.argument("delay", IntegerArgument.integer(0))
                                                 .executes(c -> execute(c, true, true, false, true, false, false, false))
-                                                .then(Commands.argument("force death", BoolArgumentType.bool())
+                                                .then(Commands.argument("force death", BooleanArgument.bool())
                                                         .executes(c -> execute(c, true, true, false, true, true, false, false))
-                                                        .then(Commands.argument("allow multi", BoolArgumentType.bool())
+                                                        .then(Commands.argument("allow multi", BooleanArgument.bool())
                                                                 .executes(c -> execute(c, true, true, false, true, true, true, false))))))));
     }
 
@@ -148,16 +124,16 @@ public class EntityEffectCommand extends EffectCommand {
             command.setScale(Vec3Argument.getVec3(context, "scale"));
         }
         if (delay) {
-            command.setDelay(IntegerArgumentType.getInteger(context, "delay"));
+            command.setDelay(IntegerArgument.getInteger(context, "delay"));
         }
         if (forceDeath) {
-            command.setForcedDeath(BoolArgumentType.getBool(context, "force death"));
+            command.setForcedDeath(BooleanArgument.getBool(context, "force death"));
         }
         if (allowMulti) {
-            command.setAllowMulti(BoolArgumentType.getBool(context, "allow multi"));
+            command.setAllowMulti(BooleanArgument.getBool(context, "allow multi"));
         }
         if (autoRotate) {
-            command.setAutoRotate(AutoRotateType.getValue(context, "auto rotate"));
+            command.setAutoRotate(context.getArgument("auto rotate", EntityEffectExecutor.AutoRotate.class));
         }
         PacketDistributor.sendToAllPlayers(command);
         return Command.SINGLE_SUCCESS;

@@ -12,7 +12,7 @@ import com.lowdragmc.photon.client.fx.timeline.AnimationTrack;
 import com.lowdragmc.photon.client.fx.timeline.Timeline;
 import com.lowdragmc.photon.client.gameobject.FXInstanceObject;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.resources.Identifier;
@@ -70,7 +70,7 @@ public final class FXData {
         return new FXData(copied, timeline.copy());
     }
 
-    public CompoundTag serializeNBT(HolderLookup.Provider provider) {
+    public CompoundTag serializeNBT(HolderGetter.Provider provider) {
         var placements = new HashMap<UUID, InstanceBaker.Placement>();
         for (var object : objects) {
             if (object instanceof FXInstanceObject instance && instance.getPlacement() != null) {
@@ -136,11 +136,11 @@ public final class FXData {
         return out;
     }
 
-    public void deserializeNBT(HolderLookup.Provider provider, CompoundTag tag) {
+    public void deserializeNBT(HolderGetter.Provider provider, CompoundTag tag) {
         deserializeNBT(provider, tag, List.of());
     }
 
-    public void deserializeNBT(HolderLookup.Provider provider, CompoundTag tag, Collection<Identifier> as) {
+    public void deserializeNBT(HolderGetter.Provider provider, CompoundTag tag, Collection<Identifier> as) {
         objects.clear();
         var baked = InstanceBaker.hasInstances(tag) ? FXInstances.bake(as, tag) : null;
         var list = (baked == null ? tag : baked.fxData()).getListOrEmpty("fxObjects");

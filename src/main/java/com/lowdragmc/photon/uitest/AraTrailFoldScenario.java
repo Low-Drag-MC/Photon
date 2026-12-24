@@ -22,6 +22,7 @@ import com.lowdragmc.photon.client.gameobject.particle.renderer.AraTrailParticle
 import com.lowdragmc.photon.client.gameobject.particle.renderer.TrailParticleRenderer;
 import com.lowdragmc.photon.client.render.PhotonViewSettings;
 import com.lowdragmc.photon.client.render.PhotonWorldRenderState;
+import com.lowdragmc.photon.client.render.PixelTexture;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -29,11 +30,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Camera;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -226,21 +227,28 @@ public class AraTrailFoldScenario implements UIScenario {
         s.teardown("stop effects, unpause", ctx -> {
             if (ctx.mc().gui.screen() instanceof FreezeScreen) ctx.mc().gui.setScreen(null);
             stopAll();
-            Minecraft.getInstance().getTextureManager().release(BANDS_TEX);
+            releaseBandTexture();
         });
     }
 
     static final Identifier BANDS_TEX = Photon.id("uitest/ribbon_bands");
+    private static @Nullable PixelTexture bands;
 
     /** Eight colour bands across v, so a cut or squashed texture shows in the pixels. */
     static void registerBandTexture() {
+        releaseBandTexture();
         int[][] rgb = {{250, 10, 10}, {10, 250, 10}, {10, 10, 250}, {250, 245, 10}, {10, 240, 250}, {250, 10, 240}, {245, 245, 245}, {250, 130, 10}};
         var img = new NativeImage(64, 64, false);
         for (int y = 0; y < 64; y++) {
             var c = rgb[y / 8];
             for (int x = 0; x < 64; x++) img.setPixel(x, y, ARGB.color(255, c[0], c[1], c[2]));
         }
-        Minecraft.getInstance().getTextureManager().register(BANDS_TEX, new DynamicTexture(BANDS_TEX::toString, img));
+        bands = new PixelTexture(BANDS_TEX::toString, img).register(BANDS_TEX);
+    }
+
+    static void releaseBandTexture() {
+        if (bands != null) bands.close();
+        bands = null;
     }
 
     // ---- paths ----
@@ -741,11 +749,11 @@ public class AraTrailFoldScenario implements UIScenario {
         }
 
         @Override
-        public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        public void extractRenderState(GuiGraphicsExtractor graphics) {
         }
 
         @Override
-        public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        public void extractBackground(GuiGraphicsExtractor graphics) {
         }
     }
 

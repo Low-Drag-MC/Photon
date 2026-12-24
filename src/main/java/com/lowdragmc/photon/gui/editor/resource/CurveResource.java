@@ -15,7 +15,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.fixer.LegacyCurves;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.*;
 import com.mojang.serialization.Dynamic;
 import dev.vfyjxf.taffy.style.TaffyDimension;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
@@ -56,12 +56,12 @@ public class CurveResource extends Resource<CurveResource.Curves> {
 
     @Nullable
     @Override
-    public Tag serializeResource(CurveResource.Curves value, HolderLookup.Provider provider) {
+    public Tag serializeResource(CurveResource.Curves value, HolderGetter.Provider provider) {
         return LegacyCurves.stampResource(value.serializeNBT(provider));
     }
 
     @Override
-    public CurveResource.Curves deserializeResource(Tag nbt, HolderLookup.Provider provider) {
+    public CurveResource.Curves deserializeResource(Tag nbt, HolderGetter.Provider provider) {
         if (!(nbt instanceof CompoundTag tag)) {
             return new Curves();
         }
@@ -177,7 +177,7 @@ public class CurveResource extends Resource<CurveResource.Curves> {
             return curves1 != null;
         }
 
-        public CompoundTag serializeNBT(@Nonnull HolderLookup.Provider provider) {
+        public CompoundTag serializeNBT(@Nonnull HolderGetter.Provider provider) {
             var tag = new CompoundTag();
             tag.put("a", curves0.serializeNBT(provider));
             if (curves1 != null) {
@@ -186,7 +186,7 @@ public class CurveResource extends Resource<CurveResource.Curves> {
             return tag;
         }
 
-                public void deserializeNBT(@Nonnull HolderLookup.Provider provider, CompoundTag nbt) {
+                public void deserializeNBT(@Nonnull HolderGetter.Provider provider, CompoundTag nbt) {
             if (nbt.get("a") instanceof ListTag list) {
                 curves0.deserializeNBT(provider, list);
             }

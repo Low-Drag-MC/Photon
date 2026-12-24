@@ -34,7 +34,7 @@ import lombok.Getter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.EndTag;
 import net.minecraft.nbt.FloatTag;
@@ -141,7 +141,7 @@ public class CustomShaderMaterial extends ShaderInstanceMaterial {
     }
 
     @Override
-    public Tag serializeAdditionalNBT(HolderLookup.@NotNull Provider provider) {
+    public Tag serializeAdditionalNBT(HolderGetter.@NotNull Provider provider) {
         if (pendingShaderData.isEmpty()) {
             return EndTag.INSTANCE;
         }
@@ -151,7 +151,7 @@ public class CustomShaderMaterial extends ShaderInstanceMaterial {
     }
 
     @Override
-    public void deserializeAdditionalNBT(Tag tag, HolderLookup.@NotNull Provider provider) {
+    public void deserializeAdditionalNBT(Tag tag, HolderGetter.@NotNull Provider provider) {
         if (!(tag instanceof CompoundTag shaderData)) return;
         pendingShaderData = shaderData.getCompoundOrEmpty("shaderData").copy();
         valuesDirty = true; // values changed — re-upload only, layout is unchanged

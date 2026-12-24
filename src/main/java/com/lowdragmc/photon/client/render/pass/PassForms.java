@@ -1,7 +1,7 @@
 package com.lowdragmc.photon.client.render.pass;
 
 import com.lowdragmc.photon.client.render.PhotonPipelines;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 
 import java.util.HashMap;

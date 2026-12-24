@@ -1,26 +1,23 @@
 package com.lowdragmc.photon.client.render.portal;
 
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.render.PhotonDepthCopy;
 import com.lowdragmc.photon.client.render.PhotonFullscreenPass;
+import com.lowdragmc.photon.client.render.PhotonPassLayouts;
 import com.lowdragmc.photon.client.render.PhotonPipelines;
 import com.lowdragmc.photon.client.render.PhotonSceneCapture;
 import com.lowdragmc.photon.client.render.PhotonUploads;
-import com.lowdragmc.photon.client.render.pass.PassForm;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
-import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.StencilTest;
 import com.mojang.renderpearl.api.pipeline.UniformType;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.systems.ScissorState;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import net.neoforged.neoforge.client.stencil.StencilOperation;
-import net.neoforged.neoforge.client.stencil.StencilPerFaceTest;
-import net.neoforged.neoforge.client.stencil.StencilTest;
 import org.joml.Vector4f;
 
 import javax.annotation.Nullable;
@@ -28,7 +25,6 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 
 /**
  * The portals' attachments and the fullscreen steps between their draws. A portal phase draws over a depth-stencil of
@@ -37,22 +33,23 @@ import java.util.Optional;
  * depth inside every open portal to the far plane (0 under reverse-Z). The attachments are kept per size, as the world
  * and an editor scene may both draw portals in a frame, and freed once none has used them for a while.
  * <p>
- * Each step is plain pipeline state on both backends: the id a step writes is the stencil reference of its pipeline,
- * one per id ({@link PortalPass#plan} hands ids out from 1, so a pass usually has one), and its colour target matches the
- * pass's frame, which it never writes. Render thread.
+ * The steps draw into the depth-stencil alone. The id a step writes is the stencil reference of its pipeline, one per
+ * id ({@link PortalPass#plan} hands ids out from 1, so a pass usually has one). Render thread.
  */
 public final class PortalStencil {
-    /** The stencil has 8 bits and 0 is "no portal": a pass opens at most this many groups. */
-    public static final int MAX_GROUPS = PassForm.STENCIL_MASK;
+    /**
+     * 0 is "no portal": a pass opens at most this many groups. A stencil reference is a signed byte, and GL clamps a
+     * negative one to 0.
+     */
+    public static final int MAX_GROUPS = Byte.MAX_VALUE;
     /** What masks draw their coverage into: the most alpha drawn anywhere, compared against the cutoff. */
     public static final GpuFormat COVERAGE_FORMAT = GpuFormat.RGBA8_UNORM;
-    /** The phase's depth-stencil, and its interior copy: identical formats, as a copy requires. */
+    /** The phase's depth-stencil. */
     public static final GpuFormat DEPTH_FORMAT = GpuFormat.D32_FLOAT_S8_UINT;
     /** Frames a size's attachments may go unused before they are freed. */
     public static final int IDLE_FRAMES = 600;
-    /** Copied from the pass's depth by a draw, copied into the interior. */
-    private static final int DEPTH_USAGE = GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_COPY_SRC;
-    private static final int INTERIOR_USAGE = GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_COPY_DST;
+    /** Drawn over with the pass's depth, and sampled into the interior. */
+    private static final int DEPTH_USAGE = GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING;
     private static final int COVERAGE_USAGE = GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING
             | GpuTexture.USAGE_COPY_DST;
 
@@ -63,7 +60,7 @@ public final class PortalStencil {
     /** The size the attachments last failed to be made at: said once, not every frame. */
     private static long failedSize = -1;
 
-    private record StepKey(Step step, GpuFormat color, int reference) {
+    private record StepKey(Step step, int reference) {
     }
 
     private enum Step {COPY, OPEN, SINK}
@@ -79,20 +76,19 @@ public final class PortalStencil {
     }
 
     /**
-     * Start a portal phase over {@code color}: the depth-stencil becomes a copy of {@code seedDepth} (the pass's depth,
-     * sampleable) with an empty stencil. False when the attachments could not be made or the seed did not draw:
+     * Start a portal phase: the depth-stencil becomes a copy of {@code seedDepth} (the pass's depth, sampleable) with an
+     * empty stencil. False when the attachments could not be made or the seed did not draw:
      * nothing of a portal draws then, as in 1.21.
      */
-    static boolean begin(GpuTextureView color, GpuTextureView seedDepth) {
+    static boolean begin(GpuTextureView seedDepth) {
         RenderSystem.assertOnRenderThread();
-        var attachments = attachments(color.getWidth(0), color.getHeight(0));
+        var attachments = attachments(seedDepth.getWidth(0), seedDepth.getHeight(0));
         if (attachments == null) return false;
         current = attachments;
         attachments.idleFrames = 0;
         // one step seeds the depth and empties the stencil: it writes every texel, depth ALWAYS and stencil REPLACE 0
         attachments.interiorDirty = true;
-        return PhotonFullscreenPass.draw("Photon portal depth", step(Step.COPY, color, 0), color,
-                attachments.depthView, null,
+        return PhotonFullscreenPass.draw("Photon portal depth", step(Step.COPY, 0), null, attachments.depthView, null,
                 pass -> pass.setUniform("DiffuseSampler", seedDepth, PhotonSceneCapture.sampler()));
     }
 
@@ -110,20 +106,20 @@ public final class PortalStencil {
     }
 
     /** Open portal {@code id} where the masks just drawn covered more than the cutoff {@code params} carries. */
-    static void open(GpuTextureView color, int id, GpuBufferSlice params, @Nullable ScissorState scissor) {
+    static void open(int id, GpuBufferSlice params) {
         var attachments = running();
-        PhotonFullscreenPass.draw("Photon portal open", step(Step.OPEN, color, id), color, attachments.depthView,
-                scissor, pass -> {
+        PhotonFullscreenPass.draw("Photon portal open", step(Step.OPEN, id), null, attachments.depthView, null,
+                pass -> {
                     pass.setUniform("DiffuseSampler", attachments.coverageView, PhotonSceneCapture.sampler());
                     pass.setUniform("PortalParams", params);
                 });
     }
 
     /** Inside every open portal the depth goes to the far plane, so what lies behind its masks can show. */
-    static void sink(GpuTextureView color, @Nullable ScissorState scissor) {
+    static void sink() {
         var attachments = running();
-        PhotonFullscreenPass.draw("Photon portal sink", step(Step.SINK, color, 0), color, attachments.depthView,
-                scissor, pass -> {
+        PhotonFullscreenPass.draw("Photon portal sink", step(Step.SINK, 0), null, attachments.depthView, null,
+                pass -> {
                 });
         attachments.interiorDirty = true;
     }
@@ -156,54 +152,50 @@ public final class PortalStencil {
         return BY_SIZE.size();
     }
 
-    /** Compiles the steps of a frame with portals over a {@code color} frame, ahead of its first one: group id 1. */
-    public static void preload(GpuFormat color) {
-        PhotonPipelines.compile(step(Step.COPY, color, 0));
-        PhotonPipelines.compile(step(Step.OPEN, color, 1));
-        PhotonPipelines.compile(step(Step.SINK, color, 0));
+    /** Compiles the steps of a frame with portals ahead of its first one: group id 1. */
+    public static void preload() {
+        PhotonPipelines.compile(step(Step.COPY, 0), PhotonPassLayouts.PORTAL_DEPTH);
+        PhotonPipelines.compile(step(Step.OPEN, 1), PhotonPassLayouts.PORTAL_DEPTH);
+        PhotonPipelines.compile(step(Step.SINK, 0), PhotonPassLayouts.PORTAL_DEPTH);
+        PhotonDepthCopy.preload();
     }
 
-    private static RenderPipeline step(Step step, GpuTextureView color, int reference) {
-        return step(step, color.texture().getFormat(), reference);
-    }
-
-    private static RenderPipeline step(Step step, GpuFormat color, int reference) {
-        return STEPS.computeIfAbsent(new StepKey(step, color, reference), PortalStencil::build);
+    private static RenderPipeline step(Step step, int reference) {
+        return STEPS.computeIfAbsent(new StepKey(step, reference), PortalStencil::build);
     }
 
     private static RenderPipeline build(StepKey key) {
         var name = key.step().name().toLowerCase(Locale.ROOT);
         var builder = PhotonFullscreenPass.builder(Photon.id("core/portal"))
-                .withLocation(Photon.id("pipeline/portal_" + name + "_" + key.color().name().toLowerCase(Locale.ROOT)
+                .withLocation(Photon.id("pipeline/portal_" + name
                         + (key.step() == Step.OPEN ? "_" + key.reference() : "")))
-                .withShaderDefine("PORTAL_" + key.step().name())
-                // the frame is the pass's colour attachment, never written
-                .withColorTargetState(new ColorTargetState(Optional.empty(), key.color(), ColorTargetState.WRITE_NONE));
+                .withShaderDefine("PORTAL_" + key.step().name());
         switch (key.step()) {
             case COPY -> builder
                     .withBindGroupLayout(BindGroupLayout.builder()
                             .withUniform("DiffuseSampler", UniformType.COMBINED_IMAGE_SAMPLER).build())
-                    .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, true, 0f, 0f,
-                            new StencilTest(new StencilPerFaceTest(StencilOperation.KEEP,
-                                    StencilOperation.KEEP, StencilOperation.REPLACE, CompareOp.ALWAYS_PASS),
-                                    PassForm.STENCIL_MASK, PassForm.STENCIL_MASK, 0)));
+                    .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, true,
+                            stencil(StencilTest.Op.REPLACE, CompareOp.ALWAYS_PASS, 0)));
             // depth neither tested nor written; the stencil takes the id where the shader keeps a fragment
             case OPEN -> builder
                     .withBindGroupLayout(BindGroupLayout.builder()
                             .withUniform("DiffuseSampler", UniformType.COMBINED_IMAGE_SAMPLER)
                             .withUniform("PortalParams", UniformType.UNIFORM_BUFFER)
                             .build())
-                    .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false, 0f, 0f,
-                            new StencilTest(new StencilPerFaceTest(StencilOperation.KEEP,
-                                    StencilOperation.KEEP, StencilOperation.REPLACE, CompareOp.ALWAYS_PASS),
-                                    PassForm.STENCIL_MASK, PassForm.STENCIL_MASK, key.reference())));
+                    .withDepthStencilState(new DepthStencilState(
+                            stencil(StencilTest.Op.REPLACE, CompareOp.ALWAYS_PASS, key.reference())));
             case SINK -> builder
-                    .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, true, 0f, 0f,
-                            new StencilTest(new StencilPerFaceTest(StencilOperation.KEEP,
-                                    StencilOperation.KEEP, StencilOperation.KEEP, CompareOp.NOT_EQUAL),
-                                    PassForm.STENCIL_MASK, PassForm.STENCIL_MASK, 0)));
+                    .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, true,
+                            stencil(StencilTest.Op.KEEP, CompareOp.NOT_EQUAL, 0)));
         }
         return builder.build();
+    }
+
+    /** {@code pass}: what becomes of the stencil where a fragment passes. */
+    private static StencilTest stencil(StencilTest.Op pass, CompareOp compare, int reference) {
+        var face = new StencilTest.PerFace(StencilTest.Op.KEEP, pass, StencilTest.Op.KEEP, compare, (byte) 0xFF,
+                (byte) 0xFF, (byte) reference);
+        return new StencilTest(face, face);
     }
 
     private static Attachments running() {
@@ -264,14 +256,13 @@ public final class PortalStencil {
         GpuTextureView interior() {
             if (interior == null || interiorView == null) {
                 var device = RenderSystem.getDevice();
-                interior = device.createTexture(() -> "Photon portal interior depth", INTERIOR_USAGE, DEPTH_FORMAT,
-                        width, height, 1, 1);
+                interior = device.createTexture(() -> "Photon portal interior depth", PhotonDepthCopy.USAGE,
+                        PhotonDepthCopy.format(depth), width, height, 1, 1);
                 interiorView = device.createTextureView(interior);
                 interiorDirty = true;
             }
             if (interiorDirty) {
-                RenderSystem.getDevice().createCommandEncoder()
-                        .copyTextureToTexture(depth, interior, 0, 0, 0, 0, 0, width, height);
+                PhotonDepthCopy.copy("Photon portal interior depth", depthView, interiorView);
                 interiorDirty = false;
             }
             return interiorView;

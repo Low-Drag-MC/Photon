@@ -1,14 +1,14 @@
 package com.lowdragmc.photon.client.render.pass;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 
 import javax.annotation.Nullable;
 
 /**
  * What a pass draws its draws as: onto the frame or into the deferred layer ({@link PassForm#LAYER}), and which part of
  * a portal it is drawing, if any ({@link PassForm#PORTAL_COVERAGE}, {@link PassForm#PORTAL_INSIDE},
- * {@link PassForm#PORTAL_OUTSIDE}, {@link PassForm#PORTAL_UNCLIPPED}) with the portal's id. The layer form applies
- * first, the portal one over it. Render thread.
+ * {@link PassForm#PORTAL_OUTSIDE}) with the portal's id. The layer form applies first, the portal one over it. Render
+ * thread.
  */
 public record PassState(boolean layer, @Nullable PassForm portal, int reference) {
     public static final PassState IN_PLACE = new PassState(false, null, 0);

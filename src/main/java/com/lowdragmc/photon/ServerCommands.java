@@ -2,6 +2,7 @@ package com.lowdragmc.photon;
 
 import com.lowdragmc.photon.command.*;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 
@@ -16,8 +17,8 @@ public class ServerCommands {
     public static List<LiteralArgumentBuilder<CommandSourceStack>> createServerCommands() {
         return List.of(
                 Commands.literal("photon")
-                        .then(Commands.literal("fx").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                                .then(Commands.argument("location", new FxLocationArgument())
+                        .then(Commands.literal("fx").requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
+                                .then(Commands.argument("location", FxLocationArgument.fxLocation())
                                         .then(BlockEffectCommand.createServerCommand())
                                         .then(EntityEffectCommand.createServerCommand())
                                 )

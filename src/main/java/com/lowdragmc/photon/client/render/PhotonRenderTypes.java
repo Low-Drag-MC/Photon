@@ -1,11 +1,11 @@
 package com.lowdragmc.photon.client.render;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.lowdragmc.kilagraph.rendertype.compiler.CompiledShaderGraph;
 import com.lowdragmc.kilagraph.rendertype.runtime.RenderTypeGraphMaterial;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.shadergraph.PhotonShaderCompiler;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -184,7 +184,7 @@ public final class PhotonRenderTypes {
             }
             return Optional.empty();
         }
-        var setup = RenderSetup.builder(pipeline)
+        var setup = RenderSetup.nonOitBuilder(pipeline)
                 .withTexture("Sampler0", MissingTextureAtlasSprite.getLocation())
                 .useLightmap();
         // placeholders only; Photon binds the live textures
@@ -223,7 +223,7 @@ public final class PhotonRenderTypes {
             sceneSamplers.add(PhotonShaderCompiler.SCENE_DEPTH);
         }
         // identity only: Photon and the graph material bind everything
-        var setup = RenderSetup.builder(pipeline);
+        var setup = RenderSetup.nonOitBuilder(pipeline);
         if (compiled.usesLightmap()) {
             setup.useLightmap();
         }
@@ -247,7 +247,7 @@ public final class PhotonRenderTypes {
      * Owned by the material: release it with {@link #dropCustomShader}.
      */
     public static RenderType createMaterialOwned(String name, PhotonDrawInfo info, boolean lightmap) {
-        var setup = RenderSetup.builder(info.programs().main());
+        var setup = RenderSetup.nonOitBuilder(info.programs().main());
         if (lightmap) {
             setup.useLightmap();
         }

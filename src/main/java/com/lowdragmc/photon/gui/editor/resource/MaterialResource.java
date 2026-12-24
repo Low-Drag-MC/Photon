@@ -23,7 +23,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMat
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.export.KilaGraphExport;
 import com.lowdragmc.photon.client.shadergraph.runtime.ShaderGraphRuntime;
 import dev.vfyjxf.taffy.style.FlexDirection;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -73,13 +73,13 @@ public class MaterialResource extends Resource<IMaterial> {
 
     @Nullable
     @Override
-    public Tag serializeResource(IMaterial material, HolderLookup.Provider provider) {
+    public Tag serializeResource(IMaterial material, HolderGetter.Provider provider) {
         var tag = material.serializeWrapper();
         return tag == null ? null : LegacyCurves.stampResource(tag);
     }
 
     @Override
-    public IMaterial deserializeResource(Tag tag, HolderLookup.Provider provider) {
+    public IMaterial deserializeResource(Tag tag, HolderGetter.Provider provider) {
         return IMaterial.deserializeWrapper(tag instanceof CompoundTag compound
                 ? LegacyCurves.upgradeResource(compound.copy()) : tag);
     }

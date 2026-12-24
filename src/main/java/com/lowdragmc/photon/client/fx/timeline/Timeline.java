@@ -3,7 +3,7 @@ package com.lowdragmc.photon.client.fx.timeline;
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.PhotonRegistries;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.util.ExtraCodecs;
@@ -177,7 +177,7 @@ public class Timeline implements ValueIOSerializable {
     }
 
     /** Serialize one track to a {@code {type, data}} entry (shared by Timeline + {@link TrackGroup}). */
-    public static CompoundTag writeTrack(Track track, HolderLookup.Provider provider) {
+    public static CompoundTag writeTrack(Track track, HolderGetter.Provider provider) {
         var entry = new CompoundTag();
         entry.putString("type", track.name());
         entry.put("data", track.writeData(provider));
@@ -186,7 +186,7 @@ public class Timeline implements ValueIOSerializable {
 
     /** Deserialize one {@code {type, data}} entry, or null if the type is unknown (warns). */
     @Nullable
-    public static Track readTrack(HolderLookup.Provider provider, CompoundTag entry) {
+    public static Track readTrack(HolderGetter.Provider provider, CompoundTag entry) {
         var type = entry.getStringOr("type", "");
         var trackType = PhotonRegistries.TIMELINE_TRACKS.get(type);
         if (trackType == null) {
@@ -198,7 +198,7 @@ public class Timeline implements ValueIOSerializable {
         return track;
     }
 
-    public CompoundTag serializeNBT(HolderLookup.Provider provider) {
+    public CompoundTag serializeNBT(HolderGetter.Provider provider) {
         var tag = new CompoundTag();
         var list = new ListTag();
         for (var track : tracks) {
@@ -260,7 +260,7 @@ public class Timeline implements ValueIOSerializable {
         deserializeNBT(Platform.getFrozenRegistry(), tag);
     }
 
-    public void deserializeNBT(HolderLookup.Provider provider, CompoundTag tag) {
+    public void deserializeNBT(HolderGetter.Provider provider, CompoundTag tag) {
         tracks.clear();
         for (var element : tag.getListOrEmpty("tracks")) {
             if (element instanceof CompoundTag entry) {

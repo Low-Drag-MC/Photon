@@ -1,11 +1,13 @@
 package com.lowdragmc.photon.uitest;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.light.DynamicLightRenderer;
+import com.lowdragmc.photon.client.render.PhotonPassLayouts;
 import com.lowdragmc.photon.client.render.PhotonPipelines;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 
 /**
  * Compile every {@code #ifdef} branch of {@code photon:particle.glsl} on the real driver.
@@ -35,7 +37,7 @@ final class ParticleShaderVariants {
         var key = PhotonPipelines.ParticlePipelineKey.DEFAULT;
         var quads = PrimitiveTopology.QUADS;
         check(ctx, "material / CPU vertex layout", PhotonPipelines.hdrParticle(key));
-        check(ctx, "mask / CPU vertex layout", PhotonPipelines.mask(null, quads));
+        check(ctx, "mask / CPU vertex layout", PhotonPipelines.mask(null, quads), PhotonPassLayouts.MASK);
         check(ctx, "wireframe / CPU vertex layout",
                 PhotonPipelines.hdrParticle(PhotonPipelines.ParticlePipelineKey.wireframe(quads)));
         // the dynamic lights compiled into each of the three material stages, alone and with the depth fade
@@ -51,7 +53,7 @@ final class ParticleShaderVariants {
             var geometry = PhotonPipelines.InstancedGeometryKey.of(variant);
             check(ctx, "material / " + defines, PhotonPipelines.instancedHdrParticle(geometry, key));
             check(ctx, "lit material / " + defines, PhotonPipelines.instancedHdrParticle(geometry, lit));
-            check(ctx, "mask / " + defines, PhotonPipelines.mask(geometry, quads));
+            check(ctx, "mask / " + defines, PhotonPipelines.mask(geometry, quads), PhotonPassLayouts.MASK);
             check(ctx, "wireframe / " + defines, PhotonPipelines.instancedHdrParticle(geometry,
                     PhotonPipelines.ParticlePipelineKey.wireframe(quads)));
             // the PHOTON_DATA / PHOTON_CUSTOM_DATA branches of particle.glsl
@@ -60,16 +62,21 @@ final class ParticleShaderVariants {
             check(ctx, "material+data / " + defines, PhotonPipelines.instancedHdrParticle(withData, key));
         }
         // the dynamic-light passes: fullscreen, so not variants of the include, but just as untested by the build
-        DynamicLightRenderer.passPipelines().forEach((name, pipeline) -> check(ctx, "dynamic light " + name, pipeline));
+        DynamicLightRenderer.passPipelines().forEach((name, pass) ->
+                check(ctx, "dynamic light " + name, pass.pipeline(), pass.layout()));
     }
 
     private static void check(TestContext ctx, String name, RenderPipeline pipeline) {
+        check(ctx, name, pipeline, PhotonPassLayouts.SCENE);
+    }
+
+    private static void check(TestContext ctx, String name, RenderPipeline pipeline, RenderPassLayout layout) {
         Throwable failure = null;
         var valid = false;
         try {
             // 26.1 logs the driver's compile/link error and hands back an invalid pipeline rather than
             // throwing, so BOTH outcomes have to be treated as a failure here.
-            valid = PhotonPipelines.compile(pipeline);
+            valid = PhotonPipelines.compile(pipeline, layout);
         } catch (Throwable e) {
             failure = e;
         }

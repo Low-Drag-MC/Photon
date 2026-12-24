@@ -11,9 +11,9 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.lowdragmc.photon.core.mixins.accessor.TextureManagerAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LoadingOverlay;
-import net.minecraft.client.renderer.texture.SimpleTexture;
 import net.minecraft.client.renderer.texture.TextureContents;
 import net.minecraft.client.renderer.texture.TextureManager;
+import net.minecraft.client.renderer.texture.TextureProvider2d;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -21,6 +21,7 @@ import net.minecraft.util.Util;
 
 import javax.annotation.Nullable;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
@@ -342,14 +343,19 @@ public final class FXPreloader {
         @Override
         public void texture(Identifier location) {
             var textureManager = Minecraft.getInstance().getTextureManager();
-            if (isLoaded(textureManager, location) || !textures.add(location)) return;
+            if (!textures.add(location)) return;
+            if (isKnown(textureManager, location)) {
+                // if it is not loaded yet, whoever registered it says how
+                render(() -> textureManager.getTexture(location));
+                return;
+            }
             pending.incrementAndGet();
             var resources = Minecraft.getInstance().getResourceManager();
             background(() -> decode(resources, location))
                     .whenComplete((contents, error) -> RENDER_JOBS.add(() -> {
                         try {
                             if (contents == null) return;
-                            if (stale() || isLoaded(textureManager, location)) {
+                            if (stale() || isKnown(textureManager, location)) {
                                 contents.close();
                             } else {
                                 upload(textureManager, location, contents);
@@ -364,8 +370,8 @@ public final class FXPreloader {
     }
 
     /** Whether the texture manager holds {@code location} already. Asking it the vanilla way would load it. */
-    private static boolean isLoaded(TextureManager textureManager, Identifier location) {
-        return ((TextureManagerAccessor) textureManager).photon$byPath().containsKey(location);
+    private static boolean isKnown(TextureManager textureManager, Identifier location) {
+        return ((TextureManagerAccessor) textureManager).photon$byPath().get(location) != null;
     }
 
     /**
@@ -388,18 +394,21 @@ public final class FXPreloader {
     }
 
     /**
-     * What {@code TextureManager.getTexture} does on a miss, with the decoding already done: a plain SimpleTexture,
-     * registered once uploaded, so a resource reload re-reads it like any other.
+     * What {@code TextureManager.getTexture} does on a miss, with the decoding already done: vanilla's own provider,
+     * which reads the file again on a resource reload, starting from {@code contents}.
      */
     private static void upload(TextureManager textureManager, Identifier location, TextureContents contents) {
-        var texture = new SimpleTexture(location);
-        try {
-            texture.apply(contents);
-        } catch (Throwable e) {
-            // the GPU texture may exist already; nothing would ever close one that was not registered
-            texture.close();
-            throw e;
-        }
-        textureManager.register(location, texture);
+        textureManager.registerProvider(location, new TextureProvider2d() {
+            @Nullable
+            private TextureContents decoded = contents;
+
+            @Override
+            public TextureContents prepareState(ResourceManager resources, Identifier identifier) throws IOException {
+                var first = decoded;
+                decoded = null;
+                return first != null ? first : super.prepareState(resources, identifier);
+            }
+        });
+        textureManager.getTexture(location);
     }
 }

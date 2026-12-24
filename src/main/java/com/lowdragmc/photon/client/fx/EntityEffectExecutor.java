@@ -2,12 +2,15 @@ package com.lowdragmc.photon.client.fx;
 
 import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
+import com.mojang.serialization.Codec;
+import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import org.joml.Math;
 import org.joml.Quaternionf;
 
 import java.util.*;
+import java.util.Locale;
 
 /**
  * Plays an FX attached to an entity: the FX root follows the entity's eye position every frame
@@ -15,11 +18,18 @@ import java.util.*;
  * is destroyed when the entity dies. All accesses run on the client tick/render thread.
  */
 public class EntityEffectExecutor extends FXEffectExecutor {
-    public enum AutoRotate {
+    public enum AutoRotate implements StringRepresentable {
         NONE,
         FORWARD,
         LOOK,
-        XROT,
+        XROT;
+
+        public static final Codec<AutoRotate> CODEC = StringRepresentable.fromEnum(AutoRotate::values);
+
+        @Override
+        public String getSerializedName() {
+            return name().toLowerCase(Locale.ROOT);
+        }
     }
     public static Map<Entity, List<EntityEffectExecutor>> CACHE = new HashMap<>();
     public final Entity entity;

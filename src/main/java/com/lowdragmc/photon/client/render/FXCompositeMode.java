@@ -9,11 +9,10 @@ import java.util.Locale;
 /**
  * When — and against which depth — Photon's translucent FX are merged into the frame.
  *
- * <p>Photon's translucent stage draws after the translucent world: in 26.3 after the translucent chunk layer (water,
+ * <p>Photon's translucent stage draws after the translucent world: after the translucent chunk layer (water,
  * glass, ice — all of which leave their depth behind, written by themselves or by the OIT composite), the clouds and
  * the weather ({@code PhotonFrameSeams}). Anything drawn there depth-tests against the nearest translucent surface:
- * water and glass hard-clip FX behind them. (26.2 drew before the clouds, which then painted over FX that never wrote
- * the depth that would reject them; that artefact is gone with the later seam.)
+ * water and glass hard-clip FX behind them.
  *
  * <p>Draws that join the OIT passes under improved transparency ({@link PhotonOit}) are resolved per pixel with the
  * translucent world instead, whichever mode they have.

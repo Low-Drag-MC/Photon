@@ -22,12 +22,13 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexturePicker;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.ShapeTextureCache;
+import com.lowdragmc.photon.core.mixins.accessor.TextureManagerAccessor;
 import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.TaffyDimension;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
-import net.minecraft.client.renderer.texture.SimpleTexture;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.client.renderer.texture.TextureProvider2d;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
@@ -73,14 +74,14 @@ public class TextureResource extends Resource<Identifier> {
     }
 
     @Override
-    public Tag serializeResource(Identifier value, HolderLookup.Provider provider) {
+    public Tag serializeResource(Identifier value, HolderGetter.Provider provider) {
         var tag = new CompoundTag();
         tag.putString("location", value.toString());
         return tag;
     }
 
     @Override
-    public Identifier deserializeResource(Tag nbt, HolderLookup.Provider provider) {
+    public Identifier deserializeResource(Tag nbt, HolderGetter.Provider provider) {
         var text = nbt instanceof CompoundTag tag ? tag.getStringOr("location", "")
                 : nbt instanceof StringTag string ? string.value() : "";
         var location = text.isEmpty() ? null : Identifier.tryParse(text);
@@ -116,8 +117,11 @@ public class TextureResource extends Resource<Identifier> {
      */
     public static void refresh(Identifier location) {
         var textures = Minecraft.getInstance().getTextureManager();
-        if (textures.getTexture(location) instanceof SimpleTexture) {
-            textures.registerAndLoad(location, new SimpleTexture(location));
+        // only what the manager reads from the packs: a texture made in code is not in the file
+        var entry = ((TextureManagerAccessor) textures).photon$byPath().get(location);
+        if (entry != null && entry.photon$provider() instanceof TextureProvider2d) {
+            textures.registerProvider(location, TextureProvider2d.INSTANCE);
+            textures.getTexture(location);
         }
         ShapeTextureCache.invalidate(location);
     }

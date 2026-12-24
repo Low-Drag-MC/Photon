@@ -12,7 +12,6 @@ import com.lowdragmc.photon.client.fx.timeline.Track;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 import org.joml.Vector2f;
 
 import javax.annotation.Nullable;
@@ -83,7 +82,7 @@ public class SpeedTrackEditor extends AnimationTrackEditor {
         var points = new ArrayList<Vector2f>();
         for (var t : curvePolylineTicks(property, 0, scroll, endTick, 2 / ctx.scale())) {
             var v = property.sampleChannelValue(0, t);
-            var ny = Mth.clamp(y + pad + inner * (1 - (v - min) / (max - min)), y, y + height);
+            var ny = Math.clamp(y + pad + inner * (1 - (v - min) / (max - min)), y, y + height);
             points.add(new Vector2f(x + (t - scroll) * ctx.scale(), ny));
         }
         if (points.size() > 1) {
@@ -94,7 +93,7 @@ public class SpeedTrackEditor extends AnimationTrackEditor {
             var key = property.key(0, k);
             var dx = x + (float) ((key.x - ctx.scrollTicks()) * ctx.scale());
             if (dx < x || dx > x + width) continue;
-            var ny = Mth.clamp(y + pad + inner * (1 - (key.y - min) / (max - min)), y, y + height);
+            var ny = Math.clamp(y + pad + inner * (1 - (key.y - min) / (max - min)), y, y + height);
             DrawerHelperClient.drawSolidRect(graphics, dx - 1.5f, ny - 1.5f, 3, 3, ColorPattern.WHITE.color);
         }
     }

@@ -7,7 +7,7 @@ import com.lowdragmc.photon.client.fx.timeline.AnimatedProperty;
 import com.lowdragmc.photon.client.fx.timeline.property.RotationAnimatedProperty.InterpMode;
 import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.ECBCurves;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import org.joml.Quaternionf;
@@ -54,7 +54,7 @@ public class RotationPropertyType extends TransformPropertyType {
     }
 
     @Override
-    public CompoundTag serialize(HolderLookup.Provider provider, AnimatedProperty property) {
+    public CompoundTag serialize(HolderGetter.Provider provider, AnimatedProperty property) {
         var tag = super.serialize(provider, property);
         if (property instanceof RotationAnimatedProperty rotation) {
             tag.putInt("interp", rotation.interpMode().ordinal());
@@ -63,7 +63,7 @@ public class RotationPropertyType extends TransformPropertyType {
     }
 
     @Override
-    public AnimatedProperty deserialize(HolderLookup.Provider provider, CompoundTag tag) {
+    public AnimatedProperty deserialize(HolderGetter.Provider provider, CompoundTag tag) {
         var base = AnimatedProperty.readFloatsFromTag(tag.getListOrEmpty("base"));
         var channels = AnimatedProperty.readChannels(provider, tag, channelCount());
         var fixedBase = new float[channelCount()];

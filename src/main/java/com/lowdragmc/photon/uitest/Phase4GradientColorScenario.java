@@ -649,7 +649,7 @@ public class Phase4GradientColorScenario implements UIScenario {
             bake.invoke(baked);
             var textureField = baked.getClass().getDeclaredField("baked");
             textureField.setAccessible(true);
-            return ((net.minecraft.client.renderer.texture.DynamicTexture) textureField.get(baked)).getPixels();
+            return ((com.lowdragmc.photon.client.render.PixelTexture) textureField.get(baked)).pixels();
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
@@ -966,11 +966,11 @@ public class Phase4GradientColorScenario implements UIScenario {
         }
 
         @Override
-        public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        public void extractRenderState(GuiGraphicsExtractor graphics) {
         }
 
         @Override
-        public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        public void extractBackground(GuiGraphicsExtractor graphics) {
         }
     }
 

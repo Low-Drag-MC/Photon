@@ -1,8 +1,9 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.photon.client.render.PhotonPassLayouts;
 import com.lowdragmc.photon.client.render.PhotonPipelines;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.frontend.FrontendRenderPipeline;
 import org.jetbrains.annotations.Nullable;
 
@@ -12,7 +13,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Declared samplers or texel buffers the compiled shaders lack, and ones they read undeclared. 26.3's pipeline
+ * Declared samplers or texel buffers the compiled shaders lack, and ones they read undeclared. The game's pipeline
  * builder reflects the compiled shaders and already refuses the latter ("Unable to find shader defined uniform"), so a
  * compiled pipeline has none: what is left to show is the unused declarations, the same on both backends.
  */
@@ -41,7 +42,7 @@ final class PipelineChecks {
             problems.add("did not compile (the GLSL error is in the log)");
             return problems;
         }
-        if (!(PhotonPipelines.compiled(pipeline) instanceof FrontendRenderPipeline compiled)) {
+        if (!(PhotonPipelines.compiled(pipeline, PhotonPassLayouts.SCENE) instanceof FrontendRenderPipeline compiled)) {
             return problems;
         }
         var live = compiled.uniformIndices().keySet();
@@ -61,14 +62,14 @@ final class PipelineChecks {
     @Nullable
     static Set<String> live(RenderPipeline pipeline) {
         if (!PhotonPipelines.compile(pipeline)
-                || !(PhotonPipelines.compiled(pipeline) instanceof FrontendRenderPipeline compiled)) {
+                || !(PhotonPipelines.compiled(pipeline, PhotonPassLayouts.SCENE) instanceof FrontendRenderPipeline compiled)) {
             return null;
         }
         return new HashSet<>(compiled.uniformIndices().keySet());
     }
 
     /**
-     * Samplers (texel buffers included) the compiled shaders read that {@code pipeline} never declared: on 26.3 none
+     * Samplers (texel buffers included) the compiled shaders read that {@code pipeline} never declared: none
      * once it compiles (see above), so this guards that contract. Empty when the pipeline does not compile (see
      * {@link #problems}).
      */

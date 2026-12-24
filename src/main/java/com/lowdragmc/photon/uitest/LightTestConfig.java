@@ -40,27 +40,25 @@ final class LightTestConfig {
         option.set(newValue);
     }
 
-    /** Iris, and so every shader pack, only runs on the GL backend. */
     static boolean onVulkan() {
         return "Vulkan".equals(RenderSystem.getDevice().getDeviceInfo().backendName());
     }
 
     /**
-     * A pack the scenario wants is not there: skipped on Vulkan; on GL a failure, so a pack check never passes by not
-     * running. Inside a step.
+     * A pack the scenario wants is not there: skipped without Iris ({@code -PwithoutIris}); with it a failure, so a pack
+     * check never passes by not running. Inside a step.
      */
     static void missingShaderPack(TestContext ctx, String pack) {
-        if (onVulkan()) {
-            ctx.log("no shader packs on Vulkan: the " + pack + " part is skipped");
+        if (!IrisCompat.isModInstalled()) {
+            ctx.log("no Iris: the " + pack + " part is skipped");
         } else {
-            ctx.check(pack + " is in run/shaderpacks or runs/client/shaderpacks", false, pack,
-                    IrisCompat.isModInstalled() ? "missing" : "no Iris");
+            ctx.check(pack + " is in run/shaderpacks or runs/client/shaderpacks", false, pack, "missing");
         }
     }
 
     /**
      * Whether {@code shaderpacks/} has this pack, copied in from {@code run/} or {@code runs/client} first: a UI test
-     * starts from an empty game directory. Never without Iris, which only runs on the GL backend.
+     * starts from an empty game directory. Never without Iris.
      */
     static boolean hasShaderPack(String pack) {
         if (!IrisCompat.isModInstalled()) return false;

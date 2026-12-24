@@ -445,7 +445,7 @@ public class Phase4CurvePopupScenario implements UIScenario {
             CURVE_TEXELS.set(null);
             try (var texture = new CurveTexture(64, 2)) {
                 for (var curve : wrapRows()) texture.addCurve(curve);
-                GpuReadback.region(texture.getCurveTexture().getTexture(), 0, 0, 64, 2, CURVE_TEXELS::set);
+                GpuReadback.region(texture.getCurveTexture().resources().texture(), 0, 0, 64, 2, CURVE_TEXELS::set);
             }
         }).waitUntil("the curve texture was read back", ctx -> CURVE_TEXELS.get() != null)
                 .step("the curve texture on the GPU holds the wrapped curve", ctx -> {

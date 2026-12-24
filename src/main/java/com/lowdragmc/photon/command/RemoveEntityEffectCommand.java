@@ -2,10 +2,8 @@ package com.lowdragmc.photon.command;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.photon.Photon;
-import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
 import com.lowdragmc.photon.client.fx.EntityEffectExecutor;
 import com.mojang.brigadier.Command;
-import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -15,6 +13,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.BooleanArgument;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.resources.Identifier;
@@ -51,7 +50,7 @@ public class RemoveEntityEffectCommand implements CustomPacketPayload {
         return Commands.literal("entity")
                 .then(Commands.argument("entities", EntityArgument.entities())
                         .executes(c -> execute(c, false, false))
-                        .then(Commands.argument("force", BoolArgumentType.bool())
+                        .then(Commands.argument("force", BooleanArgument.bool())
                                 .executes(c -> execute(c, true, false))
                                 .then(Commands.argument("location", IdentifierArgument.id())
                                         .executes(c -> execute(c, true, true)))));
@@ -61,7 +60,7 @@ public class RemoveEntityEffectCommand implements CustomPacketPayload {
         var command = new RemoveEntityEffectCommand();
         command.setEntities(EntityArgument.getEntities(context, "entities").stream().map(e -> (Entity) e).toList());
         if (force) {
-            command.setForce(BoolArgumentType.getBool(context, "force"));
+            command.setForce(BooleanArgument.getBool(context, "force"));
         }
         if (location) {
             command.setLocation(IdentifierArgument.getId(context, "location"));

@@ -1,7 +1,7 @@
 package com.lowdragmc.photon.client.fx.timeline;
 
 import com.lowdragmc.photon.gui.editor.view.timeline.TrackType;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -151,7 +151,7 @@ public abstract class Track {
         return new Clip(start, duration, speed);
     }
 
-    public CompoundTag writeData(HolderLookup.Provider provider) {
+    public CompoundTag writeData(HolderGetter.Provider provider) {
         var tag = new CompoundTag();
         if (targetId != null) {
             tag.store("target", UUIDUtil.CODEC, targetId);
@@ -184,7 +184,7 @@ public abstract class Track {
         return tag;
     }
 
-    public void readData(HolderLookup.Provider provider, CompoundTag tag) {
+    public void readData(HolderGetter.Provider provider, CompoundTag tag) {
         targetId = tag.read("target", UUIDUtil.CODEC).isPresent() ? tag.read("target", UUIDUtil.CODEC).orElseThrow() : null;
         displayName = tag.getStringOr("name", "");
         mute = tag.getBooleanOr("mute", false);
@@ -207,16 +207,16 @@ public abstract class Track {
     }
 
     /** Hook for subclasses to persist additional track-level data. */
-    protected void writeExtra(CompoundTag tag, HolderLookup.Provider provider) {
+    protected void writeExtra(CompoundTag tag, HolderGetter.Provider provider) {
     }
 
-    protected void readExtra(CompoundTag tag, HolderLookup.Provider provider) {
+    protected void readExtra(CompoundTag tag, HolderGetter.Provider provider) {
     }
 
     /** Hook for subclasses to persist additional per-clip data (e.g. animation curves). */
-    protected void writeClipExtra(Clip clip, CompoundTag clipTag, HolderLookup.Provider provider) {
+    protected void writeClipExtra(Clip clip, CompoundTag clipTag, HolderGetter.Provider provider) {
     }
 
-    protected void readClipExtra(Clip clip, CompoundTag clipTag, HolderLookup.Provider provider) {
+    protected void readClipExtra(Clip clip, CompoundTag clipTag, HolderGetter.Provider provider) {
     }
 }

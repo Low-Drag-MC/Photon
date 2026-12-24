@@ -113,7 +113,7 @@ public final class PhotonGlobals {
         bytes.clear();
         {
             // member order mirrors GlobalSettingsUniform.update / assets/minecraft/shaders/include/globals.glsl
-            // (26.3 packs GlintAlpha behind CameraBlockPos and GameTime behind CameraOffset)
+            // (the block packs GlintAlpha behind CameraBlockPos and GameTime behind CameraOffset)
             Std140Builder.intoBuffer(bytes)
                     .putIVec3(cameraX, cameraY, cameraZ)
                     .putFloat((float) inputs.glintAlpha())

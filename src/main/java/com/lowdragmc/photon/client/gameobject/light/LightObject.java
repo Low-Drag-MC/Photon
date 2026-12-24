@@ -142,11 +142,11 @@ public class LightObject extends LifetimeFXObject implements LightProvider {
         float intensity = rt.getIntensity(t, random);
         float range = rt.getRange(t, random);
         if (intensity <= 0 || range <= 0) return;
-        float flicker = Mth.clamp(rt.flicker.get(), 0f, 1f);
+        float flicker = Math.clamp(rt.flicker.get(), 0f, 1f);
         if (flicker > 0) {
             float phase = time / 20f * config.getFlickerSpeed() + seed * 100f;
             float noise = 0.5f + 0.25f * Mth.sin(phase * 6.2832f) + 0.15f * Mth.sin(phase * 13.7f + 1.3f) + 0.1f * Mth.sin(phase * 29.3f + 4.1f);
-            intensity *= 1f - flicker * Mth.clamp(noise, 0f, 1f);
+            intensity *= 1f - flicker * Math.clamp(noise, 0f, 1f);
         }
         rt.sampleColor(t, random, color);
 
@@ -186,7 +186,7 @@ public class LightObject extends LifetimeFXObject implements LightProvider {
     /** Apex at the origin, opening along -Y. */
     private static List<Pair<Vector3f, Vector3f>> coneLines(float range, float outerAngle) {
         var edges = new ArrayList<Pair<Vector3f, Vector3f>>();
-        float angle = (float) Math.toRadians(Mth.clamp(outerAngle, 0.1f, 89f));
+        float angle = (float) Math.toRadians(Math.clamp(outerAngle, 0.1f, 89f));
         float radius = range * Mth.sin(angle);
         float depth = range * Mth.cos(angle);
         int segments = 32;

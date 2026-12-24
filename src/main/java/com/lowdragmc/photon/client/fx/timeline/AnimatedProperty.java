@@ -7,7 +7,7 @@ import com.lowdragmc.photon.PhotonRegistries;
 import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.ECBCurves;
 import expr.Variable;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.FloatTag;
@@ -476,14 +476,14 @@ public class AnimatedProperty {
     // ------------------------------------------------------------------ serialization
 
     /** Serialize this property via its {@link AnimatedPropertyType} (type owns the format). */
-    public CompoundTag serializeNBT(HolderLookup.Provider provider) {
+    public CompoundTag serializeNBT(HolderGetter.Provider provider) {
         return type.serialize(provider, this);
     }
 
     /** Dispatcher: read the property type from {@code tag} and delegate to {@link AnimatedPropertyType#deserialize}.
      *  Returns {@code null} if the type is no longer registered. */
     @Nullable
-    public static AnimatedProperty deserialize(HolderLookup.Provider provider, CompoundTag tag) {
+    public static AnimatedProperty deserialize(HolderGetter.Provider provider, CompoundTag tag) {
         var typeName = tag.getStringOr("type", "");
         var type = PhotonRegistries.ANIMATED_PROPERTIES.get(typeName);
         if (type == null) {
@@ -512,7 +512,7 @@ public class AnimatedProperty {
     }
 
     /** Read {@code count} channels from the {@code "channels"} list of {@code tag}. */
-    public static ECBCurves[] readChannels(HolderLookup.Provider provider, CompoundTag tag, int count) {
+    public static ECBCurves[] readChannels(HolderGetter.Provider provider, CompoundTag tag, int count) {
         var channels = new ECBCurves[count];
         var chs = tag.getListOrEmpty("channels");
         for (int i = 0; i < count; i++) {

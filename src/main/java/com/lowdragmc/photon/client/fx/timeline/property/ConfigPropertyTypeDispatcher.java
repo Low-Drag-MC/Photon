@@ -4,7 +4,7 @@ import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.photon.client.fx.timeline.AnimatedProperty;
 import com.lowdragmc.photon.client.fx.timeline.AnimatedPropertyType;
 import com.lowdragmc.photon.client.gameobject.FXObject;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 
 /**
@@ -42,7 +42,7 @@ public class ConfigPropertyTypeDispatcher implements AnimatedPropertyType {
     }
 
     @Override
-    public AnimatedProperty deserialize(HolderLookup.Provider provider, CompoundTag tag) {
+    public AnimatedProperty deserialize(HolderGetter.Provider provider, CompoundTag tag) {
         var path = tag.getStringOr("path", "");
         var valueType = ConfigValueType.valueOf(tag.getStringOr("valueType", ""));
         var label = tag.contains("label") ? tag.getStringOr("label", "") : path;

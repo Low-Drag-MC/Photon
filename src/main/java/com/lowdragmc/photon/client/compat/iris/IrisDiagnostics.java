@@ -1,7 +1,6 @@
 package com.lowdragmc.photon.client.compat.iris;
 
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.opengl.GL30;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,36 +35,23 @@ public final class IrisDiagnostics {
 
         lines.add("source         %s".formatted(IrisCompat.hasInRenderTarget()
                 ? "the last world particle pass" : "a live probe (no particle pass has run yet)"));
-        lines.add("program        %s -> %s   (pack program \"%s\")"
-                .formatted(target.shaderKey(), target.shaderKind(), target.programName()));
-        lines.add("stage          isBeforeTranslucent=%s".formatted(target.isBeforeTranslucent()));
-        lines.add("framebuffer    id=%d   drawBuffers=%s"
-                .formatted(target.fboId(), formatDrawBuffers(target)));
-        lines.add("attachments");
-        var textures = target.attachmentTextures();
-        for (int i = 0; i < textures.length; i++) {
-            if (textures[i] == 0) continue;
-            int colortex = target.colortexIndices()[i];
-            lines.add("  ATT%-2d tex=%-5d %-16s %-18s%s".formatted(
-                    i,
-                    textures[i],
-                    colortex < 0 ? "(unmapped)" : "colortex%d (%s)".formatted(colortex,
-                            target.attachmentIsAlt()[i] ? "alt" : "main"),
-                    i == target.primaryAttachment() ? formatFormat(target.internalFormat()) : "",
-                    i == target.primaryAttachment() ? "  <= PRIMARY (draw buffer 0)" : ""));
+        lines.add("program        %s -> \"%s\"   phase=%s"
+                .formatted(target.shaderKey(), target.programName(), target.phase()));
+        lines.add("draw buffers");
+        var buffers = target.drawBuffers();
+        for (int i = 0; i < buffers.size(); i++) {
+            var buffer = buffers.get(i);
+            lines.add("  %d  colortex%-2d %-5s %s%s".formatted(i, buffer.colortex(), buffer.alt() ? "alt" : "main",
+                    buffer.format(), buffer.colortex() == target.sceneColortex() ? "   (scene colour)" : ""));
         }
-        lines.add("primary        tex=%d   %dx%d   %s"
-                .formatted(target.primaryTexture(), target.width(), target.height(),
-                        formatFormat(target.internalFormat())));
-        lines.add("depth          tex=%d   %s   version=%d"
-                .formatted(target.depthTexture(),
-                        target.depthStencil() ? "DEPTH_STENCIL" : "DEPTH",
-                        target.depthBufferVersion()));
+        lines.add("primary        %s   %dx%d   %s".formatted(colortex(target.primaryColortex()), target.width(),
+                target.height(), target.format()));
         lines.add("classification floatFormat=%s  accumulates=%s  drawBuffers=%d  (all three must hold "
-                .formatted(target.floatFormat(), target.accumulates(), target.drawBufferCount())
+                .formatted(target.format() != null && IrisFrameTarget.isFloat(target.format()), target.accumulates(),
+                        buffers.size())
                 + "to composite in place)");
-        lines.add("scene colour   tex=%d   primaryIsSceneColor=%s"
-                .formatted(target.sceneColorTexture(), target.primaryIsSceneColor() ? "YES" : "NO"));
+        lines.add("scene colour   %s   primaryIsSceneColor=%s"
+                .formatted(colortex(target.sceneColortex()), target.primaryIsSceneColor() ? "YES" : "NO"));
         lines.add("composite      %s   %s".formatted(target.compositeMode(), switch (target.compositeMode()) {
             case PREMULTIPLIED_ACCUM, SCENE_REPLACE ->
                     "ONE / ONE_MINUS_SRC_ALPHA into the pack target, alphaWrite="
@@ -75,9 +61,6 @@ public final class IrisDiagnostics {
             case AUTO -> "(unreachable — AUTO is a configured value, never a resolved one)";
         }));
         lines.add("buffers        renderTargets %dx%d".formatted(target.bufferWidth(), target.bufferHeight()));
-        lines.add("locks          depthColor=%s   blend=%s".formatted(
-                IrisCompat.isDepthColorLocked() ? "LOCKED" : "unlocked",
-                IrisCompat.isBlendLocked() ? "LOCKED" : "unlocked"));
         appendDegradations(lines);
         return lines;
     }
@@ -89,8 +72,7 @@ public final class IrisDiagnostics {
         }
         return List.of(
                 "Photon/Iris: %s -> %s".formatted(IrisCompat.packName(),
-                        target.primaryColortexIndex() < 0 ? "att" + target.primaryAttachment()
-                                : "colortex" + target.primaryColortexIndex()),
+                        colortex(target.primaryColortex())),
                 "  %s  scene=%s  %dx%d  degraded=%d".formatted(target.compositeMode(),
                         target.primaryIsSceneColor() ? "yes" : "no",
                         target.width(), target.height(), IrisCompat.degradations().size()));
@@ -103,33 +85,8 @@ public final class IrisDiagnostics {
         degradations.forEach((code, message) -> lines.add("  [%s] %s".formatted(code, message)));
     }
 
-    private static String formatDrawBuffers(IrisFrameTarget target) {
-        var builder = new StringBuilder("[");
-        boolean first = true;
-        for (int buffer : target.drawBuffers()) {
-            if (buffer == GL30.GL_NONE) continue;   // GL_NONE == 0
-            if (!first) builder.append(", ");
-            builder.append("ATT").append(buffer - GL30.GL_COLOR_ATTACHMENT0);
-            first = false;
-        }
-        return builder.append(']').toString();
-    }
-
-    private static String formatFormat(int glFormat) {
-        return switch (glFormat) {
-            case GL30.GL_RGBA8 -> "RGBA8";
-            case GL30.GL_RGBA16 -> "RGBA16";
-            case GL30.GL_RGBA16F -> "RGBA16F";
-            case GL30.GL_RGBA32F -> "RGBA32F";
-            case GL30.GL_RGB8 -> "RGB8";
-            case GL30.GL_RGB16F -> "RGB16F";
-            case GL30.GL_RG16F -> "RG16F";
-            case GL30.GL_R8 -> "R8";
-            case GL30.GL_R16F -> "R16F";
-            case GL30.GL_R32F -> "R32F";
-            case GL30.GL_R11F_G11F_B10F -> "R11F_G11F_B10F";
-            default -> "0x%X".formatted(glFormat);
-        };
+    private static String colortex(int index) {
+        return index < 0 ? "none" : "colortex" + index;
     }
 
     private static String orUnknown(String value) {

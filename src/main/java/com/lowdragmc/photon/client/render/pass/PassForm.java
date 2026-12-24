@@ -4,18 +4,17 @@ import com.lowdragmc.photon.client.render.PhotonPipelines;
 import com.lowdragmc.photon.client.render.PremultipliedBlendPlan;
 import com.lowdragmc.photon.client.render.StackedDistortion;
 import com.lowdragmc.photon.client.render.portal.PortalStencil;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.BlendFactor;
 import com.mojang.renderpearl.api.pipeline.BlendOp;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
-import net.neoforged.neoforge.client.stencil.StencilOperation;
-import net.neoforged.neoforge.client.stencil.StencilPerFaceTest;
-import net.neoforged.neoforge.client.stencil.StencilTest;
+import com.mojang.renderpearl.api.pipeline.StencilTest;
 
 import java.util.Optional;
+import javax.annotation.Nullable;
 
 /**
  * The half of a draw's pipeline state that belongs to the pass drawing it, not to its material — what a modern
@@ -23,10 +22,10 @@ import java.util.Optional;
  * authored; the pass it lands in draws it as the form its target needs: accumulated into the deferred layer, opening a
  * portal, clipped by one. A material is never asked for a variant of itself, and a draw need not know where it goes.
  * <p>
- * Every form is plain pipeline state, which both backends take as it is: the layer's premultiplied blend, the
- * coverage's {@link BlendOp#MAX}, and a stencil test whose reference — the portal's id — is part of the pipeline, as
- * NeoForge's {@link StencilTest} has it. A portal form is therefore derived per id ({@link PassForms#apply}); ids are
- * handed out per pass from 1, so a frame with one portal group derives one of each. Render thread.
+ * Every form is plain pipeline state: the layer's premultiplied blend, the coverage's {@link BlendOp#MAX}, and a
+ * {@link StencilTest} whose reference — the portal's id — is part of the pipeline. A portal form is therefore derived
+ * per id ({@link PassForms#apply}); ids are handed out per pass from 1, so a frame with one portal group derives one of
+ * each. Render thread.
  */
 public enum PassForm {
     /**
@@ -48,35 +47,23 @@ public enum PassForm {
                 return base; // it already accumulates as authored
             }
             return builder(base, reference)
-                    .withColorTargetState(0, new ColorTargetState(Optional.of(layer), color.format(), color.writeMask()))
+                    .withColorTargetState(0, new ColorTargetState(Optional.of(layer), color.writeMask()))
                     .build();
         }
     },
     /**
-     * A portal mask into its group's coverage ({@link PortalStencil#COVERAGE_FORMAT}): blending by {@link BlendOp#MAX}
-     * whatever the material blends like, so the coverage is the most alpha it draws anywhere; depth-tested a little
-     * nearer (a positive bias under reverse-Z), so a mask lying on what it opens still passes. What it covers is no
-     * distortion, whatever it is drawn with. Its stencil test passes everywhere and keeps the stencil
-     * ({@link #UNTESTED}): it draws over the portal's depth-stencil.
+     * A portal mask into its group's coverage ({@link PortalStencil}): blending by {@link BlendOp#MAX} whatever the
+     * material blends like, so the coverage is the most alpha it draws anywhere; depth-tested a little nearer (a
+     * positive bias under reverse-Z), so a mask lying on what it opens still passes. What it covers is no distortion,
+     * whatever it is drawn with.
      */
     PORTAL_COVERAGE("portal_coverage") {
         @Override
         RenderPipeline derive(RenderPipeline base, int reference) {
             return builder(base, reference)
-                    .withColorTargetState(0, new ColorTargetState(Optional.of(COVERAGE_BLEND),
-                            PortalStencil.COVERAGE_FORMAT, ColorTargetState.WRITE_ALL))
-                    .withDepthStencilState(depthState(base, UNTESTED, true))
+                    .withColorTargetState(0, new ColorTargetState(COVERAGE_BLEND))
+                    .withDepthStencilState(depthState(base, null, true))
                     .build();
-        }
-    },
-    /**
-     * Over the portal's depth-stencil but clipped by no portal: what lies outside a group none of whose portals
-     * opened, which is everywhere. The stencil test passes everywhere and keeps the stencil ({@link #UNTESTED}).
-     */
-    PORTAL_UNCLIPPED("portal_unclipped") {
-        @Override
-        RenderPipeline derive(RenderPipeline base, int reference) {
-            return clipped(this, base, 0, UNTESTED);
         }
     },
     /** Only inside the open portal whose id is the reference. */
@@ -94,14 +81,6 @@ public enum PassForm {
         }
     };
 
-    /** The stencil has 8 bits. */
-    public static final int STENCIL_MASK = 0xFF;
-    /**
-     * Passes everywhere and writes nothing, for what draws over the portal's depth-stencil unclipped. Not the same as
-     * no test: Vulkan binds a pipeline's stencil variant into a pass whose depth has a stencil, and builds that variant
-     * only for a pipeline with a stencil test.
-     */
-    public static final StencilTest UNTESTED = stencilTest(CompareOp.ALWAYS_PASS, 0);
     /** The factors do nothing under MAX: the result is the larger of source and destination, per channel. */
     private static final BlendFunction COVERAGE_BLEND = new BlendFunction(BlendFactor.ONE, BlendFactor.ONE, BlendOp.MAX);
 
@@ -126,10 +105,11 @@ public enum PassForm {
                 base.getLocation().withSuffix(stencilled() ? suffix + "_" + reference : suffix));
     }
 
-    /** KEEP everywhere: the write mask stays full, so no later clear of someone else's stencil finds it masked. */
+    /** Reads the stencil and keeps it, whichever way a face is turned. */
     private static StencilTest stencilTest(CompareOp compare, int reference) {
-        return new StencilTest(new StencilPerFaceTest(StencilOperation.KEEP, StencilOperation.KEEP,
-                StencilOperation.KEEP, compare), STENCIL_MASK, STENCIL_MASK, reference);
+        var face = new StencilTest.PerFace(StencilTest.Op.KEEP, StencilTest.Op.KEEP, StencilTest.Op.KEEP, compare,
+                (byte) 0xFF, (byte) 0, (byte) reference);
+        return new StencilTest(face, face);
     }
 
     private static RenderPipeline clipped(PassForm form, RenderPipeline base, int reference, StencilTest stencil) {
@@ -140,7 +120,7 @@ public enum PassForm {
      * {@code base}'s depth state with {@code stencil}: its depth test and write as they are, a base that never tests
      * depth still not testing it. {@code nearer}: biased towards the eye (reverse-Z), else with the base's own bias.
      */
-    private static DepthStencilState depthState(RenderPipeline base, StencilTest stencil, boolean nearer) {
+    private static DepthStencilState depthState(RenderPipeline base, @Nullable StencilTest stencil, boolean nearer) {
         var state = base.getDepthStencilState();
         if (state == null) return new DepthStencilState(CompareOp.ALWAYS_PASS, false, 0f, 0f, stencil);
         return nearer ? new DepthStencilState(state.depthTest(), state.writeDepth(), 1f, 4f, stencil)

@@ -5,43 +5,37 @@ import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
 import com.lowdragmc.photon.client.compat.iris.IrisFrameTarget;
-import com.lowdragmc.photon.core.mixins.iris.BlendOverrideAccessors;
 import com.lowdragmc.photon.core.mixins.iris.ExtendedShaderAccessor;
-import com.lowdragmc.photon.core.mixins.iris.FallbackShaderAccessor;
 import com.lowdragmc.photon.core.mixins.iris.IrisRenderingPipelineAccessor;
-import com.mojang.renderpearl.backend.opengl.GlProgram;
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.irisshaders.iris.gl.blending.BlendMode;
-import net.irisshaders.iris.gl.blending.BlendModeOverride;
-import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
-import net.irisshaders.iris.pipeline.ShaderRenderingPipeline;
+import net.irisshaders.iris.pipeline.programs.ExtendedShader;
 import net.irisshaders.iris.pipeline.programs.ShaderKey;
 import net.irisshaders.iris.shadows.ShadowRenderer;
-import net.irisshaders.iris.targets.Blaze3dRenderTargetExt;
 import net.irisshaders.iris.targets.RenderTargets;
-import net.minecraft.client.Minecraft;
+import net.irisshaders.iris.targets.WorldRenderTargets;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.opengl.GL30;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 
-import java.util.Arrays;
 
 /**
- * Works out where the active shader pack wants particle-stage colour written.
- *
- * <p>The layout is discovered by querying the framebuffer with GL, not by reading Iris' notion of
- * the program's {@code RENDERTARGETS} directive. The probe is authoritative and survives Iris
- * refactors; {@code RenderTargets} is consulted only to translate raw texture ids back into colortex
- * numbers for the diagnostics report.
+ * Works out where the active shader pack wants particle-stage colour written, from the program Iris would draw
+ * particles with: its draw buffers, the side of the ping-pong each is on at this phase, and its blend directives. The
+ * same on OpenGL and Vulkan.
  */
 final class IrisTargetResolver {
 
-    /** Everything that can invalidate a resolved layout, in one comparable value. */
-    private record CacheKey(IrisRenderingPipeline pipeline, int fbo, ShaderKey shaderKey,
-                            int colorVersion, int depthVersion, int bufferWidth, int bufferHeight,
-                            boolean beforeTranslucent, @Nullable IrisCompositeMode modeOverride) {}
+    /** Everything a resolved layout is made from. */
+    private record CacheKey(IrisRenderingPipeline pipeline, ShaderKey shaderKey, WorldRenderTargets.Phase phase,
+                            @Nullable GpuTextureView primary, @Nullable GpuTextureView sceneColor,
+                            int bufferWidth, int bufferHeight, @Nullable IrisCompositeMode modeOverride) {
+    }
 
     /** The layout the last real particle pass resolved, and why it failed if it did. */
     private @Nullable IrisFrameTarget lastInRender;
@@ -54,13 +48,9 @@ final class IrisTargetResolver {
         cacheKey = null;
         cached = null;
         lastInRender = null;
-        IrisTextureBridge.invalidate();
     }
 
-    /**
-     * Frees what was built over a pipeline Iris replaced (the R key, the shader-pack screen) or turned off.
-     * A new pipeline misses the cache key and re-probes anyway; with shaders off nothing re-probes.
-     */
+    /** Lets go of a pipeline Iris replaced (the R key, the shader-pack screen) or turned off, and what was said of it. */
     private void forgetPipelineUnless(@Nullable IrisRenderingPipeline pipeline) {
         if (cacheKey != null && cacheKey.pipeline() != pipeline) {
             IrisCompat.invalidate();
@@ -99,8 +89,8 @@ final class IrisTargetResolver {
             forgetPipelineUnless(null);
             return fail("no shader pack in use");
         }
-        // The shadow pass re-runs geometry into a different framebuffer at a different resolution
-        // with a different projection; nothing we resolve here would be valid there.
+        // The shadow pass re-runs geometry into other targets at a different resolution with a different projection;
+        // nothing we resolve here would be valid there.
         if (ShadowRenderer.ACTIVE) return fail("shadow pass is active");
         if (!(Iris.getPipelineManager().getPipelineNullable() instanceof IrisRenderingPipeline pipeline)) {
             forgetPipelineUnless(null);
@@ -109,202 +99,75 @@ final class IrisTargetResolver {
         forgetPipelineUnless(pipeline);
         var accessor = (IrisRenderingPipelineAccessor) pipeline;
         if (inRender) {
-            // Note: we deliberately do NOT gate on WorldRenderingPhase.PARTICLES. Iris' own
-            // MixinParticleEngine does not set that phase on this NeoForge build — measured NONE
-            // inside ParticleEngine.render — and Iris' particle shader override does not depend on
-            // it either. isRenderingWorld plus "no editor scene manager" is the precise test for
-            // "this build is the world particle pass".
+            // not gated on Iris' own particle phase: it is not set around every particle draw
             if (!accessor.photon$isRenderingWorld()) return fail("not rendering the world");
             if (PhotonParticleManager.isEditorSceneRendering()) {
                 return fail("the editor scene is rendering; using the plain path");
             }
         }
+        var targets = accessor.photon$renderTargets();
+        if (targets == null || pipeline.getShaderMap() == null) return fail("the pack is still loading");
 
-        var key = translucentQueue && usesTranslucentProgram() ? ShaderKey.PARTICLES_TRANS : ShaderKey.PARTICLES;
-        GlProgram shader = null;
-        if (pipeline instanceof ShaderRenderingPipeline shaderPipeline) {
-            var map = shaderPipeline.getShaderMap();
-            if (map != null) {
-                shader = map.getShader(key);
-                if (shader == null && key != ShaderKey.PARTICLES) {
-                    key = ShaderKey.PARTICLES;
-                    shader = map.getShader(key);
-                }
-            }
+        var key = translucentQueue && PhotonConfig.INSTANCE.irisUseTranslucentParticleProgram.get()
+                ? ShaderKey.PARTICLES_TRANS : ShaderKey.PARTICLES;
+        var shader = pipeline.getShaderMap().getShader(key);
+        if (shader == null && key != ShaderKey.PARTICLES) {
+            key = ShaderKey.PARTICLES;
+            shader = pipeline.getShaderMap().getShader(key);
         }
-
-        var fbo = framebufferOf(shader, pipeline, accessor);
-        if (fbo == null) return fail("Iris has no framebuffer for " + key);
         lastFailure = null;
 
-        var mainTarget = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-        int colorVersion = -1;
-        int depthVersion = -1;
-        if (mainTarget instanceof Blaze3dRenderTargetExt ext) {
-            colorVersion = ext.iris$getColorBufferVersion();
-            depthVersion = ext.iris$getDepthBufferVersion();
+        var phase = pipeline.getWorldTargetPhase();
+        var flipped = pipeline.getWorldTargets().getFlippedBuffers(phase);
+        int sceneColortex = accessor.photon$packDirectives().getFallbackTex();
+        // without a program of the pack's, its scene colour is the only place that means anything
+        var drawBuffers = shader == null ? new int[]{sceneColortex} : ((ExtendedShaderAccessor) shader).photon$drawBuffers();
+        var primary = drawBuffers.length == 0 ? null : view(targets, drawBuffers[0], flipped, false);
+        var sceneColor = view(targets, sceneColortex, flipped, true);
+
+        var freshKey = new CacheKey(pipeline, key, phase, primary, sceneColor, targets.getCurrentWidth(),
+                targets.getCurrentHeight(), modeOverride);
+        if (cached == null || !freshKey.equals(cacheKey)) {
+            cached = describe(freshKey, shader, targets, flipped, drawBuffers, sceneColortex);
+            cacheKey = freshKey;
         }
-        var renderTargets = accessor.photon$renderTargets();
-        int bufferWidth = renderTargets == null ? mainTarget.width : renderTargets.getCurrentWidth();
-        int bufferHeight = renderTargets == null ? mainTarget.height : renderTargets.getCurrentHeight();
-
-        var freshKey = new CacheKey(pipeline, fbo.getId(), key, colorVersion, depthVersion,
-                bufferWidth, bufferHeight, pipeline.isBeforeTranslucent, modeOverride);
-        // The probe costs ~30 synchronous GL queries; none of the key's members ticks per frame, so
-        // in steady state this returns without touching the driver at all.
-        if (cached != null && freshKey.equals(cacheKey)) return cached;
-
-        cached = probe(pipeline, accessor, renderTargets, fbo, shader, key,
-                bufferWidth, bufferHeight, depthVersion, modeOverride);
-        cacheKey = freshKey;
         return cached;
     }
 
-    private static boolean usesTranslucentProgram() {
-        // Off by default: on NeoForge 1.21.1 Iris does not split the vanilla particle pass at all
-        // (mixins.iris.fantastic.json registers no ParticleEngine/LevelRenderer mixin), so
-        // PARTICLES_TRANS is never what the engine itself would have used.
-        return PhotonConfig.INSTANCE.irisUseTranslucentParticleProgram.get();
+    /** The side of {@code colortex} that holds its contents at this phase, or null when the pack has none. */
+    private static @Nullable GpuTextureView view(RenderTargets targets, int colortex, Set<Integer> flipped, boolean mips) {
+        var target = colortex < 0 || colortex >= targets.getRenderTargetCount() ? null : targets.getOrCreate(colortex);
+        return target == null ? null : target.getTextureView(flipped.contains(colortex), mips);
     }
 
-    private static @Nullable GlFramebuffer framebufferOf(@Nullable GlProgram shader,
-                                                         IrisRenderingPipeline pipeline,
-                                                         IrisRenderingPipelineAccessor accessor) {
-        boolean before = pipeline.isBeforeTranslucent;
-        if (shader instanceof ExtendedShaderAccessor extended) {
-            return before ? extended.getWritingToBeforeTranslucent() : extended.getWritingToAfterTranslucent();
+    private static IrisFrameTarget describe(CacheKey key, @Nullable ExtendedShader shader, RenderTargets targets,
+                                            Set<Integer> flipped, int[] drawBuffers, int sceneColortex) {
+        List<IrisFrameTarget.DrawBuffer> buffers = new ArrayList<>();
+        for (int colortex : drawBuffers) {
+            var view = view(targets, colortex, flipped, false);
+            if (view != null) {
+                buffers.add(new IrisFrameTarget.DrawBuffer(colortex, flipped.contains(colortex), view.texture().getFormat()));
+            }
         }
-        if (shader instanceof FallbackShaderAccessor fallback) {
-            return before ? fallback.getWritingToBeforeTranslucent() : fallback.getWritingToAfterTranslucent();
+        var primary = key.primary();
+        int primaryColortex = primary == null ? -1 : drawBuffers[0];
+        boolean accumulates = shader == null || accumulatesInto((ExtendedShaderAccessor) shader, primaryColortex);
+        var mode = resolveMode(key.modeOverride(), primary == null ? null : primary.texture().getFormat(),
+                key.sceneColor() != null, primaryColortex == sceneColortex, accumulates, drawBuffers.length);
+        if (mode == IrisCompositeMode.SCENE_REPLACE) {
+            primary = view(targets, sceneColortex, flipped, false);
+            primaryColortex = sceneColortex;
         }
-        // Whatever Iris would bind for an unmanaged shader: a single-attachment framebuffer on the
-        // pack's fallback (scene colour) target.
-        return before ? accessor.photon$defaultFB() : accessor.photon$defaultFBAlt();
-    }
-
-    private IrisFrameTarget probe(IrisRenderingPipeline pipeline,
-                                  IrisRenderingPipelineAccessor accessor,
-                                  @Nullable RenderTargets renderTargets,
-                                  GlFramebuffer fbo,
-                                  @Nullable GlProgram shader,
-                                  ShaderKey key,
-                                  int bufferWidth,
-                                  int bufferHeight,
-                                  int depthVersion,
-                                  @Nullable IrisCompositeMode modeOverride) {
-        // Re-probing means something about the layout changed — a pack reload, a resize, a flip. Any
-        // wrapper built against the old textures is stale, and GL reuses deleted names, so a stale one
-        // could silently point at somebody else's texture. Dropped here rather than on a timer because
-        // this is exactly the moment the old answer stopped being true.
-        IrisTextureBridge.invalidate();
-
-        int maxAttachments = Math.min(GL30.glGetInteger(GL30.GL_MAX_COLOR_ATTACHMENTS), 16);
-        int maxDrawBuffers = Math.min(GL30.glGetInteger(GL30.GL_MAX_DRAW_BUFFERS), 16);
-
-        int[] attachmentTextures = new int[maxAttachments];
-        int[] colortexIndices = new int[maxAttachments];
-        boolean[] attachmentIsAlt = new boolean[maxAttachments];
-        int[] drawBuffers = new int[maxDrawBuffers];
-        Arrays.fill(colortexIndices, -1);
-
-        int saved = GL30.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
-        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo.getId());
-        try {
-            for (int i = 0; i < maxAttachments; i++) {
-                int type = GL30.glGetFramebufferAttachmentParameteri(GL30.GL_FRAMEBUFFER,
-                        GL30.GL_COLOR_ATTACHMENT0 + i, GL30.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE);
-                attachmentTextures[i] = type == GL30.GL_NONE ? 0
-                        : GL30.glGetFramebufferAttachmentParameteri(GL30.GL_FRAMEBUFFER,
-                        GL30.GL_COLOR_ATTACHMENT0 + i, GL30.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
-            }
-            for (int i = 0; i < maxDrawBuffers; i++) {
-                drawBuffers[i] = GL30.glGetInteger(GL30.GL_DRAW_BUFFER0 + i);
-            }
-            int depthType = GL30.glGetFramebufferAttachmentParameteri(GL30.GL_FRAMEBUFFER,
-                    GL30.GL_DEPTH_ATTACHMENT, GL30.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE);
-            int depthTexture = depthType == GL30.GL_NONE ? 0
-                    : GL30.glGetFramebufferAttachmentParameteri(GL30.GL_FRAMEBUFFER,
-                    GL30.GL_DEPTH_ATTACHMENT, GL30.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
-            boolean depthStencil = false;
-            if (depthType == GL30.GL_NONE) {
-                int stencilType = GL30.glGetFramebufferAttachmentParameteri(GL30.GL_FRAMEBUFFER,
-                        GL30.GL_DEPTH_STENCIL_ATTACHMENT, GL30.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE);
-                if (stencilType != GL30.GL_NONE) {
-                    depthStencil = true;
-                    depthTexture = GL30.glGetFramebufferAttachmentParameteri(GL30.GL_FRAMEBUFFER,
-                            GL30.GL_DEPTH_STENCIL_ATTACHMENT, GL30.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
-                }
-            }
-
-            // attachment -> colortex, both ping-pong halves
-            if (renderTargets != null) {
-                for (int n = 0; n < renderTargets.getRenderTargetCount(); n++) {
-                    var renderTarget = renderTargets.get(n);
-                    if (renderTarget == null) continue; // lazily created targets read back as null
-                    int main = renderTarget.getMainTexture();
-                    int alt = renderTarget.getAltTexture();
-                    for (int i = 0; i < maxAttachments; i++) {
-                        if (attachmentTextures[i] == 0) continue;
-                        if (attachmentTextures[i] == main) {
-                            colortexIndices[i] = n;
-                            attachmentIsAlt[i] = false;
-                        } else if (attachmentTextures[i] == alt) {
-                            colortexIndices[i] = n;
-                            attachmentIsAlt[i] = true;
-                        }
-                    }
-                }
-            }
-
-            int primaryAttachment = drawBuffers[0] == GL30.GL_NONE ? 0
-                    : drawBuffers[0] - GL30.GL_COLOR_ATTACHMENT0;
-            if (primaryAttachment < 0 || primaryAttachment >= maxAttachments) primaryAttachment = 0;
-            int primaryTexture = attachmentTextures[primaryAttachment];
-            int primaryColortex = colortexIndices[primaryAttachment];
-
-            var sceneFbo = pipeline.isBeforeTranslucent ? accessor.photon$defaultFB() : accessor.photon$defaultFBAlt();
-            int sceneColorTexture = sceneFbo == null ? 0 : sceneFbo.getColorAttachment(0);
-            boolean primaryIsSceneColor = primaryTexture != 0 && primaryTexture == sceneColorTexture;
-
-            int width = bufferWidth;
-            int height = bufferHeight;
-            if (renderTargets != null && primaryColortex >= 0) {
-                var renderTarget = renderTargets.get(primaryColortex);
-                if (renderTarget != null) {
-                    width = renderTarget.getWidth();
-                    height = renderTarget.getHeight();
-                }
-            }
-            // Ask GL rather than RenderTargets: the format decides whether this target can hold
-            // colour at all, and the attachment does not have to map back to a known colortex.
-            int internalFormat = queryInternalFormat(primaryTexture);
-
-            int drawBufferCount = 0;
-            for (int buffer : drawBuffers) {
-                if (buffer != GL30.GL_NONE) drawBufferCount++;   // GL_NONE == 0
-            }
-            boolean accumulates = accumulatesIntoPrimary(shader);
-            var mode = resolveMode(modeOverride, primaryTexture, sceneColorTexture,
-                    primaryIsSceneColor, accumulates, drawBufferCount, internalFormat);
-            if (mode == IrisCompositeMode.SCENE_REPLACE && sceneColorTexture != 0) {
-                primaryTexture = sceneColorTexture;
-                primaryIsSceneColor = true;
-            }
-
-            reportDegradations(width, height, bufferWidth, bufferHeight, depthTexture, mode);
-
-            return new IrisFrameTarget(fbo.getId(), attachmentTextures, colortexIndices,
-                    attachmentIsAlt, drawBuffers, primaryAttachment, primaryColortex, primaryTexture,
-                    internalFormat, width, height, bufferWidth, bufferHeight, depthTexture, depthStencil,
-                    depthVersion, primaryIsSceneColor, sceneColorTexture,
-                    renderTargets == null ? depthTexture
-                            : IrisTextureBridge.glId(renderTargets.getDepthTexture()),
-                    pipeline.isBeforeTranslucent, shaderKindOf(shader), key.name(),
-                    key.getProgram() == null ? "?" : key.getProgram().getSourceName(),
-                    isFloatFormat(internalFormat), accumulates, drawBufferCount, mode);
-        } finally {
-            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, saved);
+        int width = primary == null ? key.bufferWidth() : primary.getWidth(0);
+        int height = primary == null ? key.bufferHeight() : primary.getHeight(0);
+        if (mode != IrisCompositeMode.DISABLED && (width != key.bufferWidth() || height != key.bufferHeight())) {
+            IrisCompat.degrade("SIZE", "the pack's particle target is %dx%d while the frame is %dx%d "
+                    .formatted(width, height, key.bufferWidth(), key.bufferHeight())
+                    + "(size.buffer.colortexN); FX may not line up");
         }
+        return new IrisFrameTarget(List.copyOf(buffers), primary, primaryColortex, primaryColortex == sceneColortex,
+                key.sceneColor(), sceneColortex, width, height, key.bufferWidth(), key.bufferHeight(),
+                key.phase().name(), key.shaderKey().name(), shader == null ? "?" : shader.getName(), accumulates, mode);
     }
 
     /**
@@ -324,16 +187,15 @@ final class IrisTargetResolver {
      *       composites.</li>
      * </ul>
      */
-    private static IrisCompositeMode resolveMode(@Nullable IrisCompositeMode override,
-                                                 int primaryTexture, int sceneColorTexture,
-                                                 boolean primaryIsSceneColor, boolean accumulatesIntoPrimary,
-                                                 int drawBufferCount, int internalFormat) {
+    private static IrisCompositeMode resolveMode(@Nullable IrisCompositeMode override, @Nullable GpuFormat format,
+                                                 boolean hasSceneColor, boolean primaryIsSceneColor,
+                                                 boolean accumulates, int drawBufferCount) {
         if (override == IrisCompositeMode.DISABLED) return IrisCompositeMode.DISABLED;
         if (override == IrisCompositeMode.AFTER_PACK) return IrisCompositeMode.AFTER_PACK;
         if (override == IrisCompositeMode.SCENE_REPLACE) {
-            return sceneColorTexture == 0 ? IrisCompositeMode.DISABLED : IrisCompositeMode.SCENE_REPLACE;
+            return hasSceneColor ? IrisCompositeMode.SCENE_REPLACE : IrisCompositeMode.DISABLED;
         }
-        if (primaryTexture == 0) {
+        if (format == null) {
             // A program with no draw buffer at all: writing anywhere would be a guess.
             IrisCompat.degrade("TARGET", "the pack's particle program has no colour draw buffer; "
                     + "FX are composited after the pack instead");
@@ -341,8 +203,7 @@ final class IrisTargetResolver {
         }
         if (override == IrisCompositeMode.PREMULTIPLIED_ACCUM) return IrisCompositeMode.PREMULTIPLIED_ACCUM;
 
-        var notColour = whyNotAColourTarget(primaryIsSceneColor, accumulatesIntoPrimary,
-                drawBufferCount, internalFormat);
+        var notColour = whyNotAColourTarget(format, primaryIsSceneColor, accumulates, drawBufferCount);
         if (notColour != null) {
             IrisCompat.degrade("ENCODED_TARGET", "this pack's particle program writes packed gbuffer "
                     + "data rather than colour (" + notColour + "), so FX are composited after the "
@@ -370,13 +231,12 @@ final class IrisTargetResolver {
      *       target — a gbuffer split across attachments.</li>
      * </ul>
      */
-    private static @Nullable String whyNotAColourTarget(boolean primaryIsSceneColor,
-                                                        boolean accumulatesIntoPrimary,
-                                                        int drawBufferCount, int internalFormat) {
-        if (!isFloatFormat(internalFormat)) {
+    private static @Nullable String whyNotAColourTarget(GpuFormat format, boolean primaryIsSceneColor,
+                                                        boolean accumulates, int drawBufferCount) {
+        if (!IrisFrameTarget.isFloat(format)) {
             return "the target is a fixed-point format, so it cannot hold HDR scene colour";
         }
-        if (!accumulatesIntoPrimary) {
+        if (!accumulates) {
             return "the program replaces its target instead of blending into it";
         }
         if (drawBufferCount > 1 && !primaryIsSceneColor) {
@@ -385,28 +245,8 @@ final class IrisTargetResolver {
         return null;
     }
 
-    private static int queryInternalFormat(int texture) {
-        if (texture == 0) return 0;
-        int previous = GlStateManager._getInteger(GL30.GL_TEXTURE_BINDING_2D);
-        GlStateManager._bindTexture(texture);
-        int format = GlStateManager._getTexLevelParameter(GL30.GL_TEXTURE_2D, 0,
-                GL30.GL_TEXTURE_INTERNAL_FORMAT);
-        GlStateManager._bindTexture(previous);
-        return format;
-    }
-
-    /** HDR colour buffers are float; packed gbuffer channels are fixed-point. */
-    private static boolean isFloatFormat(int internalFormat) {
-        return switch (internalFormat) {
-            case GL30.GL_R16F, GL30.GL_R32F, GL30.GL_RG16F, GL30.GL_RG32F,
-                 GL30.GL_RGB16F, GL30.GL_RGB32F, GL30.GL_RGBA16F, GL30.GL_RGBA32F,
-                 GL30.GL_R11F_G11F_B10F, GL30.GL_RGB9_E5 -> true;
-            default -> false;
-        };
-    }
-
     /**
-     * Whether the pack <b>accumulates</b> into draw buffer 0 rather than overwriting it.
+     * Whether the pack <b>accumulates</b> into {@code colortex} rather than overwriting it.
      *
      * <p>The test is the destination factor, not merely "is a blend function declared". Sundial
      * declares {@code blend.gbuffers_textured = ONE ZERO ONE ZERO}, which is a blend function that
@@ -414,60 +254,24 @@ final class IrisTargetResolver {
      * data the pack overwrites rather than colour it composites into. Only a non-{@code ZERO}
      * destination factor means "the existing contents survive and mine are added to them".
      *
-     * <p>A per-buffer {@code blend.<program>.colortexN} override on slot 0 wins over the
-     * program-wide directive: {@code off} globally plus an accumulating override on one buffer is
-     * exactly how a separate translucent layer is declared.
+     * <p>A per-buffer {@code blend.<program>.colortexN} override wins over the program-wide directive:
+     * {@code off} globally plus an accumulating override on one buffer is exactly how a separate
+     * translucent layer is declared.
      */
-    private static boolean accumulatesIntoPrimary(@Nullable GlProgram shader) {
-        if (shader instanceof ExtendedShaderAccessor extended) {
-            var bufferOverrides = extended.getBufferBlendOverrides();
-            if (bufferOverrides != null) {
-                for (var bufferOverride : bufferOverrides) {
-                    var accessor = (BlendOverrideAccessors.BufferBlendOverrideAccessor) bufferOverride;
-                    if (accessor.photon$drawBuffer() == 0) {
-                        return accumulates(accessor.photon$blendMode());
-                    }
-                }
+    private static boolean accumulatesInto(ExtendedShaderAccessor shader, int colortex) {
+        var directives = shader.photon$directives();
+        if (directives != null) {
+            for (var override : directives.getBufferBlendOverrides()) {
+                if (override.index() == colortex) return accumulates(override.blendMode());
             }
-            return accumulates(extended.getBlendModeOverride());
         }
-        if (shader instanceof FallbackShaderAccessor fallback) {
-            return accumulates(fallback.getBlendModeOverride());
-        }
-        return true;
+        var override = shader.photon$blendOverride();
+        // no directive at all means the pack left vanilla alpha blending in place
+        return override == null || accumulates(override.blendMode());
     }
 
-    /** No directive at all means the pack left vanilla alpha blending in place. */
-    private static boolean accumulates(@Nullable BlendModeOverride override) {
-        if (override == null) return true;
-        return accumulates(((BlendOverrideAccessors.BlendModeOverrideAccessor) override).photon$blendMode());
-    }
-
-    /** Null blend mode = {@link BlendModeOverride#OFF}. {@code dstRgb == GL_ZERO} = replace. */
+    /** A null blend mode is blending turned off; a destination factor of {@code GL_ZERO} (0) replaces. */
     private static boolean accumulates(@Nullable BlendMode blendMode) {
-        return blendMode != null && blendMode.dstRgb() != GL30.GL_ZERO;
-    }
-
-    private static void reportDegradations(int width, int height, int bufferWidth, int bufferHeight,
-                                           int depthTexture, IrisCompositeMode mode) {
-        if (mode == IrisCompositeMode.DISABLED) return;
-        if (width != bufferWidth || height != bufferHeight) {
-            IrisCompat.degrade("SIZE", "the pack's particle target is %dx%d while the frame is %dx%d "
-                    .formatted(width, height, bufferWidth, bufferHeight)
-                    + "(render scale or size.buffer.colortexN); FX may not line up");
-        }
-        var mainDepthView = Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTextureView();
-        int mainDepth = mainDepthView == null ? 0
-                : IrisTextureBridge.glId(mainDepthView.texture());
-        if (depthTexture != 0 && mainDepth != 0 && depthTexture != mainDepth) {
-            IrisCompat.degrade("DEPTH", "the pack's depth attachment (%d) is not MC's main depth (%d); "
-                    .formatted(depthTexture, mainDepth) + "FX occlusion follows the pack's buffer");
-        }
-    }
-
-    private static String shaderKindOf(@Nullable GlProgram shader) {
-        if (shader instanceof ExtendedShaderAccessor) return "ExtendedShader";
-        if (shader instanceof FallbackShaderAccessor) return "FallbackShader";
-        return "default-framebuffer";
+        return blendMode != null && blendMode.dstRgb() != 0;
     }
 }

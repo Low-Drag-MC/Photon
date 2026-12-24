@@ -13,7 +13,6 @@ import com.lowdragmc.lowdraglib2.gui.util.DrawerHelperClient;
 import com.lowdragmc.photon.client.gameobject.emitter.data.ToggleGroup;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
-import net.minecraft.util.Mth;
 import org.joml.Vector2f;
 
 import java.util.ArrayList;
@@ -107,8 +106,8 @@ public class TrailSection extends ToggleGroup {
                         var y = event.y - container.getContentY();
                         var width = container.getContentWidth();
                         var height = container.getContentHeight();
-                        var percentX = Mth.clamp(x / width, 0f, 1f);
-                        var percentY = Mth.clamp(y / height, 0f, 1f);
+                        var percentX = Math.clamp(x / width, 0f, 1f);
+                        var percentY = Math.clamp(y / height, 0f, 1f);
                         event.currentElement.layout(layout -> {
                             layout.leftPercent(percentX * 100);
                             layout.topPercent(percentY * 100);

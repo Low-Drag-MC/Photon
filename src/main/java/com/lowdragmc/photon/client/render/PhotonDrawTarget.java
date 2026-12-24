@@ -2,17 +2,15 @@ package com.lowdragmc.photon.client.render;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
-import com.mojang.blaze3d.systems.ScissorState;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 
-import javax.annotation.Nullable;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Photon's RGBA16F scene target (1.21's {@code DRAW_TARGET}): seeded from the output, drawn into against the
- * engine's depth, then composited back. Both copies are format-converting draws clipped to the view's scissor.
+ * engine's depth, then composited back. Both copies are format-converting draws.
  * One instance per output size.
  */
 public final class PhotonDrawTarget implements AutoCloseable {
@@ -71,13 +69,13 @@ public final class PhotonDrawTarget implements AutoCloseable {
     }
 
     /** Seed this target with the scene as it stands, so blended fx composite over the real background. */
-    public void copyFrom(GpuTextureView output, @Nullable ScissorState scissor) {
-        PhotonFullscreenPass.copy("Photon draw target seed", output, view, scissor);
+    public void copyFrom(GpuTextureView output) {
+        PhotonFullscreenPass.copy("Photon draw target seed", output, view);
     }
 
     /** Write the finished HDR content back over the output; the RGBA8 store clamps here, once. */
-    public void compositeTo(GpuTextureView output, @Nullable ScissorState scissor) {
-        PhotonFullscreenPass.copy("Photon draw target composite", view, output, scissor);
+    public void compositeTo(GpuTextureView output) {
+        PhotonFullscreenPass.copy("Photon draw target composite", view, output);
     }
 
     @Override

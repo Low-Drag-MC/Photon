@@ -3,8 +3,9 @@ package com.lowdragmc.photon.client.render;
 import com.lowdragmc.photon.Photon;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.UniformType;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
@@ -17,8 +18,7 @@ import javax.annotation.Nullable;
 
 /**
  * Pre-FX copies of the current target's colour/depth for {@code SamplerScene*} and the wireframe overlay, taken
- * on demand per stage. Needs {@code COPY_SRC} on the source; colour falls back to a sampling draw, depth has no
- * fallback. Outside a render pass only.
+ * on demand per stage, for a target that can be copied or sampled. Outside a render pass only.
  */
 public final class PhotonSceneCapture {
 
@@ -116,11 +116,11 @@ public final class PhotonSceneCapture {
                         .withLocation(Photon.id("pipeline/legacy_depth"))
                         .withBindGroupLayout(BindGroupLayout.builder()
                                 .withUniform("InSampler", UniformType.COMBINED_IMAGE_SAMPLER).build())
-                        .withColorTargetState(PhotonFullscreenPass.opaqueTarget(GpuFormat.R32_FLOAT))
+                        .withColorTargetState(ColorTargetState.DEFAULT)
                         .build();
             }
             var nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-            PhotonFullscreenPass.draw(label, legacyDepthPipeline, view, null,
+            PhotonFullscreenPass.draw(label, legacyDepthPipeline, view,
                     pass -> pass.setUniform("InSampler", depth, nearest));
             return view;
         }

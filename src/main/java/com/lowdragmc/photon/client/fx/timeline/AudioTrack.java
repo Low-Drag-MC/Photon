@@ -1,7 +1,7 @@
 package com.lowdragmc.photon.client.fx.timeline;
 
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundSource;
@@ -25,7 +25,7 @@ public class AudioTrack extends Track {
     }
 
     @Override
-    protected void writeClipExtra(Clip clip, CompoundTag clipTag, HolderLookup.Provider provider) {
+    protected void writeClipExtra(Clip clip, CompoundTag clipTag, HolderGetter.Provider provider) {
         if (clip instanceof AudioClip audio) {
             clipTag.putString("sound", audio.sound().toString());
             clipTag.put("volume", audio.volume().serializeWrapper());
@@ -36,7 +36,7 @@ public class AudioTrack extends Track {
     }
 
     @Override
-    protected void readClipExtra(Clip clip, CompoundTag clipTag, HolderLookup.Provider provider) {
+    protected void readClipExtra(Clip clip, CompoundTag clipTag, HolderGetter.Provider provider) {
         if (clip instanceof AudioClip audio) {
             if (clipTag.contains("sound")) {
                 var loc = Identifier.tryParse(clipTag.getStringOr("sound", ""));

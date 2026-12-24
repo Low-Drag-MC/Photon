@@ -4,7 +4,7 @@ import com.lowdragmc.lowdraglib2.math.curve.ExplicitCubicBezierCurve2;
 import com.mojang.serialization.Codec;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.FloatTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -99,7 +99,7 @@ public class ECBCurves {
      * so the legacy 8-float ListTag layout [p0.x, p0.y, c0.x, c0.y, c1.x, c1.y, p1.x, p1.y] is
      * written/read here directly to keep .fx files byte-identical.
      */
-    public ListTag serializeNBT(@Nonnull HolderLookup.Provider provider) {
+    public ListTag serializeNBT(@Nonnull HolderGetter.Provider provider) {
         var list = new ListTag();
         for (var curve : segments) {
             var points = new ListTag();
@@ -117,7 +117,7 @@ public class ECBCurves {
         points.add(FloatTag.valueOf(y));
     }
 
-    public void deserializeNBT(@Nonnull HolderLookup.Provider provider, ListTag list) {
+    public void deserializeNBT(@Nonnull HolderGetter.Provider provider, ListTag list) {
         segments.clear();
         for (Tag tag : list) {
             if (tag instanceof ListTag curve && curve.size() >= 8) {

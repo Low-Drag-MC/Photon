@@ -1,12 +1,11 @@
 package com.lowdragmc.photon.client.render;
 
-import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.BlendFactor;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.BlendOp;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -26,8 +25,7 @@ class PhotonOitTest {
                 .withVertexShader("core/particle")
                 .withFragmentShader("core/particle")
                 .withPrimitiveTopology(PrimitiveTopology.QUADS)
-                .withColorTargetState(new ColorTargetState(Optional.ofNullable(blend), GpuFormat.RGBA16_FLOAT,
-                        ColorTargetState.WRITE_ALL))
+                .withColorTargetState(new ColorTargetState(Optional.ofNullable(blend), ColorTargetState.WRITE_ALL))
                 .build();
     }
 

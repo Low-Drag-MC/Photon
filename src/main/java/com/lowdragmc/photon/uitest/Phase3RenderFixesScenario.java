@@ -58,6 +58,7 @@ import com.lowdragmc.photon.gui.editor.resource.MeshResource;
 import com.lowdragmc.photon.gui.editor.resource.ShaderGraphResource;
 import com.lowdragmc.photon.utils.ValueIONbt;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Camera;
@@ -68,7 +69,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.ByteTag;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
@@ -86,7 +86,6 @@ import com.lowdragmc.photon.client.render.PhotonRenderTypes;
 import com.lowdragmc.photon.client.render.PhotonVatUniforms;
 import com.lowdragmc.photon.client.render.PhotonViewSettings;
 import com.lowdragmc.photon.client.render.PhotonWorldRenderState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.CpuParticleRecords;
 import com.lowdragmc.photon.client.render.PhotonCameraUtils;
 import org.lwjgl.opengl.GL11;
@@ -95,14 +94,12 @@ import java.nio.ByteBuffer;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -1297,11 +1294,11 @@ public class Phase3RenderFixesScenario implements UIScenario {
         }
 
         @Override
-        public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        public void extractRenderState(GuiGraphicsExtractor graphics) {
         }
 
         @Override
-        public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        public void extractBackground(GuiGraphicsExtractor graphics) {
         }
     }
 
@@ -1398,7 +1395,7 @@ public class Phase3RenderFixesScenario implements UIScenario {
     /** The quads of {@code mesh} that cover any area: a padding quad has its four corners on one point. */
     private static int drawnQuads(com.mojang.blaze3d.vertex.MeshData mesh) {
         var vertices = mesh.vertexBuffer();
-        int stride = mesh.drawState().format().getVertexSize();
+        int stride = PhotonPipelines.PARTICLE_FORMAT.getVertexSize();
         int base = vertices.position();
         int drawn = 0;
         for (int quad = 0; quad < mesh.drawState().vertexCount() / 4; quad++) {

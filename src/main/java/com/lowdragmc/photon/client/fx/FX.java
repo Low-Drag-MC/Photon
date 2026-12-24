@@ -2,7 +2,7 @@ package com.lowdragmc.photon.client.fx;
 
 import lombok.Getter;
 import lombok.Setter;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 
@@ -38,18 +38,18 @@ public class FX {
         fxData = new FXData();
     }
 
-    public CompoundTag serializeNBT(HolderLookup.Provider provider) {
+    public CompoundTag serializeNBT(HolderGetter.Provider provider) {
         var tag = new CompoundTag();
         tag.put("fxData", fxData.serializeNBT(provider));
         return tag;
     }
 
-    public void deserializeNBT(HolderLookup.Provider provider, CompoundTag tag) {
+    public void deserializeNBT(HolderGetter.Provider provider, CompoundTag tag) {
         deserializeNBT(provider, tag, fxLocation == null ? List.of() : List.of(fxLocation));
     }
 
     /** @param as the ids this effect is known by, so an FX instance that leads back to one of them is a cycle */
-    public void deserializeNBT(HolderLookup.Provider provider, CompoundTag tag, Collection<Identifier> as) {
+    public void deserializeNBT(HolderGetter.Provider provider, CompoundTag tag, Collection<Identifier> as) {
         fxData.deserializeNBT(provider, tag.getCompoundOrEmpty("fxData"), as);
     }
 

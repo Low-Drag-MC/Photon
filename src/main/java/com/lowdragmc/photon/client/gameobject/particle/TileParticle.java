@@ -415,7 +415,7 @@ public class TileParticle implements IParticle {
     @Override
     public float getT(float partialTicks) {
         if (getLifetime() <= 0) {
-            return Mth.clamp(t, 0, 1); // infinite particle: hold current t instead of dividing by zero
+            return Math.clamp(t, 0, 1); // infinite particle: hold current t instead of dividing by zero
         }
         var mode = lifetimeMode();
         if (mode.cyclic()) {
@@ -434,9 +434,9 @@ public class TileParticle implements IParticle {
             if (nextAge >= endAgeLoop) {
                 nextAge = span > 1e-5f ? startAge + ((nextAge - startAge) % span) : startAge;
             }
-            return Mth.clamp(nextAge / lifetime, 0f, 1f);
+            return Math.clamp(nextAge / lifetime, 0f, 1f);
         }
-        return Mth.clamp(t + partialTicks / getLifetime(), 0, 1);
+        return Math.clamp(t + partialTicks / getLifetime(), 0, 1);
     }
 
     /**

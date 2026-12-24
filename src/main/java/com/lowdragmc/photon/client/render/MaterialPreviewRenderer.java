@@ -19,11 +19,13 @@ import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.renderer.ProjectionMatrixBuffer;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
+import net.minecraft.client.renderer.texture.TextureHandle;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -118,9 +120,10 @@ public final class MaterialPreviewRenderer {
         }
 
         void close() {
-            // release() removes the registration and closes the AbstractTexture, which closes both the
-            // texture and its view — closing them again here would just be redundant
             Minecraft.getInstance().getTextureManager().release(id);
+            // the manager does not own what it was given
+            colorView.close();
+            color.close();
         }
     }
 
@@ -190,7 +193,7 @@ public final class MaterialPreviewRenderer {
     private static void blit(GUIContext context,
                              @Nullable Entry entry, float x, float y, float width, float height) {
         var texture = entry != null ? entry.id : MissingTextureAtlasSprite.getLocation();
-        context.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, width, height, 0f, 0f, 1f, 1f, -1);
+        context.blit(GuiPipeline.TEXTURED, texture, x, y, width, height, 0f, 0f, 1f, 1f, -1);
     }
 
     /** The physical-pixel edge a slot of this GUI size needs, quantized so layout jitter doesn't
@@ -465,14 +468,10 @@ public final class MaterialPreviewRenderer {
                 GpuFormat.RGBA8_UNORM, size, size, 1, 1);
         var view = device.createTextureView(color);
         var id = Photon.id("material_preview/" + ID_SEQ.getAndIncrement());
-        Minecraft.getInstance().getTextureManager().register(id, new AbstractTexture() {{
-            this.texture = color;
-            this.textureView = view;
-            // the tile tier is magnified into its slot and MC's default magnifies LINEAR, which blurs
-            // away exactly what a preview must show (pixel-art materials above all). Clamp too — the
-            // default REPEAT bleeds the opposite edge in.
-            this.sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        }});
+        // the tile tier is magnified into its slot: LINEAR would blur away exactly what a preview must show (pixel-art
+        // materials above all), and REPEAT bleed the opposite edge in
+        Minecraft.getInstance().getTextureManager().registerProvider(id, new ExternalTextureProvider(
+                new TextureResources(color, view, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST))));
         return new Entry(color, view, id, size);
     }
 
@@ -485,7 +484,7 @@ public final class MaterialPreviewRenderer {
 
         // resolve textures BEFORE opening the pass: first use uploads to the GPU, illegal inside a pass
         var textureManager = Minecraft.getInstance().getTextureManager();
-        var textures = new ArrayList<Map.Entry<String, AbstractTexture>>();
+        var textures = new ArrayList<Map.Entry<String, TextureHandle>>();
         for (var e : info.bindings().textures().entrySet()) {
             textures.add(Map.entry(e.getKey(), textureManager.getTexture(e.getValue())));
         }
@@ -520,7 +519,7 @@ public final class MaterialPreviewRenderer {
         var sequential = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
         var indices = sequential.getBuffer(6);
 
-        var compiled = PhotonPipelines.compiled(info.programs().main());
+        var compiled = PhotonPipelines.compiled(info.programs().main(), PhotonPassLayouts.SCENE);
         if (compiled == null) {
             throw new IllegalStateException("the material's pipeline does not compile");
         }
@@ -530,7 +529,7 @@ public final class MaterialPreviewRenderer {
                 ProjectionType.ORTHOGRAPHIC);
         var hdr = hdrView(entry.size);
         try (RenderPass pass = device.createCommandEncoder().createRenderPass(
-                () -> "Photon material preview", hdr, Optional.of(TRANSPARENT),
+                () -> "Photon material preview", PhotonPassLayouts.SCENE, hdr, Optional.of(TRANSPARENT),
                 depthView(entry.size), OptionalDouble.of(RenderSystem.DEFAULT_DEPTH_CLEAR_VALUE))) {
             pass.setPipeline(compiled);
             RenderSystem.bindDefaultUniforms(pass);
@@ -542,7 +541,7 @@ public final class MaterialPreviewRenderer {
             var customSlice = custom == null ? null : custom.slice();
             if (customSlice != null) pass.setUniform(PhotonCustomUniforms.UBO_NAME, customSlice);
             for (var e : textures) {
-                pass.setUniform(e.getKey(), e.getValue().getTextureView(), e.getValue().getSampler());
+                pass.setUniform(e.getKey(), e.getValue().textureView(), e.getValue().sampler());
             }
             pass.setUniform("Sampler2", Minecraft.getInstance().gameRenderer.lightmap(),
                     RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
@@ -586,7 +585,7 @@ public final class MaterialPreviewRenderer {
         } finally {
             RenderSystem.restoreProjectionMatrix();
         }
-        PhotonFullscreenPass.copy("Photon material preview resolve", hdr, entry.colorView, null);
+        PhotonFullscreenPass.copy("Photon material preview resolve", hdr, entry.colorView);
     }
 
     private static final Vector4f TRANSPARENT = new Vector4f(0, 0, 0, 0);

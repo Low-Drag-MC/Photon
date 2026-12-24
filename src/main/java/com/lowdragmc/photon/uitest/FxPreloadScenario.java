@@ -44,9 +44,8 @@ import com.lowdragmc.photon.core.mixins.accessor.ParticleEngineAccessor;
 import com.lowdragmc.photon.core.mixins.accessor.TextureManagerAccessor;
 import com.lowdragmc.photon.gui.editor.FXProject;
 import com.lowdragmc.photon.gui.editor.resource.ShaderGraphResource;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.PipelineCache;
 import com.mojang.blaze3d.platform.NativeImage;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.resources.Identifier;
@@ -362,7 +361,7 @@ public class FxPreloadScenario implements UIScenario {
     private static void play(TestContext ctx, String name) {
         stop(ctx);
         ctx.put("compiledBeforePlay", compiledPipelines());
-        ctx.put("texturesBeforePlay", Set.copyOf(textures(ctx).keySet()));
+        ctx.put("texturesBeforePlay", textures(ctx));
         var fx = FXHelper.getFX(fx(name));
         ctx.require("the " + name + " effect loads", fx != null);
         var player = ctx.requirePlayer();
@@ -381,30 +380,38 @@ public class FxPreloadScenario implements UIScenario {
         ctx.state().remove("executor");
     }
 
-    private static Map<Identifier, AbstractTexture> textures(TestContext ctx) {
-        return ((TextureManagerAccessor) ctx.mc().getTextureManager()).photon$byPath();
+    /** The locations whose texture is loaded, not merely known. */
+    private static Set<Identifier> textures(TestContext ctx) {
+        var textures = ctx.mc().getTextureManager();
+        var loaded = new HashSet<Identifier>();
+        for (var location : ((TextureManagerAccessor) textures).photon$byPath().keySet()) {
+            var entry = ((TextureManagerAccessor) textures).photon$byPath().get(location);
+            if (entry != null && entry.photon$current() != null) loaded.add(location);
+        }
+        return loaded;
     }
 
-    /** The Photon pipelines the current pipeline cache has compiled. */
-    private static Set<RenderPipeline> compiledPipelines() {
+    /** The Photon pipelines the current pipeline cache has compiled, each once per pass layout. */
+    private static Set<PipelineCache.Key> compiledPipelines() {
         var cache = RenderSystemAccessor.photon$currentPipelineCache();
-        var compiled = new HashSet<RenderPipeline>();
+        var compiled = new HashSet<PipelineCache.Key>();
         if (cache == null) return compiled;
-        for (var pipeline : ((PipelineCacheAccessor) cache).photon$cache().keySet()) {
-            if (Photon.MOD_ID.equals(pipeline.getLocation().getNamespace())) compiled.add(pipeline);
+        for (var key : ((PipelineCacheAccessor) cache).photon$cache().keySet()) {
+            if (Photon.MOD_ID.equals(key.pipeline().getLocation().getNamespace())) compiled.add(key);
         }
         return compiled;
     }
 
     /** The locations of the Photon pipelines compiled since the snapshot under {@code key}. */
     private static List<String> newPipelines(TestContext ctx, String key) {
-        var before = ctx.<Set<RenderPipeline>>get(key);
+        var before = ctx.<Set<PipelineCache.Key>>get(key);
         return compiledPipelines().stream().filter(pipeline -> !before.contains(pipeline))
-                .map(pipeline -> pipeline.getLocation().toString()).sorted().toList();
+                .map(compiled -> compiled.pipeline().getLocation() + " in " + compiled.subpass().renderPassLayout().name())
+                .sorted().toList();
     }
 
     private static Set<Identifier> newTextures(TestContext ctx) {
-        var added = new TreeSet<>(textures(ctx).keySet());
+        var added = new TreeSet<>(textures(ctx));
         added.removeAll(ctx.<Set<Identifier>>get("texturesBeforePlay"));
         return added;
     }
@@ -412,7 +419,7 @@ public class FxPreloadScenario implements UIScenario {
     private static void checkTexturesLoaded(TestContext ctx, List<String> names) {
         var loaded = textures(ctx);
         var missing = names.stream().map(FxPreloadScenario::texture)
-                .filter(location -> !loaded.containsKey(location)).toList();
+                .filter(location -> !loaded.contains(location)).toList();
         ctx.check("its textures were loaded", missing.isEmpty(), "all " + names.size(), "missing " + missing);
     }
 

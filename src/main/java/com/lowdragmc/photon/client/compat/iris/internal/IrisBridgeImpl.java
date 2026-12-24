@@ -3,11 +3,8 @@ package com.lowdragmc.photon.client.compat.iris.internal;
 import com.lowdragmc.photon.client.compat.iris.IrisBridge;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
 import com.lowdragmc.photon.client.compat.iris.IrisFrameTarget;
-import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.api.v0.IrisApi;
-import net.irisshaders.iris.gl.blending.BlendModeStorage;
-import net.irisshaders.iris.gl.blending.DepthColorStorage;
 import net.irisshaders.iris.shadows.ShadowRenderer;
 import net.irisshaders.iris.vertices.ImmediateState;
 import org.jetbrains.annotations.Nullable;
@@ -85,34 +82,8 @@ public final class IrisBridgeImpl implements IrisBridge {
     }
 
     @Override
-    public @Nullable GpuTextureView compositeTarget(IrisFrameTarget target) {
-        return IrisTextureBridge.view(target.primaryTexture(), target.width(), target.height(),
-                target.internalFormat());
-    }
-
-    @Override
-    public @Nullable GpuTextureView sceneColor(IrisFrameTarget target) {
-        return IrisTextureBridge.sampled(target.sceneColorTexture(), target.bufferWidth(), target.bufferHeight());
-    }
-
-    @Override
-    public void endSceneSampling() {
-        IrisTextureBridge.endSampling();
-    }
-
-    @Override
     public void invalidate() {
         resolver.invalidate();
-    }
-
-    @Override
-    public boolean isDepthColorLocked() {
-        return DepthColorStorage.isDepthColorLocked();
-    }
-
-    @Override
-    public boolean isBlendLocked() {
-        return BlendModeStorage.isBlendLocked();
     }
 
     /** {@code ImmediateState.bypass} gates Iris' pack-program substitution (and shadow-pass tweaks). */
@@ -131,7 +102,7 @@ public final class IrisBridgeImpl implements IrisBridge {
     public ShaderPackSelection shaderPackSelection() {
         var config = Iris.getIrisConfig();
         if (config == null) {
-            // Iris loaded but inactive (it is GL-only: under Vulkan it applies only its Vulkan stubs)
+            // Iris loaded but not initialised
             return new ShaderPackSelection(null, false);
         }
         var name = config.getShaderPackName().orElse(null);
@@ -152,13 +123,6 @@ public final class IrisBridgeImpl implements IrisBridge {
             return true;
         } catch (Exception e) {
             return false;
-        }
-    }
-
-    @Override
-    public void unlockDepthColorIfLocked() {
-        if (DepthColorStorage.isDepthColorLocked()) {
-            DepthColorStorage.unlockDepthColor();
         }
     }
 

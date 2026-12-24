@@ -13,14 +13,17 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.render.PhotonMaterialUniforms;
 import lombok.Getter;
-import net.minecraft.client.Minecraft;
+import net.minecraft.client.core.registries.ClientRegistries;
+import net.minecraft.client.particle.ParticleResources;
 import net.minecraft.client.particle.SpriteSet;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 
 import javax.annotation.Nullable;
 import javax.annotation.ParametersAreNonnullByDefault;
+import java.util.List;
 
 @ParametersAreNonnullByDefault
 @LDLRegisterClient(name = "sprite", registry = "photon:material")
@@ -42,13 +45,16 @@ public class SpriteMaterial extends ShaderInstanceMaterial {
     @Getter
     protected final LitParticles litParticles = new LitParticles();
 
-    /** 26.1: sprite sets live on {@code ParticleResources} (AT'd public in our accesstransformer.cfg). */
     @Nullable
     private SpriteSet getSpriteSet() {
         if (spriteLocation == null) return null;
-        return Minecraft.getInstance().particleEngine.resourceManager.spriteSets.get(spriteLocation);
+        return ParticleResources.SPRITE_SETS.get(ResourceKey.create(ClientRegistries.PARTICLE_PROVIDER, spriteLocation));
     }
 
+    /** The particle types that have a sprite set. */
+    public static List<Identifier> spriteSets() {
+        return ParticleResources.SPRITE_SETS.keySet().stream().map(ResourceKey::identifier).toList();
+    }
 
     // 1.21 bound sprite_hdr_particle with U_SpriteUV from the FIRST frame (sprite.get(0, 1)) — the
     // same static remap now travels in the PhotonMaterial UBO's SpriteUV field.
@@ -84,6 +90,6 @@ public class SpriteMaterial extends ShaderInstanceMaterial {
         super.buildConfigurator(father);
         father.addConfigurator(new SelectorConfigurator<>("SpriteMaterial.spriteLocation",
                 () -> this.spriteLocation, s -> this.spriteLocation = s, Identifier.parse(""),
-                true, Minecraft.getInstance().particleEngine.resourceManager.spriteSets.keySet().stream().toList(), Identifier::toString));
+                true, spriteSets(), Identifier::toString));
     }
 }

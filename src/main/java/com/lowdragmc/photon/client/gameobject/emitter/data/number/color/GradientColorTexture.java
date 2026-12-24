@@ -5,8 +5,8 @@ import com.lowdragmc.lowdraglib2.gui.texture.rendering.RegisteredGuiTextureRende
 import com.lowdragmc.lowdraglib2.gui.texture.rendering.TransformTextureRenderer;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
-import net.minecraft.client.renderer.RenderPipelines;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
+import net.minecraft.client.gui.GuiPipeline;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,7 +51,7 @@ public class GradientColorTexture extends TransformTexture {
             float k1 = sortedKeys.get(i + 1);
             if (mode == GradientMode.Fixed) {
                 int c = mode.getColor(gc, (k0 + k1) / 2);
-                graphics.fill(RenderPipelines.GUI, x + k0 * width, y, x + k1 * width, y2, c, c, c, c);
+                graphics.fill(GuiPipeline.DEFAULT, x + k0 * width, y, x + k1 * width, y2, c, c, c, c);
                 continue;
             }
             for (int s = 0; s < steps; s++) {
@@ -60,7 +60,7 @@ public class GradientColorTexture extends TransformTexture {
                 int c0 = mode.getColor(gc, t0);
                 int c1 = mode.getColor(gc, t1);
                 // corners TL, BL, BR, TR
-                graphics.fill(RenderPipelines.GUI, x + t0 * width, y, x + t1 * width, y2, c0, c0, c1, c1);
+                graphics.fill(GuiPipeline.DEFAULT, x + t0 * width, y, x + t1 * width, y2, c0, c0, c1, c1);
             }
         }
     }

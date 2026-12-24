@@ -9,7 +9,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.suggestions.SuggestLiteralString;
 import net.minecraft.network.chat.Component;
 
 import java.util.List;
@@ -37,12 +37,12 @@ public final class LightCommands {
                 }))
                 .then(Commands.literal("view")
                         .then(Commands.argument("name", StringArgumentType.word())
-                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                                        LightDemoScene.VIEWS.stream().map(LightDemoScene.View::name), builder))
+                                .suggests(SuggestLiteralString.suggestLiteral(
+                                        LightDemoScene.VIEWS.stream().map(LightDemoScene.View::name).toArray(String[]::new)))
                                 .executes(context -> view(StringArgumentType.getString(context, "name")))))
                 .then(Commands.literal("debug")
                         .then(Commands.argument("view", StringArgumentType.word())
-                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(DEBUG_VIEWS, builder))
+                                .suggests(new SuggestLiteralString(DEBUG_VIEWS).toBrigadier())
                                 .executes(context -> debug(StringArgumentType.getString(context, "view")))))
                 .then(Commands.literal("markers")
                         .then(Commands.literal("on").executes(context -> markers(true)))

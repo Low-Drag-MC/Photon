@@ -1,12 +1,11 @@
 package com.lowdragmc.photon.client.render;
 
 import com.lowdragmc.photon.Photon;
-import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
@@ -15,7 +14,6 @@ import net.minecraft.client.Minecraft;
 import org.joml.Vector4f;
 
 import javax.annotation.Nullable;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -83,32 +81,29 @@ public final class PhotonFXLayer implements AutoCloseable {
         });
     }
 
-    private record CompositeKey(GpuFormat format, boolean writeAlpha) {
-    }
+    /**
+     * {@code dst = src + dst * (1 - src.a)}. Alpha is written only into a translucent accumulator, whose alpha is
+     * coverage.
+     */
+    private static final RenderPipeline COMPOSITE = compositePipeline("", ColorTargetState.WRITE_ALL);
+    private static final RenderPipeline COMPOSITE_RGB = compositePipeline("_rgb", ColorTargetState.WRITE_COLOR);
 
-    private static final Map<CompositeKey, RenderPipeline> COMPOSITES = new ConcurrentHashMap<>();
+    private static RenderPipeline compositePipeline(String suffix, int writeMask) {
+        return PhotonFullscreenPass.builder(Photon.id("core/fx_layer_composite"))
+                .withLocation(Photon.id("pipeline/fx_layer_composite" + suffix))
+                .withBindGroupLayout(BindGroupLayout.builder()
+                        .withUniform("colorSampler", UniformType.COMBINED_IMAGE_SAMPLER).build())
+                .withColorTargetState(new ColorTargetState(
+                        Optional.of(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA), writeMask))
+                .build();
+    }
 
     /** Compile the composites onto the main target ahead of the first merge ({@code PhotonFramePasses}). */
     static void preload() {
-        var format = Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTexture().getFormat();
-        PhotonPipelines.compile(compositePipeline(format, true));
-        PhotonPipelines.compile(compositePipeline(format, false));
-    }
-
-    /**
-     * {@code dst = src + dst * (1 - src.a)}, one pipeline per destination format. Alpha is written only into a
-     * translucent accumulator, whose alpha is coverage.
-     */
-    private static RenderPipeline compositePipeline(GpuFormat format, boolean writeAlpha) {
-        return COMPOSITES.computeIfAbsent(new CompositeKey(format, writeAlpha), key ->
-                PhotonFullscreenPass.builder(Photon.id("core/fx_layer_composite"))
-                        .withLocation(Photon.id("pipeline/fx_layer_composite_"
-                                + key.format().name().toLowerCase(Locale.ROOT) + (key.writeAlpha() ? "" : "_rgb")))
-                        .withBindGroupLayout(BindGroupLayout.builder().withUniform("colorSampler", UniformType.COMBINED_IMAGE_SAMPLER).build())
-                        .withColorTargetState(new ColorTargetState(
-                                Optional.of(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA), key.format(),
-                                key.writeAlpha() ? ColorTargetState.WRITE_ALL : ColorTargetState.WRITE_COLOR))
-                        .build());
+        var main = PhotonPassLayouts.of(
+                Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTexture().getFormat(), null);
+        PhotonPipelines.compile(COMPOSITE, main);
+        PhotonPipelines.compile(COMPOSITE_RGB, main);
     }
 
     private final GpuTexture texture;
@@ -163,7 +158,7 @@ public final class PhotonFXLayer implements AutoCloseable {
      */
     public void compositeTo(GpuTextureView destination, boolean writeAlpha) {
         var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        PhotonFullscreenPass.draw("Photon fx layer composite", compositePipeline(destination.texture().getFormat(), writeAlpha), destination,
+        PhotonFullscreenPass.draw("Photon fx layer composite", writeAlpha ? COMPOSITE : COMPOSITE_RGB, destination,
                 pass -> pass.setUniform("colorSampler", view, sampler));
     }
 

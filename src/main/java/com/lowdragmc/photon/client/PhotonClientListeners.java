@@ -11,7 +11,6 @@ import com.lowdragmc.photon.client.light.PhotonLights;
 import com.lowdragmc.photon.client.light.VoxelWorld;
 import com.lowdragmc.photon.client.light.dev.LightCommands;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
-import com.lowdragmc.photon.client.compat.iris.IrisOverlay;
 import com.lowdragmc.photon.client.postfx.PhotonPostFX;
 import com.lowdragmc.photon.client.postfx.runtime.PostFXPreview;
 import com.lowdragmc.photon.client.render.MaterialPreviewRenderer;
@@ -33,7 +32,6 @@ import net.neoforged.neoforge.client.event.FrameGraphSetupEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RegisterFeatureRenderersEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
@@ -120,7 +118,7 @@ public class PhotonClientListeners {
         PhotonWorldRenderState.endFrame();
     }
 
-    // The opaque scene's lights, the opaque depth snapshot and the standalone chain run at PhotonFrameSeams: 26.3
+    // The opaque scene's lights, the opaque depth snapshot and the standalone chain run at PhotonFrameSeams: NeoForge
     // hands every RenderLevelStageEvent but AfterSky/AfterLevel an open pass.
 
     /**
@@ -162,11 +160,5 @@ public class PhotonClientListeners {
             PhotonPostFX.onLevelRenderComplete();
             DynamicLightRenderer.onFrameComposited();
         });
-    }
-
-    /** Opt-in shader-pack layout readout (/photon_iris overlay). */
-    @SubscribeEvent
-    public static void onRenderGui(RenderGuiEvent.Post event) {
-        IrisOverlay.render(event.getGuiGraphics());
     }
 }

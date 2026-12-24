@@ -1,7 +1,7 @@
 package com.lowdragmc.photon.gui.editor.resource;
 
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntTag;
@@ -18,7 +18,7 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TextureResourceTest {
-    private static final HolderLookup.Provider PROVIDER = RegistryAccess.EMPTY;
+    private static final HolderGetter.Provider PROVIDER = RegistryAccess.EMPTY;
     private static final Identifier SPARK = Identifier.parse("photon:textures/kila/spark.png");
 
     @Test

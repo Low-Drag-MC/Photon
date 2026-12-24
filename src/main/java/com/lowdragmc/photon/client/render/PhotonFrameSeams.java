@@ -16,10 +16,11 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
  * The two points of a view's render where no pass is open, and the bookkeeping that ties the view's frames to them.
- * 26.3 renders the level (and an LDLib2 scene) inside its owner's render pass, where Photon's stages can't open passes,
+ * The level (and an LDLib2 scene) renders inside its owner's render pass, where Photon's stages can't open passes,
  * copy or clear, so the mixins on {@code LevelRenderer} and {@code WorldSceneRenderer} split that pass where Photon has
  * work:
  * <ul>
@@ -43,11 +44,27 @@ public final class PhotonFrameSeams {
         private boolean preparing;
         /** A scene drawn through the OIT phases (LDLib2's {@code WorldSceneRenderer#isDrawingWithOit}). */
         private boolean oit;
+        /** Binds what the owner's pass holds beyond the default uniforms, into a pass opened in its place. */
+        @Nullable
+        private Consumer<RenderPass> bindings;
 
         private View(boolean world, @Nullable GpuTextureView color, @Nullable GpuTextureView depth) {
             this.world = world;
             this.color = color;
             this.depth = depth;
+        }
+
+        /** The owner binds {@code bindings} once into the pass Photon may split; so does Photon, into its own. */
+        public void setPassBindings(Consumer<RenderPass> bindings) {
+            this.bindings = bindings;
+        }
+
+        /** Whether the OIT draws of this view bloom: {@link PhotonOitComposite} then resolves them in HDR. */
+        boolean bloomsOit() {
+            for (var frame : frames) {
+                if (frame.bloomsOit()) return true;
+            }
+            return false;
         }
 
         private PhotonRenderOutput.Scope output() {
@@ -111,6 +128,7 @@ public final class PhotonFrameSeams {
     public static void endView(View view) {
         view.preparing = false;
         view.frames.clear();
+        view.bindings = null;
     }
 
     /** Called as {@code frame} is prepared: whether a view drains it. A frame no view claims is not drawn. */
@@ -190,7 +208,7 @@ public final class PhotonFrameSeams {
     }
 
     /** Logs a failure of Photon's own work once and lets the owner's frame go on. */
-    private static void guarded(Runnable work) {
+    static void guarded(Runnable work) {
         try {
             work.run();
         } catch (RuntimeException e) {
@@ -209,7 +227,7 @@ public final class PhotonFrameSeams {
         if (!wantsAfterOpaque(view)) return pass;
         pass.close();
         afterOpaque(view);
-        return reopen(color, depth, label);
+        return reopen(view, color, depth, label);
     }
 
     /** {@link #afterTranslucent} in the middle of {@code pass}; see {@link #splitAfterOpaque}. */
@@ -218,14 +236,19 @@ public final class PhotonFrameSeams {
         if (!wantsAfterTranslucent(view)) return pass;
         pass.close();
         afterTranslucent(view);
-        return reopen(color, depth, label);
+        return reopen(view, color, depth, label);
     }
 
-    /** A pass continuing an owner's: the same targets, nothing cleared, the default uniforms bound. */
-    public static RenderPass reopen(GpuTextureView color, @Nullable GpuTextureView depth, String label) {
-        var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                () -> label, color, Optional.empty(), depth, OptionalDouble.empty());
+    /** A pass continuing {@code view}'s owner's: the same targets, nothing cleared, the same uniforms bound. */
+    private static RenderPass reopen(View view, GpuTextureView color, @Nullable GpuTextureView depth, String label) {
+        var layout = PhotonPassLayouts.of(color, depth);
+        var encoder = RenderSystem.getDevice().createCommandEncoder();
+        var pass = depth == null ? encoder.createRenderPass(() -> label, layout, color)
+                : encoder.createRenderPass(() -> label, layout, color, Optional.empty(), depth, OptionalDouble.empty());
         RenderSystem.bindDefaultUniforms(pass);
+        if (view.bindings != null) {
+            view.bindings.accept(pass);
+        }
         return pass;
     }
 }

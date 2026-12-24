@@ -62,6 +62,7 @@ import com.lowdragmc.photon.client.render.PhotonPipelines;
 import com.lowdragmc.photon.client.render.PhotonRenderTypes;
 import com.lowdragmc.photon.client.render.PhotonViewSettings;
 import com.lowdragmc.photon.client.render.PhotonWorldRenderState;
+import com.lowdragmc.photon.client.render.PixelTexture;
 import com.lowdragmc.photon.client.shadergraph.PhotonShaderCompiler;
 import com.lowdragmc.photon.client.shadergraph.ShaderGraph;
 import com.lowdragmc.photon.client.shadergraph.nodes.MeshAttributesNode;
@@ -73,12 +74,7 @@ import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.renderpearl.api.pipeline.PolygonMode;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Camera;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
@@ -95,12 +91,9 @@ import org.joml.Vector4f;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 
 import static com.lowdragmc.photon.uitest.KilaUiTestKit.*;
 
@@ -853,7 +846,8 @@ public class Phase3RenderPipelineScenario implements UIScenario {
                 }
             }
             tempFiles.clear();
-            Minecraft.getInstance().getTextureManager().release(QUADRANT_TEX);
+            if (quadrants != null) quadrants.close();
+            quadrants = null;
         });
     }
 
@@ -1212,7 +1206,10 @@ public class Phase3RenderPipelineScenario implements UIScenario {
                 "> " + sampled / 20 + " px", masked);
     }
 
+    private static @Nullable PixelTexture quadrants;
+
     static void registerQuadrantTexture() {
+        if (quadrants != null) return;
         var img = new NativeImage(64, 64, false);
         // 26.1 writes ARGB (1.21 wrote ABGR): the same four colours
         int red = ARGB.color(255, 250, 10, 10);
@@ -1225,7 +1222,7 @@ public class Phase3RenderPipelineScenario implements UIScenario {
                 img.setPixel(x, y, col);
             }
         }
-        Minecraft.getInstance().getTextureManager().register(QUADRANT_TEX, new DynamicTexture(QUADRANT_TEX::toString, img));
+        quadrants = new PixelTexture(QUADRANT_TEX::toString, img).register(QUADRANT_TEX);
     }
 
     static ShaderGraph buildMeshAttrGraph() {

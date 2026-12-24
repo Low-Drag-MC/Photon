@@ -17,7 +17,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.Gradient
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.RandomGradientColorTexture;
 import com.lowdragmc.photon.utils.ValueIONbt;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import org.jetbrains.annotations.Nullable;
@@ -48,12 +48,12 @@ public class GradientResource extends Resource<GradientResource.Gradients> {
 
     @Nullable
     @Override
-    public Tag serializeResource(GradientResource.Gradients value, HolderLookup.Provider provider) {
+    public Tag serializeResource(GradientResource.Gradients value, HolderGetter.Provider provider) {
         return value.serializeNBT(provider);
     }
 
     @Override
-    public GradientResource.Gradients deserializeResource(Tag nbt, HolderLookup.Provider provider) {
+    public GradientResource.Gradients deserializeResource(Tag nbt, HolderGetter.Provider provider) {
         // a random gradient needs its second gradient before deserializeNBT, which only fills existing ones
         var random = nbt instanceof CompoundTag tag && tag.get("b") instanceof CompoundTag;
         var gradients = random ? new GradientResource.Gradients(new GradientColor(), new GradientColor()) : new GradientResource.Gradients();
@@ -131,7 +131,7 @@ public class GradientResource extends Resource<GradientResource.Gradients> {
             return gradient1 != null;
         }
 
-        public CompoundTag serializeNBT(@Nonnull HolderLookup.Provider provider) {
+        public CompoundTag serializeNBT(@Nonnull HolderGetter.Provider provider) {
             var tag = new CompoundTag();
             tag.put("a", ValueIONbt.toTag(gradient0, provider));
             if (gradient1 != null) {
@@ -149,7 +149,7 @@ public class GradientResource extends Resource<GradientResource.Gradients> {
             return tag;
         }
 
-        public void deserializeNBT(@Nonnull HolderLookup.Provider provider, CompoundTag nbt) {
+        public void deserializeNBT(@Nonnull HolderGetter.Provider provider, CompoundTag nbt) {
             if (nbt.get("a") instanceof CompoundTag tag) {
                 ValueIONbt.fromTag(gradient0, provider, tag);
             }

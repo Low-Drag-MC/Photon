@@ -6,9 +6,8 @@ import com.lowdragmc.photon.client.render.PhotonStage;
 import com.lowdragmc.photon.client.render.PhotonWorldRenderState.DrawJob;
 import com.lowdragmc.photon.client.render.pass.PassForm;
 import com.lowdragmc.photon.client.render.pass.PassState;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
-import com.mojang.blaze3d.systems.ScissorState;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 
@@ -166,8 +165,8 @@ public final class PortalPass {
             if (portal == null) continue;
             var id = ids.get(portal.group());
             if (portal.role() == PortalRole.OUTSIDE) {
-                // no portal of its group opened: all of it is outside, still over the portal's depth-stencil
-                var state = id == null ? pass.in(PassForm.PORTAL_UNCLIPPED, 0) : pass.in(PassForm.PORTAL_OUTSIDE, id);
+                // no portal of its group opened: all of it is outside
+                var state = id == null ? pass : pass.in(PassForm.PORTAL_OUTSIDE, id);
                 phase.outside.add(draw.withPipeline(state.pipeline(draw.pipeline())));
             } else if (portal.role() == PortalRole.INSIDE && id != null) {
                 phase.inside.add(draw.withPipeline(pass.in(PassForm.PORTAL_INSIDE, id).pipeline(draw.pipeline())));
@@ -181,26 +180,25 @@ public final class PortalPass {
      * that depth, when it took one. Between passes: each step and batch opens its own.
      */
     public static <D extends Draw<D>> void run(Phase<D> phase, GpuTextureView color, @Nullable GpuTextureView depth,
-                                               @Nullable GpuTextureView sceneDepth, @Nullable ScissorState scissor,
-                                               Recorder<D> recorder) {
+                                               @Nullable GpuTextureView sceneDepth, Recorder<D> recorder) {
         if (depth == null || phase.isEmpty()) return;
         // the seed is sampled, which not every pass's depth can be: its capture can
         var seed = (depth.texture().usage() & GpuTexture.USAGE_TEXTURE_BINDING) != 0 ? depth
                 : sceneDepth != null ? sceneDepth : PhotonSceneCapture.captureDepth(depth);
-        if (seed == null || !PortalStencil.begin(color, seed)) return;
+        if (seed == null || !PortalStencil.begin(seed)) return;
         if (phaseObserver != null) phaseObserver.accept(phase.pass);
 
         for (var opening : phase.openings) {
             var coverage = PortalStencil.beginCoverage();
             recorder.record(opening.masks(), coverage, PortalStencil.depth(), null);
             PortalStencil.markDirty();
-            PortalStencil.open(color, opening.id(), opening.params(), scissor);
+            PortalStencil.open(opening.id(), opening.params());
         }
         if (!phase.outside.isEmpty()) {
             recordContent(phase.outside, color, recorder);
         }
         if (!phase.inside.isEmpty()) {
-            PortalStencil.sink(color, scissor);
+            PortalStencil.sink();
             recordContent(phase.inside, color, recorder);
         }
     }

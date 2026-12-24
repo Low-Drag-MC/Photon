@@ -2,7 +2,7 @@ plugins {
     id 'java-library'
     id 'maven-publish'
     id 'idea'
-    id 'net.neoforged.moddev' version '2.0.147'
+    id 'net.neoforged.moddev' version '2.0.150'
     id 'io.freefair.lombok' version '9.2.0'
 }
 
@@ -137,7 +137,8 @@ neoForge {
 def graphicsBackendArgs = project.hasProperty('graphicsBackend')
         ? ['--graphicsBackend', project.property('graphicsBackend').toString()]
         : []
-ext.graphicsBackendIsVulkan = 'vulkan'.equalsIgnoreCase(project.findProperty('graphicsBackend')?.toString())
+// 26.4 tries Vulkan first unless told otherwise
+ext.graphicsBackendIsVulkan = !'opengl'.equalsIgnoreCase(project.findProperty('graphicsBackend')?.toString())
 
 // Vulkan can't use FML's (OpenGL) early window: have the headless UI test harness turn it off
 if (graphicsBackendIsVulkan && !project.hasProperty('ldTestEarlyWindow')) {
@@ -180,12 +181,10 @@ dependencies {
         exclude group: 'com.lowdragmc.ldlib2'
     }
 
-    // Iris + Sodium: OpenGL-only, so left off a Vulkan run
+    // Iris + Sodium, on either backend; -PwithoutIris runs without them
     compileOnly("net.caffeinemc:sodium-neoforge:${sodium_version}")
     compileOnly("maven.modrinth:iris:${iris_version}")
-    if (graphicsBackendIsVulkan) {
-        logger.lifecycle("Photon: Vulkan run, Iris/Sodium left off the classpath")
-    } else {
+    if (!project.hasProperty('withoutIris')) {
         localRuntime("net.caffeinemc:sodium-neoforge:${sodium_version}")
         localRuntime("maven.modrinth:iris:${iris_version}")
     }

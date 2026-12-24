@@ -152,7 +152,7 @@ public class MaterialSetting implements IConfigurable, IPersistedSerializable {
     public boolean isLayerSafe() {
         var renderType = getRenderType(PrimitiveTopology.QUADS);
         if (renderType != null && PhotonRenderTypes.drawInfo(renderType) == null) {
-            return PremultipliedBlendPlan.isLayerSafe(PremultipliedBlendPlan.blendOf(renderType.pipeline()));
+            return PremultipliedBlendPlan.isLayerSafe(PremultipliedBlendPlan.blendOf(renderType.nonOitPipeline));
         }
         return PremultipliedBlendPlan.isLayerSafe(pipelineKey(PrimitiveTopology.QUADS));
     }

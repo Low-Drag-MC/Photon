@@ -20,7 +20,7 @@ import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.EndTag;
 import net.minecraft.nbt.Tag;
@@ -192,7 +192,7 @@ public abstract class FXObject extends Particle implements IFXObject {
     }
 
     @Override
-    public Tag serializeAdditionalNBT(HolderLookup.Provider provider) {
+    public Tag serializeAdditionalNBT(HolderGetter.Provider provider) {
         if (enabled) {
             return EndTag.INSTANCE;
         }
@@ -202,7 +202,7 @@ public abstract class FXObject extends Particle implements IFXObject {
     }
 
     @Override
-    public void deserializeAdditionalNBT(Tag tag, HolderLookup.Provider provider) {
+    public void deserializeAdditionalNBT(Tag tag, HolderGetter.Provider provider) {
         if (tag instanceof CompoundTag compound && compound.contains("enabled")) {
             // what 1.21's getBoolean read a value that is no number as
             enabled = compound.getBooleanOr("enabled", false);

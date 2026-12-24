@@ -19,6 +19,7 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -281,7 +282,7 @@ public final class RenderGraphExecutor {
         }
         var target = resources.targets()[pass.outputResource()];
         var material = entry.material();
-        var pipeline = entry.pipeline(target.format().gpuFormat());
+        var pipeline = entry.pipeline();
         var compiled = entry.getCompiled();
         if (material == null || pipeline == null || compiled == null) {
             logFailureOnce(effect, "pass shader failed to build (see log)");
@@ -389,7 +390,7 @@ public final class RenderGraphExecutor {
             value = RenderTypeGraphTypes.Sampler2DValue.defaultValue();
         }
         var view = Minecraft.getInstance().getTextureManager()
-                .getTexture(Identifier.parse(value.location())).getTextureView();
+                .getTexture(Identifier.parse(value.location())).textureView();
         var address = value.address() == RenderTypeGraphTypes.SamplerAddress.REPEAT
                 ? AddressMode.REPEAT : AddressMode.CLAMP_TO_EDGE;
         var filter = value.filter() == RenderTypeGraphTypes.SamplerFilter.LINEAR
@@ -467,7 +468,7 @@ public final class RenderGraphExecutor {
     }
 
     static GpuTextureView missingView() {
-        return RenderTypeGraphMaterial.missingView();
+        return Minecraft.getInstance().getTextureManager().getTexture(MissingTextureAtlasSprite.getLocation()).textureView();
     }
 
 

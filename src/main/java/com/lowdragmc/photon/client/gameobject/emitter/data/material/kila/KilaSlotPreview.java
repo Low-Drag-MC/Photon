@@ -13,17 +13,17 @@ import com.lowdragmc.photon.client.render.PhotonPipelines;
 import com.lowdragmc.photon.client.render.PhotonRenderTypes;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.Std140Builder;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
 import org.lwjgl.system.MemoryStack;
@@ -31,7 +31,6 @@ import org.lwjgl.system.MemoryStack;
 import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * One texture slot drawn the way the material reads it (channel, colour mode, noise, optionally its uv chain).
@@ -67,7 +66,7 @@ public final class KilaSlotPreview implements GuiTexture {
 
     /** The transparency backdrop: grey squares four pixels across. */
     public static IGuiTexture checker() {
-        return GuiTexture.of((context, x, y, width, height) -> context.blit(RenderPipelines.GUI_TEXTURED, CHECKER,
+        return GuiTexture.of((context, x, y, width, height) -> context.blit(GuiPipeline.TEXTURED, CHECKER,
                 x, y, 0, 0, width, height, Math.max(1, width / 4), Math.max(1, height / 4), 2, 2, -1));
     }
 
@@ -81,8 +80,7 @@ public final class KilaSlotPreview implements GuiTexture {
                     .withShaderDefine("KILA_SLOT_PREVIEW")
                     .withVertexBinding(0, PhotonPipelines.PARTICLE_FORMAT)
                     .withPrimitiveTopology(PrimitiveTopology.QUADS)
-                    .withColorTargetState(new ColorTargetState(Optional.empty(), PhotonPipelines.HDR_FORMAT,
-                            ColorTargetState.WRITE_ALL))
+                    .withColorTargetState(ColorTargetState.DEFAULT)
                     .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
                     .withCull(false);
             PhotonPipelines.LayoutBuilder.overSnippet().uniform(BLOCK).sampler("Sampler0").applyTo(builder);
@@ -175,7 +173,7 @@ public final class KilaSlotPreview implements GuiTexture {
             }
             // the first use of a texture uploads it: here, before the pass opens
             view = Minecraft.getInstance().getTextureManager()
-                    .getTexture(procedural ? KilaTextures.WHITE : texture.getTexture()).getTextureView();
+                    .getTexture(procedural ? KilaTextures.WHITE : texture.getTexture()).textureView();
             sampler = KilaSamplers.of(texture);
         }
 

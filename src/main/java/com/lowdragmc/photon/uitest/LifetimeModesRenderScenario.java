@@ -60,7 +60,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Looping and ping-pong particle lifetimes as 26.3 draws them. Four quads in a row, one particle each: a looping and a
+ * Looping and ping-pong particle lifetimes as they are drawn. Four quads in a row, one particle each: a looping and a
  * ping-pong one with a 40-tick cycle, and two that play once, with lifetimes of 200 and 66, as references. The effect
  * is frozen once they are 50 ticks old: the looping quad is then at T 0.25 and the ping-pong one at 0.75, on its way
  * back, where the references are at 0.25 and 0.76. Each quad's brightness follows its T: colour over lifetime for

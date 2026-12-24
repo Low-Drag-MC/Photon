@@ -4,18 +4,18 @@ import com.lowdragmc.photon.PhotonConfig;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.lowdraglib2.client.utils.RenderUtils;
 import com.lowdragmc.photon.client.render.PhotonFullscreenPass;
+import com.lowdragmc.photon.client.render.PhotonPassLayouts;
 import com.lowdragmc.photon.client.render.PhotonPipelines;
 import com.lowdragmc.photon.client.render.PhotonRenderOutput;
 import com.lowdragmc.photon.client.render.PhotonSceneCapture;
-import com.lowdragmc.photon.client.render.PhotonTextureCopy;
 import com.lowdragmc.photon.client.render.PhotonUploads;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.systems.ScissorState;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -210,23 +210,40 @@ public final class DynamicLightRenderer {
         return LightPassTimer.smoothedMillis();
     }
 
+    /** A pass pipeline and the layout of a pass it draws in. */
+    public record PassPipeline(RenderPipeline pipeline, RenderPassLayout layout) {
+        private boolean compiles() {
+            return PhotonPipelines.compile(pipeline, layout);
+        }
+    }
+
     /** Every pass pipeline by name, for the variant checks that compile them on the real driver. */
-    public static Map<String, RenderPipeline> passPipelines() {
-        var passes = new LinkedHashMap<String, RenderPipeline>();
-        passes.put("visibility", LightPipelines.VISIBILITY);
-        passes.put("pass", LightPipelines.PASS);
-        passes.put("blur", LightPipelines.BLUR);
-        passes.put("volume", LightPipelines.VOLUME_PASS);
-        passes.put("fog", LightPipelines.FOG);
+    public static Map<String, PassPipeline> passPipelines() {
+        var passes = new LinkedHashMap<String, PassPipeline>();
+        passes.put("visibility", new PassPipeline(LightPipelines.VISIBILITY,
+                PhotonPassLayouts.of(LightPipelines.VISIBILITY_FORMAT, null)));
         // onto the frames they light: the world's (and the editor's) RGBA8, and Photon's own HDR target
         var main = Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTexture().getFormat();
         for (var format : List.of(main, PhotonPipelines.HDR_FORMAT)) {
-            var name = format.name().toLowerCase(Locale.ROOT);
-            passes.put("composite " + name, LightPipelines.composite(format));
-            passes.put("haze add " + name, LightPipelines.hazeAdd(format));
-            passes.put("haze absorb " + name, LightPipelines.hazeAbsorb(format));
-            passes.put("depth scale " + name, LightPipelines.depthScale(format));
+            chain(format, GpuFormat.D32_FLOAT).forEach((name, pass) ->
+                    passes.put(name + " " + format.name().toLowerCase(Locale.ROOT), pass));
         }
+        return passes;
+    }
+
+    /** The passes from the light list to a lit frame of {@code output} colour whose depth is {@code depth}. */
+    private static Map<String, PassPipeline> chain(GpuFormat output, GpuFormat depth) {
+        var buffer = PhotonPassLayouts.of(LightPipelines.BUFFER_FORMAT, null);
+        var frame = PhotonPassLayouts.of(output, null);
+        var passes = new LinkedHashMap<String, PassPipeline>();
+        passes.put("pass", new PassPipeline(LightPipelines.PASS, buffer));
+        passes.put("blur", new PassPipeline(LightPipelines.BLUR, buffer));
+        passes.put("volume", new PassPipeline(LightPipelines.VOLUME_PASS, buffer));
+        passes.put("fog", new PassPipeline(LightPipelines.FOG, buffer));
+        passes.put("composite", new PassPipeline(LightPipelines.COMPOSITE, frame));
+        passes.put("haze add", new PassPipeline(LightPipelines.HAZE_ADD, frame));
+        passes.put("haze absorb", new PassPipeline(LightPipelines.HAZE_ABSORB, frame));
+        passes.put("depth scale", new PassPipeline(LightPipelines.DEPTH_SCALE, PhotonPassLayouts.of(null, depth)));
         return passes;
     }
 
@@ -671,7 +688,7 @@ public final class DynamicLightRenderer {
         float cached = cache.getOrDefault(key, -1f);
         if (cached >= 0) return cached;
         int packed = LightCoordsUtil.getLightCoords(frame.level(), BlockPos.of(key));
-        float value = Mth.clamp(LightCoordsUtil.block(packed), 0, 15) + 16f * Mth.clamp(LightCoordsUtil.sky(packed), 0, 15);
+        float value = Math.clamp(LightCoordsUtil.block(packed), 0, 15) + 16f * Math.clamp(LightCoordsUtil.sky(packed), 0, 15);
         cache.put(key, value);
         return value;
     }
@@ -702,8 +719,7 @@ public final class DynamicLightRenderer {
         var pages = voxels.pages();
         var bricks = voxels.bricks();
         // only as far as this frame's maps; the shader addresses the atlas absolutely
-        var rowsDrawn = new ScissorState();
-        rowsDrawn.enable(0, 0, atlas.getWidth(0), VISIBILITY_SIZE * rows);
+        var rowsDrawn = new RenderPass.RenderArea(0, 0, atlas.getWidth(0), VISIBILITY_SIZE * rows);
         draw("Photon light visibility", LightPipelines.VISIBILITY, atlas, null, rowsDrawn, view, step, pass -> {
             pass.setUniform(LightPipelines.VOXEL_PAGES, pages);
             pass.setUniform(LightPipelines.VOXEL_BRICKS, bricks, PhotonSceneCapture.sampler());
@@ -731,7 +747,7 @@ public final class DynamicLightRenderer {
                 || output.getHeight(0) != frame.height()) {
             return; // not the target this frame's clusters were built for
         }
-        if (!chainCompiles(output.texture().getFormat())) {
+        if (!chainCompiles(output.texture().getFormat(), outputDepth.texture().getFormat())) {
             return;
         }
         int width = output.getWidth(0), height = output.getHeight(0);
@@ -758,7 +774,6 @@ public final class DynamicLightRenderer {
         var lightmap = Minecraft.getInstance().gameRenderer.lightmap();
         var nearest = PhotonSceneCapture.sampler();
         var lightmapSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        var clip = PhotonRenderOutput.scissor(width, height);
 
         // fog alone lights no surface: no light pass, no composite
         boolean surfaces = lightCount > 0;
@@ -827,11 +842,10 @@ public final class DynamicLightRenderer {
         }
 
         // the volume debug view shows black under the haze without reading the light buffer
-        if ((surfaces || LightDebug.view == 6) && !PhotonRenderOutput.isEmpty(clip)) {
+        if (surfaces || LightDebug.view == 6) {
             var fog = RenderSystem.getShaderFog();
             var fogBlock = fog != null ? fog : noFog();
-            draw("Photon light composite", LightPipelines.composite(output.texture().getFormat()), output, null,
-                    clip, view, none, pass -> {
+            draw("Photon light composite", LightPipelines.COMPOSITE, output, null, null, view, none, pass -> {
                 pass.setUniform("Fog", fogBlock);
                 pass.setUniform(LightPipelines.SCENE_COLOR, snapshot, nearest);
                 pass.setUniform(LightPipelines.SCENE_DEPTH, depth, nearest);
@@ -867,11 +881,8 @@ public final class DynamicLightRenderer {
         }
         // rebuilt into a second target of the same format, which the pass overwrites whole
         var scaled = scene.scaledDepth.ensureLike(source.texture());
-        var color = scene.snapshotColor.view();
-        if (color == null) return depth;
         var step = PhotonUploads.block(STEP_BLOCK_SIZE, b -> b.putVec4(renderScale, 0f, 0f, 0f));
-        draw("Photon light depth scale", LightPipelines.depthScale(color.texture().getFormat()), color, scaled, null,
-                view, step, pass -> pass.setUniform(LightPipelines.DEPTH, depth, PhotonSceneCapture.sampler()));
+        draw("Photon light depth scale", LightPipelines.DEPTH_SCALE, null, scaled, null, view, step, pass -> pass.setUniform(LightPipelines.DEPTH, depth, PhotonSceneCapture.sampler()));
         return scaled;
     }
 
@@ -898,10 +909,10 @@ public final class DynamicLightRenderer {
     }
 
     /** A fullscreen light draw: the frame's view block and this draw's step block bound. */
-    private static void draw(String label, RenderPipeline pipeline, GpuTextureView target,
-                             @Nullable GpuTextureView depth, @Nullable ScissorState scissor, GpuBufferSlice view,
+    private static void draw(String label, RenderPipeline pipeline, @Nullable GpuTextureView target,
+                             @Nullable GpuTextureView depth, @Nullable RenderPass.RenderArea area, GpuBufferSlice view,
                              GpuBufferSlice step, Consumer<RenderPass> bind) {
-        PhotonFullscreenPass.draw(label, pipeline, target, depth, scissor, pass -> {
+        PhotonFullscreenPass.draw(label, pipeline, target, depth, area, pass -> {
             pass.setUniform(LightPipelines.VIEW_BLOCK, view);
             pass.setUniform(LightPipelines.STEP_BLOCK, step);
             bind.accept(pass);
@@ -997,7 +1008,7 @@ public final class DynamicLightRenderer {
             for (int row = 0; row < 3; row++) {
                 FOG_DATA.put(TO_LOCAL.get(0, row)).put(TO_LOCAL.get(1, row)).put(TO_LOCAL.get(2, row)).put(TO_LOCAL.get(3, row));
             }
-            float absorption = Mth.clamp(fog.absorption, 0f, 1f);
+            float absorption = Math.clamp(fog.absorption, 0f, 1f);
             absorbs |= absorption > 0;
             float left = 1f;
             if (vanilla != null) {
@@ -1005,9 +1016,9 @@ public final class DynamicLightRenderer {
                 left = vanillaFogLeft(vanilla, out.x, out.y, out.z);
             }
             FOG_DATA.put(fog.shape == FogVolume.Shape.SPHERE ? 1f : 0f).put(fog.density * density * left)
-                    .put(Mth.clamp(fog.edgeFalloff, 0f, 1f)).put(absorption);
+                    .put(Math.clamp(fog.edgeFalloff, 0f, 1f)).put(absorption);
             FOG_DATA.put(Math.max(fog.color.x, 0f)).put(Math.max(fog.color.y, 0f)).put(Math.max(fog.color.z, 0f))
-                    .put(Mth.clamp(fog.noise, 0f, 1f));
+                    .put(Math.clamp(fog.noise, 0f, 1f));
             FOG_DATA.put(Math.max(fog.emission.x, 0f)).put(Math.max(fog.emission.y, 0f)).put(Math.max(fog.emission.z, 0f))
                     .put(fog.noiseScale >= 0.05f ? fog.noiseScale : 0.05f);
             // the drift along each of the volume's own axes, where the shader samples the noise
@@ -1027,11 +1038,9 @@ public final class DynamicLightRenderer {
     }
 
     /** Every pass of the chain compiles: a stage that doesn't would leave the next blending a stale buffer in. */
-    private static boolean chainCompiles(GpuFormat format) {
-        for (var pipeline : new RenderPipeline[]{LightPipelines.PASS, LightPipelines.BLUR, LightPipelines.VOLUME_PASS,
-                LightPipelines.FOG, LightPipelines.composite(format), LightPipelines.depthScale(format),
-                LightPipelines.hazeAdd(format), LightPipelines.hazeAbsorb(format)}) {
-            if (PhotonPipelines.compiled(pipeline) == null) return false;
+    private static boolean chainCompiles(GpuFormat output, GpuFormat depth) {
+        for (var pass : chain(output, depth).values()) {
+            if (!pass.compiles()) return false;
         }
         return true;
     }
@@ -1057,12 +1066,9 @@ public final class DynamicLightRenderer {
         var output = PhotonRenderOutput.color();
         if (depth == null || volume == null || output == null || output.getWidth(0) != haze.frame().width()
                 || output.getHeight(0) != haze.frame().height()) return;
-        var clip = PhotonRenderOutput.scissor(output.getWidth(0), output.getHeight(0));
-        if (PhotonRenderOutput.isEmpty(clip)) return;
         var step = PhotonUploads.block(STEP_BLOCK_SIZE, b -> b.putVec4(absorb ? 1f : 0f, 0f, 0f, 0f));
-        var format = output.texture().getFormat();
-        draw("Photon light haze", absorb ? LightPipelines.hazeAbsorb(format) : LightPipelines.hazeAdd(format), output,
-                null, clip, haze.view(), step, pass -> {
+        draw("Photon light haze", absorb ? LightPipelines.HAZE_ABSORB : LightPipelines.HAZE_ADD, output,
+                null, null, haze.view(), step, pass -> {
                     pass.setUniform(LightPipelines.SCENE_DEPTH, depth, PhotonSceneCapture.sampler());
                     pass.setUniform(LightPipelines.VOLUME, volume, PhotonSceneCapture.sampler());
                 });
@@ -1084,7 +1090,8 @@ public final class DynamicLightRenderer {
         modelView.pushMatrix().identity();
         // the seam has no pass open: the markers get one of their own on the frame
         try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                () -> "Photon light markers", color, Optional.empty(), depth, OptionalDouble.empty());
+                () -> "Photon light markers", PhotonPassLayouts.of(color, depth), color, Optional.empty(), depth,
+                OptionalDouble.empty());
              var draw = new RenderUtils.ImmediateDraw(pass)) {
             RenderSystem.bindDefaultUniforms(pass);
             var consumer = draw.getBuffer(RenderTypes.debugQuads());

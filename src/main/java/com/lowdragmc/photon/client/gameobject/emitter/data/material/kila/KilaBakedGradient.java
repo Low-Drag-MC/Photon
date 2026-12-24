@@ -3,9 +3,9 @@ package com.lowdragmc.photon.client.gameobject.emitter.data.material.kila;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.photon.client.AutoCloseCleaner;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientMode;
+import com.lowdragmc.photon.client.render.PixelTexture;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import org.joml.Vector2f;
 import org.joml.Vector4f;
 
@@ -19,7 +19,7 @@ public final class KilaBakedGradient {
     private final GradientColor gradient;
     private final Supplier<GradientMode> mode;
     @Nullable
-    private DynamicTexture baked;
+    private PixelTexture baked;
     private long bakedHash;
 
     KilaBakedGradient(GradientColor gradient) {
@@ -36,12 +36,12 @@ public final class KilaBakedGradient {
         RenderSystem.assertOnRenderThread();
         long hash = hash();
         if (baked == null) {
-            baked = new DynamicTexture(() -> "Kila gradient", WIDTH, 1, false);
+            baked = new PixelTexture(() -> "Kila gradient", WIDTH, 1);
             AutoCloseCleaner.registerRenderThread(this, baked);
             bakedHash = hash + 1;
         }
         if (hash != bakedHash) {
-            var pixels = baked.getPixels();
+            var pixels = baked.pixels();
             var mode = GradientMode.orBlend(this.mode.get());
             for (int x = 0; x < WIDTH; x++) {
                 pixels.setPixel(x, 0, mode.getColor(gradient, x / (WIDTH - 1f)));
@@ -49,7 +49,7 @@ public final class KilaBakedGradient {
             baked.upload();
             bakedHash = hash;
         }
-        return baked.getTextureView();
+        return baked.textureView();
     }
 
     private long hash() {

@@ -38,7 +38,7 @@ import com.lowdragmc.photon.client.shadergraph.runtime.ShaderGraphRuntime;
 import com.lowdragmc.photon.gui.editor.resource.ShaderGraphResource;
 import dev.vfyjxf.taffy.style.AlignItems;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.ByteTag;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.FloatTag;
@@ -294,7 +294,7 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
                 state = null;
             }
             // only the value store: Photon builds the graph's pipelines itself, its OIT variants included
-            var material = RenderTypeFactory.createPreviewMaterial(entry.getCompiled());
+            var material = RenderTypeFactory.createUncompiledMaterial(entry.getCompiled());
             if (material != null) {
                 state = new GraphState(material);
                 AutoCloseCleaner.registerRenderThread(this, state);
@@ -304,7 +304,7 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
         }
         var current = state;
         if (current == null) {
-            return null; // generated pipeline failed on the GPU (RenderTypeFactory logged it)
+            return null; // a stage reads data it does not have (RenderTypeFactory logged it)
         }
         if (overridesStale) {
             overrides.forEach(this::applyOverride);
@@ -367,7 +367,7 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
     // ---- serialization ---------------------------------------------------------------------------
 
     @Override
-    public Tag serializeAdditionalNBT(HolderLookup.@NotNull Provider provider) {
+    public Tag serializeAdditionalNBT(HolderGetter.@NotNull Provider provider) {
         var tag = new CompoundTag();
         var overridesTag = new CompoundTag();
         overrides.forEach((name, value) -> {
@@ -380,7 +380,7 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
     }
 
     @Override
-    public void deserializeAdditionalNBT(Tag tag, HolderLookup.@NotNull Provider provider) {
+    public void deserializeAdditionalNBT(Tag tag, HolderGetter.@NotNull Provider provider) {
         overrides.clear();
         invalidateOverridesCache();
         entry = null; // force value-store rebuild (defaults + overrides) on next use
