@@ -144,6 +144,16 @@ public final class IrisCompat {
         return BRIDGE.compositeCutLayout();
     }
 
+    /** See {@link IrisBridge#packChain()}. */
+    public static @Nullable PackChain packChain() {
+        return BRIDGE.packChain();
+    }
+
+    /** See {@link IrisBridge#sceneCut()}. */
+    public static @Nullable SceneCutFinder.Result sceneCut() {
+        return BRIDGE.sceneCut();
+    }
+
     public static boolean isDepthColorLocked() {
         return BRIDGE.isDepthColorLocked();
     }

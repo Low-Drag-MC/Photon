@@ -39,8 +39,8 @@ public record CompositeCutLayout(String pack, int bufferWidth, int bufferHeight,
      * @param index        position in Iris' pass list, -1 for the final pass
      * @param computeOnly  a slot with only compute shaders: no framebuffer, no draw
      * @param readsFromAlt the colortex numbers the pass reads from their alt half; null when unknown
-     * @param samples      the colortex numbers the pass's programs actually reference as a sampler or
-     *                     image (the compiler drops unused ones); null when unknown
+     * @param samples      the colortex numbers the pass reads as a sampler or an image, not counting what it
+     *                     declares and never uses; null when unknown
      */
     public record Pass(String name, int index, boolean computeOnly, @Nullable Set<Integer> readsFromAlt,
                        @Nullable Set<Integer> samples) {

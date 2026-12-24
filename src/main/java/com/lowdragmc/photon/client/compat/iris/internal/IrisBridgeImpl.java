@@ -4,6 +4,8 @@ import com.lowdragmc.photon.client.compat.iris.CompositeCutLayout;
 import com.lowdragmc.photon.client.compat.iris.IrisBridge;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
 import com.lowdragmc.photon.client.compat.iris.IrisFrameTarget;
+import com.lowdragmc.photon.client.compat.iris.PackChain;
+import com.lowdragmc.photon.client.compat.iris.SceneCutFinder;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.irisshaders.iris.gl.blending.BlendModeStorage;
@@ -100,6 +102,16 @@ public final class IrisBridgeImpl implements IrisBridge {
     @Override
     public @Nullable CompositeCutLayout compositeCutLayout() {
         return cuts.layout(packName());
+    }
+
+    @Override
+    public @Nullable PackChain packChain() {
+        return cuts.chain();
+    }
+
+    @Override
+    public @Nullable SceneCutFinder.Result sceneCut() {
+        return cuts.sceneCut();
     }
 
     @Override

@@ -4,6 +4,7 @@ import net.irisshaders.iris.gl.framebuffer.GlFramebuffer;
 import net.irisshaders.iris.pipeline.CompositeRenderer;
 import net.irisshaders.iris.pipeline.FinalPassRenderer;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
+import net.irisshaders.iris.shaderpack.programs.ProgramFallbackResolver;
 import net.irisshaders.iris.targets.RenderTargets;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
@@ -34,4 +35,8 @@ public interface IrisRenderingPipelineAccessor {
 
     @Accessor("finalPassRenderer")
     FinalPassRenderer photon$finalPassRenderer();
+
+    /** The way to the pack's sources: every {@code ProgramSource} knows the set it came from. */
+    @Accessor("resolver")
+    ProgramFallbackResolver photon$resolver();
 }

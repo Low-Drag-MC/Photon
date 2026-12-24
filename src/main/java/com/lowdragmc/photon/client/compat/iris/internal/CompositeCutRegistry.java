@@ -3,26 +3,24 @@ package com.lowdragmc.photon.client.compat.iris.internal;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Lists;
+import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.compat.iris.CompositeCutLayout;
 import com.lowdragmc.photon.client.compat.iris.CompositeCuts;
+import com.lowdragmc.photon.client.compat.iris.PackChain;
+import com.lowdragmc.photon.client.compat.iris.SceneCutFinder;
 import com.lowdragmc.photon.core.mixins.iris.CompositePassAccessor;
 import com.lowdragmc.photon.core.mixins.iris.CompositeRendererAccessor;
 import com.lowdragmc.photon.core.mixins.iris.IrisRenderingPipelineAccessor;
-import com.mojang.blaze3d.platform.GlStateManager;
 import net.irisshaders.iris.Iris;
-import net.irisshaders.iris.gl.program.ComputeProgram;
 import net.irisshaders.iris.pipeline.FinalPassRenderer;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
-import net.irisshaders.iris.shaderpack.properties.PackRenderTargetDirectives;
 import net.irisshaders.iris.targets.DepthTexture;
 import net.irisshaders.iris.targets.RenderTargets;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * The active pipeline's composite passes and their buffers. Pass lists, flip snapshots and texture
@@ -33,15 +31,18 @@ final class CompositeCutRegistry {
 
     // weak: nothing tells the registry when shaders go off, and a dead pipeline is a lot of memory
     private WeakReference<IrisRenderingPipeline> pipeline = new WeakReference<>(null);
-    // index = pass list index; glGetUniformLocation per program and name, so once per pipeline
-    private @Nullable List<Set<Integer>> samples;
+    // both once per pipeline: they read every program and its source
+    private @Nullable PackChain chain;
+    private @Nullable SceneCutFinder.Result sceneCut;
 
     void invalidate() {
         pipeline = new WeakReference<>(null);
-        samples = null;
+        chain = null;
+        sceneCut = null;
     }
 
-    @Nullable CompositeCutLayout layout(String packName) {
+    /** The pipeline in use, with what is known about it up to date; null without one of Iris' own. */
+    private @Nullable IrisRenderingPipeline current() {
         if (!(Iris.getPipelineManager().getPipelineNullable() instanceof IrisRenderingPipeline current)) {
             invalidate();
             return null;
@@ -49,14 +50,34 @@ final class CompositeCutRegistry {
         if (current != pipeline.get()) {
             invalidate();
             pipeline = new WeakReference<>(current);
+            try {
+                chain = PackChainReader.read(current);
+            } catch (Throwable t) {
+                // an Iris version that keeps things elsewhere, or a source nobody foresaw: the pack is just not understood
+                Photon.LOGGER.warn("Could not read the composite chain of {}", Iris.getCurrentPackName(), t);
+            }
         }
+        return current;
+    }
+
+    /** Null without a shader pipeline, or when its chain could not be read. */
+    @Nullable PackChain chain() {
+        return current() == null ? null : chain;
+    }
+
+    @Nullable SceneCutFinder.Result sceneCut() {
+        if (current() == null) return null;
+        if (sceneCut == null && chain != null) sceneCut = SceneCutFinder.find(chain);
+        return sceneCut;
+    }
+
+    @Nullable CompositeCutLayout layout(String packName) {
+        var current = current();
+        if (current == null) return null;
         var accessor = (IrisRenderingPipelineAccessor) current;
         var renderTargets = accessor.photon$renderTargets();
         var passes = ((CompositeRendererAccessor) accessor.photon$compositeRenderer()).photon$passes();
         var finalReads = finalReadsFromAlt(accessor.photon$finalPassRenderer());
-        if (samples == null) {
-            samples = collectSamples(passes, renderTargets.getRenderTargetCount());
-        }
 
         List<CompositeCutLayout.Target> targets = new ArrayList<>();
         for (int k = 0; k < renderTargets.getRenderTargetCount(); k++) {
@@ -75,9 +96,10 @@ final class CompositeCutRegistry {
         for (int i = 0; i < passes.size(); i++) {
             var pass = (CompositePassAccessor) passes.get(i);
             passList.add(new CompositeCutLayout.Pass(pass.photon$name(), i, pass.photon$program() == null,
-                    readsFromAltAt(passes, i, finalReads), samples.get(i)));
+                    readsFromAltAt(passes, i, finalReads), chain == null ? null : chain.passes().get(i).reads()));
         }
-        passList.add(new CompositeCutLayout.Pass(CompositeCuts.FINAL, -1, false, finalReads, null));
+        passList.add(new CompositeCutLayout.Pass(CompositeCuts.FINAL, -1, false, finalReads,
+                chain == null ? null : chain.passes().getLast().reads()));
 
         return new CompositeCutLayout(packName, renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight(),
                 targets, depthTexture(renderTargets, 0), depthTexture(renderTargets, 1),
@@ -92,7 +114,7 @@ final class CompositeCutRegistry {
     }
 
     static @Nullable ImmutableSet<Integer> finalReadsFromAlt(@Nullable FinalPassRenderer renderer) {
-        return renderer instanceof FinalPassReadSet readSet ? readSet.photon$readsFromAlt() : null;
+        return renderer instanceof FinalPassParts parts ? parts.photon$readsFromAlt() : null;
     }
 
     static int depthTexture(@Nullable RenderTargets renderTargets, int index) {
@@ -111,43 +133,5 @@ final class CompositeCutRegistry {
 
     private static @Nullable ImmutableSet<Integer> declaredReads(Object pass) {
         return ((CompositePassAccessor) pass).photon$stageReadsFromAlt();
-    }
-
-    /**
-     * Which colortex each pass's programs reference, as a sampler (also under its legacy name) or an
-     * image. The driver drops uniforms the shader never uses, so this is what the pass really reads, not
-     * what its source declares.
-     */
-    @SuppressWarnings("deprecation")
-    private static List<Set<Integer>> collectSamples(ImmutableList<?> passes, int targetCount) {
-        List<Set<Integer>> result = new ArrayList<>(passes.size());
-        var legacy = PackRenderTargetDirectives.LEGACY_RENDER_TARGETS;
-        for (Object element : passes) {
-            var pass = (CompositePassAccessor) element;
-            List<Integer> programs = new ArrayList<>();
-            if (pass.photon$program() != null) programs.add(pass.photon$program().getProgramId());
-            if (pass.photon$computes() != null) {
-                for (ComputeProgram compute : pass.photon$computes()) {
-                    if (compute != null) programs.add(compute.getProgramId());
-                }
-            }
-            Set<Integer> referenced = new HashSet<>();
-            for (int k = 0; k < targetCount; k++) {
-                for (int program : programs) {
-                    if (references(program, "colortex" + k)
-                            || (k < legacy.size() && references(program, legacy.get(k)))
-                            || references(program, "colorimg" + k)) {
-                        referenced.add(k);
-                        break;
-                    }
-                }
-            }
-            result.add(Set.copyOf(referenced));
-        }
-        return result;
-    }
-
-    private static boolean references(int program, String uniform) {
-        return GlStateManager._glGetUniformLocation(program, uniform) >= 0;
     }
 }

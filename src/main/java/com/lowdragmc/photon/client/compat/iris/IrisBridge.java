@@ -91,6 +91,16 @@ public interface IrisBridge {
         return null;
     }
 
+    /** What the active pack's composite chain reads and writes; null without a pack, or when it could not be read. */
+    default @Nullable PackChain packChain() {
+        return null;
+    }
+
+    /** Where {@link SceneCutFinder} would cut the active pack's chain; null when {@link #packChain()} is. */
+    default @Nullable SceneCutFinder.Result sceneCut() {
+        return null;
+    }
+
     /** Iris masks colour+depth while a shader it does not manage is applied; if that lock leaks, every Photon draw silently writes nothing. */
     default boolean isDepthColorLocked() {
         return false;
