@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.fx;
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.fixer.PhotonFXProjectDataFixer;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.CustomShaderMaterial;
 import com.lowdragmc.photon.gui.editor.FXProject;
 import net.minecraft.nbt.NbtAccounter;
 import net.neoforged.api.distmarker.Dist;
@@ -49,6 +50,7 @@ public class FXHelper {
         CACHE.clear();
         FXInstances.clear();
         FXRuntime.forgetWarnings();
+        CustomShaderMaterial.releasePrograms();
         idCache = null;
         generation.incrementAndGet();
         return count;

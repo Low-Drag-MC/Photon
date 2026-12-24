@@ -22,6 +22,7 @@ import com.lowdragmc.lowdraglib2.editor.resource.FilePath;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.fx.FXHelper;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.CustomShaderMaterial;
 import com.lowdragmc.photon.core.mixins.accessor.FilePackResourcesAccessor;
 import com.lowdragmc.photon.core.mixins.accessor.SharedZipFileAccessAccessor;
 import net.minecraft.nbt.CompoundTag;
@@ -356,6 +357,8 @@ public final class FXPacks {
      */
     static void rewrite(File packFile, ZipEdit edit) throws IOException {
         rewrite(packFile, edit, () -> release(packFile));
+        // the pack can hold shaders too
+        CustomShaderMaterial.releasePrograms();
     }
 
     static void rewrite(File packFile, ZipEdit edit, Runnable release) throws IOException {

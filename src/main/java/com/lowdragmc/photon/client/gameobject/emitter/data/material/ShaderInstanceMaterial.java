@@ -67,9 +67,9 @@ public abstract class ShaderInstanceMaterial implements IMaterial {
             float imageV = 0;
             float imageWidth = 1;
             float imageHeight = 1;
-            var shader = begin(MaterialContext.PREVIEW);
             var lightTexture = Minecraft.getInstance().gameRenderer.lightTexture();
             lightTexture.turnOnLightLayer();
+            var shader = begin(MaterialContext.PREVIEW);
             var mat = graphics.pose().last().pose();
             var buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
 

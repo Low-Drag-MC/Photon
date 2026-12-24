@@ -34,6 +34,8 @@ import com.lowdragmc.photon.client.fx.instance.NbtPatch;
 import com.lowdragmc.photon.client.gameobject.FXInstanceObject;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.CustomShaderMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialContext;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.UIResourceMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
@@ -150,7 +152,11 @@ public class FxPackLifecycleScenario implements UIScenario {
                 .step("play it the way a command does", ctx -> ctx.put("first", play(ctx, "a")))
                 .ticks(5)
                 .step("export the effect again into the mounted pack", ctx -> {
+                    var material = new CustomShaderMaterial(Photon.id("circle"));
+                    var shader = material.getShader(MaterialContext.PREVIEW);
                     export("a", "a_v2");
+                    ctx.check("shaders, which the pack can hold too, are compiled again",
+                            material.getShader(MaterialContext.PREVIEW) != shader, true, false);
                     checkLive(ctx, "a");
                     checkEmitters(ctx, "a", "a_v2");
                     ctx.check("no copy or temp file is left in the pack folder", leftovers().isEmpty(), List.of(), leftovers());

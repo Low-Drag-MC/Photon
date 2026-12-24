@@ -4,6 +4,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.configurator.IConfigurable;
 import com.lowdragmc.lowdraglib2.configurator.IToggleConfigurable;
 import com.lowdragmc.lowdraglib2.configurator.accessors.EnumAccessor;
@@ -33,6 +34,7 @@ import com.lowdragmc.photon.PhotonRegistries;
 import com.lowdragmc.photon.client.gameobject.emitter.data.AdditionalGPUDataSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.CustomData;
 import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.CustomShaderMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaModule;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexture;
@@ -88,6 +90,8 @@ public class I18nCoverageScenario implements UIScenario {
     private static final Pattern FILE = Pattern.compile("(?i).*\\.(png|jpg|json|obj|gltf|glb|fx|fxproj|ogg|fsh|vsh|nbt)$");
     /** A translation that is only the identifier it stands for, like {@code rotate_y}. */
     private static final Pattern RAW_VALUE = Pattern.compile("[A-Za-z][A-Za-z0-9]*([_.][A-Za-z0-9]+)+");
+    /** Its rows are named after the uniforms of whatever shader it draws with. */
+    private static final String CUSTOM_SHADER = "material custom_shader ";
     /** What a bare element says before it is given its text; shown only while the element is hidden. */
     private static final Set<String> PLACEHOLDERS = Set.of("Label", "Button", "Toggle", "Text", "TextField");
 
@@ -95,6 +99,7 @@ public class I18nCoverageScenario implements UIScenario {
     private final Map<String, Map<String, Set<String>>> missing = new LinkedHashMap<>();
     private final Map<Class<?>, NumberFunctionConfig> functionConfigs = new LinkedHashMap<>();
     private final Set<Object> cycled = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<String> shaderUniforms = new HashSet<>();
     private final Set<String> walkedTypes = new TreeSet<>();
     private int labels;
 
@@ -139,6 +144,10 @@ public class I18nCoverageScenario implements UIScenario {
             for (var holder : PhotonRegistries.MATERIALS) {
                 var material = holder.value().get();
                 if (material instanceof KilaMaterial kila) kila.modules().forEach(module -> module.setEnable(true));
+                if (material instanceof CustomShaderMaterial custom) {
+                    var saved = (CompoundTag) custom.serializeAdditionalNBT(Platform.getFrozenRegistry());
+                    shaderUniforms.addAll(saved.getCompound("shaderData").getCompound("uniforms").getAllKeys());
+                }
                 inspectAndWalk(ctx, "inspector", material, "material " + holder.annotation().name());
             }
             countCheck(ctx, "inspector", "inspector option", "inspector tooltip");
@@ -188,6 +197,7 @@ public class I18nCoverageScenario implements UIScenario {
     }
 
     private void need(String category, String key, String where) {
+        if (where.startsWith(CUSTOM_SHADER) && shaderUniforms.contains(key)) return;
         // a resource location in a dropdown is data, not a key
         if (key == null || key.isEmpty() || languageNeutral(key) || key.indexOf(':') >= 0) return;
         if (has(EN, key) && has(ZH, key)) {
