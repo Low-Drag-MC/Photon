@@ -16,6 +16,7 @@ import net.minecraft.MethodsReturnNonnullByDefault;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 
@@ -25,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -145,22 +147,41 @@ public final class FXData implements INBTSerializable<CompoundTag> {
     }
 
     public void deserializeNBT(HolderLookup.Provider provider, CompoundTag tag, Collection<ResourceLocation> as) {
-        objects.clear();
-        var baked = InstanceBaker.hasInstances(tag) ? FXInstances.bake(as, tag) : null;
-        var list = (baked == null ? tag : baked.fxData()).getList("fxObjects", ListTag.TAG_COMPOUND);
-        for (var nbt : list) {
-            if (nbt instanceof CompoundTag data) {
-                var fxObject = IFXObject.deserializeWrapper(data);
-                if (fxObject != null) {
-                    objects.add(fxObject);
-                }
+        var reader = new Reader(provider, tag, as);
+        while (reader.next()) {
+        }
+    }
+
+    /** Reads this data one object at a time, for a caller that cannot take the time for all of it at once. */
+    final class Reader {
+        private final HolderLookup.Provider provider;
+        private final CompoundTag tag;
+        @Nullable
+        private final InstanceBaker.Result baked;
+        private final Iterator<Tag> remaining;
+
+        Reader(HolderLookup.Provider provider, CompoundTag tag, Collection<ResourceLocation> as) {
+            this.provider = provider;
+            this.tag = tag;
+            objects.clear();
+            baked = InstanceBaker.hasInstances(tag) ? FXInstances.bake(as, tag) : null;
+            remaining = (baked == null ? tag : baked.fxData()).getList("fxObjects", ListTag.TAG_COMPOUND).iterator();
+        }
+
+        /** Reads the next object, or what comes after the last; false once everything is read. */
+        boolean next() {
+            if (remaining.hasNext()) {
+                var fxObject = remaining.next() instanceof CompoundTag data ? IFXObject.deserializeWrapper(data) : null;
+                if (fxObject != null) objects.add(fxObject);
+                return true;
             }
+            if (baked != null) {
+                attach(objects, baked, new HashMap<>());
+            }
+            // tolerate a missing "timeline" tag: legacy FX deserialize to an empty timeline
+            timeline.deserializeNBT(provider, tag.getCompound("timeline"));
+            return false;
         }
-        if (baked != null) {
-            attach(objects, baked, new HashMap<>());
-        }
-        // tolerate a missing "timeline" tag: legacy FX deserialize to an empty timeline
-        timeline.deserializeNBT(provider, tag.getCompound("timeline"));
     }
 
     /**

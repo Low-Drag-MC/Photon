@@ -43,7 +43,16 @@ public class FX implements INBTSerializable<CompoundTag> {
 
     @Override
     public void deserializeNBT(HolderLookup.Provider provider, CompoundTag tag) {
-        deserializeNBT(provider, tag, fxLocation == null ? List.of() : List.of(fxLocation));
+        deserializeNBT(provider, tag, ownIds());
+    }
+
+    /** {@link #deserializeNBT(HolderLookup.Provider, CompoundTag)} in steps. */
+    FXData.Reader reader(HolderLookup.Provider provider, CompoundTag tag) {
+        return fxData.new Reader(provider, tag.getCompound("fxData"), ownIds());
+    }
+
+    private List<ResourceLocation> ownIds() {
+        return fxLocation == null ? List.of() : List.of(fxLocation);
     }
 
     /** @param as the ids this effect is known by, so an FX instance that leads back to one of them is a cycle */

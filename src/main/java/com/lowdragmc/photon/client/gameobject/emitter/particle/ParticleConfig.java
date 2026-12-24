@@ -513,20 +513,7 @@ public class ParticleConfig implements IConfigurable, IPersistedSerializable {
             var mode = renderRuntime.getRenderMode();
             if (mode == ParticleRendererSetting.Mode.None) return;
             if (mode == ParticleRendererSetting.Mode.Model) {
-                context.onRenderThread(() -> {
-                    var source = renderRuntime.getModelSource();
-                    var multi = source.asMultiMesh();
-                    if (multi != null) {
-                        for (int i = 0; i < multi.meshCount(); i++) {
-                            var entrySource = multi.meshAt(i);
-                            entrySource.getMesh();
-                            entrySource.vertexAnimation();
-                        }
-                    } else {
-                        source.getMesh();
-                        source.vertexAnimation();
-                    }
-                });
+                renderRuntime.getModelSource().preload(context);
             }
             super.preload(context, bothPaths, writesMask);
         }

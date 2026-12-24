@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.registry.ILDLRegisterClient;
 import com.lowdragmc.lowdraglib2.syncdata.IPersistedSerializable;
 import com.lowdragmc.lowdraglib2.utils.PersistedParser;
 import com.lowdragmc.photon.PhotonRegistries;
+import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.nbt.CompoundTag;
@@ -97,6 +98,14 @@ public interface IModelSource extends IConfigurable, IPersistedSerializable, ILD
     @Nullable
     default MultiMeshModelSource asMultiMesh() {
         return null;
+    }
+
+    /** Report the work the first draw would otherwise wait for. Called on the render thread. */
+    default void preload(PreloadContext context) {
+        context.onRenderThread(() -> {
+            getMesh();
+            vertexAnimation();
+        });
     }
 
     /** Drop this source's cache entry so the next {@link #getMesh()} reloads. */

@@ -200,14 +200,9 @@ public class FXHelper {
         }
     }
 
-    /** Render thread only: a custom shader material compiles while it deserializes. */
-    @Nullable
-    static FX publish(ResourceLocation fxLocation, CompoundTag tag) {
-        var cached = CACHE.get(fxLocation);
-        if (cached != null) return cached;
-        var fx = deserialize(fxLocation, tag);
-        if (fx == null) return null;
-        var existing = CACHE.putIfAbsent(fxLocation, fx);
+    /** Caches a loaded definition, unless the effect was loaded in the meantime; returns the cached one. */
+    static FX publish(FX fx) {
+        var existing = CACHE.putIfAbsent(fx.getFxLocation(), fx);
         return existing != null ? existing : fx;
     }
 

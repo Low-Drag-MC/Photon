@@ -9,6 +9,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.fx.PreloadContext;
 import dev.vfyjxf.taffy.style.AlignItems;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
@@ -75,6 +76,11 @@ public class GltfModelSource implements IModelSource {
     @Override
     public PhotonMesh getMesh() {
         return PhotonMeshCache.INSTANCE.getModel(key(), k -> load()).mesh();
+    }
+
+    @Override
+    public void preload(PreloadContext context) {
+        context.offThread(this::getMesh);
     }
 
     @Override

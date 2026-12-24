@@ -43,12 +43,15 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.IntStream;
 
 /** An effect played after a preload compiles no program and loads no texture; a control that was not preloaded does. */
 @LDLRegisterClient(name = "fx_preload", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class FxPreloadScenario implements UIScenario {
     private static final String ROOT = "uitest_preload";
+    /** Objects of an effect that takes several frames to read. */
+    private static final int MANY = 500;
     // fresh per run: textures outlive the definitions, so a rerun in the same client must not reuse names
     private static String dir = ROOT;
 
@@ -81,7 +84,32 @@ public class FxPreloadScenario implements UIScenario {
                     ctx.check("no render-thread work is left over", FXPreloader.pendingJobs() == 0,
                             0, FXPreloader.pendingJobs());
                     checkTexturesLoaded(ctx, List.of("a", "b", "c", "d", "e", "f", "g", "h"));
+                    var atOnce = FXHelper.getFX(fx("parent"), false);
+                    ctx.check("read an object at a time, it is the effect read at once", result != null && atOnce != null
+                            && result.serializeNBT(Platform.getFrozenRegistry()).equals(atOnce.serializeNBT(Platform.getFrozenRegistry())),
+                            "equal", result == null ? null : result.getFxData().objects().size());
                 })
+
+                .step("forget every effect halfway through reading one", ctx -> {
+                    ctx.put("preload", FXHelper.preload(fx("many")));
+                    // no frame runs during a step, so the file arrives as a second job
+                    var deadline = System.nanoTime() + 10_000_000_000L;
+                    while (FXPreloader.pendingJobs() < 2 && System.nanoTime() < deadline) Thread.onSpinWait();
+                    FXPreloader.onFrameStart();
+                    ctx.require("a frame reads a part of it",
+                            FXPreloader.pendingJobs() == 1 && FXHelper.getCachedFX(fx("many")) == null);
+                    FXHelper.clearCache();
+                })
+                .waitUntil("and completes", ctx -> ctx.<CompletableFuture<FX>>get("preload").isDone())
+                .step("with the definition now cached", ctx -> {
+                    var result = ctx.<CompletableFuture<FX>>get("preload").getNow(null);
+                    ctx.check("the interrupted preload gave the cached definition", result != null
+                            && result == FXHelper.getCachedFX(fx("many")), "the cached effect", result);
+                    ctx.check("with all its objects", result != null && result.getFxData().objects().size() == MANY, MANY,
+                            result == null ? null : result.getFxData().objects().size());
+                    ctx.put("preload", FXHelper.preload(fx("parent")));
+                })
+                .waitUntil("the parent is preloaded again", ctx -> ctx.<CompletableFuture<FX>>get("preload").isDone())
 
                 .step("play the preloaded parent", ctx -> play(ctx, "parent"))
                 .ticks(30)
@@ -225,6 +253,8 @@ public class FxPreloadScenario implements UIScenario {
             childKila.config.setLooping(false);
             childTexture.config.setLooping(false);
             write("child", childKila, childTexture);
+            write("many", IntStream.range(0, MANY)
+                    .mapToObj(i -> particles("many_" + i, new TextureMaterial(texture("a")), false)).toArray(IFXObject[]::new));
             write("control", particles("control_custom", new CustomShaderMaterial(Photon.id("circle")), true),
                     particles("control_texture", new TextureMaterial(texture("i")), true),
                     particles("control_kila", KilaPresets.LIGHTNING.create(), false));

@@ -1,11 +1,13 @@
 package com.lowdragmc.photon.client.fx;
 
+import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.fx.timeline.AnimationTrack;
 import com.lowdragmc.photon.client.fx.timeline.Timeline;
 import com.lowdragmc.photon.client.gameobject.FXInstanceObject;
 import com.lowdragmc.photon.client.fx.timeline.property.ConfigPropertyType;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
+import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -21,7 +23,7 @@ import javax.annotation.Nullable;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
@@ -34,7 +36,7 @@ import java.util.function.Supplier;
 @OnlyIn(Dist.CLIENT)
 public final class FXPreloader {
     private static final long FRAME_BUDGET_NANOS = 4_000_000L;
-    private static final Queue<Runnable> RENDER_JOBS = new ConcurrentLinkedQueue<>();
+    private static final Deque<Runnable> RENDER_JOBS = new ConcurrentLinkedDeque<>();
     private static final Set<ResourceLocation> KEPT = ConcurrentHashMap.newKeySet();
     private static volatile boolean reloaded = false;
 
@@ -80,6 +82,7 @@ public final class FXPreloader {
 
     /** Called by Photon's reload listener right after the effect cache is cleared: re-warms the kept effects. */
     public static void onResourcesReloaded() {
+        if (!reloaded) loadClasses();
         reloaded = true;
         if (KEPT.isEmpty()) return;
         var start = System.nanoTime();
@@ -88,6 +91,15 @@ public final class FXPreloader {
             sink.fx(fxLocation);
         }
         Photon.LOGGER.info("Preloaded {} effects in {} ms", sink.effects.size(), (System.nanoTime() - start) / 1_000_000);
+    }
+
+    /** Loads what every effect needs while the loading screen is up: over 100 ms, which the first effect would pay. */
+    private static void loadClasses() {
+        try {
+            IFXObject.deserializeWrapper(new ParticleEmitter().serializeWrapper());
+        } catch (Throwable e) {
+            Photon.LOGGER.warn("Failed to load the fx classes ahead", e);
+        }
     }
 
     /**
@@ -312,22 +324,57 @@ public final class FXPreloader {
                         if (tag != null) FXInstances.prefetchSources(tag);
                         return tag;
                     });
-            read.whenComplete((tag, error) -> RENDER_JOBS.add(() -> {
-                FX fx = null;
+            read.whenComplete((tag, error) -> {
+                if (error != null) Photon.LOGGER.warn("Failed to read fx {} to preload", fxLocation, error);
+                RENDER_JOBS.add(tag == null ? () -> loaded(cached, result) : new Loading(fxLocation, tag, result));
+            });
+            return result;
+        }
+
+        private void loaded(@Nullable FX fx, CompletableFuture<FX> result) {
+            if (stale()) fx = null;
+            try {
+                if (fx != null) walk(fx, this);
+            } catch (Throwable e) {
+                Photon.LOGGER.warn("Failed to preload fx {}", fx.getFxLocation(), e);
+            } finally {
+                result.complete(fx);
+                release();
+            }
+        }
+
+        /** Reads an effect, an object per job: one with many takes far longer than a frame has. */
+        private final class Loading implements Runnable {
+            private final CompoundTag tag;
+            private final CompletableFuture<FX> result;
+            private final FX fx = new FX();
+            @Nullable
+            private FXData.Reader reader;
+
+            private Loading(ResourceLocation fxLocation, CompoundTag tag, CompletableFuture<FX> result) {
+                this.tag = tag;
+                this.result = result;
+                fx.setFxLocation(fxLocation);
+            }
+
+            @Override
+            public void run() {
+                // played, and so loaded, while this was queued
+                var published = FXHelper.getCachedFX(fx.getFxLocation());
                 try {
-                    if (error != null) Photon.LOGGER.warn("Failed to read fx {} to preload", fxLocation, error);
-                    if (!stale()) {
-                        fx = cached != null ? cached : tag != null ? FXHelper.publish(fxLocation, tag) : null;
-                        if (fx != null) walk(fx, this);
+                    if (published == null && !stale()) {
+                        if (reader == null) reader = fx.reader(Platform.getFrozenRegistry(), tag);
+                        if (reader.next()) {
+                            RENDER_JOBS.addFirst(this);
+                            return;
+                        }
+                        published = FXHelper.publish(fx);
                     }
                 } catch (Throwable e) {
-                    Photon.LOGGER.warn("Failed to preload fx {}", fxLocation, e);
-                } finally {
-                    result.complete(fx);
-                    release();
+                    Photon.LOGGER.warn("Failed to load fx {}", fx.getFxLocation(), e);
                 }
-            }));
-            return result;
+                loaded(published, result);
+            }
         }
 
         @Override

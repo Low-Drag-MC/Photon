@@ -9,6 +9,7 @@ import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorSelectorConfigurator;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.photon.PhotonRegistries;
+import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshDataConfigurator;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
@@ -194,6 +195,14 @@ public class MultiMeshModelSource implements IModelSource {
     public VertexAnimation vertexAnimation() {
         var src = entries.size() == 1 ? sourceOf(entries.getFirst()) : null;
         return src != null ? src.vertexAnimation() : null;
+    }
+
+    @Override
+    public void preload(PreloadContext context) {
+        for (var entry : entries) {
+            var src = sourceOf(entry);
+            if (src != null) src.preload(context);
+        }
     }
 
     @Override

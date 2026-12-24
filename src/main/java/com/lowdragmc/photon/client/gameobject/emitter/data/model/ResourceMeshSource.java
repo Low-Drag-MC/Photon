@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.editor.resource.BuiltinPath;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
+import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.lowdragmc.photon.gui.editor.resource.MeshResource;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -83,6 +84,14 @@ public final class ResourceMeshSource implements IModelSource {
     @Override
     public PhotonMesh getMesh() {
         return forward(IModelSource::getMesh, PhotonMesh.EMPTY);
+    }
+
+    @Override
+    public void preload(PreloadContext context) {
+        forward(source -> {
+            source.preload(context);
+            return null;
+        }, null);
     }
 
     @Override
