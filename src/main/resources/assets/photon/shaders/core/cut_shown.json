@@ -1,0 +1,13 @@
+{
+    "vertex": "ldlib2:fast_blit",
+    "fragment": "photon:cut_shown",
+    "samplers": [
+        { "name": "Scene" },
+        { "name": "ToneTable" },
+        { "name": "ToneInverse" }
+    ],
+    "uniforms": [
+        { "name": "ToneRange", "type": "float", "count": 2, "values": [ -8.0, 4.0 ] },
+        { "name": "Factor", "type": "float", "count": 1, "values": [ 1.0 ] }
+    ]
+}

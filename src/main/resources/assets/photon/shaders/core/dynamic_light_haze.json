@@ -3,6 +3,7 @@
     "fragment": "photon:dynamic_light_haze",
     "attributes": [ "Position" ],
     "samplers": [
+        { "name": "LayersSampler" },
         { "name": "SceneDepthSampler" },
         { "name": "VolumeSampler" }
     ],

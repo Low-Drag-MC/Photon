@@ -19,6 +19,16 @@ int patch_index(int cell) {
     return (cell * 298) % PATCH_COUNT;
 }
 
+// So many of the patches that find out what black shows as are bright instead, the first ones: they tell whether the
+// pack shows the patches where they were drawn, or bends the picture, as many do under water.
+const int PATCH_MARKS = 37;
+
+// The number of a black patch next to that mark.
+int patch_beside(int mark) {
+    int cell = patch_cell(mark);
+    return patch_index(cell % PATCH_COLUMNS == 0 ? cell + 1 : cell - 1);
+}
+
 // Level 0 is black, level 1 is 2^range.x, the last one 2^range.y.
 vec3 tone_value(vec3 level, vec2 range) {
     vec3 above = exp2(range.x + (level - 1.0) * (range.y - range.x) / float(TONE_LEVELS - 2));

@@ -240,6 +240,13 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
     }
 
     @Override
+    public boolean readsSceneColor(boolean distortionStacks) {
+        var entry = refreshEntry();
+        var compiled = entry != null && entry.isValid() ? entry.getCompiled() : null;
+        return compiled != null && compiled.usesSceneColor();
+    }
+
+    @Override
     public void preload(MaterialContext context, PreloadContext preload) {
         preload.onRenderThread(() -> {
             var entry = refreshEntry();

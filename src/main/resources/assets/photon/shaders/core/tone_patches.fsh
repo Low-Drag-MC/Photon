@@ -5,11 +5,11 @@
 uniform sampler2D Values;
 // lower left pixel of the region
 uniform vec2 Corner;
-// 0 greys, 1 table levels, 2 the colours in Values by number, 3 the picture in Values
+// 0 greys, 1 table levels, 2 the colours in Values by number, 3 the picture in Values, 4 black with marks
 uniform int Mode;
 // Mode 1 and 2: number of the first patch
 uniform int First;
-// Mode 0: log2 of the first and the last grey; Mode 1: range of the table
+// Mode 0: log2 of the first and the last grey; Mode 1 and 4: range of the table
 uniform vec2 Range;
 // Mode 0: how many of the first greys are black
 uniform int Blacks;
@@ -29,6 +29,8 @@ void main() {
     vec3 color;
     if (Mode == 0) {
         color = index < Blacks ? vec3(0.0) : vec3(exp2(mix(Range.x, Range.y, float(index) / float(PATCH_COUNT - 1))));
+    } else if (Mode == 4) {
+        color = vec3(index < PATCH_MARKS ? exp2(Range.y) : 0.0);
     } else {
         int number = First + index;
         if (Mode == 1) {

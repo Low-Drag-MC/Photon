@@ -395,6 +395,14 @@ public class KilaMaterial extends ShaderInstanceMaterial {
     }
 
     @Override
+    public boolean readsSceneColor(boolean distortionStacks) {
+        if (!screenDistortion.isEnable()
+                || distortionStacks && screenDistortion.stack && debugView == DebugView.OFF) return false;
+        screenDistortion.stacking = false;
+        return active(screenDistortion, layout());
+    }
+
+    @Override
     public void end(MaterialContext context) {
         if (stackedDraw) {
             StackedDistortion.endDraw();

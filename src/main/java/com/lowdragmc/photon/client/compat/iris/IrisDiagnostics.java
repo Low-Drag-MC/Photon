@@ -72,7 +72,8 @@ public final class IrisDiagnostics {
             case PREMULTIPLIED_ACCUM, SCENE_REPLACE ->
                     "ONE / ONE_MINUS_SRC_ALPHA into the pack target, alphaWrite="
                             + !target.primaryIsSceneColor();
-            case AFTER_PACK -> "held back, blended onto the finished frame after the pack's passes";
+            case AFTER_PACK -> "held back for the pack's picture before its bloom (see \"into the pack\"), "
+                    + "or for the finished frame while that is not possible";
             case DISABLED -> "FX are not drawn under this pack";
             case AUTO -> "(unreachable — AUTO is a configured value, never a resolved one)";
         }));

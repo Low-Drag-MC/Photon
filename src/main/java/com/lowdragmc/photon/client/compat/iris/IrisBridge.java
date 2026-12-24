@@ -82,8 +82,15 @@ public interface IrisBridge {
         return 0;
     }
 
-    /** Drop every cached framebuffer / resolved layout. Safe to call off a pack reload. */
+    /** Drop everything known about the pack. Safe to call off a pack reload. */
     default void invalidate() {
+    }
+
+    /**
+     * Drop the cached framebuffer and the resolved layout of the particle target, and nothing else: what is known
+     * about the pack's passes holds as long as its pipeline.
+     */
+    default void invalidateLayout() {
     }
 
     /** See {@link CompositeCuts#layout()}. */

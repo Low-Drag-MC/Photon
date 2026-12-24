@@ -22,6 +22,9 @@ final class LightScene {
     int ambientAge;
     @Nullable
     FormatTarget snapshot;
+    /** What a shader pack's picture has laid over its world, null without any. */
+    @Nullable
+    FormatTarget layers;
     @Nullable
     FormatTarget lightBuffer;
     @Nullable
@@ -34,11 +37,12 @@ final class LightScene {
 
     void release() {
         if (snapshot != null) snapshot.destroyBuffers();
+        if (layers != null) layers.destroyBuffers();
         if (lightBuffer != null) lightBuffer.destroyBuffers();
         if (blurBuffer != null) blurBuffer.destroyBuffers();
         if (volumeBuffer != null) volumeBuffer.destroyBuffers();
         if (visibilityAtlas != null) visibilityAtlas.destroyBuffers();
-        snapshot = lightBuffer = blurBuffer = volumeBuffer = visibilityAtlas = null;
+        snapshot = layers = lightBuffer =blurBuffer = volumeBuffer = visibilityAtlas = null;
         voxels.release();
         ambient.clear();
     }

@@ -23,6 +23,7 @@ public record PicturePlacement(float share, float factor, float likeness, float 
     /** Size of the target that takes both overviews. */
     public static final int REPORT_WIDTH = CUT_WIDTH, REPORT_HEIGHT = CUT_HEIGHT + HEIGHT;
 
+    private static final float LEAST_CONTRAST = 0.25f;
     /** By how much more alike a part of the buffer must be: at this size 99% of a picture look like all of it. */
     private static final float CLEARLY = 0.01f;
     private static final int SMALLEST_SHARE = 25;
@@ -48,22 +49,42 @@ public record PicturePlacement(float share, float factor, float likeness, float 
         TonePatches.draw(shader, report.frameBufferId, 0, y, width, height, false);
     }
 
+    /** Whether the picture was too even to tell: before a wall or an empty sky anything lies anywhere. */
+    public boolean isEven() {
+        return contrast < LEAST_CONTRAST;
+    }
+
     /** @param pixels the report, read back */
     public static PicturePlacement of(float[] pixels) {
-        double[] shown = new double[WIDTH * HEIGHT];
-        for (int y = 0; y < HEIGHT; y++) {
-            for (int x = 0; x < WIDTH; x++) {
-                shown[y * WIDTH + x] = stops(brightness(pixels, ((CUT_HEIGHT + y) * CUT_WIDTH + x) * 4));
-            }
-        }
-        double contrast = Math.sqrt(variance(shown));
-        var whole = better(new PicturePlacement(1, 1, -1, (float) contrast), pixels, shown, 1);
+        double[] shown = shown(pixels);
+        var whole = better(none(shown), pixels, shown, 1);
+        if (whole.isEven()) return whole;
         var best = whole;
         for (int percent = SMALLEST_SHARE; percent < 100; percent++) {
             best = better(best, pixels, shown, percent / 100f);
         }
         for (float share : UPSCALER_SHARES) best = better(best, pixels, shown, share);
         return best.likeness > whole.likeness + CLEARLY ? best : whole;
+    }
+
+    /** The same for a share that is known. */
+    public static PicturePlacement at(float share, float[] pixels) {
+        double[] shown = shown(pixels);
+        return better(none(shown), pixels, shown, share);
+    }
+
+    private static double[] shown(float[] pixels) {
+        double[] shown = new double[WIDTH * HEIGHT];
+        for (int y = 0; y < HEIGHT; y++) {
+            for (int x = 0; x < WIDTH; x++) {
+                shown[y * WIDTH + x] = stops(brightness(pixels, ((CUT_HEIGHT + y) * CUT_WIDTH + x) * 4));
+            }
+        }
+        return shown;
+    }
+
+    private static PicturePlacement none(double[] shown) {
+        return new PicturePlacement(1, 1, -1, (float) Math.sqrt(variance(shown)));
     }
 
     private static PicturePlacement better(PicturePlacement best, float[] pixels, double[] shown, float share) {

@@ -1,12 +1,14 @@
 package com.lowdragmc.photon.client.compat.iris.cut;
 
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector2f;
+import org.joml.Vector2fc;
 
 /**
  * How a pack shows a row of greys, read off patches of them: {@link #BLACKS} black ones, then evenly spaced
  * steps from {@code 2^}{@link #DARKEST} to {@code 2^}{@link #BRIGHTEST}. Arguments are RGBA pixels in patch order.
  *
- * @param haze       what black shows as: light the pack adds from elsewhere, mostly bloom
+ * @param haze       the strongest channel of what black shows as: light the pack adds from elsewhere, mostly bloom
  * @param unevenness how far apart two greys show, among those told apart, that are next to each other in the row and
  *                   hence almost the same, but not on the screen: the edges of fog, shafts of light
  * @param top        the brightest the pack gets
@@ -16,12 +18,16 @@ import org.jetbrains.annotations.Nullable;
 public record ToneCurve(float haze, float unevenness, float top, float darkest, float brightest) {
     static final float DARKEST = -16f;
     /** Not to {@code 2^16}: the packed float formats end just below, and beyond is black in some. */
-    static final float BRIGHTEST = 15.5f;
+    public static final float BRIGHTEST = 15.5f;
     static final int BLACKS = 24;
 
     /** One patch may lie on a bright spot, so everything is judged by runs of this many. */
     private static final int RUN = BLACKS;
     private static final float VISIBLE = 1f / 255f;
+
+    /** The fewest a table goes over, and how many more than a new one would before it is measured anew. */
+    private static final float LEAST_STOPS = 8;
+    private static final float SPARE_STOPS = 2;
 
     static float grey(int patch) {
         return DARKEST + (BRIGHTEST - DARKEST) * patch / (TonePatches.COUNT - 1);
@@ -37,18 +43,42 @@ public record ToneCurve(float haze, float unevenness, float top, float darkest, 
             if (i >= RUN) sum -= shown(pixels, firstPatch + i - RUN);
             if (i >= RUN - 1) means[i - RUN + 1] = sum / RUN;
         }
-        float haze = means[0], top = 0;
+        float black = means[0], top = 0;
         for (float mean : means) top = Math.max(top, mean);
-        if (top - haze < 0.25f) return null;
+        if (top - black < 0.25f) return null;
         int b = last;
-        while (b > 0 && means[b] >= haze + (top - haze) * 0.98f) b--;
+        while (b > 0 && means[b] >= black + (top - black) * 0.98f) b--;
         // from the bright end: among the darks, grain and uneven bloom look like differences too
         int a = b;
-        while (a > 0 && means[a] - haze >= VISIBLE) a--;
+        while (a > 0 && means[a] - black >= VISIBLE) a--;
         int from = a, to = b + RUN - 1;
         float apart = 0;
         for (int i = from; i < to; i++) apart += Math.abs(shown(pixels, firstPatch + i + 1) - shown(pixels, firstPatch + i));
-        return new ToneCurve(haze, apart / (to - from), top, grey(from), grey(to));
+        return new ToneCurve(haze(pixels, firstPatch), apart / (to - from), top, grey(from), grey(to));
+    }
+
+    /** By the strongest channel: the glow of something red is hardly bright, but reddens all that is measured in it. */
+    private static float haze(float[] pixels, int firstPatch) {
+        float strongest = 0;
+        for (int c = 0; c < 3; c++) {
+            float sum = 0;
+            for (int i = 0; i < BLACKS; i++) sum += Math.min(pixels[(firstPatch + i) * 4 + c], 1);
+            strongest = Math.max(strongest, sum / BLACKS);
+        }
+        return strongest;
+    }
+
+    /** Log2 of the darkest and the brightest colour to measure the pack over: a stop beyond what it tells apart. */
+    public Vector2f range() {
+        float to = Math.min(brightest + 1, BRIGHTEST);
+        return new Vector2f(Math.min(darkest - 1, to - LEAST_STOPS), to);
+    }
+
+    /** Whether what was measured over that range still serves: it holds all the pack tells apart, and little else. */
+    public boolean fits(Vector2fc range) {
+        var wanted = range();
+        return darkest >= range.x() && brightest <= range.y()
+                && range.y() - range.x() < wanted.y - wanted.x + SPARE_STOPS;
     }
 
     /** How little a place is worth measuring at. */

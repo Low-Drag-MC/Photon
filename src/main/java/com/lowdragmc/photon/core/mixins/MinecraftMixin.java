@@ -21,8 +21,9 @@ public class MinecraftMixin {
         RenderPassPipeline.markDrawTargetDirty();
         PostFXTargetPool.invalidateAll();
         StackedDistortion.release();
-        // a resize recreates every Iris render target, and GL happily reuses the old texture names —
-        // the resolved layout and our composite framebuffer must not survive it
-        IrisCompat.invalidate();
+        RenderPassPipeline.releasePackLayer();
+        // Iris resizes its render targets under their names, but the resolved layout holds the old size and the
+        // composite framebuffer an attachment of it
+        IrisCompat.invalidateLayout();
     }
 }

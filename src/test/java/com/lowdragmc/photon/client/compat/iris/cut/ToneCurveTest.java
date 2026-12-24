@@ -6,6 +6,7 @@ import java.util.Random;
 import java.util.function.DoubleUnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,12 +38,42 @@ class ToneCurveTest {
         assertEquals(Math.log(49) / Math.log(2), curve.brightest(), 0.7);
     }
 
+    private static ToneCurve tellingApart(float darkest, float brightest) {
+        return new ToneCurve(0, 0, 1, darkest, brightest);
+    }
+
+    @Test
+    void whatWasMeasuredForACurveServesIt() {
+        // a pack that tells little apart, one that tells much, and one up to the brightest there is
+        for (var curve : new ToneCurve[]{tellingApart(0, 3), tellingApart(-8, 6), tellingApart(4, ToneCurve.BRIGHTEST)}) {
+            assertTrue(curve.fits(curve.range()), curve::toString);
+        }
+    }
+
+    @Test
+    void aCurveThatMovedOrShrankIsMeasuredAnew() {
+        var range = tellingApart(-8, 6).range();
+        assertTrue(tellingApart(-7.5f, 5.5f).fits(range));
+        assertFalse(tellingApart(-9.5f, 4.5f).fits(range));
+        assertFalse(tellingApart(-6, 7.5f).fits(range));
+        assertFalse(tellingApart(-3, 3).fits(range));
+    }
+
     @Test
     void hazeIsWhatBlackShowsAs() {
         var curve = ToneCurve.of(greys(x -> 0.2 + 0.8 * REINHARD.applyAsDouble(x)), 0);
         assertNotNull(curve);
         assertEquals(0.2, curve.haze(), 0.01);
         assertEquals(1, curve.top(), 0.01);
+    }
+
+    @Test
+    void aRedGlowIsAsDisturbingAsAWhiteOne() {
+        float[] pixels = greys(REINHARD);
+        for (int i = 0; i < TonePatches.COUNT; i++) pixels[i * 4] = Math.max(pixels[i * 4], 0.2f);
+        var curve = ToneCurve.of(pixels, 0);
+        assertNotNull(curve);
+        assertEquals(0.2, curve.haze(), 0.01);
     }
 
     @Test
@@ -95,5 +126,25 @@ class ToneCurveTest {
         assertTrue(ToneCurve.response(greys(x -> random.nextDouble()), 0) < 0.2);
         // a mask: only the darkest greys do anything, and there and back again
         assertTrue(ToneCurve.response(greys(x -> x > 0.01 && x < 1 ? 1 : 0), 0) < 0.6);
+    }
+
+    @Test
+    void theGreysOfABentPictureAreOutOfOrder() {
+        float[] straight = greys(REINHARD);
+        for (int columns : new int[]{1, 5, 20}) {
+            float[] bent = new float[straight.length];
+            for (int cell = 0; cell < TonePatches.COUNT; cell++) {
+                int shown = cell + columns;
+                boolean outside = shown / TonePatches.COLUMNS != cell / TonePatches.COLUMNS;
+                set(bent, patch(cell), outside ? 0.3f : straight[patch(shown) * 4]);
+            }
+            // a step to the side is a jump along the greys, the same for all: once from the brightest to black
+            assertTrue(ToneCurve.response(bent, 0) < 0.55, columns + " columns away");
+        }
+    }
+
+    /** As in {@code pack_tone.glsl}, which {@link TonePatchesTest} looks at. */
+    private static int patch(int cell) {
+        return cell * 298 % TonePatches.COUNT;
     }
 }

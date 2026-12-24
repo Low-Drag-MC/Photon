@@ -1,5 +1,5 @@
 {
-    "vertex": "ldlib2:fast_blit",
+    "vertex": "photon:tone_gather",
     "fragment": "photon:tone_gather",
     "samplers": [
         { "name": "Shown" },

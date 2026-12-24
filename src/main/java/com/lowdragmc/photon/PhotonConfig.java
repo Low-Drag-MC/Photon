@@ -38,6 +38,8 @@ public class PhotonConfig {
      *  program instead of {@code gbuffers_particles}. Off by default: on NeoForge 1.21.1 Iris does not
      *  split the vanilla particle pass at all, so that program is not what the engine itself uses. */
     public final ModConfigSpec.ConfigValue<Boolean> irisUseTranslucentParticleProgram;
+    /** Effects a shader pack does not take as particles go into its picture ({@code PackScene}) instead of over it. */
+    public final ModConfigSpec.ConfigValue<Boolean> fxInShaderPack;
     /** Default merge strategy for translucent FX — see {@code FXCompositeMode}. {@code LATE} keeps
      *  clouds from painting over FX and water from slicing them; {@code VANILLA} is the pre-2.2.2
      *  behaviour, kept as an escape hatch. Individual emitters may override it. */
@@ -90,6 +92,7 @@ public class PhotonConfig {
         irisCompositeMode = builder.defineEnum("iris_composite_mode", IrisCompositeMode.AUTO,
                 IrisCompositeMode.values());
         irisUseTranslucentParticleProgram = builder.define("iris_use_translucent_particle_program", false);
+        fxInShaderPack = builder.define("fx_in_shader_pack", true);
 
         // INHERIT is deliberately not an acceptable value here: it only means something per emitter.
         fxCompositeMode = builder.defineEnum("fx_composite_mode", FXCompositeMode.LATE,

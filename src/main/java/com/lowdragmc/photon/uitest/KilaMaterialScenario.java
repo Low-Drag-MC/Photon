@@ -6,6 +6,7 @@ import com.lowdragmc.kilagraph.rendertype.format.KGVertexFormat;
 import com.lowdragmc.kilagraph.rendertype.nodes.channel.SplitNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.fragment.FragmentAlphaBlock;
 import com.lowdragmc.kilagraph.rendertype.nodes.fragment.FragmentBaseColorBlock;
+import com.lowdragmc.kilagraph.rendertype.nodes.fragment.FragmentRefractionBlock;
 import com.lowdragmc.kilagraph.rendertype.nodes.scene.WorldEnvironmentNode;
 import com.lowdragmc.kilagraph.rendertype.runtime.KGBuiltinUniforms;
 import com.lowdragmc.kilagraph.rendertype.runtime.KGShaderResourceProvider;
@@ -612,6 +613,7 @@ public class KilaMaterialScenario implements UIScenario {
             var nodes = graph.getSupportNodes();
             var packs = nodes.stream().filter(ShaderGraph::isForShaderPacks).toList();
             ctx.check(name + " offers none of them", packs.isEmpty(), "none", packs);
+            ctx.check(name + " offers no refraction", !nodes.contains(FragmentRefractionBlock.class), "not", "offered");
             ctx.check(name + " offers the world environment", nodes.contains(WorldEnvironmentNode.class), "offered", "not");
             ctx.check(name + " is not drawn by a pack",
                     !(graph instanceof RenderTypeGraph drawn) || !drawn.drawnWithShaderPackPrograms(), false, true);

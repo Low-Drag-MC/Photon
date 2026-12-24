@@ -101,8 +101,13 @@ public final class IrisBridgeImpl implements IrisBridge {
 
     @Override
     public void invalidate() {
-        resolver.invalidate();
+        invalidateLayout();
         cuts.invalidate();
+    }
+
+    @Override
+    public void invalidateLayout() {
+        resolver.invalidate();
     }
 
     @Override
@@ -128,8 +133,7 @@ public final class IrisBridgeImpl implements IrisBridge {
 
     @Override
     public void abandonPackScene(String reason) {
-        var screen = cuts.screen();
-        if (screen != null) screen.refuse(reason);
+        cuts.abandon(reason);
     }
 
     @Override

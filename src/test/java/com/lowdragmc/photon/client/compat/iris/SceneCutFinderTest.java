@@ -31,7 +31,7 @@ class SceneCutFinderTest {
         final Set<Integer> flipped = new HashSet<>();
 
         Chain pass(String name, Set<Integer> reads, Set<Integer> draws, String... functions) {
-            passes.add(new PackChain.Pass(name, Set.copyOf(flipped), draws,
+            passes.add(new PackChain.Pass(name, Set.copyOf(flipped), draws, true,
                     List.of(new PackChain.Program(false, reads, Set.of(), false, UNTOUCHED, Set.of(functions)))));
             for (int k : draws) {
                 if (!flipped.remove(k)) flipped.add(k);
@@ -40,7 +40,7 @@ class SceneCutFinderTest {
         }
 
         Chain compute(String name, Set<Integer> reads, Set<Integer> stores, String... functions) {
-            passes.add(new PackChain.Pass(name, Set.copyOf(flipped), Set.of(),
+            passes.add(new PackChain.Pass(name, Set.copyOf(flipped), Set.of(), true,
                     List.of(new PackChain.Program(true, reads, stores, false, UNTOUCHED, Set.of(functions)))));
             return this;
         }
@@ -48,7 +48,7 @@ class SceneCutFinderTest {
         Chain shadowed(String name, Set<Integer> reads, Set<Integer> draws) {
             pass(name, reads, draws);
             var pass = passes.removeLast();
-            passes.add(new PackChain.Pass(name, pass.readsFromAlt(), draws,
+            passes.add(new PackChain.Pass(name, pass.readsFromAlt(), draws, true,
                     List.of(new PackChain.Program(false, reads, Set.of(), true, UNTOUCHED, Set.of()))));
             return this;
         }

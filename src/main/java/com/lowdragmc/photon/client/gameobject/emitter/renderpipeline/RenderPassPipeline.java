@@ -82,9 +82,8 @@ public class RenderPassPipeline extends BufferBuilder {
     private static int attachedDepthTexture = -1;
     private static int attachedDepthVersion = -1;
     private static int attachedDepthFramebuffer = -1;
-    /** The accumulated FX layer waiting to be composited onto the finished frame ({@code null} =
-     *  nothing pending) — used by both deferred paths, Iris {@link IrisCompositeMode#AFTER_PACK} and
-     *  the plain {@link FXCompositeMode#LATE}. Both queues accumulate into it before it is consumed. */
+    /** The accumulated {@link FXCompositeMode#LATE} layer waiting to be composited onto the finished frame
+     *  ({@code null} = nothing pending). */
     @Nullable
     private static RenderTarget pendingLateLayer = null;
     private static boolean pendingLateBloom = false;
@@ -115,6 +114,12 @@ public class RenderPassPipeline extends BufferBuilder {
     private List<DrawBucket> lateGroup;
     /** True while the group being drawn accumulates into the standalone late layer. */
     private boolean lateLayer = false;
+    /** True while this build draws into {@link PackLayer}. */
+    private boolean packLayer = false;
+    /** The scene a held build reads, see {@link PackLayer#hold}; 0 while none draws. */
+    private int heldScene;
+    /** Something was drawn into the layer since {@link #SCENE_SAMPLER} got the two of them together. */
+    private boolean heldSceneStale;
     @Getter
     private Camera camera;
     @Getter
@@ -279,6 +284,7 @@ public class RenderPassPipeline extends BufferBuilder {
             irisTarget = null;
             return null;
         }
+        packLayer = irisTarget != null && irisTarget.compositeMode() == IrisCompositeMode.AFTER_PACK;
         current = this;
         var mode = PhotonParticleManager.getDrawMode();
         drawMode = mode == null ? SceneView.DrawMode.DRAW : mode;
@@ -301,11 +307,15 @@ public class RenderPassPipeline extends BufferBuilder {
         // the point is that the frame after it is not.
         boolean completed = false;
         try {
-            if (!inlineGroup.isEmpty()) {
-                renderGroup(inlineGroup, false, lateGroup == null);
-            }
-            if (lateGroup != null) {
-                renderGroup(lateGroup, true, true);
+            if (packLayer && (PackLayer.isHolding() || sortedAll.stream().anyMatch(RenderPassPipeline::readsSceneColor))) {
+                holdBuild();
+            } else {
+                if (!inlineGroup.isEmpty()) {
+                    renderGroup(inlineGroup, false, lateGroup == null);
+                }
+                if (lateGroup != null) {
+                    renderGroup(lateGroup, true, true);
+                }
             }
             completed = true;
         } finally {
@@ -318,6 +328,66 @@ public class RenderPassPipeline extends BufferBuilder {
             current = null;
         }
         return null;
+    }
+
+    /** Whether it needs the scene's colours, which a pack only has once its own passes have lit them. */
+    private static boolean readsSceneColor(DrawBucket bucket) {
+        if (bucket.particles.isEmpty()) return false;
+        boolean distortionStacks = !drawsOnlyInPortalPhase(bucket.key.pass);
+        for (var setting : bucket.key.pass.renderer.getMaterials()) {
+            if (setting.getMaterial().readsSceneColor(distortionStacks)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Leaves this build to {@link PackLayer}, which has it drawn once there is a lit scene. All of it, for its passes lie
+     * over each other in their order. The pack's depth is taken now, before the hand is drawn into it, and once more by
+     * a later build: what the pack drew in between hides these too.
+     */
+    private void holdBuild() {
+        beforeRendering();
+        var held = sortedAll;
+        var pack = irisTarget;
+        var camera = this.camera;
+        float partialTicks = this.partialTicks;
+        var drawMode = this.drawMode;
+        PackLayer.hold((layer, scene) -> {
+            sortedAll = held;
+            irisTarget = pack;
+            packLayer = true;
+            this.camera = camera;
+            this.partialTicks = partialTicks;
+            this.drawMode = drawMode;
+            drawHeld(layer, scene);
+        });
+        compositeToShaderPack();
+    }
+
+    private void drawHeld(HDRTarget layer, int scene) {
+        current = this;
+        heldScene = scene;
+        DRAW_TARGET = layer;
+        try {
+            layer.bindWrite(true);
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthFunc(GL11.GL_LEQUAL);
+            RenderSystem.depthMask(true);
+            RenderSystem.enableCull();
+            IS_SCENE_SAMPLER_DIRTY = true;
+            heldSceneStale = true;
+            drawGroup(sortedAll, true);
+        } finally {
+            heldScene = 0;
+            irisTarget = null;
+            clearRenderingState();
+            current = null;
+            GL11.glCullFace(GL11.GL_BACK);
+            RenderSystem.blendEquation(GL14.GL_FUNC_ADD);
+            Minecraft.getInstance().gameRenderer.lightTexture().turnOffLightLayer();
+            // Iris looks at which RenderTarget was bound last to tell whether the game is drawing its world
+            UISurface.currentTarget().bindWrite(false);
+        }
     }
 
     private List<DrawBucket> buildSortedEntries() {
@@ -430,11 +500,8 @@ public class RenderPassPipeline extends BufferBuilder {
      *                  releases Iris' depth/colour lock.
      */
     private void renderGroup(List<DrawBucket> group, boolean late, boolean lastGroup) {
-        activeGroup = group;
         lateLayer = late;
         beforeRendering();
-        RenderSystem.setShader(GameRenderer::getParticleShader);
-        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
         // the draw target was freshly prepared -> stale sampler. The late path has to set the flag
         // directly: markSceneSamplerDirty() deliberately swallows it there (see its javadoc), but
         // the first sample of a build still needs a fresh copy of the frame.
@@ -443,6 +510,15 @@ public class RenderPassPipeline extends BufferBuilder {
         } else {
             markSceneSamplerDirty();
         }
+        drawGroup(group, lastGroup);
+        afterRendering();
+    }
+
+    /** The sub-passes of a routing group, into the target that is bound. */
+    private void drawGroup(List<DrawBucket> group, boolean lastGroup) {
+        activeGroup = group;
+        RenderSystem.setShader(GameRenderer::getParticleShader);
+        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 
         // shaded sub-pass (DRAW and BOTH)
         if (drawMode != SceneView.DrawMode.WIREFRAME) {
@@ -450,7 +526,7 @@ public class RenderPassPipeline extends BufferBuilder {
             renderPortals();
             renderQueuedPasses();
             // in place, the working copy is bent once every effect is on it; the late/after-pack paths bend at their composite
-            if (!late && irisTarget == null) StackedDistortion.bend(DRAW_TARGET, depthOf(DRAW_TARGET));
+            if (!lateLayer && irisTarget == null) StackedDistortion.bend(DRAW_TARGET, depthOf(DRAW_TARGET));
         }
         // wireframe overlay sub-pass (WIREFRAME and BOTH): global polygon LINE mode + the inverse
         // material draws each mesh as inverted-color lines over the (optional) shaded pass.
@@ -471,8 +547,6 @@ public class RenderPassPipeline extends BufferBuilder {
             renderMaskSubPass();
             activeGroup = group;
         }
-
-        afterRendering();
     }
 
     /**
@@ -535,7 +609,7 @@ public class RenderPassPipeline extends BufferBuilder {
     }
 
     /** Whether a screen distortion drawing now can add itself to {@link StackedDistortion}: under a pack only
-     *  for {@link IrisCompositeMode#AFTER_PACK}, the one path that bends the finished frame. */
+     *  for {@link IrisCompositeMode#AFTER_PACK}, where a finished picture is there to be bent. */
     public boolean supportsStackedDistortion() {
         return (irisTarget == null || irisTarget.compositeMode() == IrisCompositeMode.AFTER_PACK)
                 && !maskSubPass && !wireframeSubPass && !PortalStencil.isActive();
@@ -550,6 +624,7 @@ public class RenderPassPipeline extends BufferBuilder {
         // paths, a cancelled level render) must not leak it into the next frame
         pendingLateLayer = null;
         lateLayerStarted = false;
+        PackLayer.endFrame();
         StackedDistortion.endFrame();
         PortalStencil.endFrame();
         // likewise the opaque depth snapshot: a frame that never reached AFTER_BLOCK_ENTITIES must
@@ -575,6 +650,10 @@ public class RenderPassPipeline extends BufferBuilder {
     }
 
     private boolean drawBucket(DrawBucket bucket) {
+        // the mask and the wireframe are drawn with materials of their own, and the mask into another target
+        if (heldScene != 0 && heldSceneStale && !maskSubPass && !wireframeSubPass && readsSceneColor(bucket)) {
+            updateHeldScene();
+        }
         var renderPass = bucket.key.pass;
         renderPass.prepareStatus(this);
         var drewSomething = renderPass.drawParticles(this, bucket.particles, camera, partialTicks);
@@ -701,9 +780,10 @@ public class RenderPassPipeline extends BufferBuilder {
      *
      * <p>Under a pack it depends on where the layer ends up. When we composite into the pack's own
      * colour target the pack's bloom chain will process our FX along with everything else, so ours
-     * would double up — off unless explicitly asked for. When the layer is held back to after the
-     * pack's passes ({@link IrisCompositeMode#AFTER_PACK}) the pack never sees those pixels, so
-     * <b>nothing</b> would bloom them; ours is the only bloom they can get.
+     * would double up — off unless explicitly asked for. When it goes over the finished frame
+     * instead ({@link IrisCompositeMode#AFTER_PACK}) the pack never sees those pixels, so
+     * <b>nothing</b> would bloom them; ours is the only bloom they can get. A {@link PackLayer}
+     * that ends up in the pack's picture does without, whatever this says.
      */
     private boolean wantsBloom() {
         if (!PhotonParticleManager.isSceneBloomEnabled() || !PhotonConfig.INSTANCE.enableBloom.get()) {
@@ -720,12 +800,13 @@ public class RenderPassPipeline extends BufferBuilder {
         //  - into the pack's own target -> the pack's buffer size. Render scale (TAAU) and
         //    per-buffer `size.buffer.colortexN` make that differ from MC's window, and a mismatch
         //    shows up as FX that do not line up with the scene.
-        //  - AFTER_PACK -> MC's main target, since that is where the layer eventually lands.
+        //  - AFTER_PACK -> MC's main target, for that is what the layer covers, over the finished
+        //    frame or stretched over the pack's picture.
         var mainTarget = UISurface.currentTarget();
-        boolean packSized = irisTarget != null && irisTarget.compositeMode() != IrisCompositeMode.AFTER_PACK;
+        boolean packSized = irisTarget != null && !packLayer;
         int width = packSized ? irisTarget.width() : mainTarget.width;
         int height = packSized ? irisTarget.height() : mainTarget.height;
-        if (irisTarget == null || wantsBloom()) {
+        if (!packLayer && (irisTarget == null || wantsBloom())) {
             PhotonPostProcessing.prepareTarget(width, height);
         }
         prepareTarget(width, height); // ends bound to DRAW_TARGET
@@ -777,6 +858,11 @@ public class RenderPassPipeline extends BufferBuilder {
             IS_LATE_TARGET_DIRTY = false;
             DRAW_TARGET = LATE_TARGET;
             prepareLateAccumulator();
+            return;
+        }
+        if (packLayer) {
+            DRAW_TARGET = PackLayer.begin(irisTarget, width, height, this == ParticleQueueRenderType.OPAQUE_QUEUE.pipeline);
+            IS_SCENE_SAMPLER_DIRTY = true;
             return;
         }
         INLINE_TARGET = resize(INLINE_TARGET, width, height, true, IS_INLINE_TARGET_DIRTY);
@@ -866,15 +952,9 @@ public class RenderPassPipeline extends BufferBuilder {
         DRAW_TARGET.bindWrite(false);
         RenderSystem.viewport(entryViewport.position.x, entryViewport.position.y,
                 entryViewport.size.width, entryViewport.size.height);
-        // AFTER_PACK keeps one layer for the whole frame (both queues accumulate into it before it
-        // is composited), so it must be cleared once per frame, not once per build.
-        boolean deferred = irisTarget.compositeMode() == IrisCompositeMode.AFTER_PACK;
-        if (!deferred || !lateLayerStarted) {
-            GlStateManager._colorMask(true, true, true, true);
-            GlStateManager._clearColor(0f, 0f, 0f, 0f);
-            GlStateManager._clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
-        }
-        if (deferred) lateLayerStarted = true;
+        GlStateManager._colorMask(true, true, true, true);
+        GlStateManager._clearColor(0f, 0f, 0f, 0f);
+        GlStateManager._clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
     }
 
     private void afterRendering() {
@@ -989,12 +1069,9 @@ public class RenderPassPipeline extends BufferBuilder {
             IrisCompat.degrade("LOCK", "Iris held the depth/colour lock at composite time; released it");
             IrisCompat.unlockDepthColorIfLocked();
         }
-        if (irisTarget.compositeMode() == IrisCompositeMode.AFTER_PACK) {
-            // Nothing to write yet: the pack's particle target is packed material data. Park the
-            // layer and let PhotonPostFX composite it once the pack's own passes are done. Bloom is
-            // applied there, once, on the finished layer — not per build.
-            pendingLateLayer = DRAW_TARGET;
-            pendingLateBloom = wantsBloom();
+        if (packLayer) {
+            // Nothing to write yet: the pack's particle target is packed material data.
+            PackLayer.submit(wantsBloom());
             restoreEntryState();
             irisTarget = null;
             current = null;
@@ -1054,7 +1131,7 @@ public class RenderPassPipeline extends BufferBuilder {
         RenderSystem.setShader(GameRenderer::getParticleShader);
     }
 
-    /** Whether a build has parked an FX layer that still has to be composited this frame. */
+    /** Whether a build has parked a {@link FXCompositeMode#LATE} layer that still has to be composited this frame. */
     public static boolean isLateLayerPending() {
         return pendingLateLayer != null;
     }
@@ -1078,15 +1155,37 @@ public class RenderPassPipeline extends BufferBuilder {
         pendingLateLayer = null;
         // the level may be rendered again this frame, and starts a layer of its own
         lateLayerStarted = false;
+        var frame = UISurface.currentTarget();
+        drawOverFrame(layer, frame.getDepthTextureId(), pendingLateBloom);
+    }
+
+    /** Lays a layer of effects, and whatever they distort, over the finished frame. */
+    static void drawOverFrame(RenderTarget layer, int depthTexture, boolean bloom) {
         // Nothing else will ever see these pixels, so no other bloom can reach them — ours is the
         // only one they can get. It runs here, once, on the layer both queues finished accumulating.
-        int colorTexture = bloomedColorOf(layer, pendingLateBloom);
+        if (bloom) PhotonPostProcessing.prepareTarget(layer.width, layer.height);
+        int colorTexture = bloomedColorOf(layer, bloom);
         // bindWrite(true) also restores the full-frame viewport that the bloom chain left mip-sized
-        UISurface.currentTarget().bindWrite(true);
+        var frame = UISurface.currentTarget();
+        frame.bindWrite(true);
         SceneBlit.compositePremultipliedToBound(colorTexture, layer.getColorTextureId(), false);
         // after the composite, so the stacked distortions bend the layer together with the frame
-        var frame = UISurface.currentTarget();
-        StackedDistortion.bend(frame, frame.getDepthTextureId());
+        StackedDistortion.bend(frame, depthTexture);
+    }
+
+    /** After a level was rendered, once every layer of it is in the frame. */
+    public static void endLevel() {
+        PackLayer.endLevel();
+    }
+
+    /** At {@code AFTER_TRIPWIRE_BLOCKS}, where a shader pack has drawn the opaque parts of the first-person hands. */
+    public static void afterHands() {
+        PackLayer.hideBehindHands();
+    }
+
+    /** Frees the layer for shader packs; the next effects drawn under one make it again. */
+    public static void releasePackLayer() {
+        PackLayer.release();
     }
 
     /**
@@ -1107,6 +1206,9 @@ public class RenderPassPipeline extends BufferBuilder {
         activeGroup = List.of();
         lateGroup = null;
         lateLayer = false;
+        packLayer = false;
+        maskSubPass = false;
+        wireframeSubPass = false;
         camera = null;
     }
 
@@ -1158,7 +1260,9 @@ public class RenderPassPipeline extends BufferBuilder {
      * <p>Under a shader pack these are the pack's own textures, bound directly: {@code DRAW_TARGET}
      * is a transparent accumulator there, so copying it would hand every sampling material a black
      * frame. No feedback loop is possible — neither texture is a draw target while Photon renders
-     * (we are bound to {@code DRAW_TARGET}), and the composite happens after the last sample.
+     * (we are bound to {@code DRAW_TARGET}), and the composite happens after the last sample. In a
+     * {@link PackLayer} what reads the colour is held until the scene is there as it is shown, and
+     * the depth of a pack that renders smaller than the screen is read from the layer, enlarged.
      *
      * <p>The pack's scene colour is <b>lit, pre-tonemap, and in the pack's working colour space</b>
      * (linear Rec.2020 for Photon/SixthSurge), and it does not contain FX drawn earlier in the same
@@ -1171,10 +1275,18 @@ public class RenderPassPipeline extends BufferBuilder {
     }
 
     private SceneSamplers sceneSamplers() {
+        if (heldScene != 0) {
+            int depth = layerDepth();
+            // stale only for what did not say that it reads this
+            return new SceneSamplers(heldSceneStale ? heldScene : SCENE_SAMPLER.getColorTextureId(), depth);
+        }
         if (irisTarget != null) {
-            IrisCompat.degrade("SCENE_SAMPLER", "materials sampling scene colour read the pack's "
-                    + "colortex0 (lit, pre-tonemap, pack colour space) instead of the finished frame");
-            return new SceneSamplers(irisTarget.sceneColorTexture(), irisTarget.sceneDepthTexture());
+            if (!packLayer) {
+                IrisCompat.degrade("SCENE_SAMPLER", "materials sampling scene colour read the pack's "
+                        + "colortex0 (lit, pre-tonemap, pack colour space) instead of the finished frame");
+            }
+            int depth = packLayer && !PackLayer.depthLinesUp() ? layerDepth() : irisTarget.sceneDepthTexture();
+            return new SceneSamplers(irisTarget.sceneColorTexture(), depth);
         }
         if (lateLayer) {
             // DRAW_TARGET is a transparent accumulator here, so the usual "copy what we are drawing
@@ -1205,6 +1317,42 @@ public class RenderPassPipeline extends BufferBuilder {
         return SCENE_SAMPLER;
     }
 
+    /** The depth the pack layer is tested against, in a texture that can be read while it is. */
+    private int layerDepth() {
+        if (SCENE_SAMPLER == null || IS_SCENE_SAMPLER_DIRTY) {
+            SCENE_SAMPLER = resize(SCENE_SAMPLER, DRAW_TARGET.width, DRAW_TARGET.height, true);
+            SCENE_SAMPLER.copyDepthFrom(DRAW_TARGET);
+            IS_SCENE_SAMPLER_DIRTY = false;
+            sceneSamplerCopies++;
+            bindDrawing();
+        }
+        return SCENE_SAMPLER.getDepthTextureId();
+    }
+
+    /**
+     * What a held build reads: the scene with everything of the layer drawn so far. Changes the render state, so it
+     * has to happen before a material sets up its own.
+     */
+    private void updateHeldScene() {
+        int viewportX = GlStateManager.Viewport.x();
+        int viewportY = GlStateManager.Viewport.y();
+        int viewportWidth = GlStateManager.Viewport.width();
+        int viewportHeight = GlStateManager.Viewport.height();
+        SCENE_SAMPLER = resize(SCENE_SAMPLER, DRAW_TARGET.width, DRAW_TARGET.height, true);
+        SCENE_SAMPLER.copyDepthFrom(DRAW_TARGET);
+        SCENE_SAMPLER.bindWrite(true);
+        GlStateManager._colorMask(true, true, true, true);
+        GlStateManager._clearColor(0f, 0f, 0f, 1f);
+        GlStateManager._clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
+        SceneBlit.writeBackToBound(heldScene);
+        SceneBlit.compositePremultipliedToBound(DRAW_TARGET.getColorTextureId(), DRAW_TARGET.getColorTextureId(), false);
+        IS_SCENE_SAMPLER_DIRTY = false;
+        heldSceneStale = false;
+        sceneSamplerCopies++;
+        bindDrawing();
+        RenderSystem.viewport(viewportX, viewportY, viewportWidth, viewportHeight);
+    }
+
     public @Nonnull HDRTarget getSceneSampler() {
         if (SCENE_SAMPLER != null && !IS_SCENE_SAMPLER_DIRTY) return SCENE_SAMPLER;
         updateSceneSampler();
@@ -1215,7 +1363,8 @@ public class RenderPassPipeline extends BufferBuilder {
     public void markSceneSamplerDirty() {
         // On the pack path there is nothing to refresh: samplers point straight at Iris' textures,
         // so this also skips a full-screen copy per drawing pass.
-        if (irisTarget != null) return;
+        if (irisTarget != null && heldScene == 0) return;
+        heldSceneStale = true;
         // Nor on the late path: what it samples is MC's main target, which no draw of ours touches
         // until the composite. Re-copying it per pass would be a full-screen blit for an image that
         // cannot have changed. The one copy a build does need is forced in renderGroup().

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,7 +13,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TonePatchesTest {
 
     private static String include() throws IOException {
-        try (var in = TonePatchesTest.class.getResourceAsStream("/assets/photon/shaders/include/pack_tone.glsl")) {
+        return shader("include/pack_tone.glsl");
+    }
+
+    private static String shader(String path) throws IOException {
+        try (var in = TonePatchesTest.class.getResourceAsStream("/assets/photon/shaders/" + path)) {
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
@@ -31,6 +36,7 @@ class TonePatchesTest {
         int levels = number(glsl, "TONE_LEVELS = (\\d+)");
         assertEquals(ToneTable.COLOURS, levels * levels * levels);
         assertEquals(ToneTable.GOALS, number(glsl, "TONE_GOALS = (\\d+)"));
+        assertEquals(ToneTable.TURNS, number(shader("core/tone_invert.fsh"), "TURNS = (\\d+)"));
     }
 
     @Test
@@ -47,15 +53,42 @@ class TonePatchesTest {
     }
 
     @Test
-    void comparisonsLookAtTheMiddlePatch() {
-        float[] pixels = new float[TonePatches.COUNT * 8];
-        for (int i = 0; i < TonePatches.COUNT; i++) {
-            pixels[i * 4 + 1] = 0.5f;
-            pixels[(TonePatches.COUNT + i) * 4 + 1] = i % 3 == 0 ? 40 : 0.4f;
+    void theMarksLieApartAndNextToSomethingBlack() throws IOException {
+        String glsl = include();
+        int there = number(glsl, "index \\* (\\d+)"), marks = number(glsl, "PATCH_MARKS = (\\d+)");
+        var cells = IntStream.range(0, marks).map(i -> i * there % TonePatches.COUNT).boxed().toList();
+        for (int cell : cells) {
+            int column = cell % TonePatches.COLUMNS, row = cell / TonePatches.COLUMNS;
+            for (int other : cells) {
+                int dx = other % TonePatches.COLUMNS - column, dy = other / TonePatches.COLUMNS - row;
+                assertTrue(other == cell || Math.hypot(dx, dy) > 3, cell + " and " + other + " are neighbours");
+            }
         }
-        assertEquals(0.5, TonePatches.medianBrightness(pixels, 0), 1e-6);
-        assertEquals(0.4, TonePatches.medianBrightness(pixels, TonePatches.COUNT), 1e-6);
-        // and what is brighter than the screen can show is white
-        assertEquals(0.1, TonePatches.medianDifference(pixels, 0, TonePatches.COUNT), 1e-6);
+    }
+
+    /** One square after the other, each of {@code every}: the green of patch i is that of i modulo their number. */
+    private static float[] squares(float[]... every) {
+        float[] pixels = new float[TonePatches.COUNT * 4 * every.length];
+        for (int i = 0; i < TonePatches.COUNT * every.length; i++) {
+            float[] greens = every[i / TonePatches.COUNT];
+            pixels[i * 4 + 1] = greens[i % TonePatches.COUNT % greens.length];
+        }
+        return pixels;
+    }
+
+    @Test
+    void comparisonsLookAtTheMiddlePatch() {
+        float[] pixels = squares(new float[]{0.5f}, new float[]{40, 0.4f, 0.4f});
+        assertEquals(0.5, TonePatches.brightness(pixels, 0), 1e-6);
+        // what is brighter than the screen can show is white
+        assertEquals(1, TonePatches.brightness(pixels, TonePatches.COUNT), 1e-6);
+        assertEquals(0.1, TonePatches.difference(pixels, 0, TonePatches.COUNT), 1e-6);
+    }
+
+    @Test
+    void whatIsBlackIsNotCompared() {
+        float[] pixels = squares(new float[]{0.6f, 0.05f, 0.05f}, new float[]{0.2f, 0.05f, 0.05f});
+        assertEquals(0.4, TonePatches.difference(pixels, 0, TonePatches.COUNT), 1e-6);
+        assertEquals(0, TonePatches.difference(squares(new float[]{Float.NaN}, new float[]{0}), 0, TonePatches.COUNT));
     }
 }

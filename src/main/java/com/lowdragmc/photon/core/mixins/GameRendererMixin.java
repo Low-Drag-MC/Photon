@@ -21,9 +21,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * <p>The same point is what {@code FXCompositeMode.LATE} needs on the plain path: it is past the
  * clouds and the weather in Fast/Fancy, and past {@code transparencyChain.process()} in Fabulous.
  *
- * <p>{@code RenderLevelStageEvent.AFTER_LEVEL} would not do: it fires inside {@code renderLevel},
- * before the pack's composites have run — and, in Fabulous, before the transparency chain has
- * resolved the five layer targets into the main one.
+ * <p>Not from {@code RenderLevelStageEvent.AFTER_LEVEL}, which comes right after: what other mods
+ * draw there goes over a frame that has the effects in it, whatever the order of the listeners.
  */
 @Mixin(GameRenderer.class)
 public class GameRendererMixin {

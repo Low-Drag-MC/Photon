@@ -1,9 +1,11 @@
 package com.lowdragmc.photon.client.light;
 
+import com.lowdragmc.lowdraglib2.client.shader.LDLibShaders;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.UISurface;
 import com.lowdragmc.photon.PhotonConfig;
 import com.lowdragmc.photon.client.PhotonShaders;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
+import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.postfx.graph.TargetFormat;
 import com.lowdragmc.photon.client.postfx.runtime.FormatTarget;
 import com.lowdragmc.photon.client.postfx.runtime.SceneBlit;
@@ -201,7 +203,6 @@ public final class DynamicLightRenderer {
             apply(true);
             renderMarkers(null);
         }
-        prepared = null;
     }
 
     /**
@@ -222,9 +223,13 @@ public final class DynamicLightRenderer {
         prepared = null;
     }
 
-    /** The world's frame is finished, particles and post effects included: its haze goes on top. */
+    /**
+     * The world's frame is finished, particles and post effects included: its haze goes on top. Only now are the
+     * lights let go of, as effects may have been drawn since {@link #onLevelRendered()}.
+     */
     public static void onFrameComposited() {
         compositeHaze();
+        prepared = null;
     }
 
     /** Client tick: frees what scenes left unlit for a while are holding. */
@@ -661,6 +666,7 @@ public final class DynamicLightRenderer {
         var snapshot = scene.snapshot = allocate(scene.snapshot, width, height, TargetFormat.RGBA8, true);
         var lightBuffer = scene.lightBuffer = allocate(scene.lightBuffer, lightWidth, lightHeight, TargetFormat.RGBA16F, false);
         copyRegion(frame.target(), frame.x(), frame.y(), snapshot, afterPack ? IrisCompat.gbufferRenderScale() : 1f);
+        scene.layers = layersOver(scene.layers, width, height);
         LightPassTimer.mark(LightPassTimer.Stage.COPY);
 
         var projection = frame.projection();
@@ -757,6 +763,9 @@ public final class DynamicLightRenderer {
             RenderSystem.viewport(frame.x(), frame.y(), width, height);
             bindCommon(compositeShader, width, height, scale, afterPack);
             compositeShader.safeGetUniform("ViewportOrigin").set(frame.x(), frame.y());
+            compositeShader.safeGetUniform("PackParams").set(afterPack ? 1f : 0f, config.lightShaderPackAmbient.get().floatValue(),
+                    scene.layers == null ? 0f : 1f, 0f);
+            bindLayers(compositeShader, scene);
             compositeShader.setSampler("SceneColorSampler", snapshot.getColorTextureId());
             compositeShader.setSampler("SceneDepthSampler", snapshot.getDepthTextureId());
             compositeShader.setSampler("IrradianceSampler", lightBuffer.getColorTextureId());
@@ -818,15 +827,16 @@ public final class DynamicLightRenderer {
         shader.safeGetUniform("IProjMat").set(haze.inverseProjection());
         shader.safeGetUniform("ScreenSize").set((float) frame.width(), (float) frame.height());
         shader.safeGetUniform("ResolutionScale").set(haze.scale());
-        shader.safeGetUniform("PackParams").set(haze.afterPack() ? 1f : 0f, 0f, 0f, 0f);
+        shader.safeGetUniform("PackParams").set(haze.afterPack() ? 1f : 0f, 0f, scene.layers == null ? 0f : 1f, 0f);
         shader.safeGetUniform("ViewportOrigin").set(frame.x(), frame.y());
         shader.safeGetUniform("HazeMode").set(mode);
+        bindLayers(shader, scene);
         shader.setSampler("SceneDepthSampler", scene.snapshot.getDepthTextureId());
         shader.setSampler("VolumeSampler", scene.volumeBuffer.getColorTextureId());
         if (mode == 0) {
             drawBlended(shader, false, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_COLOR, GL11.GL_ZERO, GL11.GL_ONE);
         } else {
-            drawBlended(shader, false, GL11.GL_ZERO, GL11.GL_SRC_COLOR, GL11.GL_ZERO, GL11.GL_ONE);
+            drawBlended(shader, false, GL11.GL_ONE, GL11.GL_SRC_ALPHA, GL11.GL_ZERO, GL11.GL_ONE);
         }
     }
 
@@ -850,26 +860,43 @@ public final class DynamicLightRenderer {
         if (from.isStencilEnabled() && !to.isStencilEnabled()) {
             to.enableStencil();
         }
-        var scaler = depthScale < 1f ? PhotonShaders.getDynamicLightDepthScaleShader() : null;
+        boolean scaled = depthScale < 1f;
         GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, from.frameBufferId);
         GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, to.frameBufferId);
         GlStateManager._glBlitFrameBuffer(x, y, x + to.width, y + to.height, 0, 0, to.width, to.height,
-                scaler == null ? GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT : GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
-        if (scaler != null) {
+                scaled ? GL11.GL_COLOR_BUFFER_BIT : GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
+        if (scaled) {
             to.bindWrite(true);
-            scaler.setSampler("DepthSampler", from.getDepthTextureId());
-            scaler.safeGetUniform("DepthScale").set(depthScale);
-            scaler.apply();
-            GlStateManager._colorMask(false, false, false, false);
-            GlStateManager._enableDepthTest();
-            GlStateManager._depthFunc(GL11.GL_ALWAYS);
-            GlStateManager._depthMask(true);
-            SceneBlit.drawFullscreenQuad();
-            scaler.clear();
-            GlStateManager._depthFunc(GL11.GL_LEQUAL);
-            GlStateManager._colorMask(true, true, true, true);
+            SceneBlit.fillDepth(from.getDepthTextureId(), depthScale, GL11.GL_ALWAYS);
         }
         GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+    }
+
+    /**
+     * The layers that are part of a shader pack's picture in one, for what must not take them for the surface behind
+     * them; in alpha how much is seen through them all. Null without any.
+     */
+    @Nullable
+    private static FormatTarget layersOver(@Nullable FormatTarget target, int width, int height) {
+        var layers = PackScene.drawnLayers();
+        if (layers.isEmpty()) return free(target);
+        target = allocate(target, width, height, TargetFormat.RGBA8, false);
+        target.setClearColor(0f, 0f, 0f, 1f);
+        target.clear(Minecraft.ON_OSX);
+        target.bindWrite(true);
+        for (var layer : layers) {
+            var shader = LDLibShaders.getBlitShader();
+            shader.setSampler("DiffuseSampler", layer.colorTexture());
+            int seenThrough = layer.alpha() == PackScene.LayerAlpha.COVERAGE ? GL11.GL_ONE_MINUS_SRC_ALPHA : GL11.GL_SRC_ALPHA;
+            drawBlended(shader, true, GL11.GL_ONE, seenThrough, GL11.GL_ZERO, seenThrough);
+        }
+        return target;
+    }
+
+    private static void bindLayers(ShaderInstance shader, LightScene scene) {
+        // null is what ShaderInstance.apply skips
+        //noinspection DataFlowIssue
+        shader.setSampler("LayersSampler", scene.layers == null ? null : scene.layers.getColorTextureId());
     }
 
     private static void bindCommon(ShaderInstance shader, int width, int height, float scale, boolean afterPack) {

@@ -120,6 +120,11 @@ public class CustomShaderMaterial extends ShaderInstanceMaterial {
         return program().isLit();
     }
 
+    @Override
+    public boolean readsSceneColor(boolean distortionStacks) {
+        return program().isReadingSceneColor();
+    }
+
     /** The program and its variant are a job each: together they can take longer than a frame has. */
     @Override
     public void preload(MaterialContext context, PreloadContext preload) {

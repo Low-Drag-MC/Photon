@@ -56,9 +56,10 @@ public record PackChain(List<Pass> passes, Map<Integer, Format> formats, Set<Int
     /**
      * @param readsFromAlt buffers whose alt half the pass reads; it draws into the half it does not read
      * @param draws        buffers its fragment program draws into, none for the final pass and compute-only slots
+     * @param whole        whether what it draws replaces all there was: it is not blended, and not into a part only
      * @param programs     the fragment program, if any, and the computes that run before it
      */
-    public record Pass(String name, Set<Integer> readsFromAlt, Set<Integer> draws, List<Program> programs) {
+    public record Pass(String name, Set<Integer> readsFromAlt, Set<Integer> draws, boolean whole, List<Program> programs) {
         public Set<Integer> reads() {
             Set<Integer> all = new HashSet<>();
             for (var program : programs) all.addAll(program.reads());

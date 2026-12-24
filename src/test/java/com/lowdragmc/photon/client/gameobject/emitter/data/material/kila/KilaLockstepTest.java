@@ -391,9 +391,11 @@ class KilaLockstepTest {
         assertTrue(fsh.contains("layout(location = 0) out vec4 fragColor;"));
         assertTrue(fsh.contains("layout(location = 1) out vec2 kilaStackFringe;"));
         assertTrue(fsh.contains("kilaStackFringe = outPush * KilaScreenParams.z;"));
-        var stack = shader("core/kila_stack.fsh");
-        assertTrue(stack.contains("uniform sampler2D FringeSampler;"));
-        assertTrue(shader("core/kila_stack.json").contains("\"FringeSampler\""));
+        assertTrue(shader("include/kila_stack.glsl").contains("uniform sampler2D FringeSampler;"));
+        for (var bend : List.of("core/kila_stack", "core/cut_bend")) {
+            assertTrue(shader(bend + ".fsh").contains("#moj_import <photon:kila_stack.glsl>"), bend);
+            assertTrue(shader(bend + ".json").contains("\"FringeSampler\""), bend);
+        }
     }
 
     @Test

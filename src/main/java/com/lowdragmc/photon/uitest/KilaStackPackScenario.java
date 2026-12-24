@@ -108,7 +108,8 @@ public class KilaStackPackScenario implements UIScenario {
                     .screenshot("sp_base_" + setup.tag());
             for (var round : ROUNDS) {
                 String name = round.tag() + "_" + setup.tag();
-                s.step("start " + name, ctx -> start(ctx, round.material().get()))
+                s.screenshot("sp_before_" + name)
+                        .step("start " + name, ctx -> start(ctx, round.material().get()))
                         .frames(10)
                         .screenshot("sp_" + name)
                         .step("after " + name, ctx -> {
@@ -116,7 +117,9 @@ public class KilaStackPackScenario implements UIScenario {
                             var target = IrisCompat.diagnosticsTarget();
                             ctx.put("mode_" + setup.tag(), target == null ? "none" : target.compositeMode().name());
                         })
-                        .step("stop " + name, KilaStackPackScenario::stop);
+                        .step("stop " + name, KilaStackPackScenario::stop)
+                        // drawn into the pack's picture, it stays in the pack's temporal history for a while
+                        .frames(60);
             }
             s.step("the pictures (" + setup.tag() + ")", ctx -> compare(ctx, setup));
         }
@@ -232,8 +235,10 @@ public class KilaStackPackScenario implements UIScenario {
         var stillPlain = capture(ctx, "still_plain_" + tag);
         var movingStack = capture(ctx, "moving_stack_" + tag);
         var movingPlain = capture(ctx, "moving_plain_" + tag);
-        int stillStackIn = stillStack.diff(base, 12, inside, beside).count();
-        int stillStackBeside = stillStack.diff(base, 12, beside, beside).count();
+        // the base is minutes old by now, and what a pack has in its temporal history since then is another
+        var beforeStill = capture(ctx, "before_still_stack_" + tag);
+        int stillStackIn = stillStack.diff(beforeStill, 12, inside, beside).count();
+        int stillStackBeside = stillStack.diff(beforeStill, 12, beside, beside).count();
         int stillPlainIn = stillPlain.diff(base, 12, inside, beside).count();
         int movingStackIn = movingStack.diff(base, 12, inside, beside).count();
         int movingStackBeside = movingStack.diff(base, 12, beside, beside).count();

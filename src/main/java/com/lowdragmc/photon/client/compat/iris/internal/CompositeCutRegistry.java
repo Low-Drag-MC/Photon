@@ -13,12 +13,14 @@ import com.lowdragmc.photon.client.compat.iris.SceneCutFinder;
 import com.lowdragmc.photon.core.mixins.iris.CompositePassAccessor;
 import com.lowdragmc.photon.core.mixins.iris.CompositeRendererAccessor;
 import com.lowdragmc.photon.core.mixins.iris.IrisRenderingPipelineAccessor;
+import com.mojang.blaze3d.platform.GlStateManager;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.pipeline.FinalPassRenderer;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.targets.DepthTexture;
 import net.irisshaders.iris.targets.RenderTargets;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.opengl.GL30;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -43,8 +45,19 @@ final class CompositeCutRegistry implements CompositeCutListener {
         pipeline = new WeakReference<>(null);
         chain = null;
         sceneCut = null;
-        if (screen != null) screen.close();
+        if (screen == null) return;
+        // whoever asks may be in the middle of drawing, and deleting framebuffers binds the default one
+        int bound = GlStateManager.getBoundFramebuffer();
+        screen.close();
+        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, bound);
         screen = null;
+    }
+
+    void abandon(String reason) {
+        if (screen == null) return;
+        int bound = GlStateManager.getBoundFramebuffer();
+        screen.refuse(reason);
+        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, bound);
     }
 
     void onFrameEnd() {
@@ -52,7 +65,8 @@ final class CompositeCutRegistry implements CompositeCutListener {
     }
 
     private boolean isCurrent() {
-        return Iris.getPipelineManager().getPipelineNullable() == pipeline.get();
+        var current = Iris.getPipelineManager().getPipelineNullable();
+        return current != null && current == pipeline.get();
     }
 
     /** The one place that draws into the pack, for the pipeline in use; null without one. */
@@ -88,8 +102,11 @@ final class CompositeCutRegistry implements CompositeCutListener {
         if (current != pipeline.get()) {
             invalidate();
             pipeline = new WeakReference<>(current);
+            long began = System.nanoTime();
             try {
                 chain = PackChainReader.read(current);
+                sceneCut = chain == null ? null : SceneCutFinder.find(chain);
+                Photon.LOGGER.debug("Read the composite chain of {} in {} ms", Iris.getCurrentPackName(), (System.nanoTime() - began) / 1_000_000);
             } catch (Throwable t) {
                 // an Iris version that keeps things elsewhere, or a source nobody foresaw: the pack is just not understood
                 Photon.LOGGER.warn("Could not read the composite chain of {}", Iris.getCurrentPackName(), t);
@@ -104,9 +121,7 @@ final class CompositeCutRegistry implements CompositeCutListener {
     }
 
     @Nullable SceneCutFinder.Result sceneCut() {
-        if (current() == null) return null;
-        if (sceneCut == null && chain != null) sceneCut = SceneCutFinder.find(chain);
-        return sceneCut;
+        return current() == null ? null : sceneCut;
     }
 
     @Nullable CompositeCutLayout layout(String packName) {

@@ -2,6 +2,9 @@ package com.lowdragmc.photon.client.compat.iris.internal;
 
 import com.lowdragmc.lowdraglib2.client.shader.HDRTarget;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.PhotonConfig;
+import com.lowdragmc.photon.client.PhotonShaders;
+import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.PackChain;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.compat.iris.SceneCutFinder;
@@ -13,9 +16,17 @@ import com.lowdragmc.photon.client.compat.iris.cut.TonePatches;
 import com.lowdragmc.photon.core.mixins.iris.IrisRenderingPipelineAccessor;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.targets.RenderTargets;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.world.level.material.FogType;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL42;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
 /**
@@ -36,18 +47,20 @@ final class PackScreen implements AutoCloseable {
 
     private static final int FRAMES_BETWEEN_TRIES = 10;
     private static final int TRIES = 20;
+    /** Many packs fade in, or show their name first. */
+    private static final int MILLIS_OF_TRYING = 20_000;
+    private static final int FRAMES_BETWEEN_FACTORS = 30;
     /** Without anybody asking. */
     private static final int FRAMES_AWAKE = 120;
 
     private static final float LEAST_RESPONSE = 0.4f;
     private static final float LEAST_LIKENESS = 0.8f;
-    /** In stops. Before a wall or an even sky anything lies anywhere. */
-    private static final float LEAST_CONTRAST = 0.25f;
     private static final float SAME = 4f / 255f;
     private static final float ALIKE = 16f / 255f;
     private static final float DARK = 8f / 255f;
     /** In stops. Less than this is what the pack added between the cut and the tone curve, not a factor. */
     private static final double LEAST_FACTOR = 0.2;
+    private static final float LARGEST_SHARE_ERROR = 0.01f;
 
     private final RenderTargets targets;
     private final SceneCutFinder.@Nullable Cut cut;
@@ -59,23 +72,62 @@ final class PackScreen implements AutoCloseable {
     private String reason = "";
     private int frame;
     private int unasked;
+    private int tooSmall;
     private int nextTry;
     private int tries;
+    private long firstTry;
     private boolean trying;
 
+    /** Another one whenever it is too dark there to compare anything. */
+    private int swapPlace = PackStep.MIDDLE;
     private int sceneInput = -1;
     private float share = 1;
     private float factor = 1;
 
     private final PixelReadback readback = new PixelReadback();
+    /** Looking for the picture's place takes a few milliseconds, too many for one frame. */
+    private @Nullable CompletableFuture<PicturePlacement> placement;
     private @Nullable HDRTarget report;
     private @Nullable HDRTarget cutPixels;
 
     private final ToneMeter meter = new ToneMeter();
     private final TextureCopy sceneCopy = new TextureCopy();
+    private @Nullable HDRTarget shown;
     private final PixelReadback glowReadback = new PixelReadback();
     private @Nullable HDRTarget glow;
     private boolean glowing;
+    private boolean drawingFailed;
+
+    private final PackScene.Canvas canvas = new PackScene.Canvas() {
+        @Override
+        public int copy() {
+            return sceneCopy.take(sceneTexture(), 0, 0, pictureWidth(), pictureHeight());
+        }
+
+        @Override
+        public int shown() {
+            int width = pictureWidth(), height = pictureHeight();
+            if (shown == null || shown.width != width || shown.height != height) {
+                destroy(shown);
+                shown = new HDRTarget(width, height, GL11.GL_LINEAR, false);
+            }
+            var shader = PhotonShaders.getCutShownShader();
+            shader.setSampler("Scene", sceneTexture());
+            draw(shader, shown.frameBufferId);
+            return shown.getColorTextureId();
+        }
+
+        @Override
+        public void draw(ShaderInstance shader) {
+            draw(shader, IrisCompositeFbo.get(sceneTexture()));
+        }
+
+        private void draw(ShaderInstance shader, int framebuffer) {
+            meter.bind(shader);
+            shader.safeGetUniform("Factor").set(factor);
+            TonePatches.draw(shader, framebuffer, 0, 0, pictureWidth(), pictureHeight(), false);
+        }
+    };
 
     PackScreen(IrisRenderingPipeline pipeline, @Nullable PackChain chain, SceneCutFinder.@Nullable Result found) {
         targets = ((IrisRenderingPipelineAccessor) pipeline).photon$renderTargets();
@@ -86,31 +138,42 @@ final class PackScreen implements AutoCloseable {
             refuse(found.reason());
         } else if (!TextureCopy.supported()) {
             refuse("the graphics driver cannot copy between textures");
+        } else if (!PhotonShaders.canDrawIntoPacks()) {
+            refuse("Photon's own shaders for it do not compile");
         } else {
             try {
                 cutIsAlt = CompositeCutRegistry.readsFromAltAt(pipeline, cut.pass()).contains(cut.colortex());
                 display = new PackDisplay(pipeline, chain, found.display());
-            } catch (UnsupportedOperationException e) {
-                refuse(e.getMessage());
+            } catch (Throwable t) {
+                refuse(t);
             }
         }
     }
 
     /** Null until everything is known. Asking keeps it awake. */
     PackScene.@Nullable Plan plan() {
-        if (unasked > FRAMES_AWAKE) sleepOver();
         unasked = 0;
-        return isReady() ? new PackScene.Plan(pictureWidth(), pictureHeight()) : null;
+        return isReady() ? new PackScene.Plan(pictureWidth(), pictureHeight(), share) : null;
     }
 
     private boolean isReady() {
-        return stage == Stage.MEASURING && meter.ready() && PackStep.fits();
+        return stage == Stage.MEASURING && meter.ready() && PackStep.fits() && PhotonShaders.canDrawIntoPacks()
+                && PhotonConfig.INSTANCE.fxInShaderPack.get();
     }
 
-    private void sleepOver() {
+    private void fallAsleep() {
         meter.restart();
+        readback.close();
+        placement = null;
         glowReadback.close();
         glowing = false;
+        tries = 0;
+        sceneCopy.close();
+        shown = destroy(shown);
+        display.freeCopies();
+        report = destroy(report);
+        cutPixels = destroy(cutPixels);
+        glow = destroy(glow);
     }
 
     private int pictureWidth() {
@@ -123,14 +186,19 @@ final class PackScreen implements AutoCloseable {
 
     boolean wants(String pass) {
         return stage != Stage.REFUSED && unasked <= FRAMES_AWAKE && display != null
-                && (pass.equals(cut.pass()) || display.stepAt(pass) >= 0);
+                && (pass.equals(cut.pass()) || display.stepAt(pass) >= 0)
+                && PhotonShaders.canDrawIntoPacks(); // a resource reload may break them
     }
 
     /** At one of the {@link #wants wanted} cuts, the pack's buffers as {@code pass} is about to read them. */
     void beforePass(String pass) {
         try {
+            // Iris only waits for image stores that are sampled or loaded next, not for ones that are copied or drawn over
+            if (GL.getCapabilities().glMemoryBarrier != 0) {
+                GL42.glMemoryBarrier(GL42.GL_TEXTURE_UPDATE_BARRIER_BIT | GL42.GL_FRAMEBUFFER_BARRIER_BIT);
+            }
             if (pass.equals(cut.pass())) atCut();
-            if (!PackStep.fits()) return;
+            if (!PackStep.fits() || unasked > FRAMES_AWAKE) return;
             int step = display.stepAt(pass);
             if (step == 0) {
                 atFirstStep();
@@ -138,32 +206,44 @@ final class PackScreen implements AutoCloseable {
                 meter.measure(display.step(step), false, step == display.steps() - 1);
             }
         } catch (Throwable t) {
-            Photon.LOGGER.error("Could not draw into this shader pack", t);
-            if (display != null) display.end();
-            refuse("an error, see the log");
+            try {
+                display.end();
+            } finally {
+                refuse(t);
+            }
         }
     }
 
     private void atCut() {
         frame++;
-        unasked++;
-        readback.poll();
-        glowReadback.poll();
-        trying = frame >= nextTry && readback.idle();
-        if (!PackStep.fits()) {
-            meter.restart();
+        if (++unasked > FRAMES_AWAKE) {
+            fallAsleep();
             return;
         }
-        int scene = sceneTexture();
-        if (trying && stage == Stage.PLACEMENT) {
+        readback.poll();
+        glowReadback.poll();
+        if (placement != null && placement.isDone()) {
+            var found = placement.join();
+            placement = null;
+            if (stage == Stage.PLACEMENT) placed(found);
+            else followFactor(found);
+        }
+        trying = frame >= nextTry && readback.idle() && placement == null;
+        if (!PackStep.fits()) {
+            // the level may be drawn small once in between, for a preview
+            if (++tooSmall > FRAMES_AWAKE) meter.restart();
+            return;
+        }
+        tooSmall = 0;
+        if (isReady()) takeIn();
+        if (!trying) return;
+        if (stage == Stage.PLACEMENT || stage == Stage.MEASURING) {
             report = ToneMeter.target(report, PicturePlacement.REPORT_WIDTH, PicturePlacement.REPORT_HEIGHT);
-            PicturePlacement.drawCut(scene, report);
-        } else if (trying && stage == Stage.SWAP) {
+            PicturePlacement.drawCut(sceneTexture(), report);
+        } else if (stage == Stage.SWAP) {
             cutPixels = ToneMeter.target(cutPixels, TonePatches.SIZE, TonePatches.SIZE);
-            TonePatches.drawPicture(cutPixels.frameBufferId, 0, 0, scene, PackStep.x(PackStep.MIDDLE), PackStep.y(PackStep.MIDDLE),
-                    share, factor);
-        } else if (isReady()) {
-            drawLayers(scene);
+            TonePatches.drawPicture(cutPixels.frameBufferId, 0, 0, sceneTexture(), PackStep.x(swapPlace),
+                    PackStep.y(swapPlace), share, factor);
         }
     }
 
@@ -171,23 +251,35 @@ final class PackScreen implements AutoCloseable {
         return CompositeCutRegistry.half(targets, cut.colortex(), cutIsAlt);
     }
 
-    private void drawLayers(int scene) {
-        var layers = PackScene.takeLayers();
+    private void takeIn() {
+        var steps = PackScene.take();
+        for (var step : steps) {
+            switch (step) {
+                case PackScene.Layer layer -> CutLayer.draw(layer, canvas);
+                case PackScene.Drawing drawing -> draw(drawing);
+            }
+        }
+        var layers = PackScene.layers(steps);
         if (layers.isEmpty()) {
             if (!glowing) meter.setAttention(1);
             glowing = false;
             return;
-        }
-        int width = pictureWidth(), height = pictureHeight();
-        for (var layer : layers) {
-            int copy = sceneCopy.take(scene, 0, 0, width, height);
-            CutLayer.draw(IrisCompositeFbo.get(scene), width, height, copy, layer, factor, meter::bind);
         }
         glowing = true;
         if (!glowReadback.idle()) return;
         glow = ToneMeter.target(glow, CutLayer.GLOW_WIDTH, CutLayer.GLOW_HEIGHT * layers.size());
         for (int i = 0; i < layers.size(); i++) CutLayer.drawSmall(layers.get(i), glow, i);
         glowReadback.request(glow, pixels -> meter.setAttention(CutLayer.exposureLeft(pixels)));
+    }
+
+    /** One that fails is no reason to give the pack up for all the others. */
+    private void draw(PackScene.Drawing drawing) {
+        try {
+            drawing.drawing().accept(canvas);
+        } catch (Throwable t) {
+            if (!drawingFailed) Photon.LOGGER.error("Could not change the shader pack's picture; this is reported once", t);
+            drawingFailed = true;
+        }
     }
 
     private void atFirstStep() {
@@ -198,12 +290,17 @@ final class PackScreen implements AutoCloseable {
             case PLACEMENT -> {
                 if (!trying) return;
                 PicturePlacement.drawShown(display.input(sceneInput), report);
-                readback.request(report, this::placed);
+                readback.request(report, pixels -> place(() -> PicturePlacement.of(pixels)));
             }
             case SWAP -> {
                 if (trying) showSwap();
             }
             case MEASURING -> {
+                if (trying) {
+                    PicturePlacement.drawShown(display.input(sceneInput), report);
+                    readback.request(report, pixels -> place(() -> PicturePlacement.at(share, pixels)));
+                    nextTry = frame + FRAMES_BETWEEN_FACTORS;
+                }
                 meter.plan();
                 meter.measure(display.first(sceneInput), true, display.steps() == 1);
             }
@@ -215,6 +312,10 @@ final class PackScreen implements AutoCloseable {
     // ---- which input is the picture
 
     private void showInputs() {
+        if (!display.isAsLargeAsScreen(cut.colortex())) {
+            tryAgain(() -> "colortex" + cut.colortex() + " is not as large as the screen");
+            return;
+        }
         if (!display.staysAsLargeAsScreen()) {
             tryAgain(() -> "the picture is not as large as the screen from " + display.pass() + " on");
             return;
@@ -258,17 +359,37 @@ final class PackScreen implements AutoCloseable {
 
     // ---- where in the cut's buffer the picture lies
 
-    private void placed(float[] pixels) {
-        var placement = PicturePlacement.of(pixels);
-        if (placement.contrast() < LEAST_CONTRAST) {
+    private void place(Supplier<PicturePlacement> search) {
+        placement = CompletableFuture.supplyAsync(search, Util.backgroundExecutor());
+    }
+
+    private void placed(PicturePlacement placement) {
+        if (placement.isEven()) {
             pause();
         } else if (placement.likeness() < LEAST_LIKENESS) {
             tryAgain(() -> "colortex" + cut.colortex() + " before " + cut.pass() + " is not the picture on the screen");
         } else {
-            share = placement.share();
-            factor = Math.abs(Math.log(placement.factor()) / Math.log(2)) < LEAST_FACTOR ? 1 : placement.factor();
+            share = exactShare(placement.share());
+            factor = isFactor(placement.factor(), LEAST_FACTOR) ? placement.factor() : 1;
             advance(Stage.SWAP);
         }
+    }
+
+    /** What is found is a texel or two off; a pack with an option for it says it exactly. */
+    private static float exactShare(float found) {
+        float wanted = IrisCompat.gbufferRenderScale();
+        return Math.abs(found - wanted) <= LARGEST_SHARE_ERROR ? wanted : found;
+    }
+
+    private static boolean isFactor(float found, double least) {
+        return Math.abs(Math.log(found) / Math.log(2)) >= least;
+    }
+
+    /** It may be an exposure, which changes. One that comes and goes at the least would be seen to. */
+    private void followFactor(PicturePlacement placement) {
+        if (placement.isEven() || placement.likeness() < LEAST_LIKENESS) return;
+        double least = factor == 1 ? LEAST_FACTOR : LEAST_FACTOR / 2;
+        factor = isFactor(placement.factor(), least) ? (factor + placement.factor()) / 2 : 1;
     }
 
     // ---- whether the pack shows the same when it is given the cut's pixels
@@ -277,26 +398,31 @@ final class PackScreen implements AutoCloseable {
         int drawn = 0, again = TonePatches.COUNT, swapped = 2 * TonePatches.COUNT;
         report = ToneMeter.target(report, TonePatches.COLUMNS, TonePatches.COLUMNS * 3);
         var step = display.first(sceneInput);
-        int framebuffer = step.input(PackStep.MIDDLE);
+        int framebuffer = step.input(swapPlace);
         if (display.isDrawn()) step.gather(report, drawn);
         step.draw();
         step.gather(report, again);
-        TonePatches.drawPicture(framebuffer, PackStep.x(PackStep.MIDDLE), PackStep.y(PackStep.MIDDLE), cutPixels.getColorTextureId(),
+        TonePatches.drawPicture(framebuffer, PackStep.x(swapPlace), PackStep.y(swapPlace), cutPixels.getColorTextureId(),
                 0, 0, 1, 1);
         step.draw();
         step.gather(report, swapped);
         step.end();
         readback.request(report, pixels -> {
-            if (TonePatches.medianBrightness(pixels, again) < DARK) {
+            float brightness = TonePatches.brightness(pixels, again);
+            if (brightness < DARK) {
+                swapPlace = (swapPlace + 1) % PackStep.PLACES;
                 pause();
-            } else if (display.isDrawn() && TonePatches.medianDifference(pixels, drawn, again) > SAME) {
+            } else if (display.isDrawn() && TonePatches.difference(pixels, again, drawn) > SAME) {
                 tryAgain(() -> display.pass() + " shows something else when it is drawn again");
-            } else if (TonePatches.medianDifference(pixels, again, swapped) > ALIKE) {
-                tryAgain(() -> "the colours of colortex" + cut.colortex() + " before " + cut.pass() + " are not the ones it shows");
             } else {
-                advance(Stage.MEASURING);
-                report = destroy(report);
-                cutPixels = destroy(cutPixels);
+                float apart = TonePatches.difference(pixels, again, swapped);
+                Photon.LOGGER.debug("Given the pixels of the cut the shader pack shows something {} apart, of {}", apart, brightness);
+                if (apart > Math.min(ALIKE, brightness / 2)) {
+                    tryAgain(() -> "the colours of colortex" + cut.colortex() + " before " + cut.pass() + " are not the ones it shows");
+                } else {
+                    advance(Stage.MEASURING);
+                    cutPixels = destroy(cutPixels);
+                }
             }
         });
     }
@@ -315,8 +441,23 @@ final class PackScreen implements AutoCloseable {
     }
 
     private void tryAgain(Supplier<String> problem) {
-        if (++tries >= TRIES) refuse(problem.get());
+        if (Minecraft.getInstance().gameRenderer.getMainCamera().getFluidInCamera() != FogType.NONE) {
+            // many packs bend the picture there: that nothing is in its place says nothing about the pack
+            pause();
+            return;
+        }
+        if (tries++ == 0) firstTry = Util.getMillis();
+        if (tries >= TRIES && Util.getMillis() - firstTry >= MILLIS_OF_TRYING) refuse(problem.get());
         else pause();
+    }
+
+    private void refuse(Throwable t) {
+        if (t instanceof UnsupportedOperationException) {
+            refuse(t.getMessage());
+        } else {
+            Photon.LOGGER.error("Could not draw into this shader pack", t);
+            refuse("an error, see the log");
+        }
     }
 
     void refuse(String reason) {
@@ -343,6 +484,7 @@ final class PackScreen implements AutoCloseable {
         glowReadback.close();
         meter.close();
         sceneCopy.close();
+        shown = destroy(shown);
         if (display != null) display.close();
         report = destroy(report);
         cutPixels = destroy(cutPixels);

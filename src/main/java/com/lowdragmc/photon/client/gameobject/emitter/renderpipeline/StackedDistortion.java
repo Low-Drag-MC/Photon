@@ -2,12 +2,14 @@ package com.lowdragmc.photon.client.gameobject.emitter.renderpipeline;
 
 import com.lowdragmc.lowdraglib2.client.shader.HDRTarget;
 import com.lowdragmc.photon.client.PhotonShaders;
+import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.postfx.runtime.SceneBlit;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.TextureUtil;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.ShaderInstance;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.joml.Matrix4f;
@@ -71,7 +73,8 @@ public final class StackedDistortion {
         if (target == null) return;
         offsets = RenderPassPipeline.resize(offsets, target.width, target.height, false);
         int depth = target.hasOtherAttachedDepthTexture() ? target.getAttachedDepthTexture() : target.getDepthTextureId();
-        if (offsets.getAttachedDepthTexture() != depth) offsets.attachDepthBuffer(depth);
+        // the name of a freed texture is given out again: it says nothing about the depth of an earlier frame
+        if (!pending || offsets.getAttachedDepthTexture() != depth) offsets.attachDepthBuffer(depth);
         offsets.bindWrite(false);
         if (!pending) {
             // colour only: the depth attached is the scene's
@@ -154,12 +157,8 @@ public final class StackedDistortion {
 
     /** Bends {@code frame} by the summed offsets and starts over; {@code depthTexture} 0 for none. Leaves {@code frame} bound. */
     public static void bend(RenderTarget frame, int depthTexture) {
-        if (!pending || offsets == null) return;
-        pending = false;
-        boolean fringed = fringePending && fringe != 0;
-        fringePending = false;
         var shader = PhotonShaders.getKilaStackShader();
-        if (shader == null) return;
+        if (!pending || offsets == null || shader == null) return;
         frameCopy = RenderPassPipeline.resize(frameCopy, frame.width, frame.height, false);
         frameCopy.copyColorFrom(frame);
         int viewportX = GlStateManager.Viewport.x();
@@ -171,18 +170,7 @@ public final class StackedDistortion {
         GlStateManager._glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D,
                 frame.getColorTextureId(), 0);
         RenderSystem.viewport(viewportX, viewportY, viewportWidth, viewportHeight);
-        shader.setSampler("DiffuseSampler", frameCopy.getColorTextureId());
-        shader.setSampler("OffsetSampler", offsets.getColorTextureId());
-        if (depthTexture > 0) shader.setSampler("DepthSampler", depthTexture);
-        if (fringed) {
-            shader.setSampler("FringeSampler", fringe);
-        } else {
-            // null is what ShaderInstance.apply skips
-            //noinspection DataFlowIssue
-            shader.setSampler("FringeSampler", null);
-        }
-        shader.safeGetUniform("U_InverseProjectionMatrix").set(DRAW_PROJECTION.invert(INVERSE_PROJECTION));
-        shader.safeGetUniform("KilaStackParams").set(depthTexture > 0 ? 1f : 0f, fringed ? 1f : 0f, 0f, 0f);
+        useOffsets(shader, frameCopy.getColorTextureId(), depthTexture);
         shader.apply();
         GlStateManager._disableBlend();
         GlStateManager._colorMask(true, true, true, false);
@@ -199,6 +187,32 @@ public final class StackedDistortion {
         GlStateManager._enableDepthTest();
         GlStateManager._enableBlend();
         RenderSystem.defaultBlendFunc();
+    }
+
+    /** The same inside a shader pack's own picture. */
+    static void bend(PackScene.Canvas scene, int depthTexture) {
+        var shader = PhotonShaders.getCutBendShader();
+        if (!pending || offsets == null || shader == null) return;
+        useOffsets(shader, scene.copy(), depthTexture);
+        scene.draw(shader);
+    }
+
+    private static void useOffsets(ShaderInstance shader, int picture, int depthTexture) {
+        boolean fringed = fringePending && fringe != 0;
+        pending = false;
+        fringePending = false;
+        shader.setSampler("DiffuseSampler", picture);
+        shader.setSampler("OffsetSampler", offsets.getColorTextureId());
+        if (depthTexture > 0) shader.setSampler("DepthSampler", depthTexture);
+        if (fringed) {
+            shader.setSampler("FringeSampler", fringe);
+        } else {
+            // null is what ShaderInstance.apply skips
+            //noinspection DataFlowIssue
+            shader.setSampler("FringeSampler", null);
+        }
+        shader.safeGetUniform("U_InverseProjectionMatrix").set(DRAW_PROJECTION.invert(INVERSE_PROJECTION));
+        shader.safeGetUniform("KilaStackParams").set(depthTexture > 0 ? 1f : 0f, fringed ? 1f : 0f, 0f, 0f);
     }
 
     /** Frame boundary: offsets a frame never bent must not land on the next one. */

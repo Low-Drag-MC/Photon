@@ -10,12 +10,14 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
  * Keeps a {@link ToneTable} of what the pack makes of scene colours, a piece of it every frame, so that it follows
  * the pack's exposure. It is measured where the pack adds the least light of its own, and only over the range the
- * pack tells apart: both are watched with rows of greys, read back a few frames later.
+ * pack tells apart: both are watched with rows of greys, read back a few frames later. So is whether the pack shows
+ * anything where it was drawn: while it bends the picture, as many do under water, nothing can be measured.
  */
 final class ToneMeter implements AutoCloseable {
 
@@ -38,7 +40,10 @@ final class ToneMeter implements AutoCloseable {
     private static final float WEIGHT = 0.5f;
     /** By how much another place has to be better to move there. */
     private static final float LESS_DISTURBED = 4f / 255f;
-    private static final float LEAST_STOPS = 8;
+    /** Of the greys, see {@link ToneCurve#response}. */
+    private static final float LEAST_ORDER = 0.7f;
+    /** The screen is black, and says nothing about their order. */
+    private static final float DARK = 0.1f;
 
     private final PixelReadback readback = new PixelReadback();
     private final ToneCurve[] curves = new ToneCurve[PackStep.PLACES];
@@ -58,7 +63,10 @@ final class ToneMeter implements AutoCloseable {
     private float attention = 1;
     private boolean surveyAll = true;
     private boolean remeasure;
+    /** All of the table was drawn since it was forgotten; whether the pack showed it in its place is not known yet. */
+    private boolean whole;
     private boolean ready;
+    private float order;
 
     boolean ready() {
         return ready;
@@ -66,18 +74,24 @@ final class ToneMeter implements AutoCloseable {
 
     /** What was measured long ago says nothing about now. */
     void restart() {
-        ready = false;
+        readback.close();
+        Arrays.fill(curves, null);
+        forget();
         surveyAll = true;
+    }
+
+    private void forget() {
+        ready = whole = false;
         remeasure = table != null;
         attention = 1;
     }
 
     /**
      * How closely to follow the pack from now on, 0 to 1. A picture that sets the exposure itself must not have it
-     * divided out again: each would push the other further.
+     * divided out again: each would push the other further. Until it is ready nothing goes into the picture that could.
      */
     void setAttention(float attention) {
-        this.attention = attention;
+        if (ready) this.attention = attention;
     }
 
     /** Once per frame, before the {@link #measure}s: what there is to do in it. */
@@ -85,7 +99,8 @@ final class ToneMeter implements AutoCloseable {
         readback.poll();
         jobs.clear();
         frame++;
-        if (table != null && (remeasure || attention > 0)) {
+        // while the screen is black or the picture bent there is no curve, and nothing to learn
+        if (table != null && curves[place] != null && (remeasure || attention > 0)) {
             jobs.add(new Job(Kind.BLACKS, place, 0));
             for (int i = 0; i < (remeasure ? ToneTable.BATCHES : BATCHES_PER_FRAME); i++) {
                 jobs.add(new Job(Kind.COLOURS, place, nextBatch));
@@ -95,9 +110,14 @@ final class ToneMeter implements AutoCloseable {
         if (surveyAll) {
             for (int i = 0; i < PackStep.PLACES; i++) jobs.add(new Job(Kind.SURVEY, i, i));
             surveyAll = false;
-        } else if (frame % FRAMES_BETWEEN_SURVEYS == 0 && attention == 1) {
-            jobs.add(new Job(Kind.SURVEY, nextPlace, 0));
-            nextPlace = (nextPlace + 1) % PackStep.PLACES;
+        } else if (frame % FRAMES_BETWEEN_SURVEYS == 0) {
+            // every other time the one in use
+            if (frame / FRAMES_BETWEEN_SURVEYS % 2 != 0) {
+                jobs.add(new Job(Kind.SURVEY, place, 0));
+            } else if (attention == 1) {
+                jobs.add(new Job(Kind.SURVEY, nextPlace, 0));
+                nextPlace = (nextPlace + 1) % PackStep.PLACES;
+            }
         }
     }
 
@@ -119,7 +139,7 @@ final class ToneMeter implements AutoCloseable {
                 TonePatches.drawValues(framebuffer, x, y, values(job.kind), number);
             } else {
                 switch (job.kind) {
-                    case BLACKS -> TonePatches.drawBlacks(framebuffer, x, y);
+                    case BLACKS -> TonePatches.drawBlacks(framebuffer, x, y, table.range());
                     case COLOURS -> TonePatches.drawLevels(framebuffer, x, y, number, table.range());
                     case SURVEY -> TonePatches.drawGreys(framebuffer, x, y);
                 }
@@ -139,8 +159,8 @@ final class ToneMeter implements AutoCloseable {
         if (!last) return;
         if (jobs.getFirst().kind == Kind.BLACKS) {
             table.update(remeasure);
+            whole |= remeasure;
             remeasure = false;
-            ready = true;
         }
         if (!surveyed.isEmpty()) readback.request(survey, pixels -> surveyed(pixels, surveyed));
         jobs.clear();
@@ -155,7 +175,21 @@ final class ToneMeter implements AutoCloseable {
     }
 
     private void surveyed(float[] pixels, List<Integer> places) {
-        for (int i = 0; i < places.size(); i++) curves[places.get(i)] = ToneCurve.of(pixels, i * TonePatches.COUNT);
+        boolean wasUnseen = curves[place] == null;
+        int inUse = places.indexOf(place);
+        if (inUse >= 0) {
+            order = ToneCurve.response(pixels, inUse * TonePatches.COUNT);
+            if (order < LEAST_ORDER) {
+                // the other places have only not been looked at since
+                Arrays.fill(curves, null);
+                if (TonePatches.brightness(pixels, inUse * TonePatches.COUNT) > DARK) forget();
+            }
+        }
+        for (int i = 0; i < places.size(); i++) {
+            int first = i * TonePatches.COUNT;
+            curves[places.get(i)] = ToneCurve.response(pixels, first) < LEAST_ORDER ? null : ToneCurve.of(pixels, first);
+        }
+        if (whole && inUse >= 0 && curves[place] != null) ready = true;
         if (attention < 1) return;
         for (int i = 0; i < PackStep.PLACES; i++) {
             if (curves[i] == null) continue;
@@ -165,13 +199,12 @@ final class ToneMeter implements AutoCloseable {
         if (curve == null) return;
         if (table == null) {
             table = new ToneTable();
-        } else {
-            float darkest = table.range().x(), brightest = table.range().y();
-            float unused = brightest - darkest - (curve.brightest() - curve.darkest());
-            if (curve.darkest() >= darkest && curve.brightest() <= brightest && unused < LEAST_STOPS / 2) return;
+        } else if (curve.fits(table.range())) {
+            remeasure |= wasUnseen;
+            return;
         }
-        float brightest = curve.brightest() + 1;
-        table.setRange(Math.min(curve.darkest() - 1, brightest - LEAST_STOPS), brightest);
+        var range = curve.range();
+        table.setRange(range.x, range.y);
         remeasure = true;
     }
 
@@ -191,7 +224,8 @@ final class ToneMeter implements AutoCloseable {
         if (table == null) return "no table yet";
         var curve = curves[place];
         var seen = curve == null ? "unseen" : "haze %.0f, unevenness %.0f".formatted(curve.haze() * 255, curve.unevenness() * 255);
-        return "at %d (%s), stops %.1f to %.1f, following %.0f%%".formatted(place, seen, table.range().x(), table.range().y(), attention * 100);
+        return "at %d (%s, greys %.0f%% in order), stops %.1f to %.1f, following %.0f%%".formatted(place, seen, order * 100,
+                table.range().x(), table.range().y(), attention * 100);
     }
 
     @Override

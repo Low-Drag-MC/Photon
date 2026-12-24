@@ -6,6 +6,7 @@ import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.kilagraph.rendertype.compiler.ILitSurfaceBlock;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderGraphCompiler;
 import com.lowdragmc.kilagraph.rendertype.format.VertexFormatPresets;
+import com.lowdragmc.kilagraph.rendertype.nodes.fragment.FragmentRefractionBlock;
 import com.lowdragmc.kilagraph.rendertype.nodes.input.VertexColorNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.input.vertex.VertexAttributeInputNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.logic.RenderEnvironmentSwitchNode;
@@ -42,11 +43,14 @@ public class ShaderGraph extends RenderTypeGraph {
      * {@code getParticleData()}, whose layout varies per instancing define) and the advanced clip-space
      * {@code glPosition} block (it would bypass Photon's fixed particle transform — Photon takes the standard
      * {@code ProjMat · ModelViewMat · getParticleData().Position} path, plus KilaGraph's default model-space
-     * {@code VertexModelPositionBlock}/{@code VertexModelNormalBlock} for world-position/normal offset).
+     * {@code VertexModelPositionBlock}/{@code VertexModelNormalBlock} for world-position/normal offset). And the
+     * Refraction block, whose offsets nothing of Photon's reads: a particle bends the picture by its material's
+     * screen distortion.
      */
     private static final Set<Class<? extends Node>> EXCLUDED_NODES = Set.of(
             VertexAttributeInputNode.class,
-            VertexPositionBlock.class
+            VertexPositionBlock.class,
+            FragmentRefractionBlock.class
     );
 
     /**

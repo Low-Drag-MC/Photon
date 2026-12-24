@@ -95,6 +95,12 @@ final class PackStep implements AutoCloseable {
         outBackup.putBack();
     }
 
+    void freeCopies() {
+        inBackup.close();
+        outBackup.close();
+        replay.forgetImages();
+    }
+
     @Override
     public void close() {
         inBackup.close();

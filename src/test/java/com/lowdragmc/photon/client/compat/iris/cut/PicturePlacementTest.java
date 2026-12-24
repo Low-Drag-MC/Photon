@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.compat.iris.cut;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PicturePlacementTest {
@@ -69,6 +70,15 @@ class PicturePlacementTest {
     }
 
     @Test
+    void theFactorIsFoundAgainWhereThePictureIsKnownToLie() {
+        for (double factor : new double[]{0.3, 1, 5}) {
+            var placement = PicturePlacement.at(0.75f, report(SCENE, 0.75, (u, v) -> SCENE.at(u, v) * factor, 0));
+            assertEquals(factor, placement.factor(), factor * 0.05);
+            assertTrue(placement.likeness() > 0.95, placement::toString);
+        }
+    }
+
+    @Test
     void bloomInBetweenIsNoFactor() {
         // some light everywhere: the darks move, the middle hardly
         var placement = PicturePlacement.of(report(SCENE, 1, (u, v) -> SCENE.at(u, v) + 0.02, 0));
@@ -83,8 +93,8 @@ class PicturePlacementTest {
     }
 
     @Test
-    void anEvenPictureHasNoContrast() {
-        var placement = PicturePlacement.of(report((u, v) -> 1 + 0.05 * v, 1, (u, v) -> 1 + 0.05 * v, 0));
-        assertTrue(placement.contrast() < 0.25, placement::toString);
+    void anEvenPictureTellsNothing() {
+        assertTrue(PicturePlacement.of(report((u, v) -> 1 + 0.05 * v, 1, (u, v) -> 1 + 0.05 * v, 0)).isEven());
+        assertFalse(PicturePlacement.of(report(SCENE, 1, SCENE, 0)).isEven());
     }
 }

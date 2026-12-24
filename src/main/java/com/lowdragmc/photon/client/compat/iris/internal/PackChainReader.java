@@ -7,6 +7,8 @@ import com.lowdragmc.photon.core.mixins.iris.CompositePassAccessor;
 import com.lowdragmc.photon.core.mixins.iris.CompositeRendererAccessor;
 import com.lowdragmc.photon.core.mixins.iris.IrisRenderingPipelineAccessor;
 import com.mojang.blaze3d.platform.GlStateManager;
+import net.irisshaders.iris.gl.blending.BlendModeOverride;
+import net.irisshaders.iris.gl.framebuffer.ViewportData;
 import net.irisshaders.iris.gl.program.ComputeProgram;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.shaderpack.loading.ProgramArrayId;
@@ -127,12 +129,13 @@ final class PackChainReader {
         if (source == null) {
             // without a final program Iris shows colortex0 as it is
             var copy = new PackChain.Program(false, Set.of(0), Set.of(), false, GlslReach.Storage.UNTOUCHED, Set.of());
-            result.add(new PackChain.Pass(CompositeCuts.FINAL, finalReads, Set.of(), List.of(copy)));
+            result.add(new PackChain.Pass(CompositeCuts.FINAL, finalReads, Set.of(), true, List.of(copy)));
         } else {
             if (last.photon$program() == null) return null;
             var pass = pass(CompositeCuts.FINAL, finalReads, source, last.photon$program().getProgramId(),
                     pack.getFinalCompute(), last.photon$computes(), renderer.getFlippedAtLeastOnceFinal());
-            result.add(new PackChain.Pass(CompositeCuts.FINAL, finalReads, Set.of(), pass.programs()));
+            // Iris heeds neither blend mode nor viewport here
+            result.add(new PackChain.Pass(CompositeCuts.FINAL, finalReads, Set.of(), true, pass.programs()));
         }
         return result;
     }
@@ -142,8 +145,12 @@ final class PackChainReader {
                                 Set<Integer> writtenBefore) {
         List<PackChain.Program> programs = new ArrayList<>();
         Set<Integer> draws = new HashSet<>();
+        boolean whole = true;
         if (source != null) {
-            for (int k : source.getDirectives().getDrawBuffers()) draws.add(k);
+            var directives = source.getDirectives();
+            for (int k : directives.getDrawBuffers()) draws.add(k);
+            whole = directives.getBlendModeOverride().orElse(BlendModeOverride.OFF) == BlendModeOverride.OFF
+                    && directives.getViewportScale().equals(ViewportData.defaultValue());
             programs.add(program(false, program, source.getFragmentSource().orElse(""),
                     source.getVertexSource().orElse(""), writtenBefore));
         }
@@ -152,7 +159,7 @@ final class PackChainReader {
             programs.add(program(true, computes[i].getProgramId(), computeSources[i].getSource().orElse(""), "",
                     writtenBefore));
         }
-        return new PackChain.Pass(name, Set.copyOf(readsFromAlt), draws, programs);
+        return new PackChain.Pass(name, Set.copyOf(readsFromAlt), draws, whole, programs);
     }
 
     private PackChain.Program program(boolean compute, int id, String source, String vertexSource,

@@ -25,6 +25,8 @@ import java.util.List;
  * to are stood in for by copies.
  */
 final class PackReplay implements AutoCloseable {
+    /** The largest image that is copied, in pixels of the screen. */
+    private static final int MOST_SCREENS = 2;
 
     /** An image the program is given, and the copy that takes its place. */
     private record Image(int unit, int texture, int format, int width, int height, TextureCopy copy) {
@@ -56,7 +58,8 @@ final class PackReplay implements AutoCloseable {
 
     /**
      * @param slot which of the program's outputs is wanted
-     * @throws UnsupportedOperationException if the program uses an image that is too much to copy every frame
+     * @throws UnsupportedOperationException if the program uses an image that cannot be stood in for, as
+     *                                       {@link #draw} does if one is too much to copy every frame
      */
     PackReplay(Program program, CustomUniforms uniforms, int slot) {
         this.program = program;
@@ -137,7 +140,11 @@ final class PackReplay implements AutoCloseable {
             images = new ArrayList<>();
             for (int location : imageLocations) {
                 var image = Image.at(GL20.glGetUniformi(program.getProgramId(), location));
-                if (image != null) images.add(image);
+                if (image == null) continue;
+                images.add(image);
+                if ((long) image.width * image.height > (long) MOST_SCREENS * width * height) {
+                    throw new UnsupportedOperationException("an image of %d x %d is too large to copy".formatted(image.width, image.height));
+                }
             }
         }
         for (var image : images) {
@@ -146,7 +153,8 @@ final class PackReplay implements AutoCloseable {
         imagesCopied = true;
     }
 
-    private void forgetImages() {
+    /** Frees the copies, which are made again when they are needed. */
+    void forgetImages() {
         if (images != null) images.forEach(image -> image.copy.close());
         images = null;
     }

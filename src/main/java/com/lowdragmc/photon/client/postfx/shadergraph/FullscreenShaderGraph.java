@@ -13,6 +13,7 @@ import com.lowdragmc.kilagraph.rendertype.nodes.fragment.FragmentAlphaBlock;
 import com.lowdragmc.kilagraph.rendertype.nodes.fragment.FragmentAlphaDiscardBlock;
 import com.lowdragmc.kilagraph.rendertype.nodes.fragment.FragmentBaseColorBlock;
 import com.lowdragmc.kilagraph.rendertype.nodes.fragment.FragmentEmissionBlock;
+import com.lowdragmc.kilagraph.rendertype.nodes.fragment.FragmentRefractionBlock;
 import com.lowdragmc.kilagraph.rendertype.nodes.input.NormalNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.input.PositionNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.input.VertexColorNode;
@@ -124,7 +125,8 @@ public class FullscreenShaderGraph extends RenderTypeGraph {
             GlobalsUboNode.class,
             // particle-pipeline fragment blocks — FullscreenOutputBlock is the single output
             FragmentBaseColorBlock.class, FragmentAlphaBlock.class,
-            FragmentEmissionBlock.class, FragmentAlphaDiscardBlock.class
+            FragmentEmissionBlock.class, FragmentAlphaDiscardBlock.class,
+            FragmentRefractionBlock.class
     );
 
     /**

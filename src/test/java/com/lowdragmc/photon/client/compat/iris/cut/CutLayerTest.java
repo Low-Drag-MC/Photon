@@ -1,14 +1,25 @@
 package com.lowdragmc.photon.client.compat.iris.cut;
 
 import com.lowdragmc.photon.client.compat.iris.PackScene;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.VertexSorting;
+import org.joml.Matrix4f;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CutLayerTest {
+
+    @BeforeAll
+    static void thisIsTheRenderThread() {
+        if (!RenderSystem.isOnRenderThread()) RenderSystem.initRenderThread();
+    }
 
     /** Small pictures of {@code layers} layers, the first {@code lit} pixels of which are this bright. */
     private static float[] small(int layers, int lit, float brightness) {
@@ -30,15 +41,83 @@ class CutLayerTest {
         assertEquals(0, CutLayer.exposureLeft(small(2, all / 5, 1)));
     }
 
+    private static void submit(int order, int texture) {
+        PackScene.submit(order, texture, PackScene.LayerAlpha.COVERAGE, () -> {
+        });
+    }
+
+    private static List<Integer> textures(List<PackScene.Layer> layers) {
+        return layers.stream().map(PackScene.Layer::colorTexture).toList();
+    }
+
     @Test
-    void layersComeOutInTheirOrderAndOnlyOnce() {
-        PackScene.submit(3, 30, PackScene.LayerAlpha.COVERAGE, () -> {
+    void stepsComeOutInTheirOrderAndOnlyOnce() {
+        submit(3, 30);
+        PackScene.drawInto(3, canvas -> {
         });
-        PackScene.submit(-1, 10, PackScene.LayerAlpha.SEEN_THROUGH, () -> {
+        submit(-1, 10);
+        submit(3, 31);
+        var steps = PackScene.take();
+        assertEquals(List.of(-1, 3, 3, 3), steps.stream().map(PackScene.Step::order).toList());
+        assertInstanceOf(PackScene.Drawing.class, steps.get(2));
+        assertEquals(List.of(10, 30, 31), textures(PackScene.layers(steps)));
+        assertEquals(List.of(10, 30, 31), textures(PackScene.drawnLayers()));
+        assertTrue(PackScene.take().isEmpty());
+        assertTrue(PackScene.drawnLayers().isEmpty());
+    }
+
+    @Test
+    void nothingOfALevelComesOutInTheNext() {
+        submit(0, 10);
+        PackScene.drawOver(1, () -> {
         });
-        PackScene.submit(3, 31, PackScene.LayerAlpha.COVERAGE, () -> {
+        PackScene.onLevelStart();
+        submit(0, 11);
+        assertEquals(List.of(11), textures(PackScene.layers(PackScene.take())));
+    }
+
+    @Test
+    void aStepIsDrawnWithWhatWasSetWhenItWasSubmitted() {
+        var level = new Matrix4f().rotationY(1);
+        var other = new Matrix4f().translation(1, 2, 3);
+        var seen = new ArrayList<>();
+        use(level, 5);
+        PackScene.drawInto(0, canvas -> seen.addAll(set()), () -> seen.addAll(set()));
+        use(other, 7);
+        var step = (PackScene.Drawing) PackScene.take().getFirst();
+        step.drawing().accept(null);
+        step.missed().run();
+        assertEquals(List.of(level, level, 5f, level, level, 5f), seen);
+        assertEquals(List.of(other, other, 7f), set());
+    }
+
+    @Test
+    void whatHidesTheEffectsIsDrawnAsOftenAsAskedUntilTheNextLevel() {
+        var level = new Matrix4f().rotationY(1);
+        var seen = new ArrayList<>();
+        use(level, 5);
+        PackScene.hideEffects(() -> {
+            throw new IllegalStateException("one of them fails");
         });
-        assertEquals(List.of(10, 30, 31), PackScene.takeLayers().stream().map(PackScene.Layer::colorTexture).toList());
-        assertTrue(PackScene.takeLayers().isEmpty());
+        PackScene.hideEffects(() -> seen.addAll(set()));
+        use(new Matrix4f(), 7);
+        PackScene.drawHiding();
+        PackScene.drawHiding();
+        assertEquals(List.of(level, level, 5f, level, level, 5f), seen);
+        PackScene.onLevelStart();
+        PackScene.drawHiding();
+        assertEquals(6, seen.size());
+    }
+
+    private static void use(Matrix4f matrix, float fogEnd) {
+        RenderSystem.getModelViewStack().set(matrix);
+        RenderSystem.applyModelViewMatrix();
+        RenderSystem.setProjectionMatrix(new Matrix4f(matrix), VertexSorting.DISTANCE_TO_ORIGIN);
+        RenderSystem.setShaderFogEnd(fogEnd);
+    }
+
+    private static List<Object> set() {
+        return List.of(new Matrix4f(RenderSystem.getModelViewMatrix()), new Matrix4f(RenderSystem.getProjectionMatrix()),
+                RenderSystem.getShaderFogEnd());
     }
 }

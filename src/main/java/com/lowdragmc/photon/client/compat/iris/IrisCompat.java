@@ -139,6 +139,12 @@ public final class IrisCompat {
         DEGRADATIONS.clear();
     }
 
+    /** See {@link IrisBridge#invalidateLayout()}. */
+    public static void invalidateLayout() {
+        BRIDGE.invalidateLayout();
+        DEGRADATIONS.clear();
+    }
+
     /** See {@link CompositeCuts#layout()}. */
     public static @Nullable CompositeCutLayout compositeCutLayout() {
         return BRIDGE.compositeCutLayout();
@@ -186,7 +192,7 @@ public final class IrisCompat {
     public static void setModeOverride(@Nullable IrisCompositeMode mode) {
         if (modeOverride != mode) {
             modeOverride = mode;
-            BRIDGE.invalidate();
+            BRIDGE.invalidateLayout();
         }
     }
 

@@ -11,8 +11,7 @@ import org.joml.Vector2fc;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 
-import java.util.Arrays;
-import java.util.function.IntToDoubleFunction;
+import java.util.stream.IntStream;
 
 /**
  * A square of small patches with known colours, drawn into a buffer the pack is about to read, and read back in
@@ -24,25 +23,25 @@ public final class TonePatches {
     /** Edge of the square in pixels. */
     public static final int SIZE = COLUMNS * 4;
 
-    private static final int GREYS = 0, LEVELS = 1, VALUES = 2, PICTURE = 3;
+    private static final int GREYS = 0, LEVELS = 1, VALUES = 2, PICTURE = 3, BLACKS = 4;
 
     private TonePatches() {
     }
 
     /** The greys of {@link ToneCurve}. */
     public static void drawGreys(int framebuffer, int x, int y) {
-        drawGreys(framebuffer, x, y, ToneCurve.BLACKS);
-    }
-
-    public static void drawBlacks(int framebuffer, int x, int y) {
-        drawGreys(framebuffer, x, y, COUNT);
-    }
-
-    private static void drawGreys(int framebuffer, int x, int y, int blacks) {
         var shader = patches(GREYS, x, y);
         if (shader == null) return;
         shader.safeGetUniform("Range").set(ToneCurve.DARKEST, ToneCurve.BRIGHTEST);
-        shader.safeGetUniform("Blacks").set(blacks);
+        shader.safeGetUniform("Blacks").set(ToneCurve.BLACKS);
+        draw(shader, framebuffer, x, y, SIZE, SIZE, false);
+    }
+
+    /** With a few marks as bright as the brightest of {@link #drawLevels}, by which {@link #gather} knows them again. */
+    public static void drawBlacks(int framebuffer, int x, int y, Vector2fc range) {
+        var shader = patches(BLACKS, x, y);
+        if (shader == null) return;
+        shader.safeGetUniform("Range").set(range.x(), range.y());
         draw(shader, framebuffer, x, y, SIZE, SIZE, false);
     }
 
@@ -92,7 +91,8 @@ public final class TonePatches {
     /**
      * @param weight how much of the old colour is replaced
      * @param blacks what {@link #drawBlacks} showed in the same square, to be taken off as light that lies over
-     *               everything; null to take the colours as they are
+     *               everything, and to gather nothing where it is not shown in place; null to take the colours as
+     *               they are
      */
     static void gather(int texture, int x, int y, HDRTarget into, int first, float weight, @Nullable HDRTarget blacks) {
         var shader = PhotonShaders.getToneGatherShader();
@@ -107,30 +107,36 @@ public final class TonePatches {
         draw(shader, into.frameBufferId, 0, 0, into.width, into.height, weight < 1);
     }
 
-    /** The middle one of the differences between two gathered squares, by the channel that differs most. */
-    public static float medianDifference(float[] pixels, int first, int second) {
-        return median(i -> {
+    /**
+     * The middle one of the differences between two gathered squares, by the channel that differs most. Only of the
+     * patches that are bright in the first, at least by half as much as {@link #brightness} says: anything looks like
+     * black, which half of a picture may be.
+     */
+    public static float difference(float[] pixels, int first, int second) {
+        float least = brightness(pixels, first) / 2;
+        double[] differences = IntStream.range(0, COUNT).filter(i -> brightest(pixels, first + i) >= least).mapToDouble(i -> {
             float most = 0;
             for (int c = 0; c < 3; c++) {
                 most = Math.max(most, Math.abs(shown(pixels, first + i, c) - shown(pixels, second + i, c)));
             }
             return most;
-        });
+        }).sorted().toArray();
+        return (float) differences[differences.length / 2];
     }
 
-    public static float medianBrightness(float[] pixels, int first) {
-        return median(i -> Math.max(shown(pixels, first + i, 0), Math.max(shown(pixels, first + i, 1), shown(pixels, first + i, 2))));
+    /** Of the bright ones among the patches, by the channel that is brightest. Fewer than a tenth may be a glint. */
+    public static float brightness(float[] pixels, int first) {
+        return (float) IntStream.range(first, first + COUNT).mapToDouble(patch -> brightest(pixels, patch)).sorted()
+                .toArray()[COUNT * 9 / 10];
+    }
+
+    private static float brightest(float[] pixels, int patch) {
+        return Math.max(shown(pixels, patch, 0), Math.max(shown(pixels, patch, 1), shown(pixels, patch, 2)));
     }
 
     private static float shown(float[] pixels, int patch, int channel) {
-        return Math.min(pixels[patch * 4 + channel], 1);
-    }
-
-    private static float median(IntToDoubleFunction value) {
-        double[] values = new double[COUNT];
-        for (int i = 0; i < COUNT; i++) values[i] = value.applyAsDouble(i);
-        Arrays.sort(values);
-        return (float) values[COUNT / 2];
+        float value = pixels[patch * 4 + channel];
+        return value > 0 ? Math.min(value, 1) : 0; // NaN is none
     }
 
     private static @Nullable ShaderInstance patches(int mode, int x, int y) {
@@ -138,11 +144,13 @@ public final class TonePatches {
         if (shader == null) return null;
         shader.safeGetUniform("Mode").set(mode);
         shader.safeGetUniform("Corner").set((float) x, (float) y);
+        // the last one may be gone by now
+        shader.setSampler("Values", 0);
         return shader;
     }
 
     /** Fills a rectangle of {@code framebuffer}, colour only: a pack may keep something of its own in the alpha. */
-    static void draw(ShaderInstance shader, int framebuffer, int x, int y, int width, int height, boolean blend) {
+    public static void draw(ShaderInstance shader, int framebuffer, int x, int y, int width, int height, boolean blend) {
         GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
         RenderSystem.viewport(x, y, width, height);
         shader.apply();

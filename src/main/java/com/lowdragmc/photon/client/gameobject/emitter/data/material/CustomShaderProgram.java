@@ -50,6 +50,8 @@ final class CustomShaderProgram {
     @Getter
     private boolean lit;
     @Getter
+    private boolean readingSceneColor;
+    @Getter
     private boolean closed;
 
     private CustomShaderProgram(ResourceLocation location) {
@@ -131,6 +133,7 @@ final class CustomShaderProgram {
         var shader = holder.baseInstance;
         for (var name : shader.getShaderInstanceAccessor().getSamplerNames()) {
             if (name.equals(LitParticles.SAMPLERS.getFirst())) lit = true;
+            if (name.equals("SamplerSceneColor")) readingSceneColor = true;
             if (!holder.isBuiltinSampler(name) && !LitParticles.declares(name)) textures.add(name);
         }
         shader.getShaderInstanceAccessor().getUniformMap().forEach((name, uniform) -> {

@@ -27,7 +27,7 @@ package com.lowdragmc.photon.client.compat.iris;
  * @param bufferWidth         {@code RenderTargets.getCurrentWidth()}
  * @param bufferHeight        {@code RenderTargets.getCurrentHeight()}
  * @param depthTexture        the framebuffer's depth (or depth-stencil) texture
- * @param depthStencil        true when it is attached as {@code GL_DEPTH_STENCIL_ATTACHMENT}
+ * @param depthStencil        true when it has a stencil, and goes to {@code GL_DEPTH_STENCIL_ATTACHMENT}
  * @param depthBufferVersion  {@code Blaze3dRenderTargetExt#iris$getDepthBufferVersion()} at resolve time
  * @param primaryIsSceneColor primary == the pack's current scene-colour texture
  * @param sceneColorTexture   the pack's scene colour (colortex0 by default), flip already resolved

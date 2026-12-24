@@ -4,6 +4,7 @@
     "attributes": [ "Position" ],
     "samplers": [
         { "name": "SceneColorSampler" },
+        { "name": "LayersSampler" },
         { "name": "SceneDepthSampler" },
         { "name": "IrradianceSampler" }
     ],

@@ -26,11 +26,12 @@ public enum IrisCompositeMode implements TranslatableEnum {
      * The pack's particle program writes <b>encoded gbuffer data</b>, not colour — it declares
      * {@code blend.<program> = off} for a target that is not the scene colour, then decodes and
      * shades it in a later pass (Kappa, KappaPT, iterationRP). There is no way to express an
-     * arbitrary emissive VFX layer in that encoding, so the FX layer is held back and composited
-     * onto the finished frame after the pack's own composite/final passes instead.
+     * arbitrary emissive VFX layer in that encoding, so the FX layer is held back and goes into the
+     * pack's picture later, between its composite passes ({@link PackScene}). It then has the pack's
+     * bloom, but not its fog.
      *
-     * <p>FX then miss the pack's bloom/DOF/fog, which is the honest trade against writing garbage
-     * into a buffer the pack is about to interpret as material data.
+     * <p>Where that is not possible it is composited onto the finished frame, after all of the pack's
+     * passes.
      */
     AFTER_PACK,
     /**

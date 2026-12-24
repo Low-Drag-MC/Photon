@@ -20,7 +20,7 @@ public final class ToneTable implements AutoCloseable {
     public static final int BATCHES = (COLOURS + TonePatches.COUNT - 1) / TonePatches.COUNT;
 
     /** As in {@code tone_invert.fsh}: the way back starts over a part at a time. */
-    private static final int TURNS = 16;
+    static final int TURNS = 16;
 
     private final HDRTarget measured = new HDRTarget(LEVELS * LEVELS, LEVELS, GL11.GL_NEAREST, false);
     private final HDRTarget denoised = new HDRTarget(LEVELS * LEVELS, LEVELS, GL11.GL_NEAREST, false);

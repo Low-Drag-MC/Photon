@@ -7,6 +7,7 @@ import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.compat.iris.IrisOverlay;
 import com.lowdragmc.photon.client.fx.FXPreloader;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.OpaqueDepthCapture;
+import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.StackedDistortion;
 import com.lowdragmc.photon.client.collision.BlockFilter;
 import com.lowdragmc.photon.client.collision.CollisionWorld;
@@ -22,6 +23,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.world.level.Level;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMeshCache;
@@ -96,6 +98,7 @@ public class PhotonClientListeners {
             PhotonLights.onLevelUnload(level);
             CollisionWorld.levelUnloaded(level);
             StackedDistortion.release();
+            RenderPassPipeline.releasePackLayer();
         }
     }
 
@@ -132,6 +135,21 @@ public class PhotonClientListeners {
         } else if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
             PhotonPostFX.onLevelStageAfterParticles();
         }
+    }
+
+    /** Before other mods submit anything for the level. */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onLevelStageFirst(RenderLevelStageEvent event) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY) {
+            PackScene.onLevelStart();
+            RenderPassPipeline.endLevel();
+        }
+    }
+
+    /** Once other mods too have drawn what they have of the hands. */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onLevelStageLast(RenderLevelStageEvent event) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_TRIPWIRE_BLOCKS) RenderPassPipeline.afterHands();
     }
 
     /** Opt-in shader-pack layout readout (/photon_iris overlay). */

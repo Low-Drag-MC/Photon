@@ -34,6 +34,8 @@ import org.lwjgl.opengl.GL14;
  */
 @OnlyIn(Dist.CLIENT)
 public final class SceneBlit {
+    /** Farther than any depth is. */
+    private static final float EVERYTHING = 2;
 
     private SceneBlit() {}
 
@@ -127,6 +129,45 @@ public final class SceneBlit {
         GlStateManager._depthMask(true);
         GlStateManager._enableDepthTest();
         RenderSystem.defaultBlendFunc();
+    }
+
+    /**
+     * Writes a depth texture into the bound framebuffer's depth where it passes {@code comparison}.
+     *
+     * @param scale the part of the texture, from its lower left corner, that covers the whole target: shader packs may
+     *              draw their world into a corner and enlarge only its colours
+     */
+    public static void fillDepth(int depthTexture, float scale, int comparison) {
+        fillDepth(depthTexture, scale, comparison, EVERYTHING, false);
+    }
+
+    /**
+     * Where a depth texture is nearer than {@code nearerThan} and than the bound framebuffer, puts its depth there and
+     * nothing in place of the colours, which are behind it.
+     */
+    public static void clearBehindNearer(int depthTexture, float scale, float nearerThan) {
+        fillDepth(depthTexture, scale, GL11.GL_LESS, nearerThan, true);
+    }
+
+    private static void fillDepth(int depthTexture, float scale, int comparison, float nearerThan, boolean clears) {
+        RenderSystem.assertOnRenderThread();
+        var shader = PhotonShaders.getScaledDepthShader();
+        if (shader == null) return;
+        shader.setSampler("DepthSampler", depthTexture);
+        shader.safeGetUniform("DepthScale").set(scale);
+        shader.safeGetUniform("NearerThan").set(nearerThan);
+        shader.apply();
+
+        GlStateManager._colorMask(clears, clears, clears, clears);
+        if (clears) GlStateManager._disableBlend();
+        GlStateManager._enableDepthTest();
+        GlStateManager._depthFunc(comparison);
+        GlStateManager._depthMask(true);
+        drawFullscreenQuad();
+        shader.clear();
+
+        GlStateManager._depthFunc(GL11.GL_LEQUAL);
+        GlStateManager._colorMask(true, true, true, true);
     }
 
     public static void drawFullscreenQuad() {

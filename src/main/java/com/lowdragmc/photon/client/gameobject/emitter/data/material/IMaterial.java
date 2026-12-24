@@ -123,6 +123,16 @@ public interface IMaterial extends IConfigurable, IPersistedSerializable, ILDLRe
         return false;
     }
 
+    /**
+     * Whether this material reads the colours of the scene ({@code RenderPassPipeline.getSceneSamplers()}). Under a
+     * shader pack effects that do are drawn later, once the pack has lit its scene.
+     *
+     * @param distortionStacks whether {@code StackedDistortion} can bend the scene for it where it is drawn
+     */
+    default boolean readsSceneColor(boolean distortionStacks) {
+        return false;
+    }
+
     /** Channels this material reads from each custom-data stream (index = stream, 0 = none), when it knows. */
     default int[] requiredCustomChannels() {
         return new int[0];

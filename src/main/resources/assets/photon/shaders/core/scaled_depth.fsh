@@ -2,10 +2,11 @@
 
 // Full-screen depth from a shader pack that draws its world into the lower-left DepthScale of the screen and upscales
 // only the colour: bilinear within a plane (window depth is affine on screen there), the nearest texel across an edge,
-// where blending would float pixels between the two surfaces.
+// where blending would float pixels between the two surfaces. Only what of it is NearerThan.
 
 uniform sampler2D DepthSampler;
 uniform float DepthScale;
+uniform float NearerThan;
 
 out vec4 fragColor;
 
@@ -36,5 +37,6 @@ void main() {
             && straight(tap(i + ivec2(0, -1)), d00, d01, tap(i + ivec2(0, 2)))
             && straight(tap(i + ivec2(1, -1)), d10, d11, tap(i + ivec2(1, 2)));
     gl_FragDepth = planar ? mix(mix(d00, d10, f.x), mix(d01, d11, f.x), f.y) : tap(ivec2(gl_FragCoord.xy * DepthScale));
+    if (gl_FragDepth >= NearerThan) discard;
     fragColor = vec4(0.0);
 }

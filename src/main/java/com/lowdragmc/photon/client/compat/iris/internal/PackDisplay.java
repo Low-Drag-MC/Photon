@@ -80,6 +80,9 @@ final class PackDisplay implements AutoCloseable {
         if (drawing(chain, name).storage().compareTo(harmless) > 0) {
             throw new UnsupportedOperationException(name + " keeps a record of its own");
         }
+        if (chain.passes().stream().anyMatch(p -> p.name().equals(name) && !p.whole())) {
+            throw new UnsupportedOperationException(name + " blends, or draws a part of the screen only");
+        }
         links.add(new Link(cut, new PackStep(new PackReplay(program, pipeline.getCustomUniforms(), slot)), reads, in, out));
     }
 
@@ -156,6 +159,11 @@ final class PackDisplay implements AutoCloseable {
 
     void end() {
         links.forEach(link -> link.step.end());
+    }
+
+    /** Between frames: what is not needed as long as nothing is measured. */
+    void freeCopies() {
+        links.forEach(link -> link.step.freeCopies());
     }
 
     @Override

@@ -12,15 +12,21 @@ import com.lowdragmc.photon.client.compat.iris.CompositeCutListener;
 import com.lowdragmc.photon.client.compat.iris.CompositeCuts;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
+import com.lowdragmc.photon.client.compat.iris.cut.TonePatches;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.material.FogType;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
@@ -32,21 +38,25 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
  * A layer of known colours, laid over the scene inside every pack in {@code shaderpacks/}, has to come out on the
- * screen in those colours, by day and by night; and measuring what the pack makes of them must not show.
+ * screen in those colours, by day and by night, in a cave and in the Nether; and measuring what the pack makes of them
+ * must not show.
  */
 @LDLRegisterClient(name = "iris_pack_scene", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class IrisPackSceneScenario implements UIScenario {
     private static final int LOAD_WAIT_FRAMES = 1200;
-    private static final int READY_WAIT_FRAMES = 400;
+    private static final int READY_WAIT_MILLIS = 60_000;
+    /** Pictures taken in the first moments under water. */
+    private static final int UNDER_WATER = 6;
     /** One keeps no unprocessed scene, one keeps it in a quarter of the buffer, one changes it before it shows it. */
-    private static final Set<String> REFUSED = Set.of("miniature-shader-2.18.11.zip", "SEUS PTGI HRR Test 2.1 GFME v1.9.zip",
-            "Revoxelation Primitive Demo V.zip");
+    static final Map<String, String> REFUSED = Map.of("miniature-shader-2.18.11.zip", "no pass has a tone curve",
+            "SEUS PTGI HRR Test 2.1 GFME v1.9.zip", "is not the picture on the screen",
+            "Revoxelation Primitive Demo V.zip", "are not the ones it shows");
 
     /** What a pack does to anything of that colour in that place, its own lamps and walls included. */
     private record Known(String captures, double median, double most) {
@@ -87,17 +97,24 @@ public class IrisPackSceneScenario implements UIScenario {
     private static boolean blacks;
     private static boolean missed;
     private static PackScene.Plan plan;
-    private static HDRTarget layer;
+    /** How often there was a plan again after there was none. */
+    private static int returns;
+    /** The upper two rows, and the lower two with what is still seen through them for alpha. */
+    private static final HDRTarget[] LAYERS = new HDRTarget[2];
     private static final GpuClock CLOCK = new GpuClock();
+    private static final Errors ERRORS = new Errors();
 
     private static final Consumer<RenderLevelStageEvent> SUBMIT = event -> {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES || !asking) return;
+        boolean none = plan == null;
         plan = PackScene.planned();
+        if (none && plan != null) returns++;
         if (!submitting || plan == null) return;
         int bound = GlStateManager.getBoundFramebuffer();
-        if (layer == null || layer.width != plan.width() || layer.height != plan.height()) paint(plan);
+        if (LAYERS[0] == null || LAYERS[0].width != plan.width() || LAYERS[0].height != plan.height()) paint(plan);
         GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, bound);
-        PackScene.submit(PackScene.EFFECTS, layer.getColorTextureId(), PackScene.LayerAlpha.COVERAGE, () -> missed = true);
+        PackScene.submit(1, LAYERS[1].getColorTextureId(), PackScene.LayerAlpha.SEEN_THROUGH, () -> missed = true);
+        PackScene.submit(PackScene.EFFECTS, LAYERS[0].getColorTextureId(), PackScene.LayerAlpha.COVERAGE, () -> missed = true);
     };
 
     private static void submit(boolean black) {
@@ -107,24 +124,28 @@ public class IrisPackSceneScenario implements UIScenario {
     }
 
     private static void forget() {
-        if (layer != null) layer.destroyBuffers();
-        layer = null;
+        for (int i = 0; i < LAYERS.length; i++) {
+            if (LAYERS[i] != null) LAYERS[i].destroyBuffers();
+            LAYERS[i] = null;
+        }
     }
 
     private static void paint(PackScene.Plan plan) {
         forget();
-        layer = new HDRTarget(plan.width(), plan.height(), GL11.GL_LINEAR, false);
         RenderSystem.colorMask(true, true, true, true);
-        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, layer.frameBufferId);
-        for (int i = -1; i < PATCHES.length; i++) {
-            float[] color = i < 0 ? new float[4] : blacks ? new float[]{0, 0, 0, 1} : PATCHES[i];
-            if (i >= 0) {
+        for (int l = 0; l < LAYERS.length; l++) {
+            LAYERS[l] = new HDRTarget(plan.width(), plan.height(), GL11.GL_LINEAR, false);
+            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, LAYERS[l].frameBufferId);
+            GL30.glClearBufferfv(GL11.GL_COLOR, 0, new float[]{0, 0, 0, l});
+            for (int i = l * PATCHES.length / 2; i < (l + 1) * PATCHES.length / 2; i++) {
+                float[] color = blacks ? new float[]{0, 0, 0, 1} : PATCHES[i].clone();
+                if (l == 1) color[3] = 1 - color[3];
                 var at = patch(i, plan.width(), plan.height(), 1);
                 RenderSystem.enableScissor(at.left(), plan.height() - at.bottom(), at.right() - at.left(), at.bottom() - at.top());
+                GL30.glClearBufferfv(GL11.GL_COLOR, 0, color);
             }
-            GL30.glClearBufferfv(GL11.GL_COLOR, 0, color);
+            RenderSystem.disableScissor();
         }
-        RenderSystem.disableScissor();
     }
 
     /** @param fraction of the patch, around its middle; y goes down */
@@ -150,48 +171,60 @@ public class IrisPackSceneScenario implements UIScenario {
             var server = ctx.mc().getSingleplayerServer();
             var level = server.overworld();
             var at = player.blockPosition();
+            ctx.put("home", at);
             server.execute(() -> {
                 level.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false, server);
                 level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(false, server);
                 level.setWeatherParameters(1_000_000, 0, false, false);
-                for (int x = -9; x < 9; x++) {
-                    for (int y = 0; y < 6; y++) {
-                        var block = isLamp(x, y) ? Blocks.SEA_LANTERN : BLOCKS.get(Math.floorMod(x + 9 + y * 5, BLOCKS.size()));
-                        level.setBlockAndUpdate(new BlockPos(at.getX() + x, at.getY() + y, at.getZ() + 9), block.defaultBlockState());
-                    }
-                }
-                // a roofed corner for the darks
-                for (int x = 2; x < 9; x++) {
-                    for (int z = 4; z < 9; z++) {
-                        level.setBlockAndUpdate(new BlockPos(at.getX() + x, at.getY() + 6, at.getZ() + z), Blocks.STONE.defaultBlockState());
-                    }
-                }
+                buildWall(level, at);
             });
             player.setYRot(0);
             player.setXRot(-8);
             NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.class, SUBMIT);
         });
-        try (var files = Files.list(Minecraft.getInstance().gameDirectory.toPath().resolve("shaderpacks"))) {
-            files.map(file -> file.getFileName().toString()).filter(name -> name.endsWith(".zip")).sorted()
-                    .forEach(pack -> define(s, pack));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        packs(s).forEach(pack -> define(s, pack));
         s.teardown("nothing is submitted any more", ctx -> {
             NeoForge.EVENT_BUS.unregister(SUBMIT);
             CompositeCuts.unregister(CLOCK);
+            CompositeCuts.unregister(ERRORS);
             asking = submitting = false;
             forget();
         }).teardown("restore", ctx -> {
             Boolean hideGui = ctx.get("hideGui");
             ctx.mc().options.hideGui = hideGui != null && hideGui;
             LightTestConfig.restore();
+            if (ctx.get("home") != null) goBack(ctx);
         });
     }
 
-    private static void define(ScenarioBuilder s, String pack) {
+    private static void buildWall(ServerLevel level, BlockPos at) {
+        for (int x = -9; x < 9; x++) {
+            for (int y = 0; y < 6; y++) {
+                var block = isLamp(x, y) ? Blocks.SEA_LANTERN : BLOCKS.get(Math.floorMod(x + 9 + y * 5, BLOCKS.size()));
+                level.setBlockAndUpdate(at.offset(x, y, 9), block.defaultBlockState());
+            }
+        }
+        // a roofed corner for the darks
+        for (int x = 2; x < 9; x++) {
+            for (int z = 4; z < 9; z++) level.setBlockAndUpdate(at.offset(x, 6, z), Blocks.STONE.defaultBlockState());
+        }
+    }
+
+    /** The packs a developer put into {@code shaderpacks/}, or the ones of them that match {@code PHOTON_TEST_PACKS}. */
+    static List<String> packs(ScenarioBuilder s) {
         String only = System.getenv("PHOTON_TEST_PACKS");
-        if (only != null && !pack.matches(only)) return;
+        List<String> packs;
+        try (var files = Files.list(Minecraft.getInstance().gameDirectory.toPath().resolve("shaderpacks"))) {
+            packs = files.map(file -> file.getFileName().toString())
+                    .filter(name -> name.endsWith(".zip") && (only == null || name.matches(only))).sorted().toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        if (packs.isEmpty()) s.check("there are shader packs to try", ctx -> false);
+        return packs;
+    }
+
+    private static void define(ScenarioBuilder s, String pack) {
         int[] waited = {0};
         s.step("load " + pack, ctx -> {
                     time(ctx, 6000);
@@ -203,10 +236,111 @@ public class IrisPackSceneScenario implements UIScenario {
         // some write their name across the picture first
         settle(s, pack + " by day", 10_000);
         shown(s, pack, "day");
-        if (REFUSED.contains(pack)) return;
+        if (REFUSED.containsKey(pack)) return;
         s.step("night", ctx -> time(ctx, 18000));
         settle(s, pack + " by night", 6_000);
         shown(s, pack, "night");
+        s.step("into a cave", ctx -> go(ctx, Level.OVERWORLD, Blocks.STONE, Blocks.AIR));
+        settle(s, pack + " in a cave", 8_000);
+        shown(s, pack, "cave");
+        // where a pack may have other programs
+        s.step("to the Nether", ctx -> go(ctx, Level.NETHER, null, Blocks.AIR))
+                .waitUntil("in the Nether", ctx -> ctx.mc().level != null && ctx.mc().level.dimension() == Level.NETHER);
+        settle(s, pack + " in the Nether", 10_000);
+        shown(s, pack, "nether");
+        s.step("back, by day", ctx -> {
+            time(ctx, 6000);
+            goBack(ctx);
+        }).waitUntil("in the overworld", ctx -> ctx.mc().level != null && ctx.mc().level.dimension() == Level.OVERWORLD);
+        intoTheWater(s, pack);
+    }
+
+    /**
+     * With the layer on the screen, into water and out again. Many packs bend the whole picture there, and none of the
+     * patches it is measured with is where it was drawn: the scene must never glow because of that.
+     */
+    private static void intoTheWater(ScenarioBuilder s, String pack) {
+        String name = pack.replaceAll("[^A-Za-z0-9.]+", "_").replace(".zip", "") + "_water";
+        settle(s, pack + " out of the water", 4_000);
+        s.step("ask by day (" + name + ")", ctx -> {
+                    asking = true;
+                    plan = null;
+                    submit(false);
+                })
+                .waitUntil("the plan (" + name + ")", ctx -> plan != null)
+                .step("into the water (" + name + ")", ctx -> go(ctx, Level.OVERWORLD, Blocks.STONE, Blocks.WATER))
+                .waitUntil("in the water (" + name + ")", ctx -> eyesInWater(ctx))
+                .step("count (" + name + ")", ctx -> returns = 0);
+        for (int i = 0; i < UNDER_WATER; i++) {
+            s.frames(6).screenshot("packscene_dive" + i + "_" + name);
+        }
+        settle(s, pack + " under water", 5_000);
+        s.screenshot("packscene_layer_" + name).check("the layer does not come and go (" + name + ")", ctx -> {
+            ctx.log(name + ": there again " + returns + " times");
+            return returns == 0;
+        }).step("no layer (" + name + ")", ctx -> {
+            ctx.log(name + ": " + plan + ", " + IrisCompat.packSceneStatus());
+            submitting = false;
+        }).frames(40).screenshot("packscene_asked_" + name).check("the layer lights nothing else up (" + name + ")", ctx -> {
+            double without = ground(ctx, "packscene_asked_" + name);
+            var with = new StringBuilder();
+            double most = ground(ctx, "packscene_layer_" + name);
+            for (int i = 0; i < UNDER_WATER; i++) {
+                double ground = ground(ctx, "packscene_dive" + i + "_" + name);
+                with.append(" %.0f".formatted(ground));
+                most = Math.max(most, ground);
+            }
+            ctx.log("%s: the ground at %.0f without the layer, with it%s and then %.0f".formatted(name, without, with,
+                    ground(ctx, "packscene_layer_" + name)));
+            return most < without + 40;
+        }).step("out of the water (" + name + ")", ctx -> {
+            goBack(ctx);
+            plan = null;
+        }).waitUntil("out of it (" + name + ")", ctx -> !eyesInWater(ctx)).frames(60).check("it is measured again (" + name + ")", ctx -> {
+            ctx.log(name + ": " + plan + ", " + IrisCompat.packSceneStatus());
+            asking = false;
+            return plan != null;
+        }).frames(130);
+    }
+
+    private static boolean eyesInWater(TestContext ctx) {
+        return ctx.mc().gameRenderer.getMainCamera().getFluidInCamera() == FogType.WATER;
+    }
+
+    /** How bright the bottom edge of the picture is, below all patches. */
+    private static double ground(TestContext ctx, String capture) {
+        var picture = ScreenshotCompare.load(ctx, capture);
+        ctx.require("the capture exists (" + capture + ")", picture != null);
+        return shownAs(grass(picture) / 3);
+    }
+
+    private static void goBack(TestContext ctx) {
+        go(ctx, Level.OVERWORLD, null, Blocks.AIR);
+    }
+
+    /**
+     * Before another wall as the first one: at the first one again, or if {@code around} it is to be in a closed room
+     * of that full of {@code inside}, or in a hollow of another dimension.
+     */
+    private static void go(TestContext ctx, ResourceKey<Level> dimension, @Nullable Block around, Block inside) {
+        BlockPos home = ctx.get("home");
+        var server = ctx.mc().getSingleplayerServer();
+        var player = server.getPlayerList().getPlayer(ctx.requirePlayer().getUUID());
+        server.execute(() -> {
+            var level = server.getLevel(dimension);
+            boolean elsewhere = around != null || dimension != Level.OVERWORLD;
+            var at = elsewhere ? new BlockPos(home.getX() + 80, dimension == Level.NETHER ? 64 : home.getY(), home.getZ()) : home;
+            if (elsewhere) {
+                for (var pos : BlockPos.betweenClosed(at.offset(-12, -1, -5), at.offset(12, 8, 12))) {
+                    boolean isInside = pos.getY() >= at.getY() && (around == null || pos.getY() < at.getY() + 8
+                            && Math.abs(pos.getX() - at.getX()) < 12 && pos.getZ() > at.getZ() - 5 && pos.getZ() < at.getZ() + 12);
+                    var block = isInside ? inside : around == null ? Blocks.NETHERRACK : around;
+                    level.setBlock(pos, block.defaultBlockState(), Block.UPDATE_CLIENTS);
+                }
+                buildWall(level, at);
+            }
+            player.teleportTo(level, at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, -8);
+        });
     }
 
     /** Packs adapt their exposure in seconds, not in frames. */
@@ -225,8 +359,9 @@ public class IrisPackSceneScenario implements UIScenario {
 
     private static void shown(ScenarioBuilder s, String pack, String when) {
         String name = pack.replaceAll("[^A-Za-z0-9.]+", "_").replace(".zip", "") + "_" + when;
-        boolean refused = REFUSED.contains(pack);
+        String refusal = REFUSED.get(pack);
         int[] waited = {0};
+        long[] began = {0};
         s.step("the clock by itself (" + name + ")", ctx -> CompositeCuts.register(CLOCK))
                 .frames(30)
                 .step("that took (" + name + ")", ctx -> ctx.log(name + ": nothing " + CLOCK.stop()))
@@ -237,33 +372,57 @@ public class IrisPackSceneScenario implements UIScenario {
                     asking = true;
                     plan = null;
                     missed = false;
+                    ERRORS.count = 0;
+                    CompositeCuts.register(ERRORS);
+                    began[0] = System.currentTimeMillis();
                 })
+                // while it is still found out how the pack works
+                .screenshot("packscene_checking1_" + name)
+                .screenshot("packscene_checking2_" + name)
                 .step("wait for the plan (" + name + ")", ctx -> {
                     boolean settled = plan != null || String.valueOf(IrisCompat.packSceneStatus()).startsWith("not possible");
-                    if (!settled && ++waited[0] < READY_WAIT_FRAMES) ctx.repeat(name);
+                    if (settled || System.currentTimeMillis() - began[0] > READY_WAIT_MILLIS) return;
+                    waited[0]++;
+                    ctx.repeat(name);
                 })
-                .check(refused ? "it is refused (" + name + ")" : "the pack is understood (" + name + ")", ctx -> {
-                    ctx.log("%s: %d frames, %s, %s".formatted(name, waited[0], plan, IrisCompat.packSceneStatus()));
-                    return refused ? String.valueOf(IrisCompat.packSceneStatus()).startsWith("not possible") : plan != null;
+                .check(refusal != null ? "it is refused (" + name + ")" : "the pack is understood (" + name + ")", ctx -> {
+                    var status = String.valueOf(IrisCompat.packSceneStatus());
+                    ctx.log("%s: %d frames, %s, %s".formatted(name, waited[0], plan, status));
+                    return refusal != null ? status.startsWith("not possible") && status.endsWith(refusal) : plan != null;
                 });
-        if (refused) {
-            s.step("stop asking (" + name + ")", ctx -> asking = false);
+        if (refusal != null) {
+            s.step("stop asking (" + name + ")", ctx -> {
+                asking = false;
+                CompositeCuts.unregister(ERRORS);
+            }).check("no GL errors (" + name + ")", ctx -> ERRORS.count == 0);
             return;
         }
-        s.step("start the clock (" + name + ")", ctx -> CompositeCuts.register(CLOCK))
+        s.frames(5)
+                .step("start the clock (" + name + ")", ctx -> {
+                    CompositeCuts.unregister(ERRORS);
+                    CompositeCuts.register(CLOCK);
+                })
                 .frames(30)
                 .step("measuring took (" + name + ")", ctx -> ctx.log(name + ": measuring " + CLOCK.stop()))
                 .screenshot("packscene_asked_" + name)
                 .check("measuring does not show (" + name + ")", ctx -> {
                     double unasked = different(ctx, "packscene_before_" + name, "packscene_unasked_" + name);
+                    double checking1 = different(ctx, "packscene_unasked_" + name, "packscene_checking1_" + name);
+                    double checking2 = different(ctx, "packscene_unasked_" + name, "packscene_checking2_" + name);
                     double asked = different(ctx, "packscene_unasked_" + name, "packscene_asked_" + name);
-                    ctx.log("%s: %.4f of the pixels change by themselves, %.4f while measuring".formatted(name, unasked, asked));
-                    return asked < unasked * 1.5 + 0.02;
+                    ctx.log("%s: %.3f of a square changes by itself, %.3f and %.3f while checking, %.3f while measuring".formatted(
+                            name, unasked, checking1, checking2, asked));
+                    return Math.max(asked, Math.max(checking1, checking2)) < unasked * 1.5 + 0.05;
                 })
-                .step("submit black patches (" + name + ")", ctx -> submit(true))
+                .step("submit black patches (" + name + ")", ctx -> {
+                    CompositeCuts.register(ERRORS);
+                    submit(true);
+                })
                 .frames(40)
                 .screenshot("packscene_blacks_" + name)
+                .check("no GL errors (" + name + ")", ctx -> ERRORS.count == 0)
                 .step("submit (" + name + ")", ctx -> {
+                    CompositeCuts.unregister(ERRORS);
                     submit(false);
                     CompositeCuts.register(CLOCK);
                 })
@@ -278,12 +437,20 @@ public class IrisPackSceneScenario implements UIScenario {
         s.frames(130);
     }
 
+    /** How much of the square that changes most, of the 3 x 3 the pack is measured in. */
     private static double different(TestContext ctx, String a, String b) {
         var first = ScreenshotCompare.load(ctx, a);
         var second = ScreenshotCompare.load(ctx, b);
         ctx.require("the captures exist (" + a + ")", first != null && second != null);
-        // around the middle, where the pack is measured
-        return first.diff(second, 24, first.middle(0.6)).fraction();
+        int width = first.whole().right(), height = first.whole().bottom();
+        double most = 0;
+        for (int i = 0; i < 9; i++) {
+            int x = (int) (width * 0.2 + (width * 0.6 - TonePatches.SIZE) * (i % 3) / 2);
+            int y = (int) (height * 0.2 + (height * 0.6 - TonePatches.SIZE) * (i / 3) / 2);
+            var square = new ScreenshotCompare.Region(x, y, x + TonePatches.SIZE, y + TonePatches.SIZE);
+            most = Math.max(most, first.diff(second, 24, square).fraction());
+        }
+        return most;
     }
 
     /**
@@ -350,6 +517,32 @@ public class IrisPackSceneScenario implements UIScenario {
 
     private static double shownAs(double light) {
         return Math.pow(light, 1 / 2.2) * 255;
+    }
+
+    /** The GL errors of Photon's own work at the cuts, for the same reason as {@link GpuClock}'s. */
+    private static final class Errors implements CompositeCutListener {
+        private int count;
+        private boolean cleared;
+
+        private static int next() {
+            // each kind of error is told once; a lost context has no end of them
+            int found = 0;
+            while (found < 16 && GL11.glGetError() != GL11.GL_NO_ERROR) found++;
+            return found;
+        }
+
+        @Override
+        public boolean wants(String passName) {
+            if (!cleared) next();
+            cleared = true;
+            return true;
+        }
+
+        @Override
+        public void beforePass(String passName, CompositeCutContext context) {
+            count += next();
+            cleared = false;
+        }
     }
 
     /** What Photon's own work at the cuts costs: it asks before the others are called and is called after them. */

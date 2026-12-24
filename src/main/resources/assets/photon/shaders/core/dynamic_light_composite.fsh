@@ -6,6 +6,8 @@
 #moj_import <photon:dynamic_light_depth.glsl>
 
 uniform sampler2D SceneColorSampler;
+// what a shader pack's picture has laid over its world, and in a how much of the world is seen through that
+uniform sampler2D LayersSampler;
 uniform sampler2D IrradianceSampler;
 
 uniform mat4 IViewMat;
@@ -16,7 +18,7 @@ uniform int FogShape;
 uniform vec3 LightmapFloor;
 uniform vec4 FaceShade;     // down, up, north/south, east/west
 uniform float AlbedoMax;
-uniform vec4 PackParams;    // x: over a shader pack's final image, y: assumed darkest pack lighting
+uniform vec4 PackParams;    // x: over a shader pack's final image, y: assumed darkest pack lighting, z: there are layers
 uniform int DebugMode;
 uniform ivec2 ViewportOrigin;  // where the snapshot sits in the target being drawn (an editor scene's viewport)
 
@@ -52,13 +54,22 @@ void main() {
         shade = an.y == major ? (nw.y > 0.0 ? FaceShade.y : FaceShade.x) : an.z == major ? FaceShade.z : FaceShade.w;
     }
 
+    // the effects of a layer are no surface: the light falls on what is behind them
+    vec3 surface = scene;
+    float seen = 1.0;
+    if (PackParams.z > 0.5) {
+        vec4 layers = texelFetch(LayersSampler, pixel, 0);
+        seen = layers.a;
+        surface = clamp((scene - layers.rgb) / max(seen, 0.05), 0.0, 1.0);
+    }
+
     float fog = fogValue((IViewMat * vec4(p, 1.0)).xyz);
-    vec3 unfogged = fog < 0.999 ? clamp((scene - FogColor.rgb * fog) / (1.0 - fog), 0.0, 1.0) : scene;
+    vec3 unfogged = fog < 0.999 ? clamp((surface - FogColor.rgb * fog) / (1.0 - fog), 0.0, 1.0) : surface;
     // a pixel was lit at least by its own brightness over the brightest plausible albedo
     float lumaBound = dot(unfogged, vec3(0.2126, 0.7152, 0.0722)) / AlbedoMax;
     float ambient = afterPack ? PackParams.y : max(light.a, dot(LightmapFloor, vec3(0.2126, 0.7152, 0.0722))) * shade;
     vec3 albedo = min(unfogged / max(max(ambient, lumaBound), 1e-4), vec3(1.0));
-    vec3 added = albedo * light.rgb * (1.0 - fog);
+    vec3 added = albedo * light.rgb * (1.0 - fog) * seen;
 
     if (DebugMode == 1) {
         fragColor = vec4(1.0 - exp(-light.rgb), 1.0);

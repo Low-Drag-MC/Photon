@@ -14,6 +14,9 @@ import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 
 import java.io.IOException;
+import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 @OnlyIn(Dist.CLIENT)
 public class PhotonShaders {
@@ -63,7 +66,7 @@ public class PhotonShaders {
     @Getter
     private static ShaderInstance dynamicLightFogShader;
     @Getter
-    private static ShaderInstance dynamicLightDepthScaleShader;
+    private static ShaderInstance scaledDepthShader;
     @Getter
     private static ShaderInstance kilaPreviewShader;
     @Getter
@@ -84,6 +87,10 @@ public class PhotonShaders {
     private static ShaderInstance toneOverviewShader;
     @Getter
     private static ShaderInstance cutLayerShader;
+    @Getter
+    private static ShaderInstance cutBendShader;
+    @Getter
+    private static ShaderInstance cutShownShader;
 
     /** How many {@link ShaderInstance}s were created this session; a draw that raises it compiled on the spot. */
     public static int shaderInstancesCreated() {
@@ -186,8 +193,8 @@ public class PhotonShaders {
                             Photon.id("dynamic_light_fog"), DefaultVertexFormat.POSITION),
                     shaderInstance -> dynamicLightFogShader = shaderInstance);
             registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
-                            Photon.id("dynamic_light_depth_scale"), DefaultVertexFormat.POSITION),
-                    shaderInstance -> dynamicLightDepthScaleShader = shaderInstance);
+                            Photon.id("scaled_depth"), DefaultVertexFormat.POSITION),
+                    shaderInstance -> scaledDepthShader = shaderInstance);
             registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
                             Photon.id("kila_preview"), DefaultVertexFormat.POSITION_TEX),
                     shaderInstance -> kilaPreviewShader = shaderInstance);
@@ -197,29 +204,39 @@ public class PhotonShaders {
             registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
                             Photon.id("portal"), DefaultVertexFormat.POSITION),
                     shaderInstance -> portalShader = shaderInstance);
-            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
-                            Photon.id("tone_patches"), DefaultVertexFormat.POSITION),
-                    shaderInstance -> tonePatchesShader = shaderInstance);
-            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
-                            Photon.id("tone_gather"), DefaultVertexFormat.POSITION),
-                    shaderInstance -> toneGatherShader = shaderInstance);
-            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
-                            Photon.id("tone_denoise"), DefaultVertexFormat.POSITION),
-                    shaderInstance -> toneDenoiseShader = shaderInstance);
-            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
-                            Photon.id("tone_smooth"), DefaultVertexFormat.POSITION),
-                    shaderInstance -> toneSmoothShader = shaderInstance);
-            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
-                            Photon.id("tone_invert"), DefaultVertexFormat.POSITION),
-                    shaderInstance -> toneInvertShader = shaderInstance);
-            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
-                            Photon.id("tone_overview"), DefaultVertexFormat.POSITION),
-                    shaderInstance -> toneOverviewShader = shaderInstance);
-            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
-                            Photon.id("cut_layer"), DefaultVertexFormat.POSITION),
-                    shaderInstance -> cutLayerShader = shaderInstance);
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
+        registerForPacks(registerShadersEvent);
+    }
+
+    /** The game goes on without these: one that does not compile only takes {@link #canDrawIntoPacks()} away. */
+    private static void registerForPacks(RegisterShadersEvent event) {
+        tonePatchesShader = toneGatherShader = toneDenoiseShader = toneSmoothShader = toneInvertShader = toneOverviewShader = null;
+        cutLayerShader = cutBendShader = cutShownShader = null;
+        if (!IrisCompat.isModInstalled()) return;
+        try {
+            registerForPacks(event, "tone_patches", shader -> tonePatchesShader = shader);
+            registerForPacks(event, "tone_gather", shader -> toneGatherShader = shader);
+            registerForPacks(event, "tone_denoise", shader -> toneDenoiseShader = shader);
+            registerForPacks(event, "tone_smooth", shader -> toneSmoothShader = shader);
+            registerForPacks(event, "tone_invert", shader -> toneInvertShader = shader);
+            registerForPacks(event, "tone_overview", shader -> toneOverviewShader = shader);
+            registerForPacks(event, "cut_layer", shader -> cutLayerShader = shader);
+            registerForPacks(event, "cut_bend", shader -> cutBendShader = shader);
+            registerForPacks(event, "cut_shown", shader -> cutShownShader = shader);
+        } catch (IOException | RuntimeException e) {
+            Photon.LOGGER.error("Nothing can be drawn into shader packs", e);
+        }
+    }
+
+    private static void registerForPacks(RegisterShadersEvent event, String name, Consumer<ShaderInstance> loaded) throws IOException {
+        event.registerShader(new ShaderInstance(event.getResourceProvider(), Photon.id(name), DefaultVertexFormat.POSITION), loaded);
+    }
+
+    /** Whether everything it takes to draw into a shader pack's own picture is there. */
+    public static boolean canDrawIntoPacks() {
+        return Stream.of(tonePatchesShader, toneGatherShader, toneDenoiseShader, toneSmoothShader, toneInvertShader,
+                toneOverviewShader, cutLayerShader, cutBendShader, cutShownShader).allMatch(Objects::nonNull);
     }
 }

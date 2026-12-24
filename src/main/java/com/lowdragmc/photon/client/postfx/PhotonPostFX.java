@@ -110,8 +110,7 @@ public final class PhotonPostFX {
      * effects second, so effects operate on an image that contains the FX.
      *
      * <ul>
-     *   <li>{@code IrisCompositeMode.AFTER_PACK} — packs whose particle program writes encoded
-     *       gbuffer data rather than colour.</li>
+     *   <li>{@link PackScene} — what was meant for the shader pack's own picture and did not get there.</li>
      *   <li>{@code FXCompositeMode.LATE} — the plain path, where waiting until here is what keeps the
      *       clouds from painting over the FX.</li>
      * </ul>
@@ -123,6 +122,7 @@ public final class PhotonPostFX {
         boolean hadPendingLayer = RenderPassPipeline.isLateLayerPending();
         RenderPassPipeline.compositePendingLateLayer();
         PackScene.onLevelRendered();
+        RenderPassPipeline.endLevel();
         if (shaderPack) {
             if (!PhotonConfig.INSTANCE.enableCustomEffectsWithShaderPack.get()) return;
         } else if (!hadPendingLayer) {

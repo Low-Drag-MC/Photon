@@ -1,0 +1,12 @@
+{
+    "vertex": "ldlib2:fast_blit",
+    "fragment": "photon:scaled_depth",
+    "attributes": [ "Position" ],
+    "samplers": [
+        { "name": "DepthSampler" }
+    ],
+    "uniforms": [
+        { "name": "DepthScale", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "NearerThan", "type": "float", "count": 1, "values": [ 2.0 ] }
+    ]
+}

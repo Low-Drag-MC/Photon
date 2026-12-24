@@ -41,18 +41,21 @@ final class IrisTargetResolver {
     /** Everything that can invalidate a resolved layout, in one comparable value. */
     private record CacheKey(IrisRenderingPipeline pipeline, int fbo, ShaderKey shaderKey,
                             int colorVersion, int depthVersion, int bufferWidth, int bufferHeight,
-                            boolean beforeTranslucent, @Nullable IrisCompositeMode modeOverride) {}
+                            @Nullable IrisCompositeMode modeOverride) {}
+
+    private record Resolved(CacheKey key, IrisFrameTarget target) {}
 
     /** The layout the last real particle pass resolved, and why it failed if it did. */
     private @Nullable IrisFrameTarget lastInRender;
     private @Nullable String lastFailure = "no in-render resolve yet";
 
-    private @Nullable CacheKey cacheKey;
-    private @Nullable IrisFrameTarget cached;
+    // Iris draws into other framebuffers from its translucents on
+    private @Nullable Resolved beforeTranslucent;
+    private @Nullable Resolved afterTranslucent;
 
     void invalidate() {
-        cacheKey = null;
-        cached = null;
+        beforeTranslucent = null;
+        afterTranslucent = null;
         lastInRender = null;
         IrisCompositeFbo.destroy();
     }
@@ -63,9 +66,13 @@ final class IrisTargetResolver {
      * outlive the pipeline it was attached under. Also releases the dead pipeline once shaders go off.
      */
     private void forgetPipelineUnless(@Nullable IrisRenderingPipeline pipeline) {
-        if (cacheKey != null && cacheKey.pipeline() != pipeline) {
-            IrisCompat.invalidate();
+        if (isOfAnother(beforeTranslucent, pipeline) || isOfAnother(afterTranslucent, pipeline)) {
+            IrisCompat.invalidateLayout();
         }
+    }
+
+    private static boolean isOfAnother(@Nullable Resolved resolved, @Nullable IrisRenderingPipeline pipeline) {
+        return resolved != null && resolved.key.pipeline != pipeline;
     }
 
     @Nullable IrisFrameTarget lastInRender() {
@@ -150,15 +157,17 @@ final class IrisTargetResolver {
         int bufferHeight = renderTargets == null ? mainTarget.height : renderTargets.getCurrentHeight();
 
         var freshKey = new CacheKey(pipeline, fbo.getId(), key, colorVersion, depthVersion,
-                bufferWidth, bufferHeight, pipeline.isBeforeTranslucent, modeOverride);
-        // The probe costs ~30 synchronous GL queries; none of the key's members ticks per frame, so
-        // in steady state this returns without touching the driver at all.
-        if (cached != null && freshKey.equals(cacheKey)) return cached;
+                bufferWidth, bufferHeight, modeOverride);
+        // The probe costs ~30 synchronous GL queries. Of what it depends on, only the side of the
+        // translucents changes within a frame, so in steady state neither side touches the driver.
+        var known = pipeline.isBeforeTranslucent ? beforeTranslucent : afterTranslucent;
+        if (known != null && known.key.equals(freshKey)) return known.target;
 
-        cached = probe(pipeline, accessor, renderTargets, fbo, shader, key,
-                bufferWidth, bufferHeight, depthVersion, modeOverride);
-        cacheKey = freshKey;
-        return cached;
+        var resolved = new Resolved(freshKey, probe(pipeline, accessor, renderTargets, fbo, shader, key,
+                bufferWidth, bufferHeight, depthVersion, modeOverride));
+        if (pipeline.isBeforeTranslucent) beforeTranslucent = resolved;
+        else afterTranslucent = resolved;
+        return resolved.target;
     }
 
     private static boolean usesTranslucentProgram() {
@@ -220,16 +229,8 @@ final class IrisTargetResolver {
             int depthTexture = depthType == GL30.GL_NONE ? 0
                     : GL30.glGetFramebufferAttachmentParameteri(GL30.GL_FRAMEBUFFER,
                     GL30.GL_DEPTH_ATTACHMENT, GL30.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
-            boolean depthStencil = false;
-            if (depthType == GL30.GL_NONE) {
-                int stencilType = GL30.glGetFramebufferAttachmentParameteri(GL30.GL_FRAMEBUFFER,
-                        GL30.GL_DEPTH_STENCIL_ATTACHMENT, GL30.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE);
-                if (stencilType != GL30.GL_NONE) {
-                    depthStencil = true;
-                    depthTexture = GL30.glGetFramebufferAttachmentParameteri(GL30.GL_FRAMEBUFFER,
-                            GL30.GL_DEPTH_STENCIL_ATTACHMENT, GL30.GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
-                }
-            }
+            // a texture attached as both answers to GL_DEPTH_ATTACHMENT as well, so only it itself tells
+            boolean depthStencil = levelParameter(depthTexture, GL30.GL_TEXTURE_STENCIL_SIZE) > 0;
 
             // attachment -> colortex, both ping-pong halves
             if (renderTargets != null) {
@@ -272,7 +273,7 @@ final class IrisTargetResolver {
             }
             // Ask GL rather than RenderTargets: the format decides whether this target can hold
             // colour at all, and the attachment does not have to map back to a known colortex.
-            int internalFormat = queryInternalFormat(primaryTexture);
+            int internalFormat = levelParameter(primaryTexture, GL30.GL_TEXTURE_INTERNAL_FORMAT);
 
             int drawBufferCount = 0;
             for (int buffer : drawBuffers) {
@@ -330,7 +331,7 @@ final class IrisTargetResolver {
         if (primaryTexture == 0) {
             // A program with no draw buffer at all: writing anywhere would be a guess.
             IrisCompat.degrade("TARGET", "the pack's particle program has no colour draw buffer; "
-                    + "FX are composited after the pack instead");
+                    + "FX are held back and go into its picture later, or onto the finished frame");
             return IrisCompositeMode.AFTER_PACK;
         }
         if (override == IrisCompositeMode.PREMULTIPLIED_ACCUM) return IrisCompositeMode.PREMULTIPLIED_ACCUM;
@@ -339,8 +340,8 @@ final class IrisTargetResolver {
                 drawBufferCount, internalFormat);
         if (notColour != null) {
             IrisCompat.degrade("ENCODED_TARGET", "this pack's particle program writes packed gbuffer "
-                    + "data rather than colour (" + notColour + "), so FX are composited after the "
-                    + "pack's own passes — they will not receive its bloom, DOF or fog");
+                    + "data rather than colour (" + notColour + "), so FX are held back and go into its "
+                    + "picture later, or onto the finished frame — they will not receive its fog");
             return IrisCompositeMode.AFTER_PACK;
         }
         return IrisCompositeMode.PREMULTIPLIED_ACCUM;
@@ -379,14 +380,13 @@ final class IrisTargetResolver {
         return null;
     }
 
-    private static int queryInternalFormat(int texture) {
+    private static int levelParameter(int texture, int parameter) {
         if (texture == 0) return 0;
         int previous = GlStateManager._getInteger(GL30.GL_TEXTURE_BINDING_2D);
         GlStateManager._bindTexture(texture);
-        int format = GlStateManager._getTexLevelParameter(GL30.GL_TEXTURE_2D, 0,
-                GL30.GL_TEXTURE_INTERNAL_FORMAT);
+        int value = GlStateManager._getTexLevelParameter(GL30.GL_TEXTURE_2D, 0, parameter);
         GlStateManager._bindTexture(previous);
-        return format;
+        return value;
     }
 
     /** HDR colour buffers are float; packed gbuffer channels are fixed-point. */

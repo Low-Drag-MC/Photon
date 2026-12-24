@@ -89,6 +89,11 @@ public final class UIResourceMaterial implements IMaterial {
     }
 
     @Override
+    public boolean readsSceneColor(boolean distortionStacks) {
+        return getInternalMaterial().readsSceneColor(distortionStacks);
+    }
+
+    @Override
     public int[] requiredCustomChannels() {
         return getInternalMaterial().requiredCustomChannels();
     }
