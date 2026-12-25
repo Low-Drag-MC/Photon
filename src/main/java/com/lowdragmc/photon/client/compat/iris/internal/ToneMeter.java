@@ -277,9 +277,10 @@ final class ToneMeter implements AutoCloseable {
         if (inUse >= 0) {
             int first = inUse * TonePatches.COUNT;
             order = ToneCurve.response(pixels, first);
+            boolean mayGoIn = !ready && readmission.mayGoIn(curves[place] != null && order >= ENOUGH_ORDER, Util.getMillis());
             if (curves[place] != null) {
                 guard.look(ToneCurve.greys(pixels, first), light, at);
-                if (!ready && order >= ENOUGH_ORDER && whole && guard.isKnown() && readmission.mayGoIn(Util.getMillis())) {
+                if (mayGoIn && whole && guard.isKnown()) {
                     ready = true;
                     readmission.wentIn(Util.getMillis());
                 }
