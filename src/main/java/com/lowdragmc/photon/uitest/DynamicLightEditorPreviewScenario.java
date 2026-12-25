@@ -108,6 +108,7 @@ public class DynamicLightEditorPreviewScenario implements UIScenario {
     private static void loadProject(TestContext ctx) {
         var lamp = new LightObject();
         lamp.setName("Lamp");
+        lamp.config.setLooping(false);
         lamp.config.setLifetime(40);
         lamp.config.setColor(new HDRConstantColor(new HDRColor(1f, 0.4f, 0.15f, 1f, 1f)));
         lamp.config.setIntensity(NumberFunction.constant(14));
