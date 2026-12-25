@@ -8,7 +8,6 @@ import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.compat.iris.CompositeCutContext;
 import com.lowdragmc.photon.client.compat.iris.CompositeCutListener;
-import com.lowdragmc.photon.client.compat.iris.CompositeCutProbe;
 import com.lowdragmc.photon.client.compat.iris.CompositeCuts;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -68,9 +67,10 @@ public class IrisCutScenario implements UIScenario {
             if (LightTestConfig.hasShaderPack(pack.file())) define(s, pack);
         }
         s.teardown("nothing listens or paints", ctx -> {
-                    CompositeCutProbe.disarmAll();
-                    StateWatch watch = ctx.get("watch");
-                    if (watch != null) CompositeCuts.unregister(watch);
+                    for (var key : List.of("paint", "watch")) {
+                        CompositeCutListener listener = ctx.get(key);
+                        if (listener != null) CompositeCuts.unregister(listener);
+                    }
                 })
                 .teardown("restore", ctx -> {
                     Boolean hideGui = ctx.get("hideGui");
@@ -91,10 +91,7 @@ public class IrisCutScenario implements UIScenario {
                     if (!IrisCompat.isUsingShaderPack() && ++waited[0] < LOAD_WAIT_FRAMES) ctx.repeat(tag);
                 })
                 .timeoutMs(30_000)
-                .frames(120)
-                .check("the cuts fire (" + tag + ")", ctx -> CompositeCuts.firedLastFrame()
-                        && CompositeCuts.passesLastFrame().contains(pack.pass())
-                        && CompositeCuts.passesLastFrame().contains(CompositeCuts.FINAL));
+                .frames(120);
         marked(s, pack, "loaded");
         s.step("the R key (" + tag + ")", ctx -> LightTestConfig.selectShaderPack(pack.file()))
                 .frames(120);
@@ -127,7 +124,8 @@ public class IrisCutScenario implements UIScenario {
                             ctx.log(pass + ": " + state + " became " + watch.seen.get(pass));
                         }
                     });
-                    return watch.calls > 0 && watch.failure == null && watch.clean.size() > 1
+                    return watch.calls > 0 && watch.failure == null && watch.clean.keySet()
+                            .containsAll(List.of(pack.pass(), CompositeCuts.FINAL, CompositeCuts.FINAL_DRAW))
                             && watch.clean.equals(watch.seen);
                 });
     }
@@ -136,17 +134,18 @@ public class IrisCutScenario implements UIScenario {
     private static void marked(ScenarioBuilder s, Pack pack, String stage) {
         String name = pack.tag() + "_" + stage;
         s.screenshot("iriscut_empty_" + name)
-                .step("paint at " + pack.pass() + " (" + name + ")", ctx -> ctx.put("marker", CompositeCutProbe.arm(
-                        CompositeCutProbe.Marker.rgb(pack.pass(), pack.colortex(), 4, 0, 4, 0.3f, 0.3f, 0.7f, 0.7f), 0)))
+                .step("paint at " + pack.pass() + " (" + name + ")", ctx -> {
+                    var paint = new Paint(pack);
+                    ctx.put("paint", paint);
+                    CompositeCuts.register(paint);
+                })
                 .frames(30)
                 .screenshot("iriscut_painted_" + name)
-                .step("stop painting (" + name + ")", ctx -> ctx.<CompositeCutProbe.ArmedMarker>get("marker").disarm())
+                .step("stop painting (" + name + ")", ctx -> CompositeCuts.unregister(ctx.<Paint>get("paint")))
                 .check("what is painted at a cut reaches the screen (" + name + ")", ctx -> {
-                    CompositeCutProbe.ArmedMarker marker = ctx.get("marker");
                     int pixels = changed(ctx, name);
-                    ctx.log(name + ": " + marker.draws() + " draws, problem " + marker.problem() + ", " + pixels
-                            + " pixels changed");
-                    return marker.draws() > 0 && marker.problem() == null && pixels > MIN_MARKED_PIXELS;
+                    ctx.log(name + ": " + ctx.<Paint>get("paint").draws + " draws, " + pixels + " pixels changed");
+                    return pixels > MIN_MARKED_PIXELS;
                 });
     }
 
@@ -157,6 +156,34 @@ public class IrisCutScenario implements UIScenario {
         var window = ctx.mc().getWindow();
         return painted.diff(empty, 60, new ScreenshotCompare.Region(window.getWidth() / 4, window.getHeight() / 4,
                 window.getWidth() * 3 / 4, window.getHeight() * 3 / 4)).count();
+    }
+
+    /** A magenta square straight into the half the pass is about to read, but for the alpha: packs keep data there. */
+    private static final class Paint implements CompositeCutListener {
+        private final Pack pack;
+        int draws;
+
+        private Paint(Pack pack) {
+            this.pack = pack;
+        }
+
+        @Override
+        public boolean wants(String passName) {
+            return passName.equals(pack.pass());
+        }
+
+        @Override
+        public void beforePass(String passName, CompositeCutContext context) {
+            var texture = context.colortex(pack.colortex());
+            GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, context.framebuffer(texture.texture()));
+            RenderSystem.colorMask(true, true, true, false);
+            RenderSystem.enableScissor(texture.width() * 3 / 10, texture.height() * 3 / 10, texture.width() * 4 / 10,
+                    texture.height() * 4 / 10);
+            RenderSystem.clearColor(4, 0, 4, 1);
+            RenderSystem.clear(GL11.GL_COLOR_BUFFER_BIT, false);
+            RenderSystem.clearColor(0, 0, 0, 0);
+            draws++;
+        }
     }
 
     /** Notes the GL state each cut finds; once meddling, leaves every state a listener may change different. */

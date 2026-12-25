@@ -19,8 +19,6 @@ class CompositeCutsTest {
     @AfterEach
     void cleanUp() {
         registered.forEach(CompositeCuts::unregister);
-        CompositeCuts.onFrameEnd();
-        CompositeCuts.onFrameEnd();
     }
 
     @Test
@@ -53,21 +51,6 @@ class CompositeCutsTest {
         CompositeCuts.dispatch(new StubContext("composite4"));
         CompositeCuts.dispatch(new StubContext("composite5"));
         assertEquals(List.of("composite5"), calls);
-    }
-
-    @Test
-    void framesRecordWhichPassesRan() {
-        CompositeCuts.onFrameEnd();
-        CompositeCuts.onCut("composite");
-        CompositeCuts.onCut("composite5");
-        CompositeCuts.onCut(CompositeCuts.FINAL);
-        assertFalse(CompositeCuts.firedLastFrame());
-        CompositeCuts.onFrameEnd();
-        assertTrue(CompositeCuts.firedLastFrame());
-        assertEquals(List.of("composite", "composite5", CompositeCuts.FINAL), CompositeCuts.passesLastFrame());
-        CompositeCuts.onFrameEnd();
-        assertFalse(CompositeCuts.firedLastFrame());
-        assertEquals(List.of(), CompositeCuts.passesLastFrame());
     }
 
     @Test

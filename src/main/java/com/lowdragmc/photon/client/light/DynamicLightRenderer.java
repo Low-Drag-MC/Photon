@@ -680,7 +680,8 @@ public final class DynamicLightRenderer {
         boolean surfaces = lightCount > 0;
         if (surfaces) {
             lightBuffer.bindWrite(true);
-            bindCommon(passShader, width, height, scale, afterPack);
+            bindCommon(passShader, width, height, scale);
+            passShader.safeGetUniform("PackParams").set(afterPack ? 1f : 0f, 0f, 0f, 0f);
             passShader.safeGetUniform("ProjMat").set(projection);
             passShader.setSampler("SceneDepthSampler", snapshot.getDepthTextureId());
             bindLights(passShader, 0, 0);
@@ -717,7 +718,7 @@ public final class DynamicLightRenderer {
             if (volumeCount > 0) {
                 uploadVolumes(frame, afterPack);
                 volumeBuffer.bindWrite(true);
-                bindCommon(volumeShader, width, height, scale, afterPack);
+                bindCommon(volumeShader, width, height, scale);
                 volumeShader.setSampler("SceneDepthSampler", snapshot.getDepthTextureId());
                 volumeShader.setSampler("VolumeLightData", volumeTexture);
                 bindVisibility(volumeShader, scene);
@@ -735,7 +736,7 @@ public final class DynamicLightRenderer {
             if (fogCount > 0 && fogShader != null) {
                 absorbing = uploadFog(frame, afterPack);
                 volumeBuffer.bindWrite(true);
-                bindCommon(fogShader, width, height, scale, afterPack);
+                bindCommon(fogShader, width, height, scale);
                 fogShader.setSampler("SceneDepthSampler", snapshot.getDepthTextureId());
                 bindLights(fogShader, 0, 0);
                 bindVisibility(fogShader, scene);
@@ -761,7 +762,7 @@ public final class DynamicLightRenderer {
         if (surfaces || LightDebug.view == 6) {
             frame.target().bindWrite(false);
             RenderSystem.viewport(frame.x(), frame.y(), width, height);
-            bindCommon(compositeShader, width, height, scale, afterPack);
+            bindCommon(compositeShader, width, height, scale);
             compositeShader.safeGetUniform("ViewportOrigin").set(frame.x(), frame.y());
             compositeShader.safeGetUniform("PackParams").set(afterPack ? 1f : 0f, config.lightShaderPackAmbient.get().floatValue(),
                     scene.layers == null ? 0f : 1f, 0f);
@@ -899,12 +900,11 @@ public final class DynamicLightRenderer {
         shader.setSampler("LayersSampler", scene.layers == null ? null : scene.layers.getColorTextureId());
     }
 
-    private static void bindCommon(ShaderInstance shader, int width, int height, float scale, boolean afterPack) {
+    private static void bindCommon(ShaderInstance shader, int width, int height, float scale) {
         shader.safeGetUniform("IProjMat").set(INVERSE_PROJECTION);
         shader.safeGetUniform("IViewMat").set(INVERSE_VIEW);
         shader.safeGetUniform("ScreenSize").set((float) width, (float) height);
         shader.safeGetUniform("ResolutionScale").set(scale);
-        shader.safeGetUniform("PackParams").set(afterPack ? 1f : 0f, PhotonConfig.INSTANCE.lightShaderPackAmbient.get().floatValue(), 0f, 0f);
         shader.safeGetUniform("DebugMode").set(LightDebug.view);
     }
 

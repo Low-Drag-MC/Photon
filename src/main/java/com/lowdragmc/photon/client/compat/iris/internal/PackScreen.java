@@ -254,11 +254,17 @@ final class PackScreen implements AutoCloseable {
 
     private void takeIn() {
         var steps = PackScene.take();
-        for (var step : steps) {
-            switch (step) {
-                case PackScene.Layer layer -> CutLayer.draw(layer, canvas);
-                case PackScene.Drawing drawing -> draw(drawing);
+        int done = 0;
+        try {
+            for (var step : steps) {
+                switch (step) {
+                    case PackScene.Layer layer -> CutLayer.draw(layer, canvas);
+                    case PackScene.Drawing drawing -> draw(drawing);
+                }
+                done++;
             }
+        } finally {
+            if (done < steps.size()) PackScene.giveBack(steps.subList(done, steps.size()));
         }
         var layers = PackScene.layers(steps);
         if (layers.isEmpty()) {

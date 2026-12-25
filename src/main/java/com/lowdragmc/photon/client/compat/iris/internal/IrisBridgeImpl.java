@@ -1,11 +1,9 @@
 package com.lowdragmc.photon.client.compat.iris.internal;
 
-import com.lowdragmc.photon.client.compat.iris.CompositeCutLayout;
 import com.lowdragmc.photon.client.compat.iris.CompositeCuts;
 import com.lowdragmc.photon.client.compat.iris.IrisBridge;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
 import com.lowdragmc.photon.client.compat.iris.IrisFrameTarget;
-import com.lowdragmc.photon.client.compat.iris.PackChain;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.compat.iris.SceneCutFinder;
 import net.irisshaders.iris.Iris;
@@ -108,16 +106,6 @@ public final class IrisBridgeImpl implements IrisBridge {
     @Override
     public void invalidateLayout() {
         resolver.invalidate();
-    }
-
-    @Override
-    public @Nullable CompositeCutLayout compositeCutLayout() {
-        return cuts.layout(packName());
-    }
-
-    @Override
-    public @Nullable PackChain packChain() {
-        return cuts.chain();
     }
 
     @Override

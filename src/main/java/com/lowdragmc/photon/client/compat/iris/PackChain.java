@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.compat.iris;
 
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL21;
@@ -91,5 +92,19 @@ public record PackChain(List<Pass> passes, Map<Integer, Format> formats, Set<Int
 
     public Format format(int buffer) {
         return formats.getOrDefault(buffer, Format.OTHER);
+    }
+
+    /**
+     * What the pass at {@code index} reads from the alt halves, by what Iris recorded for each. A compute-only slot has
+     * none recorded, but it cannot flip anything either, so it reads what the next drawing pass reads; past the last
+     * one, what the final pass reads.
+     */
+    public static <S> @Nullable S readsFromAltAt(List<? extends @Nullable S> recorded, int index,
+                                                 @Nullable S finalReads) {
+        for (int i = index; i < recorded.size(); i++) {
+            S reads = recorded.get(i);
+            if (reads != null) return reads;
+        }
+        return finalReads;
     }
 }

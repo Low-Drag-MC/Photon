@@ -193,6 +193,13 @@ public final class PackScene {
         return steps;
     }
 
+    /** What was {@linkplain #take() taken} and did not get into the picture after all: for the finished frame then. */
+    @ApiStatus.Internal
+    public static void giveBack(List<Inside> steps) {
+        STEPS.addAll(steps);
+        drawn = drawn.stream().filter(layer -> !steps.contains(layer)).toList();
+    }
+
     private static <T extends Step> List<T> take(Class<T> kind) {
         var steps = STEPS.stream().filter(kind::isInstance).map(kind::cast).sorted(Comparator.comparingInt(Step::order)).toList();
         STEPS.removeIf(kind::isInstance);
@@ -251,7 +258,8 @@ public final class PackScene {
         // a level render that was broken off leaves its steps behind, and so does whoever submits after it
         if (!STEPS.isEmpty() && !lateReported) {
             lateReported = true;
-            Photon.LOGGER.warn("Something was to be drawn into the shader pack's picture after the level was rendered, and is not shown");
+            Photon.LOGGER.warn("Something for the shader pack's picture is not shown: it came after the level was rendered, "
+                    + "or that was broken off; this is reported once");
         }
         STEPS.clear();
         IrisCompat.onFrameEnd();

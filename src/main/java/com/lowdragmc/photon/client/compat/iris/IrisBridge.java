@@ -93,17 +93,10 @@ public interface IrisBridge {
     default void invalidateLayout() {
     }
 
-    /** See {@link CompositeCuts#layout()}. */
-    default @Nullable CompositeCutLayout compositeCutLayout() {
-        return null;
-    }
-
-    /** What the active pack's composite chain reads and writes; null without a pack, or when it could not be read. */
-    default @Nullable PackChain packChain() {
-        return null;
-    }
-
-    /** Where {@link SceneCutFinder} would cut the active pack's chain; null when {@link #packChain()} is. */
+    /**
+     * Where {@link SceneCutFinder} would cut the active pack's chain; null without a pack, or when its chain could not
+     * be read.
+     */
     default @Nullable SceneCutFinder.Result sceneCut() {
         return null;
     }

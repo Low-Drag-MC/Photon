@@ -145,16 +145,6 @@ public final class IrisCompat {
         DEGRADATIONS.clear();
     }
 
-    /** See {@link CompositeCuts#layout()}. */
-    public static @Nullable CompositeCutLayout compositeCutLayout() {
-        return BRIDGE.compositeCutLayout();
-    }
-
-    /** See {@link IrisBridge#packChain()}. */
-    public static @Nullable PackChain packChain() {
-        return BRIDGE.packChain();
-    }
-
     /** See {@link IrisBridge#sceneCut()}. */
     public static @Nullable SceneCutFinder.Result sceneCut() {
         return BRIDGE.sceneCut();

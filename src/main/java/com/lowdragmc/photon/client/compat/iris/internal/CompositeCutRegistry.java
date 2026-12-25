@@ -5,9 +5,7 @@ import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Lists;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.compat.iris.CompositeCutContext;
-import com.lowdragmc.photon.client.compat.iris.CompositeCutLayout;
 import com.lowdragmc.photon.client.compat.iris.CompositeCutListener;
-import com.lowdragmc.photon.client.compat.iris.CompositeCuts;
 import com.lowdragmc.photon.client.compat.iris.PackChain;
 import com.lowdragmc.photon.client.compat.iris.SceneCutFinder;
 import com.lowdragmc.photon.core.mixins.iris.CompositePassAccessor;
@@ -23,13 +21,11 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL30;
 
 import java.lang.ref.WeakReference;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
- * The active pipeline's composite passes and their buffers. Pass lists, flip snapshots and texture
- * names are fixed per {@code IrisRenderingPipeline} (one per pack, option set and dimension); sizes are
- * read live because a window resize keeps the texture names. Render thread only.
+ * What is known about the active pipeline's composite passes, and the {@link PackScreen} drawing into them. Pass lists,
+ * flip snapshots and texture names are fixed per {@code IrisRenderingPipeline} (one per pack, option set and dimension).
+ * Render thread only.
  */
 final class CompositeCutRegistry implements CompositeCutListener {
 
@@ -116,54 +112,13 @@ final class CompositeCutRegistry implements CompositeCutListener {
     }
 
     /** Null without a shader pipeline, or when its chain could not be read. */
-    @Nullable PackChain chain() {
-        return current() == null ? null : chain;
-    }
-
     @Nullable SceneCutFinder.Result sceneCut() {
         return current() == null ? null : sceneCut;
     }
 
-    @Nullable CompositeCutLayout layout(String packName) {
-        var current = current();
-        if (current == null) return null;
-        var accessor = (IrisRenderingPipelineAccessor) current;
-        var renderTargets = accessor.photon$renderTargets();
-        var passes = ((CompositeRendererAccessor) accessor.photon$compositeRenderer()).photon$passes();
-        var finalReads = finalReadsFromAlt(accessor.photon$finalPassRenderer());
-
-        List<CompositeCutLayout.Target> targets = new ArrayList<>();
-        for (int k = 0; k < renderTargets.getRenderTargetCount(); k++) {
-            var target = renderTargets.get(k);
-            if (target == null) {
-                targets.add(new CompositeCutLayout.Target(k, 0, 0, 0, 0, 0, false));
-            } else {
-                var format = target.getInternalFormat();
-                targets.add(new CompositeCutLayout.Target(k, target.getMainTexture(), target.getAltTexture(),
-                        format.getGlFormat(), target.getWidth(), target.getHeight(),
-                        format.getPixelFormat().isInteger()));
-            }
-        }
-
-        List<CompositeCutLayout.Pass> passList = new ArrayList<>();
-        for (int i = 0; i < passes.size(); i++) {
-            var pass = (CompositePassAccessor) passes.get(i);
-            passList.add(new CompositeCutLayout.Pass(pass.photon$name(), i, pass.photon$program() == null,
-                    readsFromAltAt(passes, i, finalReads), chain == null ? null : chain.passes().get(i).reads()));
-        }
-        passList.add(new CompositeCutLayout.Pass(CompositeCuts.FINAL, -1, false, finalReads,
-                chain == null ? null : chain.passes().getLast().reads()));
-
-        return new CompositeCutLayout(packName, renderTargets.getCurrentWidth(), renderTargets.getCurrentHeight(),
-                targets, depthTexture(renderTargets, 0), depthTexture(renderTargets, 1),
-                depthTexture(renderTargets, 2), passList, CompositeCuts.firedLastFrame(),
-                CompositeCuts.passesLastFrame());
-    }
-
     static @Nullable ImmutableSet<Integer> readsFromAltAt(ImmutableList<?> passes, int index,
                                                          @Nullable ImmutableSet<Integer> finalReads) {
-        return CompositeCutLayout.readsFromAltAt(Lists.transform(passes, CompositeCutRegistry::declaredReads),
-                index, finalReads);
+        return PackChain.readsFromAltAt(Lists.transform(passes, CompositeCutRegistry::declaredReads), index, finalReads);
     }
 
     /** The same by the pass's name, for a pipeline whose chain could be read. */

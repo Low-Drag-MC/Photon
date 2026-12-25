@@ -42,7 +42,7 @@ final class LightScene {
         if (blurBuffer != null) blurBuffer.destroyBuffers();
         if (volumeBuffer != null) volumeBuffer.destroyBuffers();
         if (visibilityAtlas != null) visibilityAtlas.destroyBuffers();
-        snapshot = layers = lightBuffer =blurBuffer = volumeBuffer = visibilityAtlas = null;
+        snapshot = layers = lightBuffer = blurBuffer = volumeBuffer = visibilityAtlas = null;
         voxels.release();
         ambient.clear();
     }

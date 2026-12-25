@@ -118,7 +118,7 @@ public final class IrisDiagnostics {
         return builder.append(']').toString();
     }
 
-    static String formatFormat(int glFormat) {
+    private static String formatFormat(int glFormat) {
         return switch (glFormat) {
             case GL30.GL_RGBA8 -> "RGBA8";
             case GL30.GL_RGBA16 -> "RGBA16";
