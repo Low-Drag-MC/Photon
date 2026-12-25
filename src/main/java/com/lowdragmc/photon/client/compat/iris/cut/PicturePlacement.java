@@ -22,6 +22,8 @@ public record PicturePlacement(float share, float factor, float likeness, float 
     static final int CUT_WIDTH = WIDTH * 2, CUT_HEIGHT = HEIGHT * 2;
     /** Size of the target that takes both overviews. */
     public static final int REPORT_WIDTH = CUT_WIDTH, REPORT_HEIGHT = CUT_HEIGHT + HEIGHT;
+    /** Each way, of what an overview has a single pixel for. */
+    private static final int TAPS = 4;
 
     private static final float LEAST_CONTRAST = 0.25f;
     /** By how much more alike a part of the buffer must be: at this size 99% of a picture look like all of it. */
@@ -41,9 +43,19 @@ public record PicturePlacement(float share, float factor, float likeness, float 
     }
 
     static void overview(int texture, HDRTarget report, int y, int width, int height, boolean isLayer) {
+        overview(texture, report, y, width, height, isLayer, TAPS);
+    }
+
+    /** Single texels of it, as many as the target has room for. */
+    static void samples(int texture, HDRTarget report) {
+        overview(texture, report, 0, report.width, report.height, false, 1);
+    }
+
+    private static void overview(int texture, HDRTarget report, int y, int width, int height, boolean isLayer, int taps) {
         var shader = PhotonShaders.getToneOverviewShader();
         if (shader == null) return;
         shader.setSampler("Source", texture);
+        shader.safeGetUniform("Taps").set(taps);
         shader.safeGetUniform("Corner").set(0f, (float) y);
         shader.safeGetUniform("Size").set((float) width, (float) height);
         shader.safeGetUniform("IsLayer").set(isLayer ? 1 : 0);

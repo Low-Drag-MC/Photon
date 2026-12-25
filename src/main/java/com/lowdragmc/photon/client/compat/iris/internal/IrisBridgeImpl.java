@@ -15,6 +15,8 @@ import net.irisshaders.iris.targets.Blaze3dRenderTargetExt;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
+
 /**
  * The only Photon class allowed to import {@code net.irisshaders.**}. Instantiated reflectively by
  * {@code IrisCompat} once, and only when Iris is on the classpath.
@@ -117,6 +119,11 @@ public final class IrisBridgeImpl implements IrisBridge {
     public PackScene.@Nullable Plan packScenePlan() {
         var screen = cuts.screen();
         return screen == null ? null : screen.plan();
+    }
+
+    @Override
+    public void packSceneShown(List<PackScene.Layer> layers, int texture) {
+        cuts.shown(layers, texture);
     }
 
     @Override

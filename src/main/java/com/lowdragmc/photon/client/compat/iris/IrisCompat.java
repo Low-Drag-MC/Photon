@@ -9,6 +9,7 @@ import net.neoforged.fml.loading.LoadingModList;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -154,6 +155,10 @@ public final class IrisCompat {
 
     static PackScene.@Nullable Plan packScenePlan() {
         return BRIDGE.packScenePlan();
+    }
+
+    static void packSceneShown(List<PackScene.Layer> layers, int texture) {
+        BRIDGE.packSceneShown(layers, texture);
     }
 
     static void abandonPackScene(String reason) {

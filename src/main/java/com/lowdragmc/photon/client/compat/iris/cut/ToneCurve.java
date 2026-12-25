@@ -58,7 +58,7 @@ public record ToneCurve(float haze, float laidOver, float unevenness, float top,
         int from = a, to = b + RUN - 1;
         float apart = 0;
         for (int i = from; i < to; i++) apart += Math.abs(shown(pixels, firstPatch + i + 1) - shown(pixels, firstPatch + i));
-        return new ToneCurve(haze(pixels, firstPatch), laidOver(means, top), apart / (to - from), top, grey(from), grey(to));
+        return new ToneCurve(haze(pixels, firstPatch), laidOver(means, top, b + 1), apart / (to - from), top, grey(from), grey(to));
     }
 
     /** By the strongest channel: the glow of something red is hardly bright, but reddens all that is measured in it. */
@@ -73,12 +73,13 @@ public record ToneCurve(float haze, float laidOver, float unevenness, float top,
     }
 
     /** Twice what has to be added for half as much light again. */
-    private static float laidOver(float[] means, float top) {
+    private static float laidOver(float[] means, float top, int brightest) {
         double black = light(means[0], top);
         double over = 1 - light(LIFTED_BLACK, top) / black;
         if (!(over > 0)) return 0;
-        int i = 1;
-        while (light(means[i], top) < black * 1.5) i++;
+        // from the bright end, too
+        int i = brightest;
+        while (i > 1 && light(means[i - 1], top) >= black * 1.5) i--;
         return (float) (Math.pow(2, grey(i + RUN / 2)) * 2 * over);
     }
 

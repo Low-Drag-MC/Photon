@@ -216,6 +216,20 @@ final class PackScreen implements AutoCloseable {
         }
     }
 
+    /**
+     * The pack is done, and these layers are part of what is on the screen. The caller sets up again what it needs to draw.
+     *
+     * @param screen the finished frame
+     */
+    void shown(List<PackScene.Layer> layers, int screen) {
+        if (stage != Stage.MEASURING) return;
+        try {
+            meter.shown(layers, screen);
+        } catch (Throwable t) {
+            refuse(t);
+        }
+    }
+
     private void atCut() {
         frame++;
         if (++unasked > FRAMES_AWAKE) {

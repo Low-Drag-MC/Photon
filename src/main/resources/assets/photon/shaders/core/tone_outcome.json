@@ -1,0 +1,16 @@
+{
+    "vertex": "ldlib2:fast_blit",
+    "fragment": "photon:tone_outcome",
+    "samplers": [
+        { "name": "Layer" },
+        { "name": "Handed" },
+        { "name": "Screen" },
+        { "name": "ToneTable" },
+        { "name": "ToneInverse" }
+    ],
+    "uniforms": [
+        { "name": "ToneRange", "type": "float", "count": 2, "values": [ -8.0, 4.0 ] },
+        { "name": "Less", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "Corner", "type": "float", "count": 1, "values": [ 0.0 ] }
+    ]
+}

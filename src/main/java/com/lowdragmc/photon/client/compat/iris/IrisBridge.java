@@ -2,6 +2,8 @@ package com.lowdragmc.photon.client.compat.iris;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
+
 /**
  * The class-loading firewall between Photon and Iris.
  *
@@ -104,6 +106,10 @@ public interface IrisBridge {
     /** See {@link PackScene#planned()}. */
     default PackScene.@Nullable Plan packScenePlan() {
         return null;
+    }
+
+    /** The level is rendered, with these layers in the pack's picture; {@code texture} is what became of it. */
+    default void packSceneShown(List<PackScene.Layer> layers, int texture) {
     }
 
     /** From now on {@link #packScenePlan()} is null for the pipeline in use. */

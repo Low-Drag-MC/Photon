@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.core.mixins;
 
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
+import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.light.DynamicLightRenderer;
 import com.lowdragmc.photon.client.postfx.PhotonPostFX;
 import net.minecraft.client.DeltaTracker;
@@ -38,7 +39,10 @@ public class GameRendererMixin {
                             + "Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;)V",
                     shift = At.Shift.AFTER))
     private void photon$afterLevelRender(DeltaTracker deltaTracker, CallbackInfo ci) {
-        if (IrisCompat.isUsingShaderPack()) IrisCompat.settleBlendFunc();
+        if (IrisCompat.isUsingShaderPack()) {
+            IrisCompat.settleBlendFunc();
+            PackScene.onPackDone();
+        }
         DynamicLightRenderer.onLevelRendered();
         PhotonPostFX.onLevelRenderComplete();
         DynamicLightRenderer.onFrameComposited();

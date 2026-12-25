@@ -7,6 +7,7 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.compat.iris.CompositeCutContext;
 import com.lowdragmc.photon.client.compat.iris.CompositeCutListener;
 import com.lowdragmc.photon.client.compat.iris.PackChain;
+import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.compat.iris.SceneCutFinder;
 import com.lowdragmc.photon.core.mixins.iris.CompositePassAccessor;
 import com.lowdragmc.photon.core.mixins.iris.CompositeRendererAccessor;
@@ -21,6 +22,7 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL30;
 
 import java.lang.ref.WeakReference;
+import java.util.List;
 
 /**
  * What is known about the active pipeline's composite passes, and the {@link PackScreen} drawing into them. Pass lists,
@@ -54,6 +56,10 @@ final class CompositeCutRegistry implements CompositeCutListener {
         int bound = GlStateManager.getBoundFramebuffer();
         screen.refuse(reason);
         GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, bound);
+    }
+
+    void shown(List<PackScene.Layer> layers, int texture) {
+        if (screen != null && isCurrent()) screen.shown(layers, texture);
     }
 
     void onFrameEnd() {

@@ -151,6 +151,10 @@ public final class TonePatches {
 
     /** Fills a rectangle of {@code framebuffer}, colour only: a pack may keep something of its own in the alpha. */
     public static void draw(ShaderInstance shader, int framebuffer, int x, int y, int width, int height, boolean blend) {
+        draw(shader, framebuffer, x, y, width, height, blend, false);
+    }
+
+    static void draw(ShaderInstance shader, int framebuffer, int x, int y, int width, int height, boolean blend, boolean alpha) {
         GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
         RenderSystem.viewport(x, y, width, height);
         shader.apply();
@@ -161,7 +165,7 @@ public final class TonePatches {
         } else {
             RenderSystem.disableBlend();
         }
-        RenderSystem.colorMask(true, true, true, false);
+        RenderSystem.colorMask(true, true, true, alpha);
         RenderSystem.disableDepthTest();
         RenderSystem.depthMask(false);
         SceneBlit.drawFullscreenQuad();

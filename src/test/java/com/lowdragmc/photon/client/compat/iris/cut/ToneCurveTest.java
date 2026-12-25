@@ -89,6 +89,18 @@ class ToneCurveTest {
     }
 
     @Test
+    void aGlowAmongTheDarksIsNotTakenForMoreLight() {
+        float[] pixels = greys(x -> REINHARD.applyAsDouble(x + 0.2));
+        var clean = ToneCurve.of(pixels, 0);
+        for (int i = 2 * ToneCurve.BLACKS; i < 3 * ToneCurve.BLACKS; i++) set(pixels, i, 0.9f);
+        var glowing = ToneCurve.of(pixels, 0);
+        assertNotNull(clean);
+        assertNotNull(glowing);
+        assertEquals(0.2, clean.laidOver(), 0.05);
+        assertEquals(clean.laidOver(), glowing.laidOver(), 1e-4);
+    }
+
+    @Test
     void anUnevenPlaceIsWorseThanAnEvenOne() {
         var even = ToneCurve.of(greys(REINHARD), 0);
         var random = new Random(3);

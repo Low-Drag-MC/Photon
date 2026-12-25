@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.compat.iris;
 
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.PhotonConfig;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import org.jetbrains.annotations.ApiStatus;
@@ -215,6 +216,17 @@ public final class PackScene {
     @ApiStatus.Internal
     public static List<Layer> drawnLayers() {
         return drawn;
+    }
+
+    /** The pack is done with the level, and nothing was drawn over what it made of it yet. */
+    @ApiStatus.Internal
+    public static void onPackDone() {
+        if (drawn.isEmpty()) return;
+        var frame = Minecraft.getInstance().getMainRenderTarget();
+        IrisCompat.packSceneShown(drawn, frame.getColorTextureId());
+        frame.bindWrite(true);
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthMask(true);
     }
 
     /** After a level was rendered, with the finished frame in the main target. */
