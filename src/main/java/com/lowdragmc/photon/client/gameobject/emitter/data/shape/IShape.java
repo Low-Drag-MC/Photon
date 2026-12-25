@@ -7,6 +7,7 @@ import com.lowdragmc.lowdraglib2.registry.ILDLRegisterClient;
 import com.lowdragmc.lowdraglib2.syncdata.IPersistedSerializable;
 import com.lowdragmc.lowdraglib2.utils.PersistedParser;
 import com.lowdragmc.photon.PhotonRegistries;
+import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -43,6 +44,10 @@ public interface IShape extends IConfigurable, IPersistedSerializable, ILDLRegis
 
     static IShape deserializeWrapper(Tag tag) {
         return CODEC.parse(NbtOps.INSTANCE, tag).result().orElse(new Dot());
+    }
+
+    /** Report the work the first spawn would otherwise wait for. */
+    default void preload(PreloadContext context) {
     }
 
     void nextPosVel(TileParticle particle, IParticleEmitter emitter, Vector3f position, Vector3f rotation, Vector3f scale);

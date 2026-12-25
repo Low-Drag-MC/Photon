@@ -520,11 +520,13 @@ public class ParticleEmitter extends Emitter {
                     ? trails.araConfig.particleRenderType : trails.config.particleRenderType;
             trailPass.preload(context, false, false);
         }
-        var shapeTexture = config.shape.getTexture();
-        if (shapeTexture.isEnable() && shapeTexture.getTexture() != null
-                && (config.shape.isEnable() || context.isAnimated(this, "shape.enable"))) {
-            var location = shapeTexture.getTexture();
-            context.offThread(() -> ShapeTextureCache.preload(location));
+        if (config.shape.isEnable() || context.isAnimated(this, "shape.enable")) {
+            config.shape.getShape().preload(context);
+            var shapeTexture = config.shape.getTexture();
+            if (shapeTexture.isEnable() && shapeTexture.getTexture() != null) {
+                var location = shapeTexture.getTexture();
+                context.offThread(() -> ShapeTextureCache.preload(location));
+            }
         }
         if (config.subEmitters.isEnable() || context.isAnimated(this, "subEmitters.enable")) {
             for (var subEmitter : config.subEmitters.getEmitters()) {

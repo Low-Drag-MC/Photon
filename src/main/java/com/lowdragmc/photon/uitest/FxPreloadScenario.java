@@ -26,8 +26,10 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaPresets;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMeshCache;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
+import com.lowdragmc.photon.client.gameobject.emitter.data.shape.Mesh;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleRendererSetting;
@@ -50,6 +52,7 @@ import java.util.stream.IntStream;
         environment = RegistrationEnvironment.DEV_ONLY)
 public class FxPreloadScenario implements UIScenario {
     private static final String ROOT = "uitest_preload";
+    private static final PhotonMeshCache.ObjKey SHAPE_MESH = new PhotonMeshCache.ObjKey(Photon.id("models/capsule.obj"), true);
     /** Objects of an effect that takes several frames to read. */
     private static final int MANY = 500;
     // fresh per run: textures outlive the definitions, so a rerun in the same client must not reuse names
@@ -66,6 +69,7 @@ public class FxPreloadScenario implements UIScenario {
                 .frames(4)
 
                 .step("preload the parent asynchronously", ctx -> {
+                    PhotonMeshCache.INSTANCE.invalidate(SHAPE_MESH);
                     ctx.put("preloadStart", System.nanoTime());
                     ctx.put("compilesBeforePreload", PhotonShaders.shaderInstancesCreated());
                     ctx.put("preload", FXHelper.preload(fx("parent")));
@@ -84,6 +88,8 @@ public class FxPreloadScenario implements UIScenario {
                     ctx.check("no render-thread work is left over", FXPreloader.pendingJobs() == 0,
                             0, FXPreloader.pendingJobs());
                     checkTexturesLoaded(ctx, List.of("a", "b", "c", "d", "e", "f", "g", "h"));
+                    var mesh = PhotonMeshCache.INSTANCE.get(SHAPE_MESH, key -> null);
+                    ctx.check("the mesh a shape emits from is parsed", !mesh.isEmpty(), "vertices", mesh.vertexCount());
                     var atOnce = FXHelper.getFX(fx("parent"), false);
                     ctx.check("read an object at a time, it is the effect read at once", result != null && atOnce != null
                             && result.serializeNBT(Platform.getFrozenRegistry()).equals(atOnce.serializeNBT(Platform.getFrozenRegistry())),
@@ -226,6 +232,12 @@ public class FxPreloadScenario implements UIScenario {
             model.config.renderer.setRenderMode(ParticleRendererSetting.Mode.Model);
             model.config.renderer.setModel(new MeshData(new ObjModelSource(Photon.id("models/sphere.obj"))));
 
+            var shapeMesh = new Mesh();
+            shapeMesh.setMeshData(new MeshData(new ObjModelSource(SHAPE_MESH.location())));
+            var shaped = particles("shaped", new TextureMaterial(texture("c")), false);
+            shaped.config.shape.setEnable(true);
+            shaped.config.shape.setShape(shapeMesh);
+
             var trails = particles("trails", new TextureMaterial(texture("d")), true);
             trails.config.trails.setEnable(true);
             trails.config.trails.config.renderer.setUseGPUInstance(true);
@@ -246,7 +258,7 @@ public class FxPreloadScenario implements UIScenario {
                     particles("kila_instanced", KilaPresets.FIRE.create(), true),
                     particles("kila_stacked", KilaPresets.JET_EXHAUST.create(), false),
                     particles("custom_shader", new CustomShaderMaterial(Photon.id("circle")), true),
-                    model, trails, ara, beam, spawner);
+                    model, shaped, trails, ara, beam, spawner);
             var childKila = particles("child_kila", KilaPresets.SMOKE.create(), true);
             var childTexture = particles("child_texture", new TextureMaterial(texture("h")), true);
             // spawned by the parent as a runtime of its own, which stopping the parent does not end
