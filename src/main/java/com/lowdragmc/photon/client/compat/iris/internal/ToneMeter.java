@@ -12,8 +12,11 @@ import com.lowdragmc.photon.client.compat.iris.cut.TonePatches;
 import com.lowdragmc.photon.client.compat.iris.cut.ToneTable;
 import com.lowdragmc.photon.client.compat.iris.cut.Veil;
 import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
@@ -43,6 +46,20 @@ final class ToneMeter implements AutoCloseable {
     private record Job(Kind kind, int place, int number) {
     }
 
+    private record View(Vec3 from, Vector3f along) {
+        /** In blocks, and the cosine of the angle. */
+        private static final double FAR = 8, ALIKE = 0.97;
+
+        static View now() {
+            var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+            return new View(camera.getPosition(), new Vector3f(camera.getLookVector()));
+        }
+
+        boolean isAnother(View before) {
+            return from.distanceToSqr(before.from) > FAR * FAR || along.dot(before.along) < ALIKE;
+        }
+    }
+
     private static final int TILE = TonePatches.COLUMNS;
     /** The pack's exposure moves by the clock, so with few frames there is more to do in each. */
     private static final int FRAMES_BETWEEN_SURVEYS = 3, MILLIS_BETWEEN_SURVEYS = 45;
@@ -51,6 +68,10 @@ final class ToneMeter implements AutoCloseable {
     /** By how much another place has to be better to move there. */
     private static final float LESS_DISTURBED = 4f / 255f;
     private static final int MILLIS_BETWEEN_MOVES = 500;
+    /** Between two looks without light of ours, and at the most, for the longer the less they find. */
+    private static final int LEAST_WAIT = 1000, LONGEST_WAIT = 8000;
+    /** In stops. */
+    private static final float MUCH_BRIGHTER = 0.5f;
     /** Of the greys, see {@link ToneCurve#response}. */
     private static final float LEAST_ORDER = 0.7f;
     /** To begin with, and after it was less than that, or our layers would come and go where a pack is close to it. */
@@ -94,6 +115,13 @@ final class ToneMeter implements AutoCloseable {
     private boolean whole;
     private boolean ready;
     private final Readmission readmission = new Readmission();
+    /** Light of ours stays out of the picture for the next frame, for a look at what is there without it. */
+    private boolean withoutOurs;
+    private @Nullable View seenWithoutOurs;
+    private long nextWithoutOurs;
+    private int waitWithoutOurs = LEAST_WAIT;
+    /** Of the veil, until that look is read back; not a number if there is none. */
+    private float stopsBeforeLook = Float.NaN;
     private float order;
     private boolean isChanged;
 
@@ -102,7 +130,7 @@ final class ToneMeter implements AutoCloseable {
     }
 
     boolean ready() {
-        return ready && !guard.isWaiting();
+        return ready && !withoutOurs && !guard.isWaiting();
     }
 
     /** What was measured long ago says nothing about now. */
@@ -116,7 +144,7 @@ final class ToneMeter implements AutoCloseable {
     }
 
     private void forget() {
-        ready = whole = false;
+        ready = whole = withoutOurs = false;
         remeasure = table != null;
         guard.forget();
     }
@@ -144,6 +172,14 @@ final class ToneMeter implements AutoCloseable {
             }
         }
         lastPlan = now;
+        if (!isChanged) {
+            seenWithoutOurs = View.now();
+            if (withoutOurs) {
+                surveyAll = true;
+                stopsBeforeLook = veils[place].stops();
+            }
+            withoutOurs = false;
+        }
         if (surveyAll) {
             for (int i = 0; i < PackStep.PLACES; i++) jobs.add(new Job(Kind.SURVEY, i, i));
             surveyAll = false;
@@ -223,13 +259,26 @@ final class ToneMeter implements AutoCloseable {
         if (!keepsOutcome) return;
         keepsOutcome = false;
         int then = place, count = layers.size();
+        float given = boundStops;
         // after the light around in the same frame
-        readback.request(outcome.compare(layers, screen, table, boundStops), pixels -> {
+        readback.request(outcome.compare(layers, screen, table, given), pixels -> {
             if (!ready || !Outcome.areThere(pixels, count)) return;
             // while the pack is not followed the table is of another exposure
             float weight = WEIGHT * guard.attention();
             float brighter = weight == 0 ? Float.NaN : Outcome.stops(pixels, count, lightAround);
-            veils[then].cameOut(brighter, weight, Util.getMillis());
+            float before = veils[then].stops();
+            long now = Util.getMillis();
+            veils[then].cameOut(brighter, given, weight, now);
+            if (then != place) return;
+            // its bloom changes what the greys show as, and that is not the pack's exposure on the move
+            if (Math.abs(veils[then].stops() - before) > MUCH_BRIGHTER) guard.startOver();
+            // so bright that the pack is not followed, or all of it as bright as can be shown, with no soft edge: nothing
+            // can be told of it, now or later. What moves in the same view only seems to be of another
+            if (now >= nextWithoutOurs && veils[then].needsALookWithout(now)
+                    && (seenWithoutOurs == null || View.now().isAnother(seenWithoutOurs))) {
+                withoutOurs = true;
+                nextWithoutOurs = now + waitWithoutOurs;
+            }
         });
     }
 
@@ -249,6 +298,12 @@ final class ToneMeter implements AutoCloseable {
         boolean wasUnseen = curves[place] == null;
         for (int i = 0; i < places.size(); i++) {
             curves[places.get(i)] = curve(pixels, i * TonePatches.COUNT, places.get(i), changed);
+        }
+        if (!changed && !Float.isNaN(stopsBeforeLook)) {
+            boolean isOther = Math.abs(veils[place].stops() - stopsBeforeLook) > MUCH_BRIGHTER;
+            waitWithoutOurs = isOther ? LEAST_WAIT : Math.min(waitWithoutOurs * 2, LONGEST_WAIT);
+            if (isOther) guard.startOver();
+            stopsBeforeLook = Float.NaN;
         }
         int inUse = places.indexOf(place);
         if (inUse >= 0) {
@@ -318,14 +373,19 @@ final class ToneMeter implements AutoCloseable {
         if (curves[place] != null && now - movedAt < MILLIS_BETWEEN_MOVES) return;
         int best = place;
         for (int i = 0; i < PackStep.PLACES; i++) {
-            if (curves[i] == null) continue;
+            // how it was there some looks ago may be long gone
+            if (curves[i] == null || curves[place] != null && !places.contains(i)) continue;
             if (curves[best] == null || disturbance(i) < disturbance(best) - LESS_DISTURBED) best = i;
         }
         if (best == place) return;
-        veils[best].comeFrom(veils[place], now);
+        // where the picture is bent by now there is nothing to compare, and through a thick one nothing was told
+        boolean isSeen = curves[place] != null;
+        if (!veils[place].isThick()) veils[best].comeFrom(veils[place], isSeen ? curves[best].middle() - curves[place].middle() : 0);
+        // all of the table along with it
+        remeasure |= isSeen && isChanged;
         place = best;
         movedAt = now;
-        guard.moveElsewhere();
+        guard.startOver();
         if (places.contains(place)) order = ToneCurve.response(pixels, places.indexOf(place) * TonePatches.COUNT);
     }
 

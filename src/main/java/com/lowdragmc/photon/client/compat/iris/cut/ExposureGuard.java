@@ -98,8 +98,8 @@ public final class ExposureGuard {
         if (isWaiting()) waitingUntil = now + LONGEST_WAIT_MS;
     }
 
-    /** The greys are shown in another place from now on. */
-    public void moveElsewhere() {
+    /** The greys are shown in another place from now on, or beside more or less light of ours. */
+    public void startOver() {
         exposure.startOver();
     }
 

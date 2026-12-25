@@ -36,10 +36,23 @@ class ToneCurveTest {
         // the greys shown as 1/255 and as 0.98
         assertEquals(Math.log(1 / 254.0) / Math.log(2), curve.darkest(), 0.7);
         assertEquals(Math.log(49) / Math.log(2), curve.brightest(), 0.7);
+        assertEquals(0, curve.middle(), 0.1);
+    }
+
+    @Test
+    void theMiddleTellsHowMuchMoreLightItTakesElsewhere() {
+        // under a haze as well, which is taken off all that is measured
+        for (double haze : new double[]{0, 0.3}) {
+            var here = ToneCurve.of(greys(x -> haze + (1 - haze) * REINHARD.applyAsDouble(x)), 0);
+            var there = ToneCurve.of(greys(x -> haze + (1 - haze) * REINHARD.applyAsDouble(x * 0.05)), 0);
+            assertNotNull(here);
+            assertNotNull(there);
+            assertEquals(Math.log(20) / Math.log(2), there.middle() - here.middle(), 0.05);
+        }
     }
 
     private static ToneCurve tellingApart(float darkest, float brightest) {
-        return new ToneCurve(0, 0, 0, 1, darkest, brightest);
+        return new ToneCurve(0, 0, 0, 1, darkest, (darkest + brightest) / 2, brightest);
     }
 
     @Test

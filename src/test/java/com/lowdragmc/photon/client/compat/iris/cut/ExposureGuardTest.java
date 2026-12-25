@@ -301,7 +301,7 @@ class ExposureGuardTest {
     void anotherPlaceToLookAtChangesNothing() {
         for (var pack : PACKS) {
             var game = new Game(pack, NOON).play(0.1, t -> 0);
-            game.guard.moveElsewhere();
+            game.guard.startOver();
             game.play(3, t -> BRIGHT);
             assertEquals(0, game.timesOut, game::toString);
 
@@ -310,7 +310,7 @@ class ExposureGuardTest {
             game.play(0.4, t -> 0).play(0.2, t -> BRIGHT);
             for (int i = 0; i < 4; i++) {
                 assertFalse(game.in, game::toString);
-                game.guard.moveElsewhere();
+                game.guard.startOver();
                 game.play(0.1, t -> BRIGHT);
             }
             game.play(8, t -> BRIGHT).assertRightExposure(0);

@@ -5,7 +5,9 @@ package com.lowdragmc.photon.client.compat.iris.cut;
  * measured, all is well again as soon as it is out: so each time that comes soon after it went in, it stays out longer.
  */
 public final class Readmission {
-    private static final long SOON_MS = 5000, SHORTEST_MS = 1000, LONGEST_MS = 60_000;
+    /** No longer than can be waited for if it was something else after all, as water that bends the picture. */
+    private static final long LONGEST_MS = 10_000;
+    private static final long SOON_MS = 5000, SHORTEST_MS = 1000;
 
     private long since;
     private long wait;

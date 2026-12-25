@@ -30,7 +30,7 @@ class ReadmissionTest {
                 times++;
             }
         }
-        assertTrue(times <= 10, "went in " + times + " times");
+        assertTrue(times <= 35, "went in " + times + " times");
     }
 
     @Test

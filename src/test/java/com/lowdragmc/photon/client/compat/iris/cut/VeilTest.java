@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.compat.iris.cut;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayDeque;
 import java.util.Arrays;
 
 import static com.lowdragmc.photon.client.compat.iris.cut.LightAround.HEIGHT;
@@ -52,6 +53,11 @@ class VeilTest {
 
     private void look(Veil veil, float share, LightAround around, float weight, boolean changed) {
         veil.look(through(share, 1), around, MIDDLE, MIDDLE, weight, changed, now += BETWEEN);
+    }
+
+    /** Light of ours, given as much as is wanted by then. */
+    private static void cameOut(Veil veil, float brighter, float weight, long now) {
+        veil.cameOut(brighter, veil.stops(), weight, now);
     }
 
     private Veil before(LightAround around, float share, float exposure) {
@@ -118,7 +124,7 @@ class VeilTest {
         veil.look(through(0.1f, 1), skyWithALayer(), 0, MIDDLE, 0.5f, true, now);
         assertTrue(veil.stops() < 1, veil.toString());
         for (int i = 0; i < 20; i++) {
-            veil.cameOut(3.3f, 0.5f, now);
+            cameOut(veil, 3.3f, 0.5f, now);
             veil.look(through(0.1f, 1), skyWithALayer(), 0, MIDDLE, 0.5f, true, now += BETWEEN);
         }
         assertEquals(3.3, veil.stops(), 0.01);
@@ -128,7 +134,7 @@ class VeilTest {
     void itOnlyCountsWhileItIsFresh() {
         for (boolean changed : new boolean[]{true, false}) {
             var veil = before(sky(), 1, 1);
-            veil.cameOut(3, 1, now);
+            cameOut(veil, 3, 1, now);
             for (int i = 0; i < 15; i++) look(veil, 1, sky(), 1, changed);
             assertEquals(3, veil.stops(), 0.01);
             assertTrue(veil.isKnown(now));
@@ -142,21 +148,74 @@ class VeilTest {
     void somethingThatFlashesIsDrawnAlikeEveryTime() {
         var veil = before(sky(), 1, 1);
         for (int flash = 0; flash < 5; flash++) {
-            veil.cameOut(4, 1, now);
+            cameOut(veil, 4, 1, now);
             for (int i = 0; i < 12; i++) look(veil, 1, sky(), 0.5f, false);
             assertEquals(4, veil.stops(), 0.01);
         }
     }
 
     @Test
-    void itHoldsForAsLongAsThereIsLightOfOursThatDoesNotSay() {
+    void lightOfOursThatDoesNotSayHoldsItNoLonger() {
+        // as a white one: by the light around alone, nothing may lie over anything here
         var veil = before(sky(), 1, 1);
-        veil.cameOut(3, 1, now);
-        for (int i = 0; i < 50; i++) {
+        cameOut(veil, 3, 1, now);
+        for (int i = 0; i < 15; i++) {
             look(veil, 1, sky(), 1, true);
-            veil.cameOut(Float.NaN, 1, now);
+            cameOut(veil, Float.NaN, 1, now);
         }
         assertEquals(3, veil.stops(), 0.01);
+        for (int i = 0; i < 10; i++) {
+            look(veil, 1, sky(), 1, true);
+            cameOut(veil, Float.NaN, 1, now);
+        }
+        assertEquals(0, veil.stops(), 0.01);
+    }
+
+    @Test
+    void itCountsNoMoreInAnotherView() {
+        // something flashed before the ground, and before the sky the next one is about to
+        var veil = before(sky(), 1, 1);
+        cameOut(veil, 0, 1, now);
+        look(veil, 1, sky(), 1, false);
+        assertTrue(veil.isKnown(now));
+        look(veil, 0.1f, sky(), 1, false);
+        assertFalse(veil.isKnown(now));
+        assertEquals(3.3, veil.stops(), 0.6);
+        // and the other way round
+        cameOut(veil, 4, 1, now);
+        look(veil, 0.1f, sky(), 1, true);
+        look(veil, 0.1f, sky(), 1, false);
+        assertEquals(4, veil.stops(), 0.01);
+        look(veil, 1, sky(), 1, false);
+        assertEquals(0, veil.stops(), 0.01);
+    }
+
+    @Test
+    void anotherViewIsLookedAtWithoutLightOfOursThatTellsNothing() {
+        var veil = before(sky(), 1, 1);
+        look(veil, 1, sky(), 0.5f, true);
+        assertFalse(veil.needsALookWithout(now));
+        look(veil, 0.1f, sky(), 0.5f, true);
+        assertTrue(veil.needsALookWithout(now));
+        // it stays so when it is turned back in between
+        look(veil, 1, sky(), 0.5f, true);
+        assertTrue(veil.needsALookWithout(now));
+        // one look has to do, for it is back in the next frame
+        look(veil, 0.1f, sky(), 0.5f, false);
+        assertFalse(veil.needsALookWithout(now));
+        assertEquals(3.3, veil.stops(), 0.6);
+        look(veil, 0.1f, sky(), 0.5f, true);
+        assertFalse(veil.needsALookWithout(now));
+    }
+
+    @Test
+    void norIsItNeededWhereItTells() {
+        var veil = new Veil();
+        look(veil, 0.1f, skyWithALayer(), 0.5f, true);
+        assertTrue(veil.needsALookWithout(now), "never seen without");
+        cameOut(veil, 3, 0.5f, now);
+        assertFalse(veil.needsALookWithout(now));
+        assertTrue(veil.needsALookWithout(now + 3000));
     }
 
     @Test
@@ -164,7 +223,7 @@ class VeilTest {
         var veil = before(sky(), 0.1f, 1);
         assertTrue(veil.stops() > 2);
         for (int i = 0; i < 20; i++) {
-            veil.cameOut(Float.NaN, 0.5f, now);
+            cameOut(veil, Float.NaN, 0.5f, now);
             assertFalse(veil.isKnown(now));
             look(veil, 0.95f, sky(), 0.5f, true);
         }
@@ -173,21 +232,61 @@ class VeilTest {
 
     @Test
     void lightOfOursThatCameOutAsMeantIsBehindNoVeil() {
-        for (float brighter : new float[]{0, 1}) {
+        for (float brighter : new float[]{0, 0.45f}) {
             var veil = before(sky(), 0.1f, 1);
-            veil.cameOut(brighter, 1, now);
-            assertEquals(0, veil.stops(), String.valueOf(brighter));
+            for (int i = 0; i < 20; i++) cameOut(veil, brighter, 1, now);
+            assertEquals(0, veil.stops(), 0.01, String.valueOf(brighter));
         }
+        // seen to come out twice as bright, which by the light around alone would be no more than bloom
+        var veil = before(sky(), 1, 1);
+        for (int i = 0; i < 20; i++) cameOut(veil, 1.2f, 1, now);
+        assertEquals(1.2, veil.stops(), 0.01);
+    }
+
+    /**
+     * In the rain of some packs a layer that is twice as bright comes out many times so. What is told of it is of some
+     * frames ago, too, and by then it was given something else.
+     */
+    @Test
+    void itSettlesWhereTheBrighterOneIsLaidOverMore() {
+        for (float steep : new float[]{0.5f, 2, 5, 12}) {
+            var veil = before(sky(), 1, 1);
+            var late = new ArrayDeque<float[]>();
+            // the ground, the sky, a darker one, and back
+            for (float right : new float[]{0, 2, 3, 0}) {
+                for (int frame = 0; frame < 100; frame++) {
+                    float given = veil.stops();
+                    late.add(new float[]{Math.max(0, right + (right - given) * steep), given});
+                    if (late.size() > 3) {
+                        float[] told = late.remove();
+                        veil.cameOut(told[0], told[1], 0.5f, now += 16);
+                    }
+                    if (frame > 60) assertEquals(right, veil.stops(), 0.1, right + " at " + steep + ", frame " + frame);
+                }
+            }
+        }
+    }
+
+    @Test
+    void whatIsToldOfLightGivenSomethingElseMovesNothing() {
+        var veil = before(sky(), 1, 1);
+        cameOut(veil, 4, 0.5f, now);
+        float stops = veil.stops();
+        veil.cameOut(4, 0, 0.5f, now);
+        assertEquals(stops, veil.stops());
+        // but it is still there
+        look(veil, 1, sky(), 1, true);
+        assertEquals(stops, veil.stops());
     }
 
     @Test
     void lightOfOursIsMeasuredThroughThickerOnes() {
         var veil = before(sky(), 1, 1);
-        veil.cameOut(8, 1, now);
+        cameOut(veil, 8, 1, now);
         look(veil, 1, sky(), 1, true);
         assertFalse(veil.isThick());
         assertEquals(8, veil.stops(), 0.01);
-        veil.cameOut(20, 1, now);
+        cameOut(veil, 20, 1, now);
         look(veil, 1, sky(), 1, true);
         assertTrue(veil.isThick());
     }
@@ -195,7 +294,7 @@ class VeilTest {
     @Test
     void itIsAGuessAgainOnceLightOfOursHadToGo() {
         var veil = before(sky(), 1, 1);
-        veil.cameOut(7, 1, now);
+        cameOut(veil, 7, 1, now);
         veil.hadToGo();
         assertFalse(veil.isKnown(now));
         look(veil, 0.01f, sky(), 1, false);
@@ -206,21 +305,52 @@ class VeilTest {
     }
 
     @Test
-    void anotherPlaceStartsWithWhatIsKnownOfTheOneBefore() {
+    void lightOfOursStaysAsBrightWhenItIsMeasuredElsewhere() {
         var known = before(sky(), 1, 1);
-        known.cameOut(6, 1, now);
-        var guessed = before(sky(), 0.3f, 1);
-        guessed.comeFrom(known, now);
-        assertEquals(6, guessed.stops(), 0.01);
-        assertTrue(guessed.isKnown(now));
-        // unless something newer is known of it, or nothing any more
-        var newer = before(sky(), 1, 1);
-        newer.cameOut(3, 1, now);
-        newer.comeFrom(known, now);
-        assertEquals(3, newer.stops(), 0.01);
+        cameOut(known, 6, 1, now);
+        // where twice, a quarter, and next to none of the light does for a patch
+        float[] more = {1, -2, -8}, expected = {7, 4, 0};
+        for (int i = 0; i < more.length; i++) {
+            var there = before(sky(), 0.3f, 1);
+            there.comeFrom(known, more[i]);
+            assertEquals(expected[i], there.stops(), 0.01);
+            assertTrue(there.isKnown(now));
+        }
+        // while the pack is not followed no guess takes its place
+        now += 2000;
+        look(known, 1, sky(), 0, true);
+        var there = before(sky(), 1, 1);
+        there.comeFrom(known, 0);
+        assertEquals(6, there.stops(), 0.01);
+        look(known, 1, sky(), 1, true);
         var later = before(sky(), 1, 1);
-        later.comeFrom(newer, now + 2000);
+        later.comeFrom(known, 0);
         assertEquals(0, later.stops(), 0.01);
+    }
+
+    @Test
+    void lightOfOursStaysInWhileItKeepsThePackFromBeingFollowed() {
+        var veil = before(sky(), 1, 1);
+        cameOut(veil, 7, 1, now);
+        for (int i = 0; i < 40; i++) {
+            cameOut(veil, Float.NaN, 0, now);
+            look(veil, 1, sky(), 0, true);
+            assertFalse(veil.isThick());
+            assertEquals(7, veil.stops(), 0.01);
+        }
+        // nor is it held back as much once the camera has turned
+        look(veil, 0.1f, sky(), 0, true);
+        assertTrue(veil.needsALookWithout(now));
+        look(veil, 0.1f, sky(), 0, false);
+        assertEquals(3.3, veil.stops(), 0.6);
+    }
+
+    @Test
+    void itIsNoLongerWaryOnceTheCameraHasTurned() {
+        var veil = before(sky(), 1, 1);
+        for (int i = 0; i < 20; i++) cameOut(veil, 0, 0.5f, now);
+        for (int i = 0; i < 4; i++) cameOut(veil, 6, 0.5f, now);
+        assertEquals(6, veil.stops(), 0.8);
     }
 
     @Test

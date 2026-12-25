@@ -128,16 +128,20 @@ class OutcomeTest {
             float[] pixels = new float[PIXELS * 4];
             var pictures = new LightAround[3];
             for (int c = 0; c < 3; c++) pictures[c] = picture((float) given(c, stops));
+            float strongest = Math.max(meant[0], Math.max(meant[1], meant[2]));
+            boolean tells = strongest >= 0.15f && strongest <= 0.85f;
             for (int i = 0; i < PIXELS; i++) {
                 int x = i % WIDTH, y = i / WIDTH;
                 if (!covers(x, y)) continue;
                 double same = 0, all = 0;
                 for (int c = 0; c < 3; c++) {
-                    same += given(c, stops) * through(pictures[c], x, y, c, stops) / share;
+                    double seen = light(Math.min(shown(through(pictures[c], x, y, c, stops)), 240 / 255.0));
+                    same += given(c, stops) * seen / share;
                     all += given(c, stops) * given(c, stops);
                 }
-                pixels[i * 4] = (float) (same / all);
-                pixels[i * 4 + 1] = pixels[i * 4 + 2] = 1;
+                pixels[i * 4] = tells ? (float) (same / all) : 0;
+                pixels[i * 4 + 1] = tells ? 1 : 0;
+                pixels[i * 4 + 2] = 1;
                 pixels[i * 4 + 3] = luma(stops);
             }
             return pixels;
@@ -148,7 +152,7 @@ class OutcomeTest {
             var veil = new Veil();
             for (int i = 0; i < 60; i++) {
                 float stops = veil.stops();
-                veil.cameOut(Outcome.stops(report(stops), 1, picture(luma(stops))), 0.5f, i * 100L);
+                veil.cameOut(Outcome.stops(report(stops), 1, picture(luma(stops))), stops, 0.5f, i * 100L);
             }
             return veil.stops();
         }
@@ -161,12 +165,23 @@ class OutcomeTest {
     }
 
     @Test
+    void aLayerBehindMoreThanThePatchesGetsAllTheLightTheyNeed() {
+        // it needs more still, but by how much is not known where they are
+        var veil = new Veil();
+        veil.cameOut(3, 0, 1, 0);
+        for (int i = 0; i < 20; i++) veil.cameOut(stops(new Group(100, 0.05f, 1)), veil.stops(), 1, 100);
+        assertEquals(0, veil.stops());
+    }
+
+    @Test
     void aLargeLayerBeforeADarkSkyEndsUpAsItWasMeant() {
-        for (float share : new float[]{0.15f, 0.1f, 0.02f}) {
-            var scene = new Scene(share, 0.001f, new float[]{0.6f, 0.3f, 0.2f}, 8, 24);
-            assertTrue(scene.off(0, 0) > 0.09, share + ": " + scene.off(0, 0));
-            float stops = scene.settle();
-            for (int c = 0; c < 3; c++) assertEquals(0, scene.off(stops, c), 0.08, share + " at " + stops);
+        for (float strongest : new float[]{0.6f, 0.85f}) {
+            for (float share : new float[]{0.15f, 0.1f, 0.02f}) {
+                var scene = new Scene(share, 0.001f, new float[]{strongest, 0.3f, 0.2f}, 8, 24);
+                assertTrue(scene.off(0, 0) > 0.03, share + ": " + scene.off(0, 0));
+                float stops = scene.settle();
+                for (int c = 0; c < 3; c++) assertEquals(0, scene.off(stops, c), 0.08, share + " at " + stops);
+            }
         }
     }
 

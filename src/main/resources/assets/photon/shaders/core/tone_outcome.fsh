@@ -23,10 +23,7 @@ out vec4 fragColor;
 const int TAPS = 4;
 // With less there is little of the layer, and with more in its strongest channel more light would not show.
 const float DARK = 0.15;
-const float BRIGHT = 0.9;
-// Light laid over it makes nothing darker. Something else was drawn there later, or it has only just come there, and
-// the pack still mixes it with the frames before.
-const float COVERED = 0.9;
+const float BRIGHT = 0.85;
 const float MOST = 10000.0;
 
 float brightness(vec3 colour) {
@@ -58,7 +55,7 @@ void main() {
             vec3 given = scene_colour(meant);
             vec3 seen = scene_colour(texelFetch(Screen, ivec2(at * vec2(textureSize(Screen, 0))), 0).rgb);
             float times = Less * dot(seen, given) / dot(given, given);
-            if (!(times > COVERED)) continue;
+            // less than once where more lies before the layer than before the patches
             sum.rg += vec2(min(times, MOST), 1.0);
         }
     }

@@ -14,9 +14,10 @@ import org.joml.Vector2fc;
  *                   hence almost the same, but not on the screen: the edges of fog, shafts of light
  * @param top        the brightest the pack gets
  * @param darkest    log2 of the darkest grey that can be told from black
+ * @param middle     log2 of the one that shows halfway between black and the brightest
  * @param brightest  log2 of the grey from which on nothing gets brighter any more
  */
-public record ToneCurve(float haze, float laidOver, float unevenness, float top, float darkest, float brightest) {
+public record ToneCurve(float haze, float laidOver, float unevenness, float top, float darkest, float middle, float brightest) {
     static final float DARKEST = -16f;
     /** Not to {@code 2^16}: the packed float formats end just below, and beyond is black in some. */
     public static final float BRIGHTEST = 15.5f;
@@ -53,12 +54,15 @@ public record ToneCurve(float haze, float laidOver, float unevenness, float top,
         int b = last;
         while (b > 0 && means[b] >= black + (top - black) * 0.98f) b--;
         // from the bright end: among the darks, grain and uneven bloom look like differences too
-        int a = b;
+        int m = b;
+        while (m > 0 && means[m] >= (black + top) / 2) m--;
+        int a = m;
         while (a > 0 && means[a] - black >= VISIBLE) a--;
         int from = a, to = b + RUN - 1;
         float apart = 0;
         for (int i = from; i < to; i++) apart += Math.abs(shown(pixels, firstPatch + i + 1) - shown(pixels, firstPatch + i));
-        return new ToneCurve(haze(pixels, firstPatch), laidOver(means, top, b + 1), apart / (to - from), top, grey(from), grey(to));
+        return new ToneCurve(haze(pixels, firstPatch), laidOver(means, top, b + 1), apart / (to - from), top,
+                grey(from), grey(m + RUN / 2), grey(to));
     }
 
     /** By the strongest channel: the glow of something red is hardly bright, but reddens all that is measured in it. */
