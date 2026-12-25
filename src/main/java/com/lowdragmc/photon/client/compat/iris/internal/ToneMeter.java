@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.compat.iris.internal;
 
 import com.lowdragmc.lowdraglib2.client.shader.HDRTarget;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
+import com.lowdragmc.photon.client.compat.iris.cut.CleanLook;
 import com.lowdragmc.photon.client.compat.iris.cut.ExposureGuard;
 import com.lowdragmc.photon.client.compat.iris.cut.LightAround;
 import com.lowdragmc.photon.client.compat.iris.cut.Outcome;
@@ -14,7 +15,6 @@ import com.lowdragmc.photon.client.compat.iris.cut.Veil;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
-import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
@@ -46,20 +46,6 @@ final class ToneMeter implements AutoCloseable {
     private record Job(Kind kind, int place, int number) {
     }
 
-    private record View(Vec3 from, Vector3f along) {
-        /** In blocks, and the cosine of the angle. */
-        private static final double FAR = 8, ALIKE = 0.97;
-
-        static View now() {
-            var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
-            return new View(camera.getPosition(), new Vector3f(camera.getLookVector()));
-        }
-
-        boolean isAnother(View before) {
-            return from.distanceToSqr(before.from) > FAR * FAR || along.dot(before.along) < ALIKE;
-        }
-    }
-
     private static final int TILE = TonePatches.COLUMNS;
     /** The pack's exposure moves by the clock, so with few frames there is more to do in each. */
     private static final int FRAMES_BETWEEN_SURVEYS = 3, MILLIS_BETWEEN_SURVEYS = 45;
@@ -68,8 +54,6 @@ final class ToneMeter implements AutoCloseable {
     /** By how much another place has to be better to move there. */
     private static final float LESS_DISTURBED = 4f / 255f;
     private static final int MILLIS_BETWEEN_MOVES = 500;
-    /** Between two looks without light of ours, and at the most, for the longer the less they find. */
-    private static final int LEAST_WAIT = 1000, LONGEST_WAIT = 8000;
     /** In stops. */
     private static final float MUCH_BRIGHTER = 0.5f;
     /** Of the greys, see {@link ToneCurve#response}. */
@@ -115,13 +99,7 @@ final class ToneMeter implements AutoCloseable {
     private boolean whole;
     private boolean ready;
     private final Readmission readmission = new Readmission();
-    /** Light of ours stays out of the picture for the next frame, for a look at what is there without it. */
-    private boolean withoutOurs;
-    private @Nullable View seenWithoutOurs;
-    private long nextWithoutOurs;
-    private int waitWithoutOurs = LEAST_WAIT;
-    /** Of the veil, until that look is read back; not a number if there is none. */
-    private float stopsBeforeLook = Float.NaN;
+    private final CleanLook cleanLook = new CleanLook();
     private float order;
     private boolean isChanged;
 
@@ -130,7 +108,7 @@ final class ToneMeter implements AutoCloseable {
     }
 
     boolean ready() {
-        return ready && !withoutOurs && !guard.isWaiting();
+        return ready && !cleanLook.isAsked() && !guard.isWaiting();
     }
 
     /** What was measured long ago says nothing about now. */
@@ -144,7 +122,8 @@ final class ToneMeter implements AutoCloseable {
     }
 
     private void forget() {
-        ready = whole = withoutOurs = false;
+        ready = whole = false;
+        cleanLook.forget();
         remeasure = table != null;
         guard.forget();
     }
@@ -172,14 +151,7 @@ final class ToneMeter implements AutoCloseable {
             }
         }
         lastPlan = now;
-        if (!isChanged) {
-            seenWithoutOurs = View.now();
-            if (withoutOurs) {
-                surveyAll = true;
-                stopsBeforeLook = veils[place].stops();
-            }
-            withoutOurs = false;
-        }
+        if (!isChanged) surveyAll |= cleanLook.take(view(), veils[place].stops());
         if (surveyAll) {
             for (int i = 0; i < PackStep.PLACES; i++) jobs.add(new Job(Kind.SURVEY, i, i));
             surveyAll = false;
@@ -272,14 +244,14 @@ final class ToneMeter implements AutoCloseable {
             if (then != place) return;
             // its bloom changes what the greys show as, and that is not the pack's exposure on the move
             if (Math.abs(veils[then].stops() - before) > MUCH_BRIGHTER) guard.startOver();
-            // so bright that the pack is not followed, or all of it as bright as can be shown, with no soft edge: nothing
-            // can be told of it, now or later. What moves in the same view only seems to be of another
-            if (now >= nextWithoutOurs && veils[then].needsALookWithout(now)
-                    && (seenWithoutOurs == null || View.now().isAnother(seenWithoutOurs))) {
-                withoutOurs = true;
-                nextWithoutOurs = now + waitWithoutOurs;
-            }
+            // so bright that the pack is not followed, or all of it as bright as can be shown, with no soft edge
+            if (veils[then].needsALookWithout(now)) cleanLook.ask(view(), now);
         });
+    }
+
+    private static CleanLook.View view() {
+        var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+        return new CleanLook.View(camera.getPosition(), new Vector3f(camera.getLookVector()));
     }
 
     private HDRTarget values(Kind kind) {
@@ -299,12 +271,8 @@ final class ToneMeter implements AutoCloseable {
         for (int i = 0; i < places.size(); i++) {
             curves[places.get(i)] = curve(pixels, i * TonePatches.COUNT, places.get(i), changed);
         }
-        if (!changed && !Float.isNaN(stopsBeforeLook)) {
-            boolean isOther = Math.abs(veils[place].stops() - stopsBeforeLook) > MUCH_BRIGHTER;
-            waitWithoutOurs = isOther ? LEAST_WAIT : Math.min(waitWithoutOurs * 2, LONGEST_WAIT);
-            if (isOther) guard.startOver();
-            stopsBeforeLook = Float.NaN;
-        }
+        // light of ours is as much brighter or darker from now on
+        if (!changed && cleanLook.hasFound(veils[place].stops())) guard.startOver();
         int inUse = places.indexOf(place);
         if (inUse >= 0) {
             int first = inUse * TonePatches.COUNT;
