@@ -31,7 +31,7 @@ public final class CutLayer {
 
     /** A small picture of the layer, the {@code index}th from the bottom of the report. */
     public static void drawSmall(PackScene.Layer layer, HDRTarget report, int index) {
-        PicturePlacement.overview(layer.colorTexture(), report, index * GLOW_HEIGHT, GLOW_WIDTH, GLOW_HEIGHT);
+        PicturePlacement.overview(layer.colorTexture(), report, index * GLOW_HEIGHT, GLOW_WIDTH, GLOW_HEIGHT, true);
     }
 
     /** From the read back report: the mean light of these layers. */

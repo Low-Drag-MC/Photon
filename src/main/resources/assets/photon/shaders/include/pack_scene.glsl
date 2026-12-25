@@ -42,14 +42,16 @@ vec3 laid_over(vec3 scene, vec3 added, float kept) {
     scene = toned(scene);
     vec3 same, over;
     vec3 shown = shown_as(scene, same, over);
-    vec3 goal = max(added + shown * kept, 0.0);
+    vec3 seen = shown * kept;
+    vec3 goal = clamp(added + seen, 0.0, LARGEST);
     vec3 bright = scene_colour(vec3(BRIGHT));
     float most = MOST_LIGHT * max(bright.r, max(bright.g, bright.b));
-    vec3 colour = min(scene_colour(min(goal, TONE_WHITE)), max(vec3(most), scene)) * max(goal / TONE_WHITE, 1.0);
+    // a layer that puts out what it read of the scene changes nothing
+    float alike = clamp(1.0 - distance(goal, shown) / ANOTHER_COLOUR, 0.0, 1.0);
+    vec3 colour = min(scene_colour(min(goal, TONE_WHITE)), max(vec3(most), scene))
+            * max(max(seen, goal * alike) / TONE_WHITE, above_white(goal));
     // What the table loses on the way there and back stays with the scene, so that a trace of a layer changes a
-    // trace, and one that puts out what it read of the scene nothing. More than that is not lost but hidden: packs
-    // cut off the darkest light, which would come out here.
-    float stays = max(kept, 1.0 - distance(goal, shown) / ANOTHER_COLOUR);
-    colour += stays * clamp(scene - same * over, -MOST_LOST * same, MOST_LOST * same);
+    // trace. More than that is not lost but hidden: packs cut off the darkest light, which would come out here.
+    colour += max(kept, alike) * clamp(scene - same * over, -MOST_LOST * same, MOST_LOST * same);
     return clamp(colour / Factor, 0.0, LARGEST);
 }

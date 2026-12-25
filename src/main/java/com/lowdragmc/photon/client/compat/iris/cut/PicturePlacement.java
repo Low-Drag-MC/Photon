@@ -32,20 +32,21 @@ public record PicturePlacement(float share, float factor, float likeness, float 
 
     /** The buffer at the cut, all of it. */
     public static void drawCut(int texture, HDRTarget report) {
-        overview(texture, report, 0, CUT_WIDTH, CUT_HEIGHT);
+        overview(texture, report, 0, CUT_WIDTH, CUT_HEIGHT, false);
     }
 
     /** The buffer the tone curve reads, which the picture fills. */
     public static void drawShown(int texture, HDRTarget report) {
-        overview(texture, report, CUT_HEIGHT, WIDTH, HEIGHT);
+        overview(texture, report, CUT_HEIGHT, WIDTH, HEIGHT, false);
     }
 
-    static void overview(int texture, HDRTarget report, int y, int width, int height) {
+    static void overview(int texture, HDRTarget report, int y, int width, int height, boolean isLayer) {
         var shader = PhotonShaders.getToneOverviewShader();
         if (shader == null) return;
         shader.setSampler("Source", texture);
         shader.safeGetUniform("Corner").set(0f, (float) y);
         shader.safeGetUniform("Size").set((float) width, (float) height);
+        shader.safeGetUniform("IsLayer").set(isLayer ? 1 : 0);
         TonePatches.draw(shader, report.frameBufferId, 0, y, width, height, false);
     }
 

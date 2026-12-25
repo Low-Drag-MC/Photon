@@ -10,6 +10,12 @@ const int TONE_GOALS = 33;
 // where the packs' curves still have a slope: the last bit to full white takes values that make a screen glow
 const float TONE_WHITE = 240.0 / 255.0;
 
+// How many times as bright as white a colour is to be: as much as all three channels go beyond it. More light in one
+// of them would not show as a brighter colour but as another one, fire as pink, for packs mix the channels.
+float above_white(vec3 shown) {
+    return max(min(shown.r, min(shown.g, shown.b)) / TONE_WHITE, 1.0);
+}
+
 // Neighbouring numbers lie far apart, so that a gradient across the region does not read as part of the curve.
 int patch_cell(int index) {
     return (index * 611) % PATCH_COUNT;
