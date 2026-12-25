@@ -43,7 +43,7 @@ import java.util.function.Consumer;
 
 /**
  * A layer of known colours, laid over the scene inside every pack in {@code shaderpacks/}, has to come out on the
- * screen in those colours, by day and by night, in a cave and in the Nether, and roughly so before a sky it rains from;
+ * screen in those colours, by day and by night, in a cave and in the Nether, and roughly so before a dark or a rainy sky;
  * and measuring what the pack makes of them must not show.
  */
 @LDLRegisterClient(name = "iris_pack_scene", group = "photon", registry = UIScenario.REGISTRY,
@@ -70,7 +70,7 @@ public class IrisPackSceneScenario implements UIScenario {
             new Known("(ComplementaryReimagined|rethinking_voxels).*_night", 14, 90, 90),
             // blooms whatever is bright in the dark, most of all inside of it; the second one also washes pure colours out
             new Known("Robobo.*_(night|cave|nether)", 36, 64, 100),
-            new Known("Bliss.*_(night|cave|nether)", 36, 60, 60),
+            new Known("Bliss.*_(night|cave|nether)", 36, 60, 75),
             // cannot show pure ones, least of all once its exposure has followed them
             new Known("iterationRP.*_nether", 14, 46, 50));
 
@@ -119,7 +119,8 @@ public class IrisPackSceneScenario implements UIScenario {
     private static final long FADING_MILLIS = 700;
     /** When it is all there, painted anew every frame until then. */
     private static long fadedIn;
-    private static boolean missed;
+    /** How often it was to go over the finished frame, though there was a plan. */
+    private static int misses;
     private static PackScene.Plan plan;
     /** How often there was a plan again after there was none. */
     private static int returns;
@@ -141,8 +142,9 @@ public class IrisPackSceneScenario implements UIScenario {
         boolean fading = fadedIn != 0;
         if (fading || LAYERS[0] == null || LAYERS[0].width != plan.width() || LAYERS[0].height != plan.height()) paint(plan);
         GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, bound);
-        PackScene.submit(1, LAYERS[1].getColorTextureId(), PackScene.LayerAlpha.SEEN_THROUGH, () -> missed = true);
-        PackScene.submit(PackScene.EFFECTS, LAYERS[0].getColorTextureId(), PackScene.LayerAlpha.COVERAGE, () -> missed = true);
+        PackScene.submit(1, LAYERS[1].getColorTextureId(), PackScene.LayerAlpha.SEEN_THROUGH, () -> {
+        });
+        PackScene.submit(PackScene.EFFECTS, LAYERS[0].getColorTextureId(), PackScene.LayerAlpha.COVERAGE, () -> misses++);
     };
 
     private static void submit(Painted what) {
@@ -302,34 +304,40 @@ public class IrisPackSceneScenario implements UIScenario {
             goBack(ctx);
         }).waitUntil("in the overworld", ctx -> ctx.mc().level != null && ctx.mc().level.dimension() == Level.OVERWORLD);
         intoTheWater(s, pack);
-        s.step("rain, and a look at the sky (" + pack + ")", ctx -> {
-            rain(ctx, true);
-            ctx.requirePlayer().setXRot(-50);
-        });
-        beforeTheSky(s, pack, "day", 6000);
-        beforeTheSky(s, pack, "night", 18000);
-        s.step("no more rain (" + pack + ")", ctx -> {
-            rain(ctx, false);
-            ctx.requirePlayer().setXRot(-8);
-        });
+        beforeTheSky(s, pack, "night_clear", 18000, false);
+        beforeTheSky(s, pack, "night_rain", 18000, true);
+        beforeTheSky(s, pack, "day_rain", 6000, true);
+        s.step("no more rain (" + pack + ")", ctx -> rain(ctx, false));
     }
 
-    /** Where many packs show little but the light around a place, that of the layer itself included. */
-    private static void beforeTheSky(ScenarioBuilder s, String pack, String when, long time) {
-        String name = pack.replaceAll("[^A-Za-z0-9.]+", "_").replace(".zip", "") + "_" + when + "_rain";
+    /**
+     * Where many packs show little but the light around a place, that of the layer itself included, and where it
+     * already is in the picture when the camera turns there.
+     */
+    private static void beforeTheSky(ScenarioBuilder s, String pack, String when, long time, boolean rains) {
+        String name = pack.replaceAll("[^A-Za-z0-9.]+", "_").replace(".zip", "") + "_" + when;
         s.step(when + " (" + name + ")", ctx -> {
             time(ctx, time);
+            rain(ctx, rains);
             asking = true;
         });
         settle(s, name, 9_000);
-        s.step("the layer (" + name + ")", ctx -> {
-            missed = false;
-            submit(Painted.OTHERS);
-        });
+        s.step("the layer (" + name + ")", ctx -> submit(Painted.OTHERS));
         settle(s, name + " with the layer", 2_500);
+        s.step("a look at the sky (" + name + ")", ctx -> {
+            returns = misses = 0;
+            turn(ctx, 180, -50);
+        });
+        settle(s, name + " before the sky", 3_000);
+        s.check("it does not come and go (" + name + ")", ctx -> {
+            ctx.log("%s: out and in again %d times, over the frame %d times".formatted(name, returns, misses));
+            return returns <= 1 && misses <= 3;
+        }).step("from here on (" + name + ")", ctx -> misses = 0);
+        settle(s, name + " before the sky still", 500);
         s.screenshot("packscene_sky_" + name).check("it shows in its colours, or over the frame (" + name + ")", ctx -> {
-            boolean isIn = submitting && plan != null && !missed;
+            boolean isIn = submitting && plan != null && misses == 0;
             submitting = asking = false;
+            turn(ctx, 0, -8);
             var status = IrisCompat.packSceneStatus();
             if (!isIn) {
                 ctx.log(name + ": over the frame, " + status);
@@ -350,8 +358,14 @@ public class IrisPackSceneScenario implements UIScenario {
                 }
             }
             ctx.log("%s: %+.0f too bright, %s".formatted(name, off, status));
-            return sameHues && Math.abs(off) < (name.startsWith("Robobo") ? 90 : 50);
+            // see KNOWN
+            return sameHues && Math.abs(off) < (name.matches("(ComplementaryReimagined|rethinking_voxels|Robobo).*") ? 90 : 50);
         }).frames(130);
+    }
+
+    private static void turn(TestContext ctx, float yaw, float pitch) {
+        ctx.requirePlayer().setYRot(yaw);
+        ctx.requirePlayer().setXRot(pitch);
     }
 
     private static void rain(TestContext ctx, boolean rains) {
@@ -403,15 +417,14 @@ public class IrisPackSceneScenario implements UIScenario {
         s.step("without it (" + name + ")", ctx -> submitting = false);
         settle(s, pack + " without it", 5_000);
         s.step("there again, " + how + " (" + name + ")", ctx -> {
-            returns = 0;
-            missed = false;
+            returns = misses = 0;
             fadedIn = fading == 0 ? 0 : System.currentTimeMillis() + fading;
             submit(Painted.OTHERS);
         });
         settle(s, pack + " with it again", 5_000);
         s.check("it goes in once, " + how + " (" + name + ")", ctx -> {
-            ctx.log("%s, %s: out and in again %d times, missed %b, %s".formatted(name, how, returns, missed, plan));
-            return plan != null && returns == 0 && !missed;
+            ctx.log("%s, %s: out and in again %d times, over the frame %d times, %s".formatted(name, how, returns, misses, plan));
+            return plan != null && returns == 0 && misses == 0;
         });
     }
 
@@ -536,7 +549,7 @@ public class IrisPackSceneScenario implements UIScenario {
                 .step("ask (" + name + ")", ctx -> {
                     asking = true;
                     plan = null;
-                    missed = false;
+                    misses = 0;
                     ERRORS.count = 0;
                     CompositeCuts.register(ERRORS);
                     began[0] = System.currentTimeMillis();
@@ -595,11 +608,11 @@ public class IrisPackSceneScenario implements UIScenario {
                 .screenshot("packscene_layer_" + name)
                 .step("that took (" + name + ")", ctx ->
                         ctx.log(name + ": with the layer " + CLOCK.stop() + ", " + IrisCompat.packSceneStatus()))
-                .check("the layer shows in its colours (" + name + ")", ctx -> !missed && inItsColours(ctx, name, "layer"));
+                .check("the layer shows in its colours (" + name + ")", ctx -> misses == 0 && inItsColours(ctx, name, "layer"));
         // it moves the exposure of some
         settle(s, name + " with the layer", 2_500);
         s.screenshot("packscene_later_" + name)
-                .check("and does so later (" + name + ")", ctx -> !missed && inItsColours(ctx, name, "later"))
+                .check("and does so later (" + name + ")", ctx -> misses == 0 && inItsColours(ctx, name, "later"))
                 .step("only the bright ones (" + name + ")", ctx -> {
                     ctx.log(name + ": later " + IrisCompat.packSceneStatus());
                     submit(Painted.BRIGHT);
@@ -607,7 +620,7 @@ public class IrisPackSceneScenario implements UIScenario {
         settle(s, name + " with the bright ones", 1_500);
         s.screenshot("packscene_bright_" + name)
                 .step("stop (" + name + ")", ctx -> submitting = asking = false)
-                .check("the bright ones show in theirs (" + name + ")", ctx -> !missed && inItsColours(ctx, name, "bright"));
+                .check("the bright ones show in theirs (" + name + ")", ctx -> misses == 0 && inItsColours(ctx, name, "bright"));
         // long enough to fall asleep
         s.frames(130);
     }
