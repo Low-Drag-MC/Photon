@@ -43,8 +43,8 @@ import java.util.function.Consumer;
 
 /**
  * A layer of known colours, laid over the scene inside every pack in {@code shaderpacks/}, has to come out on the
- * screen in those colours, by day and by night, in a cave and in the Nether; and measuring what the pack makes of them
- * must not show.
+ * screen in those colours, by day and by night, in a cave and in the Nether, and roughly so before a sky it rains from;
+ * and measuring what the pack makes of them must not show.
  */
 @LDLRegisterClient(name = "iris_pack_scene", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
@@ -62,15 +62,17 @@ public class IrisPackSceneScenario implements UIScenario {
             "no pass between the world's buffers and the post effects");
 
     /** What a pack does to anything of that colour in that place, its own lamps and walls included. */
-    private record Known(String captures, double median, double most) {
+    private record Known(String captures, double median, double most, double bright) {
     }
 
     private static final List<Known> KNOWN = List.of(
             // divides the picture by its fog in the pass with the tone curve: whatever lies over the night sky is dark
-            new Known("(ComplementaryReimagined|rethinking_voxels).*_night", 14, 90),
+            new Known("(ComplementaryReimagined|rethinking_voxels).*_night", 14, 90, 90),
             // blooms whatever is bright in the dark, most of all inside of it; the second one also washes pure colours out
-            new Known("Robobo.*_(night|cave|nether)", 36, 64),
-            new Known("Bliss.*_(night|cave|nether)", 36, 60));
+            new Known("Robobo.*_(night|cave|nether)", 36, 64, 100),
+            new Known("Bliss.*_(night|cave|nether)", 36, 60, 60),
+            // cannot show pure ones, least of all once its exposure has followed them
+            new Known("iterationRP.*_nether", 14, 46, 50));
 
     private static final List<Block> BLOCKS = List.of(Blocks.WHITE_CONCRETE, Blocks.RED_CONCRETE, Blocks.ORANGE_CONCRETE,
             Blocks.YELLOW_CONCRETE, Blocks.LIME_CONCRETE, Blocks.GREEN_CONCRETE, Blocks.CYAN_CONCRETE, Blocks.BLUE_CONCRETE,
@@ -83,9 +85,13 @@ public class IrisPackSceneScenario implements UIScenario {
     }
 
     private static final int COLUMNS = 8;
-    private static final String[] ROWS = {"greys", "colours", "half", "added"};
+    private static final String[] ROWS = {"bright", "greys", "colours", "half", "added"};
+    /** Of their middles, from the top: between the lamps at the edges of the wall. */
+    private static final float[] ROW_HEIGHTS = {0.07f, 0.2f, 0.4f, 0.6f, 0.8f};
     /** Row by row: red, green, blue, multiplied by the coverage, which comes last. */
     private static final float[][] PATCHES = {
+            {1.5f, .35f, .05f, 1}, {2, .6f, .1f, 1}, {3, 1.2f, .2f, 1}, {4, 2, .5f, 1},
+            {.3f, 1.2f, 4, 1}, {2, .3f, 3, 1}, {1.5f, .6f, .1f, .5f}, {1.5f, 1.5f, 1.5f, 1},
             {.05f, .05f, .05f, 1}, {.15f, .15f, .15f, 1}, {.3f, .3f, .3f, 1}, {.45f, .45f, .45f, 1},
             {.6f, .6f, .6f, 1}, {.75f, .75f, .75f, 1}, {.85f, .85f, .85f, 1}, {.92f, .92f, .92f, 1},
             {.8f, .1f, .1f, 1}, {.1f, .8f, .1f, 1}, {.1f, .1f, .8f, 1}, {.8f, .8f, .1f, 1},
@@ -95,9 +101,18 @@ public class IrisPackSceneScenario implements UIScenario {
             {.05f, .05f, .05f, 0}, {.1f, .1f, .1f, 0}, {.2f, .2f, .2f, 0}, {.3f, .3f, .3f, 0},
             {.3f, 0, 0, 0}, {0, .3f, 0, 0}, {0, 0, .3f, 0}, {.2f, .1f, 0, 0}};
 
+    /** The bright row by itself: in the dark its light alone turns down the exposure of all the others. */
+    private enum Painted {
+        BLACK, OTHERS, BRIGHT;
+
+        private boolean has(int patch) {
+            return this == BLACK || (patch < COLUMNS) == (this == BRIGHT);
+        }
+    }
+
     private static boolean asking;
     private static boolean submitting;
-    private static boolean blacks;
+    private static Painted painted;
     /** One patch over most of the view instead of the others, bright enough to set the pack's exposure. */
     private static boolean large;
     private static final float[] LARGE = {1, .6f, .9f, 1};
@@ -110,7 +125,7 @@ public class IrisPackSceneScenario implements UIScenario {
     private static int returns;
     /** What there was to say each time there was none any more. */
     private static final List<String> REASONS = new ArrayList<>();
-    /** The upper two rows, and the lower two with what is still seen through them for alpha. */
+    /** The upper half of the patches, and the lower one with what is still seen through them for alpha. */
     private static final HDRTarget[] LAYERS = new HDRTarget[2];
     private static final GpuClock CLOCK = new GpuClock();
     private static final Errors ERRORS = new Errors();
@@ -130,9 +145,9 @@ public class IrisPackSceneScenario implements UIScenario {
         PackScene.submit(PackScene.EFFECTS, LAYERS[0].getColorTextureId(), PackScene.LayerAlpha.COVERAGE, () -> missed = true);
     };
 
-    private static void submit(boolean black) {
+    private static void submit(Painted what) {
         submitting = true;
-        blacks = black;
+        painted = what;
         forget();
     }
 
@@ -159,7 +174,8 @@ public class IrisPackSceneScenario implements UIScenario {
                 continue;
             }
             for (int i = l * PATCHES.length / 2; i < (l + 1) * PATCHES.length / 2; i++) {
-                float[] color = blacks ? new float[]{0, 0, 0, 1} : PATCHES[i].clone();
+                if (!painted.has(i)) continue;
+                float[] color = painted == Painted.BLACK ? new float[]{0, 0, 0, 1} : PATCHES[i].clone();
                 if (l == 1) color[3] = 1 - color[3];
                 fill(plan, patch(i, plan.width(), plan.height(), 1), color);
             }
@@ -179,7 +195,7 @@ public class IrisPackSceneScenario implements UIScenario {
     /** @param fraction of the patch, around its middle; y goes down */
     private static ScreenshotCompare.Region patch(int index, int width, int height, float fraction) {
         float x = 0.15f + 0.7f * (index % COLUMNS) / (COLUMNS - 1);
-        float y = 0.2f + 0.6f * (index / COLUMNS) / (ROWS.length - 1);
+        float y = ROW_HEIGHTS[index / COLUMNS];
         float half = width * 0.02f * fraction;
         return new ScreenshotCompare.Region((int) (x * width - half), (int) (y * height - half), (int) (x * width + half),
                 (int) (y * height + half));
@@ -221,6 +237,7 @@ public class IrisPackSceneScenario implements UIScenario {
             Boolean hideGui = ctx.get("hideGui");
             ctx.mc().options.hideGui = hideGui != null && hideGui;
             LightTestConfig.restore();
+            rain(ctx, false);
             if (ctx.get("home") != null) goBack(ctx);
         });
     }
@@ -285,6 +302,61 @@ public class IrisPackSceneScenario implements UIScenario {
             goBack(ctx);
         }).waitUntil("in the overworld", ctx -> ctx.mc().level != null && ctx.mc().level.dimension() == Level.OVERWORLD);
         intoTheWater(s, pack);
+        s.step("rain, and a look at the sky (" + pack + ")", ctx -> {
+            rain(ctx, true);
+            ctx.requirePlayer().setXRot(-50);
+        });
+        beforeTheSky(s, pack, "day", 6000);
+        beforeTheSky(s, pack, "night", 18000);
+        s.step("no more rain (" + pack + ")", ctx -> {
+            rain(ctx, false);
+            ctx.requirePlayer().setXRot(-8);
+        });
+    }
+
+    /** Where many packs show little but the light around a place, that of the layer itself included. */
+    private static void beforeTheSky(ScenarioBuilder s, String pack, String when, long time) {
+        String name = pack.replaceAll("[^A-Za-z0-9.]+", "_").replace(".zip", "") + "_" + when + "_rain";
+        s.step(when + " (" + name + ")", ctx -> {
+            time(ctx, time);
+            asking = true;
+        });
+        settle(s, name, 9_000);
+        s.step("the layer (" + name + ")", ctx -> {
+            missed = false;
+            submit(Painted.OTHERS);
+        });
+        settle(s, name + " with the layer", 2_500);
+        s.screenshot("packscene_sky_" + name).check("it shows in its colours, or over the frame (" + name + ")", ctx -> {
+            boolean isIn = submitting && plan != null && !missed;
+            submitting = asking = false;
+            var status = IrisCompat.packSceneStatus();
+            if (!isIn) {
+                ctx.log(name + ": over the frame, " + status);
+                return true;
+            }
+            var shown = ScreenshotCompare.load(ctx, "packscene_sky_" + name);
+            ctx.require("the capture exists (" + name + ")", shown != null);
+            double off = 0;
+            boolean sameHues = true;
+            for (int i = 2 * COLUMNS; i < 3 * COLUMNS; i++) {
+                double[] is = shown.mean(patch(i, shown.whole().right(), shown.whole().bottom(), 0.5f));
+                for (int c = 0; c < 3; c++) {
+                    int next = (c + 1) % 3;
+                    off += (is[c] - PATCHES[i][c] * 255) / 3 / COLUMNS;
+                    if (Math.abs(PATCHES[i][c] - PATCHES[i][next]) > 0.3) {
+                        sameHues &= (PATCHES[i][c] > PATCHES[i][next]) == (is[c] > is[next]);
+                    }
+                }
+            }
+            ctx.log("%s: %+.0f too bright, %s".formatted(name, off, status));
+            return sameHues && Math.abs(off) < (name.startsWith("Robobo") ? 90 : 50);
+        }).frames(130);
+    }
+
+    private static void rain(TestContext ctx, boolean rains) {
+        var server = ctx.mc().getSingleplayerServer();
+        server.execute(() -> server.overworld().setWeatherParameters(rains ? 0 : 1_000_000, rains ? 1_000_000 : 0, rains, false));
     }
 
     /**
@@ -300,7 +372,7 @@ public class IrisPackSceneScenario implements UIScenario {
                     asking = large = true;
                     plan = null;
                     returns = 0;
-                    submit(false);
+                    submit(Painted.OTHERS);
                 });
         settle(s, pack + " with it", 9_000);
         s.screenshot("packscene_with_" + name).check("it is in (" + name + ")", ctx -> {
@@ -334,7 +406,7 @@ public class IrisPackSceneScenario implements UIScenario {
             returns = 0;
             missed = false;
             fadedIn = fading == 0 ? 0 : System.currentTimeMillis() + fading;
-            submit(false);
+            submit(Painted.OTHERS);
         });
         settle(s, pack + " with it again", 5_000);
         s.check("it goes in once, " + how + " (" + name + ")", ctx -> {
@@ -353,7 +425,7 @@ public class IrisPackSceneScenario implements UIScenario {
         s.step("ask by day (" + name + ")", ctx -> {
                     asking = true;
                     plan = null;
-                    submit(false);
+                    submit(Painted.OTHERS);
                 })
                 .waitUntil("the plan (" + name + ")", ctx -> plan != null)
                 .step("into the water (" + name + ")", ctx -> go(ctx, Level.OVERWORLD, Blocks.STONE, Blocks.WATER))
@@ -509,14 +581,14 @@ public class IrisPackSceneScenario implements UIScenario {
                 })
                 .step("submit black patches (" + name + ")", ctx -> {
                     CompositeCuts.register(ERRORS);
-                    submit(true);
+                    submit(Painted.BLACK);
                 })
                 .frames(40)
                 .screenshot("packscene_blacks_" + name)
                 .check("no GL errors (" + name + ")", ctx -> ERRORS.count == 0)
                 .step("submit (" + name + ")", ctx -> {
                     CompositeCuts.unregister(ERRORS);
-                    submit(false);
+                    submit(Painted.OTHERS);
                     CompositeCuts.register(CLOCK);
                 })
                 .frames(40)
@@ -527,11 +599,15 @@ public class IrisPackSceneScenario implements UIScenario {
         // it moves the exposure of some
         settle(s, name + " with the layer", 2_500);
         s.screenshot("packscene_later_" + name)
-                .step("stop (" + name + ")", ctx -> {
+                .check("and does so later (" + name + ")", ctx -> !missed && inItsColours(ctx, name, "later"))
+                .step("only the bright ones (" + name + ")", ctx -> {
                     ctx.log(name + ": later " + IrisCompat.packSceneStatus());
-                    submitting = asking = false;
-                })
-                .check("and does so later (" + name + ")", ctx -> !missed && inItsColours(ctx, name, "later"));
+                    submit(Painted.BRIGHT);
+                });
+        settle(s, name + " with the bright ones", 1_500);
+        s.screenshot("packscene_bright_" + name)
+                .step("stop (" + name + ")", ctx -> submitting = asking = false)
+                .check("the bright ones show in theirs (" + name + ")", ctx -> !missed && inItsColours(ctx, name, "bright"));
         // long enough to fall asleep
         s.frames(130);
     }
@@ -563,34 +639,44 @@ public class IrisPackSceneScenario implements UIScenario {
         var shown = ScreenshotCompare.load(ctx, "packscene_" + capture + "_" + name);
         ctx.require("the captures exist (" + name + ")", under != null && blacks != null && shown != null);
         double sinceUnder = grass(shown) / grass(under), sinceBlacks = grass(shown) / grass(blacks);
+        boolean bright = capture.equals("bright");
+        boolean sameHues = true;
         double[] errors = new double[PATCHES.length];
         var all = new StringBuilder();
-        for (int i = 0; i < PATCHES.length; i++) {
+        for (int i = bright ? 0 : COLUMNS; i < (bright ? COLUMNS : PATCHES.length); i++) {
             var region = patch(i, shown.whole().right(), shown.whole().bottom(), 0.5f);
             double[] was = under.mean(region), black = blacks.mean(region), is = shown.mean(region);
             double[] beside = beside(shown, i), besideBlack = beside(blacks, i);
             float[] patch = PATCHES[i];
-            double[] off = new double[3];
+            double[] off = new double[3], goals = new double[3];
             for (int c = 0; c < 3; c++) {
                 double haze = light(black[c]) * sinceBlacks;
                 double glow = Math.max(light(beside[c]) - light(besideBlack[c]) * sinceBlacks, 0);
                 double scene = shownAs(Math.max(light(was[c]) * sinceUnder - haze, 0));
-                double goal = Math.min(patch[c] * 255 + (1 - patch[3]) * scene, 240);
-                off[c] = is[c] - Math.min(shownAs(light(goal) + haze + glow), 255);
+                goals[c] = Math.min(patch[c] * 255 + (1 - patch[3]) * scene, 240);
+                off[c] = is[c] - Math.min(shownAs(light(goals[c]) + haze + glow), 255);
                 errors[i] = Math.max(errors[i], Math.abs(off[c]));
+            }
+            for (int c = 0; c < 3; c++) {
+                int next = (c + 1) % 3;
+                if (Math.abs(goals[c] - goals[next]) > 40) sameHues &= (goals[c] > goals[next]) == (is[c] > is[next]);
             }
             if (i % COLUMNS == 0) all.append("\n    ").append(ROWS[i / COLUMNS]).append(':');
             all.append(" %.0f (%+.0f %+.0f %+.0f)".formatted(errors[i], off[0], off[1], off[2]));
         }
-        double[] sorted = errors.clone();
-        Arrays.sort(sorted);
+        double[] sorted = Arrays.stream(errors, bright ? 0 : COLUMNS, bright ? COLUMNS : errors.length).sorted().toArray();
         double median = sorted[sorted.length / 2], most = sorted[sorted.length * 9 / 10];
         ctx.log("%s, %s: off by %.0f, %.0f at worst but a tenth%s".formatted(name, capture, median, most, all));
-        for (var known : KNOWN) {
-            if (name.matches(known.captures)) return median < known.median && most < known.most;
-        }
         // half of the packs mix colours in their tone curve, and have no pure ones to show
-        return median < 14 && most < 40;
+        double medianLimit = 14, mostLimit = 40, brightLimit = 50;
+        for (var known : KNOWN) {
+            if (!name.matches(known.captures)) continue;
+            medianLimit = known.median;
+            mostLimit = known.most;
+            brightLimit = known.bright;
+        }
+        // of the bright ones least of all: fire may be pale, but not pink
+        return bright ? sameHues && median < brightLimit : median < medianLimit && most < mostLimit;
     }
 
     /** The light of the ground below all patches. */

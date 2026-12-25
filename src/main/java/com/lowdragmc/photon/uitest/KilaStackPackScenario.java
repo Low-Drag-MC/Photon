@@ -118,8 +118,9 @@ public class KilaStackPackScenario implements UIScenario {
                             ctx.put("mode_" + setup.tag(), target == null ? "none" : target.compositeMode().name());
                         })
                         .step("stop " + name, KilaStackPackScenario::stop)
-                        // drawn into the pack's picture, it stays in the pack's temporal history for a while
-                        .frames(60);
+                        // drawn into the pack's picture, it stays in the pack's temporal history for a while: what is
+                        // white all over the longest, and what comes next is held against the picture without it
+                        .frames(round.tag().equals("solid") ? 240 : 60);
             }
             s.step("the pictures (" + setup.tag() + ")", ctx -> compare(ctx, setup));
         }

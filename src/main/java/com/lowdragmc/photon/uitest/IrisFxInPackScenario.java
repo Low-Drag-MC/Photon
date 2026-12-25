@@ -96,14 +96,20 @@ public class IrisFxInPackScenario implements UIScenario {
     private static final class Watch implements CompositeCutListener {
         private int frames;
         private int inside;
-        private int firstInside = -1;
+        /** And in every frame from that one on. */
+        private int insideSince = -1;
         private @Nullable Vec3 probe;
         private float depthScale = 1;
         private double probed;
 
         void restart() {
             frames = inside = 0;
-            firstInside = -1;
+            insideSince = -1;
+        }
+
+        /** Bright ones are in it for some frames before it is known that they have to wait. */
+        boolean isInsideToStay() {
+            return insideSince >= 0 && frames - insideSince > 20;
         }
 
         @Override
@@ -116,7 +122,9 @@ public class IrisFxInPackScenario implements UIScenario {
             frames++;
             if (!PackScene.drawnLayers().isEmpty()) {
                 inside++;
-                if (firstInside < 0) firstInside = frames;
+                if (insideSince < 0) insideSince = frames;
+            } else {
+                insideSince = -1;
             }
             if (probe != null) {
                 probed = distance(context, probe);
@@ -356,9 +364,11 @@ public class IrisFxInPackScenario implements UIScenario {
                     ctx.put("height", window.getHeight());
                     scene();
                     window.setWindowed(1280, 720);
-                })
-                .frames(20)
-                .step("watch (" + name + ")", ctx -> WATCH.restart())
+                    WATCH.restart();
+                });
+        // a pack that keeps its exposure in a buffer of the window's size begins it again, and bright effects wait for it
+        untilInside(s, "in a window of another size (" + name + ")");
+        s.step("watch (" + name + ")", ctx -> WATCH.restart())
                 .frames(10)
                 .screenshot("fxpack_small_" + name)
                 .check("effects stay inside in a window of another size (" + name + ")", ctx -> {
@@ -427,11 +437,11 @@ public class IrisFxInPackScenario implements UIScenario {
         s.step("until they are inside, " + when, ctx -> {
             if (began[0] == 0) began[0] = Util.getMillis();
             boolean refused = String.valueOf(IrisCompat.packSceneStatus()).startsWith("not possible");
-            if (WATCH.firstInside < 0 && !refused && Util.getMillis() - began[0] < READY_WAIT_MILLIS) {
+            if (!WATCH.isInsideToStay() && !refused && Util.getMillis() - began[0] < READY_WAIT_MILLIS) {
                 ctx.repeat(when);
                 return;
             }
-            ctx.log("%s: inside from frame %d on, after %d ms; %s".formatted(when, WATCH.firstInside, Util.getMillis() - began[0],
+            ctx.log("%s: inside from frame %d on, after %d ms; %s".formatted(when, WATCH.insideSince, Util.getMillis() - began[0],
                     IrisCompat.packSceneStatus()));
         });
     }
