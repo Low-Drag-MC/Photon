@@ -16,10 +16,9 @@ out vec4 fragColor;
 
 const int TURNS = 16;
 const int STEPS = 2;
-// from START it takes about this many to where more change nothing
-const int STEPS_FROM_START = 16;
+// from the nearest grey it takes about this many to where more change nothing
+const int STEPS_FROM_GREY = 16;
 const float TOP = float(TONE_LEVELS - 1);
-const float START = TOP * 0.55;
 const float REACH = 0.5;
 const float LONGEST_STEP = 3.0;
 const float DAMPING = 2e-5;
@@ -65,21 +64,33 @@ void walk(inout vec3 level, inout vec3 shown, vec3 goal, int steps) {
     }
 }
 
+// Rain leaves bumps in the table, and a walk that has far to go ends at the first of them. All the greys are looked at,
+// so none of it is in the way. The darker one of equals: none may shine brighter for nothing.
+void walk_from_grey(out vec3 level, out vec3 shown, vec3 goal) {
+    level = vec3(0.0);
+    shown = tone_shown(Table, level);
+    for (int i = 1; i < TONE_LEVELS; i++) {
+        vec3 there = tone_shown(Table, vec3(i));
+        if (distance(there, goal) >= distance(shown, goal) - BETTER) continue;
+        level = vec3(i);
+        shown = there;
+    }
+    walk(level, shown, goal, STEPS_FROM_GREY);
+}
+
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     vec3 goal = vec3(pixel.y, pixel.x / TONE_GOALS, pixel.x % TONE_GOALS) / float(TONE_GOALS - 1) * TONE_WHITE;
-    vec3 level = vec3(START);
-    vec3 shown = tone_shown(Table, level);
+    vec3 level, shown;
     if (Turn < 0) {
-        walk(level, shown, goal, STEPS_FROM_START);
+        walk_from_grey(level, shown, goal);
     } else {
         level = tone_level(tone_value(texelFetch(Previous, pixel, 0).rgb, PreviousRange), Range);
         shown = tone_shown(Table, level);
         walk(level, shown, goal, STEPS);
         if ((pixel.x + pixel.y * 7) % TURNS == Turn) {
-            vec3 again = vec3(START);
-            vec3 shownAgain = tone_shown(Table, again);
-            walk(again, shownAgain, goal, STEPS_FROM_START);
+            vec3 again, shownAgain;
+            walk_from_grey(again, shownAgain, goal);
             if (distance(shownAgain, goal) < distance(shown, goal) - BETTER) level = again;
         }
     }

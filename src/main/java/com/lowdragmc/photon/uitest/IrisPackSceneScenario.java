@@ -378,9 +378,19 @@ public class IrisPackSceneScenario implements UIScenario {
                     }
                 }
             }
-            ctx.log("%s, %s: %+.0f too bright, %s".formatted(name, what, off, status));
+            double[] greys = new double[COLUMNS];
+            boolean inOrder = true;
+            for (int i = 0; i < COLUMNS; i++) {
+                double[] is = shown.mean(patch(COLUMNS + i, shown.whole().right(), shown.whole().bottom(), 0.5f));
+                greys[i] = (is[0] + is[1] + is[2]) / 3;
+                inOrder &= i == 0 || greys[i] > greys[i - 1] - 20;
+            }
+            inOrder &= greys[COLUMNS - 1] - greys[0] > 60;
+            ctx.log("%s, %s: %+.0f too bright, greys %s, %s".formatted(name, what, off, Arrays.stream(greys)
+                    .mapToObj("%.0f"::formatted).toList(), status));
             // see KNOWN
-            return sameHues && Math.abs(off) < (name.matches("(ComplementaryReimagined|rethinking_voxels|Robobo).*") ? 90 : 50);
+            return sameHues && inOrder
+                    && Math.abs(off) < (name.matches("(ComplementaryReimagined|rethinking_voxels|Robobo).*") ? 90 : 50);
         });
     }
 
