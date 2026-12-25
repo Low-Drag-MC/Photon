@@ -2,11 +2,13 @@ package com.lowdragmc.photon.client.gameobject.emitter.data.model;
 
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,29 +54,21 @@ public final class ObjMeshParser {
         var builder = new PhotonMesh.Builder();
         int face = 0;
 
-        for (String raw : text.split("\\r?\\n")) {
-            String line = raw.trim();
-            if (line.isEmpty() || line.charAt(0) == '#') continue;
-            String[] tok = line.split("\\s+");
-            switch (tok[0]) {
-                case "v" -> {
-                    if (tok.length >= 4) positions.add(new float[]{f(tok[1]), f(tok[2]), f(tok[3])});
+        var line = new LineReader(text);
+        while (line.next()) {
+            if (line.is("v")) {
+                if (line.count() >= 4) positions.add(new float[]{line.number(1), line.number(2), line.number(3)});
+            } else if (line.is("vt")) {
+                uvs.add(new float[]{line.number(1), line.number(2)});
+            } else if (line.is("vn")) {
+                if (line.count() >= 4) normals.add(new float[]{line.number(1), line.number(2), line.number(3)});
+            } else if (line.is("f")) {
+                faceVerts.clear();
+                for (int i = 1; i < line.count(); i++) {
+                    int[] ref = line.corner(i, positions.size(), uvs.size(), normals.size());
+                    if (ref != null) faceVerts.add(ref);
                 }
-                case "vt" -> uvs.add(new float[]{tok.length >= 2 ? f(tok[1]) : 0f, tok.length >= 3 ? f(tok[2]) : 0f});
-                case "vn" -> {
-                    if (tok.length >= 4) normals.add(new float[]{f(tok[1]), f(tok[2]), f(tok[3])});
-                }
-                case "f" -> {
-                    faceVerts.clear();
-                    for (int i = 1; i < tok.length; i++) {
-                        int[] ref = ref(tok[i], positions.size(), uvs.size(), normals.size());
-                        if (ref != null) faceVerts.add(ref);
-                    }
-                    triangulate(faceVerts, positions, uvs, normals, flipV, builder, welded, face++);
-                }
-                default -> {
-                    // ignore o/g/s/usemtl/mtllib/l/p/etc.
-                }
+                triangulate(faceVerts, positions, uvs, normals, flipV, builder, welded, face++);
             }
         }
         return builder.build();
@@ -262,31 +256,6 @@ public final class ObjMeshParser {
         return new float[]{a[0] / len, a[1] / len, a[2] / len};
     }
 
-    // ---- face-token resolution ---------------------------------------------------------------
-
-    /** Resolve one {@code v[/vt[/vn]]} face token to 0-based indices ({@code -1} = absent), or {@code null} if invalid. */
-    private static int[] ref(String token, int posCount, int uvCount, int nrmCount) {
-        String[] parts = token.split("/", -1);
-        int p = resolve(parts[0], posCount);
-        if (p < 0) return null;
-        int vt = parts.length >= 2 ? resolve(parts[1], uvCount) : -1;
-        int vn = parts.length >= 3 ? resolve(parts[2], nrmCount) : -1;
-        return new int[]{p, vt, vn};
-    }
-
-    /** OBJ index (1-based, negatives relative to the end) → 0-based, or {@code -1} if blank / out of range. */
-    private static int resolve(String s, int count) {
-        if (s == null || s.isEmpty()) return -1;
-        int idx;
-        try {
-            idx = Integer.parseInt(s.trim());
-        } catch (NumberFormatException e) {
-            return -1;
-        }
-        int zero = idx < 0 ? count + idx : idx - 1;
-        return (zero >= 0 && zero < count) ? zero : -1;
-    }
-
     private static float[] pos(List<float[]> positions, int i) {
         return (i >= 0 && i < positions.size()) ? positions.get(i) : null;
     }
@@ -300,7 +269,116 @@ public final class ObjMeshParser {
         return (i >= 0 && i < normals.size()) ? normals.get(i) : fallback;
     }
 
-    private static float f(String s) {
-        return Float.parseFloat(s);
+    // ---- reading -----------------------------------------------------------------------------
+
+    /** Reads the text a line at a time into the bounds of its words; a model has too many for a string each. */
+    private static final class LineReader {
+        private static final double[] POWERS_OF_TEN = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9,
+                1e10, 1e11, 1e12, 1e13, 1e14, 1e15};
+
+        private final String text;
+        private int next;
+        /** Start and end of each word. */
+        private int[] words = new int[16];
+        private int count;
+
+        private LineReader(String text) {
+            this.text = text;
+        }
+
+        /** Moves to the next line that isn't blank or a comment. */
+        private boolean next() {
+            int length = text.length();
+            while (next < length) {
+                int end = text.indexOf('\n', next);
+                if (end < 0) end = length;
+                int i = next;
+                next = end + 1;
+                count = 0;
+                while (true) {
+                    while (i < end && text.charAt(i) <= ' ') i++;
+                    if (i == end) break;
+                    if (count * 2 == words.length) words = Arrays.copyOf(words, words.length * 2);
+                    words[count * 2] = i;
+                    while (i < end && text.charAt(i) > ' ') i++;
+                    words[count++ * 2 + 1] = i;
+                }
+                if (count > 0 && text.charAt(words[0]) != '#') return true;
+            }
+            return false;
+        }
+
+        /** Words on the line, the keyword included. */
+        private int count() {
+            return count;
+        }
+
+        private boolean is(String keyword) {
+            return words[1] - words[0] == keyword.length() && text.startsWith(keyword, words[0]);
+        }
+
+        /** The number at a word, or 0 past the end of the line. */
+        private float number(int word) {
+            if (word >= count) return 0f;
+            int start = words[word * 2], end = words[word * 2 + 1];
+            int i = start;
+            boolean negative = text.charAt(i) == '-';
+            if (negative || text.charAt(i) == '+') i++;
+            long digits = 0;
+            int read = 0, decimals = 0;
+            boolean point = false;
+            for (; i < end; i++) {
+                char c = text.charAt(i);
+                if (c >= '0' && c <= '9') {
+                    digits = digits * 10 + (c - '0');
+                    read++;
+                    if (point) decimals++;
+                } else if (c == '.' && !point) {
+                    point = true;
+                } else {
+                    break;
+                }
+            }
+            // up to 15 digits are exact in a double, and so is the power of ten: one rounding, then the float's
+            if (i == end && read > 0 && read <= 15) {
+                double value = digits / POWERS_OF_TEN[decimals];
+                boolean halfway = (Double.doubleToRawLongBits(value) & 0x1FFFFFFFL) == 0x10000000L;
+                if (!halfway && (value == 0 || value >= Float.MIN_NORMAL)) {
+                    return (float) (negative ? -value : value);
+                }
+            }
+            return Float.parseFloat(text.substring(start, end));
+        }
+
+        /** A {@code v[/vt[/vn]]} face corner as 0-based indices ({@code -1} = absent), or {@code null} if invalid. */
+        private int @Nullable [] corner(int word, int positions, int uvs, int normals) {
+            int end = words[word * 2 + 1];
+            int first = slash(words[word * 2], end);
+            int position = index(words[word * 2], first, positions);
+            if (position < 0) return null;
+            int second = slash(first + 1, end);
+            return new int[]{position, index(first + 1, second, uvs), index(second + 1, slash(second + 1, end), normals)};
+        }
+
+        private int slash(int from, int end) {
+            while (from < end && text.charAt(from) != '/') from++;
+            return Math.min(from, end);
+        }
+
+        /** OBJ index (1-based, negatives relative to the end) → 0-based, or {@code -1} if blank / out of range. */
+        private int index(int start, int end, int count) {
+            if (start >= end) return -1;
+            char sign = text.charAt(start);
+            int i = sign == '-' || sign == '+' ? start + 1 : start;
+            if (i == end) return -1;
+            long value = 0;
+            for (; i < end; i++) {
+                int digit = text.charAt(i) - '0';
+                if (digit < 0 || digit > 9) return -1;
+                value = Math.min(value * 10 + digit, Integer.MAX_VALUE);
+            }
+            long zero = sign == '-' ? count - value : value - 1;
+            return zero >= 0 && zero < count ? (int) zero : -1;
+        }
     }
 }

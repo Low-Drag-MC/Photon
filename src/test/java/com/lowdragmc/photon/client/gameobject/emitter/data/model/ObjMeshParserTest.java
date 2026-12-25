@@ -2,6 +2,13 @@ package com.lowdragmc.photon.client.gameobject.emitter.data.model;
 
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class ObjMeshParserTest {
@@ -165,6 +172,68 @@ class ObjMeshParserTest {
                 f 1 2 3
                 """, false);
         assertEquals(0, mesh.spriteBounds().length);
+    }
+
+    /** What {@link Float#parseFloat} makes of the text, to the bit. */
+    @Test
+    void readsNumbersAsParseFloatDoes() {
+        var values = new ArrayList<>(List.of("0", "-0", "-0.0", "+2", ".5", "5.", "1e2", "-1.5E-3", "1.0f", "NaN",
+                "16777217", "0.1", "123456789012345678", "0.000000000000000000001", "1e-45", "3.5e38"));
+        var random = new Random(1);
+        for (int i = 0; i < 60_000; i++) {
+            float f = i % 2 == 0 ? random.nextFloat() * 2 - 1 : (random.nextFloat() - 0.5f) * 2000;
+            values.add(new BigDecimal(f).setScale(6, RoundingMode.HALF_EVEN).toPlainString());
+            // next to halfway between two floats, where rounding to a double and then to a float can go the wrong way
+            float low = 1 + random.nextFloat() * 2000;
+            values.add(new BigDecimal(((double) low + Math.nextUp(low)) / 2).round(new MathContext(15)).toPlainString());
+            values.add(Float.toString(low));
+        }
+        while (values.size() % 3 != 0) values.add("1");
+
+        var text = new StringBuilder();
+        for (int i = 0; i < values.size(); i += 3) {
+            text.append("v ").append(values.get(i)).append(' ').append(values.get(i + 1)).append(' ').append(values.get(i + 2)).append('\n');
+        }
+        for (int i = 0; i + 2 < values.size() / 3; i += 3) {
+            text.append("f ").append(i + 1).append(' ').append(i + 2).append(' ').append(i + 3).append('\n');
+        }
+        var mesh = ObjMeshParser.parseText(text.toString(), false);
+        for (int i = 0; i < mesh.vertexCount() * 3; i++) {
+            int read = Float.floatToIntBits(geometry(mesh, i / 3, i % 3));
+            assertEquals(Float.floatToIntBits(Float.parseFloat(values.get(i))), read, values.get(i));
+        }
+        assertTrue(mesh.vertexCount() > 60_000);
+    }
+
+    @Test
+    void anUnreadableNumberFails() {
+        assertThrows(NumberFormatException.class, () -> ObjMeshParser.parseText("v 0 x 0\n", false));
+        assertThrows(NumberFormatException.class, () -> ObjMeshParser.parseText("v 1..2 0 0\n", false));
+        assertThrows(NumberFormatException.class, () -> ObjMeshParser.parseText("v - 0 0\n", false));
+        // too short to be a vertex, so never read
+        assertTrue(ObjMeshParser.parseText("v x 0\nvn x\n", false).isEmpty());
+    }
+
+    @Test
+    void readsFacesHoweverTheyAreWritten() {
+        var head = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 1 1\n";
+        var plain = ObjMeshParser.parseText(head + "f 1 2 3\n", false);
+        for (var face : new String[]{"f 1 2 3", "  f\t1  2\t 3  \r\n\r\n", "f +1 +2 +3", "f -4 -3 -2", "f 1 2 3 # note",
+                "f 1 x 2 3", "f 1 99 2 3", "f 1 0 2 3", "f 1 99999999999 2 3", "f 1 - 2 3", "f 1 /1 2 3", "f 1// 2/ 3/x/y",
+                "f 1/9/9 2//9 3/0"}) {
+            var mesh = ObjMeshParser.parseText(head + face, false);
+            assertArrayEquals(plain.indices(), mesh.indices(), face);
+            assertArrayEquals(plain.geometry(), mesh.geometry(), face);
+            assertArrayEquals(plain.attributes(), mesh.attributes(), face);
+        }
+        for (var ignored : new String[]{"fx 1 2 3", "# f 1 2 3", "#f 1 2 3", "f 1 2", "f", "l 1 2 3"}) {
+            assertTrue(ObjMeshParser.parseText(head + ignored, false).isEmpty(), ignored);
+        }
+        var uvs = ObjMeshParser.parseText(head + "f 1/1/ 2/2 3/-1/4/5", false);
+        assertEquals(1f, attribute(uvs, 1, 0));
+        assertEquals(1f, attribute(uvs, 2, 1));
+        // more words than a line usually has
+        assertEquals(38, ObjMeshParser.parseText(head + "f" + " 1 2 3 4".repeat(10), false).triangleCount());
     }
 
     @Test
