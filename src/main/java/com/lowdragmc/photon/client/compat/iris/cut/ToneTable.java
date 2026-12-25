@@ -79,11 +79,15 @@ public final class ToneTable implements AutoCloseable {
         turn = (turn + 1) % TURNS;
     }
 
-    /** For a shader that includes {@code pack_tone.glsl} and declares these three. */
-    public void bind(ShaderInstance shader) {
+    /**
+     * For a shader that includes {@code pack_tone.glsl} and declares these three.
+     *
+     * @param stops see {@link Veil#stops}
+     */
+    public void bind(ShaderInstance shader, float stops) {
         shader.setSampler("ToneTable", table.getColorTextureId());
         shader.setSampler("ToneInverse", inverse.getColorTextureId());
-        shader.safeGetUniform("ToneRange").set(range.x, range.y);
+        shader.safeGetUniform("ToneRange").set(range.x - stops, range.y - stops);
     }
 
     @Override

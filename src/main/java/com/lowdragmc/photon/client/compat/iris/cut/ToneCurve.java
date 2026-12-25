@@ -9,13 +9,14 @@ import org.joml.Vector2fc;
  * steps from {@code 2^}{@link #DARKEST} to {@code 2^}{@link #BRIGHTEST}. Arguments are RGBA pixels in patch order.
  *
  * @param haze       the strongest channel of what black shows as: light the pack adds from elsewhere, mostly bloom
+ * @param laidOver   the grey that is as much light as that, or 0 if it may only be black that is not quite black
  * @param unevenness how far apart two greys show, among those told apart, that are next to each other in the row and
  *                   hence almost the same, but not on the screen: the edges of fog, shafts of light
  * @param top        the brightest the pack gets
  * @param darkest    log2 of the darkest grey that can be told from black
  * @param brightest  log2 of the grey from which on nothing gets brighter any more
  */
-public record ToneCurve(float haze, float unevenness, float top, float darkest, float brightest) {
+public record ToneCurve(float haze, float laidOver, float unevenness, float top, float darkest, float brightest) {
     static final float DARKEST = -16f;
     /** Not to {@code 2^16}: the packed float formats end just below, and beyond is black in some. */
     public static final float BRIGHTEST = 15.5f;
@@ -25,6 +26,8 @@ public record ToneCurve(float haze, float unevenness, float top, float darkest, 
     private static final int RUN = BLACKS;
     private static final int GREY = TonePatches.COLUMNS;
     private static final float VISIBLE = 1f / 255f;
+    /** What some packs show black as with nothing over it. */
+    private static final float LIFTED_BLACK = 8f / 255f;
 
     /** The fewest a table goes over, and how many more than a new one would before it is measured anew. */
     private static final float LEAST_STOPS = 8;
@@ -55,7 +58,7 @@ public record ToneCurve(float haze, float unevenness, float top, float darkest, 
         int from = a, to = b + RUN - 1;
         float apart = 0;
         for (int i = from; i < to; i++) apart += Math.abs(shown(pixels, firstPatch + i + 1) - shown(pixels, firstPatch + i));
-        return new ToneCurve(haze(pixels, firstPatch), apart / (to - from), top, grey(from), grey(to));
+        return new ToneCurve(haze(pixels, firstPatch), laidOver(means, top), apart / (to - from), top, grey(from), grey(to));
     }
 
     /** By the strongest channel: the glow of something red is hardly bright, but reddens all that is measured in it. */
@@ -67,6 +70,22 @@ public record ToneCurve(float haze, float unevenness, float top, float darkest, 
             strongest = Math.max(strongest, sum / BLACKS);
         }
         return strongest;
+    }
+
+    /** Twice what has to be added for half as much light again. */
+    private static float laidOver(float[] means, float top) {
+        double black = light(means[0], top);
+        double over = 1 - light(LIFTED_BLACK, top) / black;
+        if (!(over > 0)) return 0;
+        int i = 1;
+        while (light(means[i], top) < black * 1.5) i++;
+        return (float) (Math.pow(2, grey(i + RUN / 2)) * 2 * over);
+    }
+
+    /** About how much it takes to show that, if a pack comes ever closer to the brightest it gets. */
+    private static double light(float shown, float top) {
+        double share = Math.pow(shown / top, 2.2);
+        return share / (1 - share);
     }
 
     /** Log2 of the darkest and the brightest colour to measure the pack over: a stop beyond what it tells apart. */

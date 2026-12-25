@@ -80,6 +80,11 @@ final class PackStep implements AutoCloseable {
         TonePatches.gather(out, x(place), y(place), into, first);
     }
 
+    /** The texture the squares are drawn into. */
+    int picture() {
+        return in;
+    }
+
     int output() {
         return out;
     }

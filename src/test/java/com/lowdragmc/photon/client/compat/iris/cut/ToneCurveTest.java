@@ -39,7 +39,7 @@ class ToneCurveTest {
     }
 
     private static ToneCurve tellingApart(float darkest, float brightest) {
-        return new ToneCurve(0, 0, 1, darkest, brightest);
+        return new ToneCurve(0, 0, 0, 1, darkest, brightest);
     }
 
     @Test

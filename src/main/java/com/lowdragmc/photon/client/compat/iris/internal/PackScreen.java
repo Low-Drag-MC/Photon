@@ -98,6 +98,8 @@ final class PackScreen implements AutoCloseable {
     private final PixelReadback glowReadback = new PixelReadback();
     private @Nullable HDRTarget glow;
     private boolean drawingFailed;
+    /** There is something of ours in the picture of this frame. */
+    private boolean isChanged;
 
     private final PackScene.Canvas canvas = new PackScene.Canvas() {
         @Override
@@ -235,6 +237,7 @@ final class PackScreen implements AutoCloseable {
             return;
         }
         tooSmall = 0;
+        isChanged = false;
         if (isReady()) takeIn();
         else guard.putNothingIn(Util.getMillis());
         if (!trying) return;
@@ -254,6 +257,7 @@ final class PackScreen implements AutoCloseable {
 
     private void takeIn() {
         var steps = PackScene.take();
+        isChanged = !steps.isEmpty();
         int done = 0;
         try {
             for (var step : steps) {
@@ -306,7 +310,7 @@ final class PackScreen implements AutoCloseable {
                     readback.request(report, pixels -> place(() -> PicturePlacement.at(share, pixels)));
                     nextTry = frame + FRAMES_BETWEEN_FACTORS;
                 }
-                meter.plan();
+                meter.plan(isChanged);
                 meter.measure(display.first(sceneInput), true, display.steps() == 1);
             }
             default -> {
