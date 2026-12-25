@@ -40,6 +40,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 /**
  * A layer of known colours, laid over the scene inside every pack in {@code shaderpacks/}, has to come out on the
@@ -73,6 +74,9 @@ public class IrisPackSceneScenario implements UIScenario {
             new Known("Bliss.*_(night|cave|nether)", 36, 60, 75),
             // cannot show pure ones, least of all once its exposure has followed them
             new Known("iterationRP.*_nether", 14, 46, 50));
+
+    /** Next to nothing comes through before the sky, and the falling rain leaves the greys out of order on the ground. */
+    private static final Pattern MAY_STAY_OUT = Pattern.compile("Bliss.*_rain");
 
     private static final List<Block> BLOCKS = List.of(Blocks.WHITE_CONCRETE, Blocks.RED_CONCRETE, Blocks.ORANGE_CONCRETE,
             Blocks.YELLOW_CONCRETE, Blocks.LIME_CONCRETE, Blocks.GREEN_CONCRETE, Blocks.CYAN_CONCRETE, Blocks.BLUE_CONCRETE,
@@ -334,17 +338,34 @@ public class IrisPackSceneScenario implements UIScenario {
             return returns <= 1 && misses <= 3;
         }).step("from here on (" + name + ")", ctx -> misses = 0);
         settle(s, name + " before the sky still", 500);
-        s.screenshot("packscene_sky_" + name).check("it shows in its colours, or over the frame (" + name + ")", ctx -> {
-            boolean isIn = submitting && plan != null && misses == 0;
+        aboutAsMeant(s, name, "sky");
+        s.step("back to the ground with it (" + name + ")", ctx -> turn(ctx, 0, -8));
+        settle(s, name + " before the ground", 1_000);
+        aboutAsMeant(s, name, "ground");
+        s.step("the sky without it (" + name + ")", ctx -> {
+            submitting = false;
+            misses = 0;
+            turn(ctx, 180, -50);
+        });
+        settle(s, name + " without it", 1_000);
+        s.step("something new there (" + name + ")", ctx -> submit(Painted.OTHERS)).frames(6);
+        aboutAsMeant(s, name, "new");
+        s.step("no more of it (" + name + ")", ctx -> {
             submitting = asking = false;
             turn(ctx, 0, -8);
+        }).frames(130);
+    }
+
+    /** In colours that are at least alike; or over the finished frame, where nothing can be measured. */
+    private static void aboutAsMeant(ScenarioBuilder s, String name, String what) {
+        s.screenshot("packscene_" + what + "_" + name).check("it shows in its colours, " + what + " (" + name + ")", ctx -> {
             var status = IrisCompat.packSceneStatus();
-            if (!isIn) {
-                ctx.log(name + ": over the frame, " + status);
-                return true;
+            if (plan == null || misses > 0) {
+                ctx.log("%s, %s: over the frame, %s".formatted(name, what, status));
+                return MAY_STAY_OUT.matcher(name).matches();
             }
-            var shown = ScreenshotCompare.load(ctx, "packscene_sky_" + name);
-            ctx.require("the capture exists (" + name + ")", shown != null);
+            var shown = ScreenshotCompare.load(ctx, "packscene_" + what + "_" + name);
+            ctx.require("the capture exists (" + name + ", " + what + ")", shown != null);
             double off = 0;
             boolean sameHues = true;
             for (int i = 2 * COLUMNS; i < 3 * COLUMNS; i++) {
@@ -357,10 +378,10 @@ public class IrisPackSceneScenario implements UIScenario {
                     }
                 }
             }
-            ctx.log("%s: %+.0f too bright, %s".formatted(name, off, status));
+            ctx.log("%s, %s: %+.0f too bright, %s".formatted(name, what, off, status));
             // see KNOWN
             return sameHues && Math.abs(off) < (name.matches("(ComplementaryReimagined|rethinking_voxels|Robobo).*") ? 90 : 50);
-        }).frames(130);
+        });
     }
 
     private static void turn(TestContext ctx, float yaw, float pitch) {
