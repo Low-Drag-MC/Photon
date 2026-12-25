@@ -853,6 +853,7 @@ public class RenderPassPipeline extends BufferBuilder {
     }
 
     private void prepareTarget(int width, int height) {
+        if (irisTarget != null) IrisCompat.settleBlendFunc();
         if (lateLayer) {
             LATE_TARGET = resize(LATE_TARGET, width, height, true, IS_LATE_TARGET_DIRTY);
             IS_LATE_TARGET_DIRTY = false;

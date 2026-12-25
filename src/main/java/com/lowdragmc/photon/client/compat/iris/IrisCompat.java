@@ -3,6 +3,8 @@ package com.lowdragmc.photon.client.compat.iris;
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.PhotonConfig;
+import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.neoforged.fml.loading.LoadingModList;
 import org.jetbrains.annotations.Nullable;
 
@@ -177,6 +179,16 @@ public final class IrisCompat {
 
     public static void unlockDepthColorIfLocked() {
         BRIDGE.unlockDepthColorIfLocked();
+    }
+
+    /**
+     * For whoever is about to blend after programs of the pack. One that has a blend function of its own for one buffer
+     * (photon's rain) gets it set past {@link GlStateManager}, and Iris putting the old one back is then skipped as
+     * nothing new: everything that asks for the function the game remembers is blended by the pack's.
+     */
+    public static void settleBlendFunc() {
+        RenderSystem.blendFunc(GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE);
+        RenderSystem.defaultBlendFunc();
     }
 
     public static void setModeOverride(@Nullable IrisCompositeMode mode) {
