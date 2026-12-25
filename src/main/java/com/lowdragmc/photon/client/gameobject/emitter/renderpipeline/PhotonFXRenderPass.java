@@ -222,14 +222,16 @@ public abstract class PhotonFXRenderPass {
                 materials.add(MASK_MATERIAL);
             }
             for (var materialSetting : materials) {
-                var material = materialSetting.getMaterial();
-                if (instancedContext != null) {
-                    material.preload(instancedContext, context);
-                }
-                if (!instanced || bothPaths) {
-                    material.preload(supportsCpuRecords() && readsParticleRecords(material)
-                            ? MaterialContext.PARTICLE_CPU_DATA : MaterialContext.NORMAL, context);
-                }
+                context.onRenderThread(() -> {
+                    var material = materialSetting.getMaterial();
+                    if (instancedContext != null) {
+                        material.preload(instancedContext, context);
+                    }
+                    if (!instanced || bothPaths) {
+                        material.preload(supportsCpuRecords() && readsParticleRecords(material)
+                                ? MaterialContext.PARTICLE_CPU_DATA : MaterialContext.NORMAL, context);
+                    }
+                });
             }
         });
     }

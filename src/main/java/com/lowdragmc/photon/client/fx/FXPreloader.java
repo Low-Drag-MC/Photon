@@ -8,6 +8,7 @@ import com.lowdragmc.photon.client.gameobject.FXInstanceObject;
 import com.lowdragmc.photon.client.fx.timeline.property.ConfigPropertyType;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
+import com.lowdragmc.photon.client.shadergraph.ShaderGraph;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -97,6 +98,7 @@ public final class FXPreloader {
     private static void loadClasses() {
         try {
             IFXObject.deserializeWrapper(new ParticleEmitter().serializeWrapper());
+            new ShaderGraph().createCompiler().compile();
         } catch (Throwable e) {
             Photon.LOGGER.warn("Failed to load the fx classes ahead", e);
         }
