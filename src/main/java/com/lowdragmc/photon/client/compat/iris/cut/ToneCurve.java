@@ -23,6 +23,7 @@ public record ToneCurve(float haze, float unevenness, float top, float darkest, 
 
     /** One patch may lie on a bright spot, so everything is judged by runs of this many. */
     private static final int RUN = BLACKS;
+    private static final int GREY = TonePatches.COLUMNS;
     private static final float VISIBLE = 1f / 255f;
 
     /** The fewest a table goes over, and how many more than a new one would before it is measured anew. */
@@ -91,25 +92,27 @@ public record ToneCurve(float haze, float unevenness, float top, float darkest, 
      * less where it goes down again. The one input a pack shows scores high, everything else close to 0.
      */
     public static float response(float[] pixels, int firstPatch) {
-        int bins = TonePatches.COLUMNS, size = TonePatches.COUNT / bins;
+        float[] means = greys(pixels, firstPatch);
         double mean = 0;
-        double[] means = new double[bins];
-        for (int i = 0; i < TonePatches.COUNT; i++) {
-            float shown = shown(pixels, firstPatch + i);
-            mean += shown / TonePatches.COUNT;
-            means[i / size] += shown / size;
-        }
+        for (float shown : means) mean += shown / means.length;
         double total = 0;
         for (int i = 0; i < TonePatches.COUNT; i++) total += Math.pow(shown(pixels, firstPatch + i) - mean, 2);
         if (!(total > 1e-4)) return 0;
         double explained = 0, up = 0, moves = 0;
-        for (int b = 0; b < bins; b++) {
-            explained += size * Math.pow(means[b] - mean, 2);
+        for (int b = 0; b < means.length; b++) {
+            explained += GREY * Math.pow(means[b] - mean, 2);
             if (b == 0) continue;
             up += Math.max(0, means[b] - means[b - 1]);
             moves += Math.abs(means[b] - means[b - 1]);
         }
         return moves > 0 ? (float) (explained / total * up / moves) : 0;
+    }
+
+    /** What a few of the greys show as, from black on: each the mean of {@link #GREY} patches next to each other. */
+    public static float[] greys(float[] pixels, int firstPatch) {
+        float[] greys = new float[TonePatches.COUNT / GREY];
+        for (int i = 0; i < TonePatches.COUNT; i++) greys[i / GREY] += shown(pixels, firstPatch + i) / GREY;
+        return greys;
     }
 
     private static float shown(float[] pixels, int patch) {

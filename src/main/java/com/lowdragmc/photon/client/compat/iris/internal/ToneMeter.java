@@ -1,10 +1,12 @@
 package com.lowdragmc.photon.client.compat.iris.internal;
 
 import com.lowdragmc.lowdraglib2.client.shader.HDRTarget;
+import com.lowdragmc.photon.client.compat.iris.cut.ExposureGuard;
 import com.lowdragmc.photon.client.compat.iris.cut.PixelReadback;
 import com.lowdragmc.photon.client.compat.iris.cut.ToneCurve;
 import com.lowdragmc.photon.client.compat.iris.cut.TonePatches;
 import com.lowdragmc.photon.client.compat.iris.cut.ToneTable;
+import net.minecraft.Util;
 import net.minecraft.client.renderer.ShaderInstance;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
@@ -12,6 +14,7 @@ import org.lwjgl.opengl.GL11;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Keeps a {@link ToneTable} of what the pack makes of scene colours, a piece of it every frame, so that it follows
@@ -35,16 +38,20 @@ final class ToneMeter implements AutoCloseable {
     }
 
     private static final int TILE = TonePatches.COLUMNS;
-    private static final int FRAMES_BETWEEN_SURVEYS = 3;
-    private static final int BATCHES_PER_FRAME = 2;
+    /** The pack's exposure moves by the clock, so with few frames there is more to do in each. */
+    private static final int FRAMES_BETWEEN_SURVEYS = 3, MILLIS_BETWEEN_SURVEYS = 45;
+    private static final int LEAST_BATCHES = 2, MILLIS_PER_BATCH = 8;
     private static final float WEIGHT = 0.5f;
     /** By how much another place has to be better to move there. */
     private static final float LESS_DISTURBED = 4f / 255f;
     /** Of the greys, see {@link ToneCurve#response}. */
     private static final float LEAST_ORDER = 0.7f;
+    /** To begin with, and after it was less than that, or our layers would come and go where a pack is close to it. */
+    private static final float ENOUGH_ORDER = 0.8f;
     /** The screen is black, and says nothing about their order. */
     private static final float DARK = 0.1f;
 
+    private final ExposureGuard guard;
     private final PixelReadback readback = new PixelReadback();
     private final ToneCurve[] curves = new ToneCurve[PackStep.PLACES];
     private final List<Job> jobs = new ArrayList<>();
@@ -59,8 +66,10 @@ final class ToneMeter implements AutoCloseable {
     private int place = PackStep.MIDDLE;
     private int nextPlace;
     private int nextBatch;
-    private int frame;
-    private float attention = 1;
+    private long lastPlan;
+    private long lastSurvey;
+    private int framesSinceSurvey;
+    private boolean surveyOther;
     private boolean surveyAll = true;
     private boolean remeasure;
     /** All of the table was drawn since it was forgotten; whether the pack showed it in its place is not known yet. */
@@ -68,8 +77,12 @@ final class ToneMeter implements AutoCloseable {
     private boolean ready;
     private float order;
 
+    ToneMeter(ExposureGuard guard) {
+        this.guard = guard;
+    }
+
     boolean ready() {
-        return ready;
+        return ready && !guard.isWaiting();
     }
 
     /** What was measured long ago says nothing about now. */
@@ -83,38 +96,38 @@ final class ToneMeter implements AutoCloseable {
     private void forget() {
         ready = whole = false;
         remeasure = table != null;
-        attention = 1;
-    }
-
-    /**
-     * How closely to follow the pack from now on, 0 to 1. A picture that sets the exposure itself must not have it
-     * divided out again: each would push the other further. Until it is ready nothing goes into the picture that could.
-     */
-    void setAttention(float attention) {
-        if (ready) this.attention = attention;
+        guard.forget();
     }
 
     /** Once per frame, before the {@link #measure}s: what there is to do in it. */
     void plan() {
         readback.poll();
+        long now = Util.getMillis();
+        guard.update(now);
         jobs.clear();
-        frame++;
         // while the screen is black or the picture bent there is no curve, and nothing to learn
-        if (table != null && curves[place] != null && (remeasure || attention > 0)) {
+        if (table != null && curves[place] != null && (remeasure || guard.attention() > 0)) {
             jobs.add(new Job(Kind.BLACKS, place, 0));
-            for (int i = 0; i < (remeasure ? ToneTable.BATCHES : BATCHES_PER_FRAME); i++) {
+            int batches = remeasure ? ToneTable.BATCHES
+                    : Math.clamp((now - lastPlan) / MILLIS_PER_BATCH, LEAST_BATCHES, ToneTable.BATCHES);
+            for (int i = 0; i < batches; i++) {
                 jobs.add(new Job(Kind.COLOURS, place, nextBatch));
                 nextBatch = (nextBatch + 1) % ToneTable.BATCHES;
             }
         }
+        lastPlan = now;
         if (surveyAll) {
             for (int i = 0; i < PackStep.PLACES; i++) jobs.add(new Job(Kind.SURVEY, i, i));
             surveyAll = false;
-        } else if (frame % FRAMES_BETWEEN_SURVEYS == 0) {
-            // every other time the one in use
-            if (frame / FRAMES_BETWEEN_SURVEYS % 2 != 0) {
+        } else if (guard.needsLooks() && order >= LEAST_ORDER) {
+            jobs.add(new Job(Kind.SURVEY, place, 0));
+        } else if (++framesSinceSurvey >= FRAMES_BETWEEN_SURVEYS || now - lastSurvey >= MILLIS_BETWEEN_SURVEYS) {
+            framesSinceSurvey = 0;
+            lastSurvey = now;
+            surveyOther = !surveyOther;
+            if (!surveyOther) {
                 jobs.add(new Job(Kind.SURVEY, place, 0));
-            } else if (attention == 1) {
+            } else if (guard.attention() == 1) {
                 jobs.add(new Job(Kind.SURVEY, nextPlace, 0));
                 nextPlace = (nextPlace + 1) % PackStep.PLACES;
             }
@@ -150,7 +163,7 @@ final class ToneMeter implements AutoCloseable {
             } else {
                 switch (job.kind) {
                     case BLACKS -> step.gather(blacks = blacks == null ? TonePatches.createSquare() : blacks, 0);
-                    case COLOURS -> table.measure(step.output(), x, y, job.number, remeasure ? 1 : WEIGHT * attention, blacks);
+                    case COLOURS -> table.measure(step.output(), x, y, job.number, remeasure ? 1 : WEIGHT * guard.attention(), blacks);
                     case SURVEY -> step.gather(survey, number);
                 }
             }
@@ -162,7 +175,9 @@ final class ToneMeter implements AutoCloseable {
             whole |= remeasure;
             remeasure = false;
         }
-        if (!surveyed.isEmpty()) readback.request(survey, pixels -> surveyed(pixels, surveyed));
+        long now = Util.getMillis();
+        var light = guard.light();
+        if (!surveyed.isEmpty()) readback.request(survey, pixels -> surveyed(pixels, surveyed, light, now));
         jobs.clear();
     }
 
@@ -174,29 +189,37 @@ final class ToneMeter implements AutoCloseable {
         };
     }
 
-    private void surveyed(float[] pixels, List<Integer> places) {
+    /** @param light what was in the picture then, and {@code at} when that was */
+    private void surveyed(float[] pixels, List<Integer> places, ExposureGuard.Light light, long at) {
         boolean wasUnseen = curves[place] == null;
-        int inUse = places.indexOf(place);
-        if (inUse >= 0) {
-            order = ToneCurve.response(pixels, inUse * TonePatches.COUNT);
-            if (order < LEAST_ORDER) {
-                // the other places have only not been looked at since
-                Arrays.fill(curves, null);
-                if (TonePatches.brightness(pixels, inUse * TonePatches.COUNT) > DARK) forget();
-            }
-        }
         for (int i = 0; i < places.size(); i++) {
             int first = i * TonePatches.COUNT;
             curves[places.get(i)] = ToneCurve.response(pixels, first) < LEAST_ORDER ? null : ToneCurve.of(pixels, first);
         }
-        if (whole && inUse >= 0 && curves[place] != null) ready = true;
-        if (attention < 1) return;
-        for (int i = 0; i < PackStep.PLACES; i++) {
-            if (curves[i] == null) continue;
-            if (curves[place] == null || curves[i].disturbance() < curves[place].disturbance() - LESS_DISTURBED) place = i;
+        int inUse = places.indexOf(place);
+        if (inUse >= 0) {
+            int first = inUse * TonePatches.COUNT;
+            order = ToneCurve.response(pixels, first);
+            if (curves[place] != null) {
+                guard.look(ToneCurve.greys(pixels, first), light, at);
+                if (order >= ENOUGH_ORDER && whole && guard.isKnown()) ready = true;
+            } else {
+                // the other places have only not been looked at since; some packs bend a part of the picture at a time
+                boolean all = places.size() == PackStep.PLACES;
+                if (!all) Arrays.fill(curves, null);
+                if (!all && ready) {
+                    surveyAll = true;
+                    return;
+                }
+                if (Arrays.stream(curves).allMatch(Objects::isNull)) {
+                    guard.lookedInVain(Util.getMillis());
+                    if (TonePatches.brightness(pixels, first) > DARK) forget();
+                }
+            }
         }
+        if (guard.attention() == 1 || curves[place] == null) moveToTheBest(pixels, places);
         var curve = curves[place];
-        if (curve == null) return;
+        if (curve == null || guard.attention() < 1) return;
         if (table == null) {
             table = new ToneTable();
         } else if (curve.fits(table.range())) {
@@ -206,6 +229,18 @@ final class ToneMeter implements AutoCloseable {
         var range = curve.range();
         table.setRange(range.x, range.y);
         remeasure = true;
+    }
+
+    private void moveToTheBest(float[] pixels, List<Integer> places) {
+        int best = place;
+        for (int i = 0; i < PackStep.PLACES; i++) {
+            if (curves[i] == null) continue;
+            if (curves[best] == null || curves[i].disturbance() < curves[best].disturbance() - LESS_DISTURBED) best = i;
+        }
+        if (best == place) return;
+        place = best;
+        guard.moveElsewhere();
+        if (places.contains(place)) order = ToneCurve.response(pixels, places.indexOf(place) * TonePatches.COUNT);
     }
 
     /** See {@link ToneTable#bind}. Only when {@link #ready()}. */
@@ -223,9 +258,10 @@ final class ToneMeter implements AutoCloseable {
     public String toString() {
         if (table == null) return "no table yet";
         var curve = curves[place];
-        var seen = curve == null ? "unseen" : "haze %.0f, unevenness %.0f".formatted(curve.haze() * 255, curve.unevenness() * 255);
-        return "at %d (%s, greys %.0f%% in order), stops %.1f to %.1f, following %.0f%%".formatted(place, seen, order * 100,
-                table.range().x(), table.range().y(), attention * 100);
+        var seen = curve == null ? "unseen" : "haze %.0f, unevenness %.0f".formatted(curve.haze() * 255,
+                curve.unevenness() * 255);
+        return "at %d (%s, greys %.0f%% in order), stops %.1f to %.1f, %s".formatted(place, seen, order * 100,
+                table.range().x(), table.range().y(), guard);
     }
 
     @Override

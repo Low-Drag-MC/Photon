@@ -31,14 +31,18 @@ class CutLayerTest {
     @Test
     void onlyALotOfLightTakesTheExposureAwayFromTheScene() {
         int all = CutLayer.GLOW_WIDTH * CutLayer.GLOW_HEIGHT;
-        assertEquals(1, CutLayer.exposureLeft(small(1, 0, 0)));
-        assertEquals(1, CutLayer.exposureLeft(small(1, all / 40, 1)));
-        assertEquals(0, CutLayer.exposureLeft(small(1, all, 1)));
-        assertEquals(0, CutLayer.exposureLeft(small(1, all / 40, 8)));
-        float some = CutLayer.exposureLeft(small(1, all / 14, 1));
+        assertEquals(1, exposureLeft(small(1, 0, 0)));
+        assertEquals(1, exposureLeft(small(1, all / 40, 1)));
+        assertEquals(0, exposureLeft(small(1, all, 1)));
+        assertEquals(0, exposureLeft(small(1, all / 40, 8)));
+        float some = exposureLeft(small(1, all / 14, 1));
         assertTrue(some > 0 && some < 1, "" + some);
         // two layers add up
-        assertEquals(0, CutLayer.exposureLeft(small(2, all / 5, 1)));
+        assertEquals(0, exposureLeft(small(2, all / 5, 1)));
+    }
+
+    private static float exposureLeft(float[] pixels) {
+        return CutLayer.exposureLeft(CutLayer.glow(pixels));
     }
 
     private static void submit(int order, int texture) {

@@ -9,6 +9,7 @@ import com.lowdragmc.photon.client.compat.iris.PackChain;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.compat.iris.SceneCutFinder;
 import com.lowdragmc.photon.client.compat.iris.cut.CutLayer;
+import com.lowdragmc.photon.client.compat.iris.cut.ExposureGuard;
 import com.lowdragmc.photon.client.compat.iris.cut.PicturePlacement;
 import com.lowdragmc.photon.client.compat.iris.cut.PixelReadback;
 import com.lowdragmc.photon.client.compat.iris.cut.ToneCurve;
@@ -90,12 +91,12 @@ final class PackScreen implements AutoCloseable {
     private @Nullable HDRTarget report;
     private @Nullable HDRTarget cutPixels;
 
-    private final ToneMeter meter = new ToneMeter();
+    private final ExposureGuard guard = new ExposureGuard();
+    private final ToneMeter meter = new ToneMeter(guard);
     private final TextureCopy sceneCopy = new TextureCopy();
     private @Nullable HDRTarget shown;
     private final PixelReadback glowReadback = new PixelReadback();
     private @Nullable HDRTarget glow;
-    private boolean glowing;
     private boolean drawingFailed;
 
     private final PackScene.Canvas canvas = new PackScene.Canvas() {
@@ -166,7 +167,6 @@ final class PackScreen implements AutoCloseable {
         readback.close();
         placement = null;
         glowReadback.close();
-        glowing = false;
         tries = 0;
         sceneCopy.close();
         shown = destroy(shown);
@@ -236,6 +236,7 @@ final class PackScreen implements AutoCloseable {
         }
         tooSmall = 0;
         if (isReady()) takeIn();
+        else guard.putNothingIn(Util.getMillis());
         if (!trying) return;
         if (stage == Stage.PLACEMENT || stage == Stage.MEASURING) {
             report = ToneMeter.target(report, PicturePlacement.REPORT_WIDTH, PicturePlacement.REPORT_HEIGHT);
@@ -261,15 +262,13 @@ final class PackScreen implements AutoCloseable {
         }
         var layers = PackScene.layers(steps);
         if (layers.isEmpty()) {
-            if (!glowing) meter.setAttention(1);
-            glowing = false;
+            guard.putNothingIn(Util.getMillis());
             return;
         }
-        glowing = true;
-        if (!glowReadback.idle()) return;
         glow = ToneMeter.target(glow, CutLayer.GLOW_WIDTH, CutLayer.GLOW_HEIGHT * layers.size());
         for (int i = 0; i < layers.size(); i++) CutLayer.drawSmall(layers.get(i), glow, i);
-        glowReadback.request(glow, pixels -> meter.setAttention(CutLayer.exposureLeft(pixels)));
+        var light = guard.putIn();
+        glowReadback.request(glow, pixels -> guard.readBack(light, CutLayer.glow(pixels), Util.getMillis()));
     }
 
     /** One that fails is no reason to give the pack up for all the others. */

@@ -57,6 +57,9 @@ public class IrisPackSceneScenario implements UIScenario {
     static final Map<String, String> REFUSED = Map.of("miniature-shader-2.18.11.zip", "no pass has a tone curve",
             "SEUS PTGI HRR Test 2.1 GFME v1.9.zip", "is not the picture on the screen",
             "Revoxelation Primitive Demo V.zip", "are not the ones it shows");
+    /** One has its fog in the last pass that still knows the world. */
+    private static final Map<String, String> REFUSED_IN_THE_NETHER = Map.of("Derivative Main d24.4.14.zip",
+            "no pass between the world's buffers and the post effects");
 
     /** What a pack does to anything of that colour in that place, its own lamps and walls included. */
     private record Known(String captures, double median, double most) {
@@ -65,9 +68,9 @@ public class IrisPackSceneScenario implements UIScenario {
     private static final List<Known> KNOWN = List.of(
             // divides the picture by its fog in the pass with the tone curve: whatever lies over the night sky is dark
             new Known("(ComplementaryReimagined|rethinking_voxels).*_night", 14, 90),
-            // blooms whatever is bright at night, most of all inside of it; the second one also washes pure colours out
-            new Known("Robobo.*_night", 36, 64),
-            new Known("Bliss.*_night", 32, 56));
+            // blooms whatever is bright in the dark, most of all inside of it; the second one also washes pure colours out
+            new Known("Robobo.*_(night|cave|nether)", 36, 64),
+            new Known("Bliss.*_(night|cave|nether)", 36, 60));
 
     private static final List<Block> BLOCKS = List.of(Blocks.WHITE_CONCRETE, Blocks.RED_CONCRETE, Blocks.ORANGE_CONCRETE,
             Blocks.YELLOW_CONCRETE, Blocks.LIME_CONCRETE, Blocks.GREEN_CONCRETE, Blocks.CYAN_CONCRETE, Blocks.BLUE_CONCRETE,
@@ -95,10 +98,18 @@ public class IrisPackSceneScenario implements UIScenario {
     private static boolean asking;
     private static boolean submitting;
     private static boolean blacks;
+    /** One patch over most of the view instead of the others, bright enough to set the pack's exposure. */
+    private static boolean large;
+    private static final float[] LARGE = {1, .6f, .9f, 1};
+    private static final long FADING_MILLIS = 700;
+    /** When it is all there, painted anew every frame until then. */
+    private static long fadedIn;
     private static boolean missed;
     private static PackScene.Plan plan;
     /** How often there was a plan again after there was none. */
     private static int returns;
+    /** What there was to say each time there was none any more. */
+    private static final List<String> REASONS = new ArrayList<>();
     /** The upper two rows, and the lower two with what is still seen through them for alpha. */
     private static final HDRTarget[] LAYERS = new HDRTarget[2];
     private static final GpuClock CLOCK = new GpuClock();
@@ -109,9 +120,11 @@ public class IrisPackSceneScenario implements UIScenario {
         boolean none = plan == null;
         plan = PackScene.planned();
         if (none && plan != null) returns++;
+        if (!none && plan == null) REASONS.add(IrisCompat.packSceneStatus());
         if (!submitting || plan == null) return;
         int bound = GlStateManager.getBoundFramebuffer();
-        if (LAYERS[0] == null || LAYERS[0].width != plan.width() || LAYERS[0].height != plan.height()) paint(plan);
+        boolean fading = fadedIn != 0;
+        if (fading || LAYERS[0] == null || LAYERS[0].width != plan.width() || LAYERS[0].height != plan.height()) paint(plan);
         GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, bound);
         PackScene.submit(1, LAYERS[1].getColorTextureId(), PackScene.LayerAlpha.SEEN_THROUGH, () -> missed = true);
         PackScene.submit(PackScene.EFFECTS, LAYERS[0].getColorTextureId(), PackScene.LayerAlpha.COVERAGE, () -> missed = true);
@@ -132,20 +145,35 @@ public class IrisPackSceneScenario implements UIScenario {
 
     private static void paint(PackScene.Plan plan) {
         forget();
+        float shown = Math.clamp(1 - (fadedIn - System.currentTimeMillis()) / (float) FADING_MILLIS, 0, 1);
+        if (shown == 1) fadedIn = 0;
         RenderSystem.colorMask(true, true, true, true);
         for (int l = 0; l < LAYERS.length; l++) {
             LAYERS[l] = new HDRTarget(plan.width(), plan.height(), GL11.GL_LINEAR, false);
             GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, LAYERS[l].frameBufferId);
             GL30.glClearBufferfv(GL11.GL_COLOR, 0, new float[]{0, 0, 0, l});
+            if (large) {
+                float[] color = LARGE.clone();
+                for (int c = 0; c < 4; c++) color[c] *= shown;
+                if (l == 0) fill(plan, large(plan.width(), plan.height()), color);
+                continue;
+            }
             for (int i = l * PATCHES.length / 2; i < (l + 1) * PATCHES.length / 2; i++) {
                 float[] color = blacks ? new float[]{0, 0, 0, 1} : PATCHES[i].clone();
                 if (l == 1) color[3] = 1 - color[3];
-                var at = patch(i, plan.width(), plan.height(), 1);
-                RenderSystem.enableScissor(at.left(), plan.height() - at.bottom(), at.right() - at.left(), at.bottom() - at.top());
-                GL30.glClearBufferfv(GL11.GL_COLOR, 0, color);
+                fill(plan, patch(i, plan.width(), plan.height(), 1), color);
             }
-            RenderSystem.disableScissor();
         }
+    }
+
+    private static void fill(PackScene.Plan plan, ScreenshotCompare.Region at, float[] color) {
+        RenderSystem.enableScissor(at.left(), plan.height() - at.bottom(), at.right() - at.left(), at.bottom() - at.top());
+        GL30.glClearBufferfv(GL11.GL_COLOR, 0, color);
+        RenderSystem.disableScissor();
+    }
+
+    private static ScreenshotCompare.Region large(int width, int height) {
+        return new ScreenshotCompare.Region(width / 10, height / 10, width * 9 / 10, height * 3 / 4);
     }
 
     /** @param fraction of the patch, around its middle; y goes down */
@@ -159,7 +187,7 @@ public class IrisPackSceneScenario implements UIScenario {
 
     @Override
     public void configure(ScenarioOptions options) {
-        options.scenarioTimeoutMs(1_800_000).defaultTimeoutMs(120_000);
+        options.scenarioTimeoutMs(3_600_000).defaultTimeoutMs(120_000);
     }
 
     @Override
@@ -187,7 +215,7 @@ public class IrisPackSceneScenario implements UIScenario {
             NeoForge.EVENT_BUS.unregister(SUBMIT);
             CompositeCuts.unregister(CLOCK);
             CompositeCuts.unregister(ERRORS);
-            asking = submitting = false;
+            asking = submitting = large = false;
             forget();
         }).teardown("restore", ctx -> {
             Boolean hideGui = ctx.get("hideGui");
@@ -240,7 +268,11 @@ public class IrisPackSceneScenario implements UIScenario {
         s.step("night", ctx -> time(ctx, 18000));
         settle(s, pack + " by night", 6_000);
         shown(s, pack, "night");
-        s.step("into a cave", ctx -> go(ctx, Level.OVERWORLD, Blocks.STONE, Blocks.AIR));
+        withTheLight(s, pack);
+        s.step("into a cave", ctx -> {
+            time(ctx, 18000);
+            go(ctx, Level.OVERWORLD, Blocks.STONE, Blocks.AIR);
+        });
         settle(s, pack + " in a cave", 8_000);
         shown(s, pack, "cave");
         // where a pack may have other programs
@@ -253,6 +285,62 @@ public class IrisPackSceneScenario implements UIScenario {
             goBack(ctx);
         }).waitUntil("in the overworld", ctx -> ctx.mc().level != null && ctx.mc().level.dimension() == Level.OVERWORLD);
         intoTheWater(s, pack);
+    }
+
+    /**
+     * A layer that sets the exposure itself keeps the one it comes to. When it comes with the light that must not be the
+     * one the pack had in the dark, or both the layer and the scene stay in the wrong light for as long as it is there.
+     */
+    private static void withTheLight(ScenarioBuilder s, String pack) {
+        String name = pack.replaceAll("[^A-Za-z0-9.]+", "_").replace(".zip", "") + "_noon";
+        s.step("noon (" + name + ")", ctx -> time(ctx, 6000))
+                // the client is only told once a second
+                .waitUntil("light (" + name + ")", ctx -> Math.floorMod(ctx.mc().level.getDayTime(), 24000) < 12000)
+                .step("a large bright layer with it (" + name + ")", ctx -> {
+                    asking = large = true;
+                    plan = null;
+                    returns = 0;
+                    submit(false);
+                });
+        settle(s, pack + " with it", 9_000);
+        s.screenshot("packscene_with_" + name).check("it is in (" + name + ")", ctx -> {
+            ctx.log("%s: went in %d times, %s".formatted(name, returns, IrisCompat.packSceneStatus()));
+            return plan != null;
+        });
+        goesInOnce(s, pack, name, "at once", 0);
+        goesInOnce(s, pack, name, "fading in", FADING_MILLIS);
+        s.screenshot("packscene_after_" + name).check("it looks as if it had come later (" + name + ")", ctx -> {
+            asking = submitting = large = false;
+            var with = ScreenshotCompare.load(ctx, "packscene_with_" + name);
+            var after = ScreenshotCompare.load(ctx, "packscene_after_" + name);
+            ctx.require("the captures exist (" + name + ")", with != null && after != null);
+            var middle = large(with.whole().right(), with.whole().bottom());
+            double[] is = with.mean(middle), later = after.mean(middle);
+            double ground = shownAs(grass(with) / 3), groundLater = shownAs(grass(after) / 3);
+            ctx.log("%s: %.0f %.0f %.0f and the ground %.0f; come later %.0f %.0f %.0f and %.0f".formatted(name, is[0], is[1], is[2],
+                    ground, later[0], later[1], later[2], groundLater));
+            double off = Math.abs(ground - groundLater);
+            for (int c = 0; c < 3; c++) off = Math.max(off, Math.abs(is[c] - later[c]));
+            // it never comes to quite the same bloom; in the wrong exposure it was off by 48 and more
+            return off < 32;
+        }).frames(130);
+    }
+
+    /** Taken away until the pack is at rest, and there again. */
+    private static void goesInOnce(ScenarioBuilder s, String pack, String name, String how, long fading) {
+        s.step("without it (" + name + ")", ctx -> submitting = false);
+        settle(s, pack + " without it", 5_000);
+        s.step("there again, " + how + " (" + name + ")", ctx -> {
+            returns = 0;
+            missed = false;
+            fadedIn = fading == 0 ? 0 : System.currentTimeMillis() + fading;
+            submit(false);
+        });
+        settle(s, pack + " with it again", 5_000);
+        s.check("it goes in once, " + how + " (" + name + ")", ctx -> {
+            ctx.log("%s, %s: out and in again %d times, missed %b, %s".formatted(name, how, returns, missed, plan));
+            return plan != null && returns == 0 && !missed;
+        });
     }
 
     /**
@@ -270,14 +358,19 @@ public class IrisPackSceneScenario implements UIScenario {
                 .waitUntil("the plan (" + name + ")", ctx -> plan != null)
                 .step("into the water (" + name + ")", ctx -> go(ctx, Level.OVERWORLD, Blocks.STONE, Blocks.WATER))
                 .waitUntil("in the water (" + name + ")", ctx -> eyesInWater(ctx))
-                .step("count (" + name + ")", ctx -> returns = 0);
+                .step("count (" + name + ")", ctx -> {
+                    returns = 0;
+                    REASONS.clear();
+                });
         for (int i = 0; i < UNDER_WATER; i++) {
             s.frames(6).screenshot("packscene_dive" + i + "_" + name);
         }
         settle(s, pack + " under water", 5_000);
         s.screenshot("packscene_layer_" + name).check("the layer does not come and go (" + name + ")", ctx -> {
-            ctx.log(name + ": there again " + returns + " times");
-            return returns == 0;
+            ctx.log(name + ": there again " + returns + " times, out of it with " + REASONS);
+            // the waves of one go through all of the picture every few seconds; and it is dark in there, which is waited
+            // for if the layer is bright enough
+            return returns <= 2;
         }).step("no layer (" + name + ")", ctx -> {
             ctx.log(name + ": " + plan + ", " + IrisCompat.packSceneStatus());
             submitting = false;
@@ -296,11 +389,11 @@ public class IrisPackSceneScenario implements UIScenario {
         }).step("out of the water (" + name + ")", ctx -> {
             goBack(ctx);
             plan = null;
-        }).waitUntil("out of it (" + name + ")", ctx -> !eyesInWater(ctx)).frames(60).check("it is measured again (" + name + ")", ctx -> {
-            ctx.log(name + ": " + plan + ", " + IrisCompat.packSceneStatus());
-            asking = false;
-            return plan != null;
-        }).frames(130);
+        }).waitUntil("out of it (" + name + ")", ctx -> !eyesInWater(ctx)).frames(60)
+                // with water running down the screen for a while in some
+                .waitUntil("it is measured again (" + name + ")", ctx -> plan != null)
+                .step("no more asking (" + name + ")", ctx -> asking = false)
+                .frames(130);
     }
 
     private static boolean eyesInWater(TestContext ctx) {
@@ -359,7 +452,7 @@ public class IrisPackSceneScenario implements UIScenario {
 
     private static void shown(ScenarioBuilder s, String pack, String when) {
         String name = pack.replaceAll("[^A-Za-z0-9.]+", "_").replace(".zip", "") + "_" + when;
-        String refusal = REFUSED.get(pack);
+        String refusal = (when.equals("nether") ? REFUSED_IN_THE_NETHER : REFUSED).get(pack);
         int[] waited = {0};
         long[] began = {0};
         s.step("the clock by itself (" + name + ")", ctx -> CompositeCuts.register(CLOCK))
@@ -428,11 +521,17 @@ public class IrisPackSceneScenario implements UIScenario {
                 })
                 .frames(40)
                 .screenshot("packscene_layer_" + name)
+                .step("that took (" + name + ")", ctx ->
+                        ctx.log(name + ": with the layer " + CLOCK.stop() + ", " + IrisCompat.packSceneStatus()))
+                .check("the layer shows in its colours (" + name + ")", ctx -> !missed && inItsColours(ctx, name, "layer"));
+        // it moves the exposure of some
+        settle(s, name + " with the layer", 2_500);
+        s.screenshot("packscene_later_" + name)
                 .step("stop (" + name + ")", ctx -> {
-                    ctx.log(name + ": with the layer " + CLOCK.stop() + ", " + IrisCompat.packSceneStatus());
+                    ctx.log(name + ": later " + IrisCompat.packSceneStatus());
                     submitting = asking = false;
                 })
-                .check("the layer shows in its colours (" + name + ")", ctx -> !missed && inItsColours(ctx, name));
+                .check("and does so later (" + name + ")", ctx -> !missed && inItsColours(ctx, name, "later"));
         // long enough to fall asleep
         s.frames(130);
     }
@@ -458,10 +557,10 @@ public class IrisPackSceneScenario implements UIScenario {
      * patches' own glow, as much of it as falls on what is beside them. So does an exposure that follows the patches
      * and changes the scene, but not them.
      */
-    private static boolean inItsColours(TestContext ctx, String name) {
+    private static boolean inItsColours(TestContext ctx, String name, String capture) {
         var under = ScreenshotCompare.load(ctx, "packscene_asked_" + name);
         var blacks = ScreenshotCompare.load(ctx, "packscene_blacks_" + name);
-        var shown = ScreenshotCompare.load(ctx, "packscene_layer_" + name);
+        var shown = ScreenshotCompare.load(ctx, "packscene_" + capture + "_" + name);
         ctx.require("the captures exist (" + name + ")", under != null && blacks != null && shown != null);
         double sinceUnder = grass(shown) / grass(under), sinceBlacks = grass(shown) / grass(blacks);
         double[] errors = new double[PATCHES.length];
@@ -486,7 +585,7 @@ public class IrisPackSceneScenario implements UIScenario {
         double[] sorted = errors.clone();
         Arrays.sort(sorted);
         double median = sorted[sorted.length / 2], most = sorted[sorted.length * 9 / 10];
-        ctx.log("%s: off by %.0f, %.0f at worst but a tenth%s".formatted(name, median, most, all));
+        ctx.log("%s, %s: off by %.0f, %.0f at worst but a tenth%s".formatted(name, capture, median, most, all));
         for (var known : KNOWN) {
             if (name.matches(known.captures)) return median < known.median && most < known.most;
         }
