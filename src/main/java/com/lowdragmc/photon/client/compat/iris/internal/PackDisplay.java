@@ -31,11 +31,13 @@ final class PackDisplay implements AutoCloseable {
      * @param reads the buffers it reads from their alt half
      * @param in    the buffer it takes the picture from; for the first step whoever begins it says which
      * @param out   the buffer it leaves the picture in, or {@link #SCREEN}
+     * @param depth which of the depth textures it goes by, or -1
      */
-    private record Link(String cut, PackStep step, Set<Integer> reads, int in, int out) {
+    private record Link(String cut, PackStep step, Set<Integer> reads, int in, int out, int depth) {
     }
 
     private final RenderTargets targets;
+    private final DepthStandIn depthStandIn = new DepthStandIn();
     private final String pass;
     private final List<Integer> inputs;
     private final List<Link> links = new ArrayList<>();
@@ -83,7 +85,10 @@ final class PackDisplay implements AutoCloseable {
         if (chain.passes().stream().anyMatch(p -> p.name().equals(name) && !p.whole())) {
             throw new UnsupportedOperationException(name + " blends, or draws a part of the screen only");
         }
-        links.add(new Link(cut, new PackStep(new PackReplay(program, pipeline.getCustomUniforms(), slot)), reads, in, out));
+        var composites = (CompositeRendererAccessor) ((IrisRenderingPipelineAccessor) pipeline).photon$compositeRenderer();
+        // the final pass has the same ones
+        var replay = new PackReplay(program, pipeline.getCustomUniforms(), slot, composites.photon$customTextureIds().keySet());
+        links.add(new Link(cut, new PackStep(replay, depthStandIn), reads, in, out, replay.depth()));
     }
 
     private static PackChain.Program drawing(PackChain chain, String pass) {
@@ -135,6 +140,11 @@ final class PackDisplay implements AutoCloseable {
         return half(colortex, links.getFirst().reads.contains(colortex));
     }
 
+    /** The depth texture the pass with the tone curve goes by, or 0. */
+    int depthTexture() {
+        return CompositeCutRegistry.depthTexture(targets, links.getFirst().depth);
+    }
+
     /** The first step, begun with one of {@link #inputs()}. */
     PackStep first(int input) {
         return begin(links.getFirst(), input);
@@ -164,10 +174,12 @@ final class PackDisplay implements AutoCloseable {
     /** Between frames: what is not needed as long as nothing is measured. */
     void freeCopies() {
         links.forEach(link -> link.step.freeCopies());
+        depthStandIn.close();
     }
 
     @Override
     public void close() {
         links.forEach(link -> link.step.close());
+        depthStandIn.close();
     }
 }

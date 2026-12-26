@@ -1,11 +1,8 @@
 package com.lowdragmc.photon.client.compat.iris.cut;
 
 import com.lowdragmc.lowdraglib2.client.shader.HDRTarget;
-import com.mojang.blaze3d.platform.GlStateManager;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL15;
-import org.lwjgl.opengl.GL21;
 
 /**
  * What the pack shows ever more light as where nothing lies over it, by channel. With it {@code tone_gather.fsh} takes
@@ -103,13 +100,7 @@ public final class ToneScale implements AutoCloseable {
         if (texture == null) texture = new HDRTarget(STEPS, 1, GL11.GL_NEAREST, false);
         if (outdated) {
             outdated = false;
-            GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
-            GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, 4);
-            GlStateManager._pixelStore(GL11.GL_UNPACK_ROW_LENGTH, 0);
-            GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
-            GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_PIXELS, 0);
-            GlStateManager._bindTexture(texture.getColorTextureId());
-            GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, STEPS, 1, GL11.GL_RGBA, GL11.GL_FLOAT, shown);
+            TonePatches.fill(texture, shown);
         }
         return texture.getColorTextureId();
     }

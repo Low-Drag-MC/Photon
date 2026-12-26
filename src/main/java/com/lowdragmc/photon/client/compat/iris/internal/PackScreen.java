@@ -9,6 +9,7 @@ import com.lowdragmc.photon.client.compat.iris.PackChain;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.compat.iris.SceneCutFinder;
 import com.lowdragmc.photon.client.compat.iris.cut.CutLayer;
+import com.lowdragmc.photon.client.compat.iris.cut.DistanceFade;
 import com.lowdragmc.photon.client.compat.iris.cut.ExposureGuard;
 import com.lowdragmc.photon.client.compat.iris.cut.PicturePlacement;
 import com.lowdragmc.photon.client.compat.iris.cut.PixelReadback;
@@ -20,6 +21,7 @@ import com.lowdragmc.photon.core.mixins.iris.IrisRenderingPipelineAccessor;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.targets.RenderTargets;
+import net.irisshaders.iris.uniforms.CapturedRenderingState;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
@@ -88,6 +90,7 @@ final class PackScreen implements AutoCloseable {
     private int sceneInput = -1;
     private float share = 1;
     private float factor = 1;
+    private PicturePlacement.Gain gain = PicturePlacement.Gain.UNKNOWN;
 
     private final PixelReadback readback = new PixelReadback();
     /** Looking for the picture's place takes a few milliseconds, too many for one frame. */
@@ -102,6 +105,10 @@ final class PackScreen implements AutoCloseable {
     /** Only while one fades into the other. */
     private final TextureCopy frameCopy = new TextureCopy();
     private @Nullable HDRTarget shown;
+    /** The picture as if all of it was near, see {@link DistanceFade}, and what it was made from. */
+    private @Nullable HDRTarget near;
+    private boolean isNear;
+    private final TextureCopy farCopy = new TextureCopy();
     private final PixelReadback glowReadback = new PixelReadback();
     private @Nullable HDRTarget glow;
     private boolean drawingFailed;
@@ -111,7 +118,11 @@ final class PackScreen implements AutoCloseable {
     private final PackScene.Canvas canvas = new PackScene.Canvas() {
         @Override
         public int copy() {
-            return sceneCopy.take(sceneTexture(), 0, 0, pictureWidth(), pictureHeight());
+            return sceneCopy.take(texture(), 0, 0, pictureWidth(), pictureHeight());
+        }
+
+        private int texture() {
+            return isNear ? near.getColorTextureId() : sceneTexture();
         }
 
         @Override
@@ -122,14 +133,14 @@ final class PackScreen implements AutoCloseable {
                 shown = new HDRTarget(width, height, GL11.GL_LINEAR, false);
             }
             var shader = PhotonShaders.getCutShownShader();
-            shader.setSampler("Scene", sceneTexture());
+            shader.setSampler("Scene", texture());
             draw(shader, shown.frameBufferId);
             return shown.getColorTextureId();
         }
 
         @Override
         public void draw(ShaderInstance shader) {
-            draw(shader, IrisCompositeFbo.get(sceneTexture()));
+            draw(shader, isNear ? near.frameBufferId : IrisCompositeFbo.get(sceneTexture()));
         }
 
         private void draw(ShaderInstance shader, int framebuffer) {
@@ -171,6 +182,10 @@ final class PackScreen implements AutoCloseable {
                 && PhotonConfig.INSTANCE.fxInShaderPack.get();
     }
 
+    boolean isRefused() {
+        return stage == Stage.REFUSED;
+    }
+
     private void fallAsleep() {
         meter.restart();
         readback.close();
@@ -180,6 +195,8 @@ final class PackScreen implements AutoCloseable {
         tries = 0;
         sceneCopy.close();
         frameCopy.close();
+        farCopy.close();
+        near = destroy(near);
         shown = destroy(shown);
         display.freeCopies();
         report = destroy(report);
@@ -262,6 +279,8 @@ final class PackScreen implements AutoCloseable {
         }
         tooSmall = 0;
         isChanged = false;
+        // a pack that renders smaller has its depth in a part of the texture only
+        meter.at(display.depthTexture(), share == 1, CapturedRenderingState.INSTANCE.getGbufferProjection());
         if (isReady()) takeIn();
         else guard.putNothingIn(Util.getMillis());
         if (!trying) return;
@@ -296,6 +315,8 @@ final class PackScreen implements AutoCloseable {
         isChanged = !steps.isEmpty();
         int done = 0;
         try {
+            // a pack that brightens what is far only behind the cut will do that to the layers as well
+            if (isChanged && meter.fade().matters() && gain != PicturePlacement.Gain.AFTER_CUT) bringNear();
             for (var step : steps) {
                 switch (step) {
                     case PackScene.Layer layer -> CutLayer.draw(layer, canvas, over);
@@ -304,6 +325,7 @@ final class PackScreen implements AutoCloseable {
                 done++;
             }
         } finally {
+            if (isNear) putBack();
             if (done < steps.size()) PackScene.giveBack(steps.subList(done, steps.size()));
         }
         if (layers.isEmpty()) {
@@ -314,6 +336,28 @@ final class PackScreen implements AutoCloseable {
         if (over > 0) PackScene.drawOver(Integer.MIN_VALUE, () -> fade(layers, over));
         var light = guard.putIn();
         look(layers, pixels -> guard.readBack(light, CutLayer.glow(pixels, over), Util.getMillis()));
+    }
+
+    /** From here on the {@link #canvas} is the picture as if all of it was near. */
+    private void bringNear() {
+        near = ToneMeter.target(near, pictureWidth(), pictureHeight());
+        farCopy.take(sceneTexture(), 0, 0, near.width, near.height);
+        drawNear(near.frameBufferId, false);
+        isNear = true;
+    }
+
+    private void putBack() {
+        isNear = false;
+        drawNear(IrisCompositeFbo.get(sceneTexture()), true);
+    }
+
+    private void drawNear(int framebuffer, boolean back) {
+        var shader = PhotonShaders.getCutNearShader();
+        shader.setSampler("Scene", farCopy.texture());
+        shader.setSampler("Near", back ? near.getColorTextureId() : 0);
+        shader.safeGetUniform("Back").set(back ? 1 : 0);
+        meter.fade().bind(shader);
+        TonePatches.draw(shader, framebuffer, 0, 0, near.width, near.height, false);
     }
 
     /**
@@ -362,8 +406,8 @@ final class PackScreen implements AutoCloseable {
                 if (trying) showInputs();
             }
             case PLACEMENT -> {
-                if (!trying) return;
-                PicturePlacement.drawShown(display.input(sceneInput), report);
+                if (!meter.settleFade(display.first(sceneInput)) || !trying) return;
+                PicturePlacement.drawShown(display.input(sceneInput), meter.fade(), report);
                 readback.request(report, pixels -> place(() -> PicturePlacement.of(pixels)));
             }
             case SWAP -> {
@@ -371,8 +415,11 @@ final class PackScreen implements AutoCloseable {
             }
             case MEASURING -> {
                 if (trying) {
-                    PicturePlacement.drawShown(display.input(sceneInput), report);
-                    readback.request(report, pixels -> place(() -> PicturePlacement.at(share, pixels)));
+                    PicturePlacement.drawShown(display.input(sceneInput), meter.fade(), report);
+                    readback.request(report, pixels -> {
+                        var known = gain;
+                        place(() -> PicturePlacement.at(share, known, pixels));
+                    });
                     nextTry = frame + FRAMES_BETWEEN_FACTORS;
                 }
                 meter.plan(isChanged);
@@ -403,7 +450,7 @@ final class PackScreen implements AutoCloseable {
         for (int i = 0; i < inputs.size(); i++) {
             var step = display.first(inputs.get(i));
             TonePatches.drawGreys(step.input(PackStep.MIDDLE), PackStep.x(PackStep.MIDDLE), PackStep.y(PackStep.MIDDLE));
-            step.draw();
+            step.drawNear();
             step.gather(report, i * TonePatches.COUNT);
             step.end();
         }
@@ -444,6 +491,7 @@ final class PackScreen implements AutoCloseable {
             tryAgain(() -> "colortex" + cut.colortex() + " before " + cut.pass() + " is not the picture on the screen");
         } else {
             share = exactShare(placement.share());
+            gain = placement.gain();
             factor = isFactor(placement.factor(), LEAST_FACTOR) ? placement.factor() : 1;
             advance(Stage.SWAP);
         }
@@ -462,6 +510,7 @@ final class PackScreen implements AutoCloseable {
     /** It may be an exposure, which changes. One that comes and goes at the least would be seen to. */
     private void followFactor(PicturePlacement placement) {
         if (placement.isEven() || placement.likeness() < LEAST_LIKENESS) return;
+        if (placement.gain() != PicturePlacement.Gain.UNKNOWN) gain = placement.gain();
         double least = factor == 1 ? LEAST_FACTOR : LEAST_FACTOR / 2;
         factor = isFactor(placement.factor(), least) ? (factor + placement.factor()) / 2 : 1;
     }
@@ -478,7 +527,9 @@ final class PackScreen implements AutoCloseable {
         step.gather(report, again);
         TonePatches.drawPicture(framebuffer, PackStep.x(swapPlace), PackStep.y(swapPlace), cutPixels.getColorTextureId(),
                 0, 0, 1, 1);
-        step.draw();
+        // the cut has yet to get the light that is taken off what is far
+        if (gain == PicturePlacement.Gain.AFTER_CUT) step.drawNear();
+        else step.draw();
         step.gather(report, swapped);
         step.end();
         readback.request(report, pixels -> {
@@ -545,8 +596,8 @@ final class PackScreen implements AutoCloseable {
     public String toString() {
         return switch (stage) {
             case REFUSED -> "not possible: " + reason;
-            case MEASURING -> "%sbefore %s into colortex%d (%.0f%% of it, x%.2f), %s, %s".formatted(
-                    meter.ready() ? "" : "not yet, ", cut.pass(), cut.colortex(), share * 100, factor, takeover, meter);
+            case MEASURING -> "%sbefore %s into colortex%d (%.0f%% of it, x%.2f, gain %s), %s, %s".formatted(
+                    meter.ready() ? "" : "not yet, ", cut.pass(), cut.colortex(), share * 100, factor, gain, takeover, meter);
             default -> "checking (" + stage + ", try " + (tries + 1) + ")";
         };
     }
@@ -559,6 +610,8 @@ final class PackScreen implements AutoCloseable {
         meter.close();
         sceneCopy.close();
         frameCopy.close();
+        farCopy.close();
+        near = destroy(near);
         shown = destroy(shown);
         if (display != null) display.close();
         report = destroy(report);

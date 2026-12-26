@@ -1,11 +1,14 @@
 #version 150
 
 #moj_import <photon:pack_tone.glsl>
+#moj_import <photon:pack_distance.glsl>
 
-// A small overview of a buffer, each pixel the mean over its share of it, of so many samples each way.
+// A small overview of a buffer, each pixel the mean over its share of it, of so many samples each way; in alpha the
+// stops that the tone curve pass takes off there.
 uniform sampler2D Source;
 uniform int Taps;
 // whether it is a layer, of which no more is taken than pack_scene.glsl lays over a scene, with its coverage in alpha
+// instead
 uniform int IsLayer;
 // whether the layer's alpha is how much is seen through it, instead of how much it covers
 uniform int SeenThrough;
@@ -25,7 +28,7 @@ void main() {
             color = mix(clamp(color, 0.0, 65000.0), vec4(0.0), isnan(color));
             float alpha = min(color.a, 1.0);
             sum += IsLayer == 1 ? vec4(min(color.rgb, above_white(color.rgb)), SeenThrough == 1 ? 1.0 - alpha : alpha)
-                    : vec4(color.rgb, 1.0);
+                    : vec4(color.rgb, faded_stops(at));
         }
     }
     fragColor = sum / float(Taps * Taps);

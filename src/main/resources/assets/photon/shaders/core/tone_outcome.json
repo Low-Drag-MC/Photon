@@ -6,11 +6,15 @@
         { "name": "Handed" },
         { "name": "Screen" },
         { "name": "ToneTable" },
-        { "name": "ToneInverse" }
+        { "name": "ToneInverse" },
+        { "name": "PackDepth" },
+        { "name": "ByDistance" }
     ],
     "uniforms": [
         { "name": "ToneRange", "type": "float", "count": 2, "values": [ -8.0, 4.0 ] },
         { "name": "Less", "type": "float", "count": 1, "values": [ 1.0 ] },
-        { "name": "Corner", "type": "float", "count": 1, "values": [ 0.0 ] }
+        { "name": "Corner", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "Fades", "type": "int", "count": 1, "values": [ 0 ] },
+        { "name": "ToView", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] }
     ]
 }

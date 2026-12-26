@@ -83,8 +83,8 @@ public class StencilPortalScenario implements UIScenario {
 
     private static final List<Setup> SETUPS = List.of(
             new Setup("complementary_auto", "ComplementaryReimagined_r5.5.1.zip", null),
-            new Setup("bsl_after", "BSL_v10.1.3.zip", IrisCompositeMode.AFTER_PACK),
-            new Setup("bsl_auto", "BSL_v10.1.3.zip", null));
+            new Setup("bsl_auto", "BSL_v10.1.3.zip", null),
+            new Setup("bsl_in_place", "BSL_v10.1.3.zip", IrisCompositeMode.PREMULTIPLIED_ACCUM));
 
     private static final AtomicReference<Long> DAY_TIME = new AtomicReference<>();
     private static final AtomicReference<Boolean> DAYLIGHT = new AtomicReference<>(true);

@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.compat.iris.cut;
 
+import com.lowdragmc.photon.client.compat.iris.cut.PicturePlacement.Gain;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -72,10 +73,55 @@ class PicturePlacementTest {
     @Test
     void theFactorIsFoundAgainWhereThePictureIsKnownToLie() {
         for (double factor : new double[]{0.3, 1, 5}) {
-            var placement = PicturePlacement.at(0.75f, report(SCENE, 0.75, (u, v) -> SCENE.at(u, v) * factor, 0));
+            var placement = PicturePlacement.at(0.75f, Gain.UNKNOWN, report(SCENE, 0.75, (u, v) -> SCENE.at(u, v) * factor, 0));
             assertEquals(factor, placement.factor(), factor * 0.05);
             assertTrue(placement.likeness() > 0.95, placement::toString);
         }
+    }
+
+    /** In stops, what the tone curve pass takes off: nothing near, ever more towards the horizon, most in the sky. */
+    private static final Picture TAKEN = (u, v) -> v < 0.45 ? 2 * v : 2;
+
+    private static float[] report(Picture shown, Picture taken) {
+        float[] pixels = report(SCENE, 1, shown, 0);
+        for (int y = 0; y < PicturePlacement.HEIGHT; y++) {
+            for (int x = 0; x < PicturePlacement.WIDTH; x++) {
+                pixels[((PicturePlacement.CUT_HEIGHT + y) * PicturePlacement.REPORT_WIDTH + x) * 4 + 3] =
+                        (float) taken.at((x + 0.5) / PicturePlacement.WIDTH, (y + 0.5) / PicturePlacement.HEIGHT);
+            }
+        }
+        return pixels;
+    }
+
+    @Test
+    void whetherWhatIsFarGetsItsLightBehindTheCutIsTold() {
+        for (double factor : new double[]{1, 3}) {
+            var before = PicturePlacement.of(report((u, v) -> SCENE.at(u, v) * factor, TAKEN));
+            assertEquals(Gain.BEFORE_CUT, before.gain());
+            assertEquals(factor, before.factor(), factor * 0.05);
+            var after = PicturePlacement.of(report((u, v) -> SCENE.at(u, v) * factor * Math.pow(2, TAKEN.at(u, v)), TAKEN));
+            assertEquals(Gain.AFTER_CUT, after.gain());
+            assertEquals(factor, after.factor(), factor * 0.05);
+            assertTrue(after.likeness() > 0.98, after::toString);
+        }
+    }
+
+    @Test
+    void whereAllOfItIsAsFarAwayNoFactorIsLikelier() {
+        Picture taken = (u, v) -> 2;
+        float[] before = report(SCENE, taken), after = report((u, v) -> SCENE.at(u, v) * 4, taken);
+        assertEquals(Gain.BEFORE_CUT, PicturePlacement.of(before).gain());
+        assertEquals(Gain.AFTER_CUT, PicturePlacement.of(after).gain());
+        // but what was seen elsewhere counts for more
+        assertEquals(Gain.AFTER_CUT, PicturePlacement.at(1, Gain.AFTER_CUT, before).gain());
+        assertEquals(4, PicturePlacement.at(1, Gain.BEFORE_CUT, after).factor(), 0.2);
+    }
+
+    @Test
+    void whereNothingIsTakenOffThereIsNothingToTell() {
+        float[] pixels = report(SCENE, (u, v) -> 0);
+        assertEquals(Gain.UNKNOWN, PicturePlacement.of(pixels).gain());
+        assertEquals(Gain.AFTER_CUT, PicturePlacement.at(1, Gain.AFTER_CUT, pixels).gain());
     }
 
     @Test

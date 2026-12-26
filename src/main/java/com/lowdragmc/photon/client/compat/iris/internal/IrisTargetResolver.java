@@ -5,6 +5,7 @@ import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
 import com.lowdragmc.photon.client.compat.iris.IrisFrameTarget;
+import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.core.mixins.iris.BlendOverrideAccessors;
 import com.lowdragmc.photon.core.mixins.iris.ExtendedShaderAccessor;
 import com.lowdragmc.photon.core.mixins.iris.FallbackShaderAccessor;
@@ -41,9 +42,11 @@ final class IrisTargetResolver {
     /** Everything that can invalidate a resolved layout, in one comparable value. */
     private record CacheKey(IrisRenderingPipeline pipeline, int fbo, ShaderKey shaderKey,
                             int colorVersion, int depthVersion, int bufferWidth, int bufferHeight,
-                            @Nullable IrisCompositeMode modeOverride) {}
+                            @Nullable IrisCompositeMode modeOverride, boolean hasCut) {}
 
     private record Resolved(CacheKey key, IrisFrameTarget target) {}
+
+    private final CompositeCutRegistry cuts;
 
     /** The layout the last real particle pass resolved, and why it failed if it did. */
     private @Nullable IrisFrameTarget lastInRender;
@@ -52,6 +55,10 @@ final class IrisTargetResolver {
     // Iris draws into other framebuffers from its translucents on
     private @Nullable Resolved beforeTranslucent;
     private @Nullable Resolved afterTranslucent;
+
+    IrisTargetResolver(CompositeCutRegistry cuts) {
+        this.cuts = cuts;
+    }
 
     void invalidate() {
         beforeTranslucent = null;
@@ -156,15 +163,16 @@ final class IrisTargetResolver {
         int bufferWidth = renderTargets == null ? mainTarget.width : renderTargets.getCurrentWidth();
         int bufferHeight = renderTargets == null ? mainTarget.height : renderTargets.getCurrentHeight();
 
+        boolean hasCut = modeOverride == null && PhotonConfig.INSTANCE.fxInShaderPack.get() && cuts.mayTakeIn();
         var freshKey = new CacheKey(pipeline, fbo.getId(), key, colorVersion, depthVersion,
-                bufferWidth, bufferHeight, modeOverride);
+                bufferWidth, bufferHeight, modeOverride, hasCut);
         // The probe costs ~30 synchronous GL queries. Of what it depends on, only the side of the
         // translucents changes within a frame, so in steady state neither side touches the driver.
         var known = pipeline.isBeforeTranslucent ? beforeTranslucent : afterTranslucent;
         if (known != null && known.key.equals(freshKey)) return known.target;
 
         var resolved = new Resolved(freshKey, probe(pipeline, accessor, renderTargets, fbo, shader, key,
-                bufferWidth, bufferHeight, depthVersion, modeOverride));
+                bufferWidth, bufferHeight, depthVersion, modeOverride, hasCut));
         if (pipeline.isBeforeTranslucent) beforeTranslucent = resolved;
         else afterTranslucent = resolved;
         return resolved.target;
@@ -201,7 +209,8 @@ final class IrisTargetResolver {
                                   int bufferWidth,
                                   int bufferHeight,
                                   int depthVersion,
-                                  @Nullable IrisCompositeMode modeOverride) {
+                                  @Nullable IrisCompositeMode modeOverride,
+                                  boolean hasCut) {
         int maxAttachments = Math.min(GL30.glGetInteger(GL30.GL_MAX_COLOR_ATTACHMENTS), 16);
         int maxDrawBuffers = Math.min(GL30.glGetInteger(GL30.GL_MAX_DRAW_BUFFERS), 16);
 
@@ -281,7 +290,7 @@ final class IrisTargetResolver {
             }
             boolean accumulates = accumulatesIntoPrimary(shader);
             var mode = resolveMode(modeOverride, primaryTexture, sceneColorTexture,
-                    primaryIsSceneColor, accumulates, drawBufferCount, internalFormat);
+                    primaryIsSceneColor, accumulates, drawBufferCount, internalFormat, hasCut);
             if (mode == IrisCompositeMode.SCENE_REPLACE && sceneColorTexture != 0) {
                 primaryTexture = sceneColorTexture;
                 primaryIsSceneColor = true;
@@ -303,8 +312,12 @@ final class IrisTargetResolver {
     }
 
     /**
-     * Which of the three shader-pack architectures we are looking at. The signal is the pack's own
-     * {@code blend.<program>} declaration, which Iris has already parsed — no pack is special-cased.
+     * Where the FX layer goes. Into the pack's picture later on ({@link PackScene}) wherever that
+     * works out: there it lies over everything the pack lights with its own programs, what others lay
+     * into that picture included, and shows in the colours it was made in. Only a pack that has no
+     * such place, or with that turned off, comes down to what its particle program writes. The signal
+     * is the pack's own {@code blend.<program>} declaration, which Iris has already parsed — no pack
+     * is special-cased:
      *
      * <ul>
      *   <li>draw buffer 0 <b>is</b> the scene colour (BSL, Complementary, Solas) → composite now.</li>
@@ -322,7 +335,7 @@ final class IrisTargetResolver {
     private static IrisCompositeMode resolveMode(@Nullable IrisCompositeMode override,
                                                  int primaryTexture, int sceneColorTexture,
                                                  boolean primaryIsSceneColor, boolean accumulatesIntoPrimary,
-                                                 int drawBufferCount, int internalFormat) {
+                                                 int drawBufferCount, int internalFormat, boolean hasCut) {
         if (override == IrisCompositeMode.DISABLED) return IrisCompositeMode.DISABLED;
         if (override == IrisCompositeMode.AFTER_PACK) return IrisCompositeMode.AFTER_PACK;
         if (override == IrisCompositeMode.SCENE_REPLACE) {
@@ -344,7 +357,7 @@ final class IrisTargetResolver {
                     + "picture later, or onto the finished frame — they will not receive its fog");
             return IrisCompositeMode.AFTER_PACK;
         }
-        return IrisCompositeMode.PREMULTIPLIED_ACCUM;
+        return hasCut ? IrisCompositeMode.AFTER_PACK : IrisCompositeMode.PREMULTIPLIED_ACCUM;
     }
 
     /**

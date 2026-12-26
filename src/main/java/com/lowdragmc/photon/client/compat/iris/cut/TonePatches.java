@@ -9,6 +9,8 @@ import net.minecraft.client.renderer.ShaderInstance;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2fc;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 
 import java.util.stream.IntStream;
@@ -30,10 +32,16 @@ public final class TonePatches {
 
     /** The greys of {@link ToneCurve}. */
     public static void drawGreys(int framebuffer, int x, int y) {
+        drawGreys(framebuffer, x, y, COUNT, ToneCurve.BLACKS);
+    }
+
+    /** From the darkest to the brightest of them in {@code count} steps, over and over, the first few black instead. */
+    static void drawGreys(int framebuffer, int x, int y, int count, int blacks) {
         var shader = patches(GREYS, x, y);
         if (shader == null) return;
         shader.safeGetUniform("Range").set(ToneCurve.DARKEST, ToneCurve.BRIGHTEST);
-        shader.safeGetUniform("Blacks").set(ToneCurve.BLACKS);
+        shader.safeGetUniform("Greys").set(count);
+        shader.safeGetUniform("Blacks").set(blacks);
         draw(shader, framebuffer, x, y, SIZE, SIZE, false);
     }
 
@@ -149,6 +157,17 @@ public final class TonePatches {
         // the last one may be gone by now
         shader.setSampler("Values", 0);
         return shader;
+    }
+
+    /** @param pixels RGBA, rows from the bottom up, as many as the target has */
+    static void fill(HDRTarget target, float[] pixels) {
+        GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, 4);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_ROW_LENGTH, 0);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_PIXELS, 0);
+        GlStateManager._bindTexture(target.getColorTextureId());
+        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, target.width, target.height, GL11.GL_RGBA, GL11.GL_FLOAT, pixels);
     }
 
     /** Fills a rectangle of {@code framebuffer}, colour only: a pack may keep something of its own in the alpha. */

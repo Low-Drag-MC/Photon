@@ -47,8 +47,8 @@ public class KilaStackPackScenario implements UIScenario {
     }
 
     private static final List<Setup> SETUPS = List.of(
-            new Setup("bsl_after", "BSL_v10.1.3.zip", IrisCompositeMode.AFTER_PACK),
             new Setup("bsl_auto", "BSL_v10.1.3.zip", null),
+            new Setup("bsl_in_place", "BSL_v10.1.3.zip", IrisCompositeMode.PREMULTIPLIED_ACCUM),
             new Setup("kappa_auto", "Kappa_v5.4_T2.zip", null));
 
     private static final List<Round> ROUNDS = List.of(

@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.compat.iris.internal;
 
 import com.lowdragmc.lowdraglib2.client.shader.HDRTarget;
+import com.lowdragmc.photon.client.compat.iris.cut.DistanceFade;
 import com.lowdragmc.photon.client.compat.iris.cut.TonePatches;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import net.minecraft.client.Minecraft;
@@ -17,14 +18,16 @@ final class PackStep implements AutoCloseable {
     private static final float BORDER = 0.2f;
 
     private final PackReplay replay;
+    private final DepthStandIn depth;
     private final TextureCopy inBackup = new TextureCopy();
     private final TextureCopy outBackup = new TextureCopy();
     private int in;
     private int out;
     private int place = -1;
 
-    PackStep(PackReplay replay) {
+    PackStep(PackReplay replay, DepthStandIn depth) {
         this.replay = replay;
+        this.depth = depth;
     }
 
     /** Whether the screen has room for the squares. */
@@ -57,7 +60,7 @@ final class PackStep implements AutoCloseable {
         replay.begin(screen().width, screen().height);
     }
 
-    /** The framebuffer whose square at {@code place} is to be filled before {@link #draw()}. */
+    /** The framebuffer whose square at {@code place} is to be filled before it is drawn. */
     int input(int place) {
         if (place != this.place) {
             putBack();
@@ -71,8 +74,28 @@ final class PackStep implements AutoCloseable {
         return IrisCompositeFbo.get(in);
     }
 
+    /** As far away as the scene is there. */
     void draw() {
-        replay.draw(out, x(place), y(place));
+        replay.draw(out, x(place), y(place), 0);
+    }
+
+    /**
+     * As if it was near, whatever the scene is like there. All around it is as well: a pass that blurs or bends the
+     * picture by its depth makes something else of that.
+     */
+    void drawNear() {
+        replay.draw(out, x(place), y(place), replay.depth() < 0 ? 0 : depth.near());
+    }
+
+    /** The patches of {@link DistanceFade}. */
+    void drawDistances() {
+        int x = x(place), y = y(place);
+        int distances = depth.distances(x, y);
+        try {
+            replay.draw(out, x, y, distances);
+        } finally {
+            depth.clearSquare(x, y);
+        }
     }
 
     /** See {@link TonePatches#gather}. */

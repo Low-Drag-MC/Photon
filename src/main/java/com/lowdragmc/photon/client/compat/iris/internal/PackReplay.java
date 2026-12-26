@@ -4,6 +4,7 @@ import com.lowdragmc.photon.client.compat.iris.cut.TonePatches;
 import com.lowdragmc.photon.core.mixins.iris.FullScreenQuadRendererAccessor;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.irisshaders.iris.gl.IrisRenderSystem;
 import net.irisshaders.iris.gl.program.Program;
 import net.irisshaders.iris.pathways.FullScreenQuadRenderer;
 import net.irisshaders.iris.uniforms.custom.CustomUniforms;
@@ -18,6 +19,7 @@ import org.lwjgl.system.MemoryStack;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Draws one of the pack's own full screen passes a second time, over a square of the screen. It reads whatever
@@ -44,9 +46,16 @@ final class PackReplay implements AutoCloseable {
         }
     }
 
+    /** @param index which of the depth textures it is, see {@link CompositeCutRegistry#depthTexture} */
+    private record DepthSampler(int location, int index) {
+    }
+
     private final Program program;
     private final CustomUniforms uniforms;
     private final int[] drawBuffers;
+    private final List<DepthSampler> depthSamplers = new ArrayList<>();
+    // Iris sets them once, with the program's first use; asking makes the driver wait
+    private int @Nullable [] depthUnits;
     private final List<Integer> imageLocations = new ArrayList<>();
     // the same ones as long as the pack lives, but for their size
     private @Nullable List<Image> images;
@@ -57,20 +66,21 @@ final class PackReplay implements AutoCloseable {
     private int attached;
 
     /**
-     * @param slot which of the program's outputs is wanted
+     * @param slot     which of the program's outputs is wanted
+     * @param replaced the samplers that get a texture of the pack's own instead of what Iris has under their name
      * @throws UnsupportedOperationException if the program uses an image that cannot be stood in for, as
      *                                       {@link #draw} does if one is too much to copy every frame
      */
-    PackReplay(Program program, CustomUniforms uniforms, int slot) {
+    PackReplay(Program program, CustomUniforms uniforms, int slot, Set<String> replaced) {
         this.program = program;
         this.uniforms = uniforms;
         this.drawBuffers = new int[slot + 1];
         Arrays.fill(drawBuffers, GL11.GL_NONE);
         drawBuffers[slot] = GL30.GL_COLOR_ATTACHMENT0;
-        findImages(program.getProgramId());
+        findInputs(program.getProgramId(), replaced);
     }
 
-    private void findImages(int id) {
+    private void findInputs(int id, Set<String> replaced) {
         try (var stack = MemoryStack.stackPush()) {
             var size = stack.mallocInt(1);
             var type = stack.mallocInt(1);
@@ -78,6 +88,8 @@ final class PackReplay implements AutoCloseable {
             for (int i = 0; i < count; i++) {
                 String name = GL20.glGetActiveUniform(id, i, size, type);
                 int kind = type.get(0);
+                int depth = kind == GL20.GL_SAMPLER_2D && !replaced.contains(name) ? depthIndex(name) : -1;
+                if (depth >= 0) depthSamplers.add(new DepthSampler(GL20.glGetUniformLocation(id, name), depth));
                 if (kind < GL42.GL_IMAGE_1D || kind > GL42.GL_UNSIGNED_INT_IMAGE_2D_MULTISAMPLE_ARRAY) continue;
                 if (kind != GL42.GL_IMAGE_2D && kind != GL42.GL_INT_IMAGE_2D && kind != GL42.GL_UNSIGNED_INT_IMAGE_2D) {
                     throw new UnsupportedOperationException("the image " + name + " is not two-dimensional");
@@ -85,6 +97,21 @@ final class PackReplay implements AutoCloseable {
                 imageLocations.add(GL20.glGetUniformLocation(id, name));
             }
         }
+    }
+
+    /** Iris' names for them. */
+    private static int depthIndex(String sampler) {
+        return switch (sampler) {
+            case "depthtex0", "gdepthtex" -> 0;
+            case "depthtex1" -> 1;
+            case "depthtex2" -> 2;
+            default -> -1;
+        };
+    }
+
+    /** The first of the depth textures it reads, or -1. */
+    int depth() {
+        return depthSamplers.stream().mapToInt(DepthSampler::index).min().orElse(-1);
     }
 
     /** Before the draws of one moment of the chain, for a pass of this size. */
@@ -96,8 +123,12 @@ final class PackReplay implements AutoCloseable {
         imagesCopied = false;
     }
 
-    /** Over the square of {@link TonePatches#SIZE} whose lower left pixel is given. */
-    void draw(int texture, int x, int y) {
+    /**
+     * Over the square of {@link TonePatches#SIZE} whose lower left pixel is given.
+     *
+     * @param depth what it reads instead of the scene's depth, or 0
+     */
+    void draw(int texture, int x, int y, int depth) {
         if (framebuffer == 0) framebuffer = GlStateManager.glGenFramebuffers();
         GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
         if (attached != texture) attach(texture);
@@ -112,6 +143,7 @@ final class PackReplay implements AutoCloseable {
         program.use();
         uniforms.push(program);
         try {
+            if (depth != 0) replaceDepth(depth);
             shieldImages();
             ((FullScreenQuadRendererAccessor) (Object) FullScreenQuadRenderer.INSTANCE).photon$quad().bind();
             FullScreenQuadRenderer.INSTANCE.renderQuad();
@@ -132,6 +164,15 @@ final class PackReplay implements AutoCloseable {
     private void attach(int texture) {
         GlStateManager._glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, texture, 0);
         attached = texture;
+    }
+
+    /** For the program in use: every use binds the pack's own again. */
+    private void replaceDepth(int texture) {
+        if (depthUnits == null) {
+            depthUnits = depthSamplers.stream().mapToInt(sampler -> GL20.glGetUniformi(program.getProgramId(), sampler.location)).toArray();
+        }
+        // the way Iris binds them, which not on every driver goes through the game's record of what is bound
+        for (int unit : depthUnits) IrisRenderSystem.bindTextureToUnit(GL11.GL_TEXTURE_2D, unit, texture);
     }
 
     /** Puts copies under the images of the program in use. */

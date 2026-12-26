@@ -23,7 +23,7 @@ import java.util.function.IntSupplier;
 import java.util.function.ObjIntConsumer;
 
 /**
- * The effects of one level render under a shader pack that does not take them as particles of its own
+ * The effects of one level render under a shader pack, where they are not drawn along with its own particles
  * ({@link IrisCompositeMode#AFTER_PACK}). Both queues draw into one layer, which becomes part of the pack's picture,
  * see {@link PackScene}, or lies over the finished frame where that cannot be.
  *

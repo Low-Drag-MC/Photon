@@ -9,6 +9,7 @@
         { "name": "Mode", "type": "int", "count": 1, "values": [ 0 ] },
         { "name": "First", "type": "int", "count": 1, "values": [ 0 ] },
         { "name": "Range", "type": "float", "count": 2, "values": [ -8.0, 4.0 ] },
+        { "name": "Greys", "type": "int", "count": 1, "values": [ 1 ] },
         { "name": "Blacks", "type": "int", "count": 1, "values": [ 0 ] },
         { "name": "Picture", "type": "float", "count": 4, "values": [ 0.0, 0.0, 1.0, 1.0 ] }
     ]

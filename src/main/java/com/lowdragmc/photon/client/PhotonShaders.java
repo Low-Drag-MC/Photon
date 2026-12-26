@@ -88,6 +88,10 @@ public class PhotonShaders {
     @Getter
     private static ShaderInstance toneOutcomeShader;
     @Getter
+    private static ShaderInstance toneDistancesShader;
+    @Getter
+    private static ShaderInstance cutNearShader;
+    @Getter
     private static ShaderInstance cutLayerShader;
     @Getter
     private static ShaderInstance cutBendShader;
@@ -215,7 +219,7 @@ public class PhotonShaders {
     /** The game goes on without these: one that does not compile only takes {@link #canDrawIntoPacks()} away. */
     private static void registerForPacks(RegisterShadersEvent event) {
         tonePatchesShader = toneGatherShader = toneDenoiseShader = toneSmoothShader = toneInvertShader = toneOverviewShader = null;
-        toneOutcomeShader = cutLayerShader = cutBendShader = cutShownShader = null;
+        toneOutcomeShader = toneDistancesShader = cutNearShader = cutLayerShader = cutBendShader = cutShownShader = null;
         if (!IrisCompat.isModInstalled()) return;
         try {
             registerForPacks(event, "tone_patches", shader -> tonePatchesShader = shader);
@@ -225,6 +229,8 @@ public class PhotonShaders {
             registerForPacks(event, "tone_invert", shader -> toneInvertShader = shader);
             registerForPacks(event, "tone_overview", shader -> toneOverviewShader = shader);
             registerForPacks(event, "tone_outcome", shader -> toneOutcomeShader = shader);
+            registerForPacks(event, "tone_distances", shader -> toneDistancesShader = shader);
+            registerForPacks(event, "cut_near", shader -> cutNearShader = shader);
             registerForPacks(event, "cut_layer", shader -> cutLayerShader = shader);
             registerForPacks(event, "cut_bend", shader -> cutBendShader = shader);
             registerForPacks(event, "cut_shown", shader -> cutShownShader = shader);
@@ -240,6 +246,7 @@ public class PhotonShaders {
     /** Whether everything it takes to draw into a shader pack's own picture is there. */
     public static boolean canDrawIntoPacks() {
         return Stream.of(tonePatchesShader, toneGatherShader, toneDenoiseShader, toneSmoothShader, toneInvertShader,
-                toneOverviewShader, toneOutcomeShader, cutLayerShader, cutBendShader, cutShownShader).allMatch(Objects::nonNull);
+                toneOverviewShader, toneOutcomeShader, toneDistancesShader, cutNearShader, cutLayerShader, cutBendShader,
+                cutShownShader).allMatch(Objects::nonNull);
     }
 }

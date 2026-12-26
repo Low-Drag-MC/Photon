@@ -25,8 +25,8 @@ public final class IrisBridgeImpl implements IrisBridge {
     // the TAAU packs (Kappa, Nostalgia): their gbuffer vertex shaders squeeze the world into this share of the screen
     private static final String RESOLUTION_SCALE = "ResolutionScale";
 
-    private final IrisTargetResolver resolver = new IrisTargetResolver();
     private final CompositeCutRegistry cuts = new CompositeCutRegistry();
+    private final IrisTargetResolver resolver = new IrisTargetResolver(cuts);
 
     public IrisBridgeImpl() {
         CompositeCuts.register(cuts);

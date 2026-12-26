@@ -1,0 +1,15 @@
+{
+    "vertex": "ldlib2:fast_blit",
+    "fragment": "photon:cut_near",
+    "samplers": [
+        { "name": "Scene" },
+        { "name": "Near" },
+        { "name": "PackDepth" },
+        { "name": "ByDistance" }
+    ],
+    "uniforms": [
+        { "name": "Fades", "type": "int", "count": 1, "values": [ 0 ] },
+        { "name": "Back", "type": "int", "count": 1, "values": [ 0 ] },
+        { "name": "ToView", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] }
+    ]
+}

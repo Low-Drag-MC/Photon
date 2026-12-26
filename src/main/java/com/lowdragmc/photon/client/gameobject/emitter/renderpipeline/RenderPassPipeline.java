@@ -1071,7 +1071,7 @@ public class RenderPassPipeline extends BufferBuilder {
             IrisCompat.unlockDepthColorIfLocked();
         }
         if (packLayer) {
-            // Nothing to write yet: the pack's particle target is packed material data.
+            // Nothing to write yet: it goes into the pack's picture later, or over the finished frame.
             PackLayer.submit(wantsBloom());
             restoreEntryState();
             irisTarget = null;

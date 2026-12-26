@@ -18,6 +18,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import net.minecraft.world.level.GameRules;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -33,10 +34,19 @@ public class IrisReloadScenario implements UIScenario {
     private static final int LOAD_WAIT_FRAMES = 600;
     private static final int MIN_DRAWN_PIXELS = 5_000;
 
-    private static final List<String[]> PACKS = List.of(
-            new String[]{"bsl", "BSL_v10.1.3.zip"},
-            new String[]{"solas", "Solas Shader V3.6.zip"},
-            new String[]{"photon_pack", "photon_v1.3b.zip"});
+    /** {@code mode} null lets the resolver decide, which takes them into the pack's picture later. */
+    private record Setup(String tag, String pack, @Nullable IrisCompositeMode mode) {
+        IrisCompositeMode expected() {
+            return mode == null ? IrisCompositeMode.AFTER_PACK : mode;
+        }
+    }
+
+    private static final List<Setup> SETUPS = List.of(
+            new Setup("bsl", "BSL_v10.1.3.zip", null),
+            new Setup("bsl_in_place", "BSL_v10.1.3.zip", IrisCompositeMode.PREMULTIPLIED_ACCUM),
+            new Setup("solas", "Solas Shader V3.6.zip", null),
+            new Setup("photon_pack", "photon_v1.3b.zip", null),
+            new Setup("photon_pack_in_place", "photon_v1.3b.zip", IrisCompositeMode.PREMULTIPLIED_ACCUM));
 
     private static final AtomicReference<Long> DAY_TIME = new AtomicReference<>();
     private static final AtomicReference<Boolean> DAYLIGHT = new AtomicReference<>(true);
@@ -70,14 +80,14 @@ public class IrisReloadScenario implements UIScenario {
                     player.yRotO = player.getYRot();
                 });
 
-        for (var entry : PACKS) {
-            String tag = entry[0];
-            String pack = entry[1];
+        for (var setup : SETUPS) {
+            String tag = setup.tag();
+            String pack = setup.pack();
             if (!LightTestConfig.hasShaderPack(pack)) continue;
             int[] waited = {0};
             s.step("load " + tag, ctx -> {
                         waited[0] = 0;
-                        IrisCompat.setModeOverride(null);
+                        IrisCompat.setModeOverride(setup.mode());
                         LightTestConfig.selectShaderPack(pack);
                     })
                     .step("wait for " + tag, ctx -> {
@@ -104,13 +114,21 @@ public class IrisReloadScenario implements UIScenario {
                     .frames(10)
                     .step("shaders off (" + tag + ")", ctx -> LightTestConfig.selectShaderPack(null))
                     .frames(10)
-                    .step("shaders back on (" + tag + ")", ctx -> LightTestConfig.selectShaderPack(pack))
+                    .step("shaders back on (" + tag + ")", ctx -> {
+                        waited[0] = 0;
+                        LightTestConfig.selectShaderPack(pack);
+                    })
                     .frames(120)
+                    .step("wait until the pack takes it in (" + tag + ")", ctx -> {
+                        if (setup.mode() == null && !isTakenIn() && ++waited[0] < LOAD_WAIT_FRAMES) ctx.repeat(tag);
+                    })
+                    .timeoutMs(30_000)
+                    .step("record how (" + tag + ")", ctx -> ctx.put("taken_" + tag, isTakenIn()))
                     .screenshot("irisreload_fx_toggled_" + tag)
                     .step("stop the quad after the toggle (" + tag + ")", IrisReloadScenario::stop)
                     .frames(10)
                     .screenshot("irisreload_empty_toggled_" + tag)
-                    .step("the pictures (" + tag + ")", ctx -> compare(ctx, tag));
+                    .step("the pictures (" + tag + ")", ctx -> compare(ctx, setup));
         }
 
         s.teardown("stop any effect", IrisReloadScenario::stop)
@@ -128,6 +146,10 @@ public class IrisReloadScenario implements UIScenario {
                     level.getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(DAYLIGHT.get(), level.getServer());
                     DAY_TIME.set(null);
                 });
+    }
+
+    private static boolean isTakenIn() {
+        return String.valueOf(IrisCompat.packSceneStatus()).startsWith("before");
     }
 
     private static void start(TestContext ctx) {
@@ -183,11 +205,15 @@ public class IrisReloadScenario implements UIScenario {
         return fx.diff(empty, 60, region).count();
     }
 
-    private static void compare(TestContext ctx, String tag) {
+    private static void compare(TestContext ctx, Setup setup) {
+        String tag = setup.tag();
         String mode = ctx.get("mode_" + tag);
-        ctx.check("the pack composites into its own target (" + tag + ")",
-                !IrisCompositeMode.AFTER_PACK.name().equals(mode) && !"none".equals(mode),
-                "a composite mode", mode);
+        ctx.check("the layer goes where it should (" + tag + ")", setup.expected().name().equals(mode),
+                setup.expected().name(), mode);
+        boolean taken = ctx.get("taken_" + tag);
+        // it also counts as such while that is not known yet
+        ctx.check("the pack's own picture takes it in (" + tag + ")", taken == (setup.mode() == null),
+                setup.mode() == null, taken);
         int loaded = drawn(ctx, "loaded", tag);
         ctx.require("the quad is on screen before any reload (" + tag + ")", loaded > MIN_DRAWN_PIXELS);
         int reloaded = drawn(ctx, "reloaded", tag);

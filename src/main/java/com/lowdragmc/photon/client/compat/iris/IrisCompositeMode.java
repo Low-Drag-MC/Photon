@@ -16,22 +16,22 @@ public enum IrisCompositeMode implements TranslatableEnum {
     AUTO,
     /**
      * FX are accumulated into a transparent-black HDR buffer and blended into the pack's
-     * draw-buffer-0 target with {@code ONE / ONE_MINUS_SRC_ALPHA}. This is the only mode that is
-     * correct for packs whose particle program writes a separate premultiplied translucent layer
-     * (colortex13 on Photon/SixthSurge, gbuffers_*_translucent on Kappa/Bliss/Nostalgia), and it
-     * happens to also be correct when that target IS the scene colour.
+     * draw-buffer-0 target with {@code ONE / ONE_MINUS_SRC_ALPHA}, where the pack draws its own
+     * particles. For packs whose particle program writes colour, into the scene's or into a separate
+     * premultiplied translucent layer (colortex13 on Photon/SixthSurge), and only where
+     * {@link #AFTER_PACK} has no place in the pack's picture for them: what others lay into that
+     * picture later covers them, whatever is in front.
      */
     PREMULTIPLIED_ACCUM,
     /**
-     * The pack's particle program writes <b>encoded gbuffer data</b>, not colour — it declares
-     * {@code blend.<program> = off} for a target that is not the scene colour, then decodes and
-     * shades it in a later pass (Kappa, KappaPT, iterationRP). There is no way to express an
-     * arbitrary emissive VFX layer in that encoding, so the FX layer is held back and goes into the
-     * pack's picture later, between its composite passes ({@link PackScene}). It then has the pack's
-     * bloom, but not its fog.
+     * The FX layer is held back and goes into the pack's picture later, between its composite passes
+     * ({@link PackScene}). It then has the pack's bloom, but not its fog.
      *
      * <p>Where that is not possible it is composited onto the finished frame, after all of the pack's
-     * passes.
+     * passes, if the pack's particle program writes <b>encoded gbuffer data</b> — it declares
+     * {@code blend.<program> = off} for a target that is not the scene colour, then decodes and
+     * shades it in a later pass (Kappa, KappaPT, iterationRP). There is no way to express an
+     * arbitrary emissive VFX layer in that encoding.
      */
     AFTER_PACK,
     /**

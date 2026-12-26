@@ -79,6 +79,12 @@ final class CompositeCutRegistry implements CompositeCutListener {
         return screen;
     }
 
+    /** Whether something can be drawn into the pipeline in use, or that is not known yet. */
+    boolean mayTakeIn() {
+        var screen = screen();
+        return screen != null && !screen.isRefused();
+    }
+
     @Nullable String status() {
         if (!(Iris.getPipelineManager().getPipelineNullable() instanceof IrisRenderingPipeline)) return null;
         return screen == null ? "nothing has asked for it" : screen.toString();

@@ -65,7 +65,7 @@ public final class IrisDiagnostics {
                         target.depthBufferVersion()));
         lines.add("classification floatFormat=%s  accumulates=%s  drawBuffers=%d  (all three must hold "
                 .formatted(target.floatFormat(), target.accumulates(), target.drawBufferCount())
-                + "to composite in place)");
+                + "to composite in place, where the pack's picture has no place for FX later)");
         lines.add("scene colour   tex=%d   primaryIsSceneColor=%s"
                 .formatted(target.sceneColorTexture(), target.primaryIsSceneColor() ? "YES" : "NO"));
         lines.add("composite      %s   %s".formatted(target.compositeMode(), switch (target.compositeMode()) {

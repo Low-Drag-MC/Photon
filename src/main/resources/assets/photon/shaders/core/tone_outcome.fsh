@@ -1,6 +1,7 @@
 #version 150
 
 #moj_import <photon:pack_tone.glsl>
+#moj_import <photon:pack_distance.glsl>
 
 // What became of a layer, each pixel over its share of the screen. In red how many times the light the pack was handed
 // a patch would have to be to show as what is seen there, the mean of what tells times green; in green how much of the
@@ -44,7 +45,7 @@ void main() {
             float layer = brightness(texelFetch(Layer, ivec2(at * vec2(textureSize(Layer, 0))), 0).rgb);
             if (!(layer > 0.0)) continue;
             vec3 handed = texelFetch(Handed, tap, 0).rgb;
-            vec3 meant = tone_shown(ToneTable, tone_level(handed, ToneRange));
+            vec3 meant = tone_shown(ToneTable, tone_level(handed * exp2(-faded_stops(at)), ToneRange));
             sum.a += dot(handed, vec3(0.2126, 0.7152, 0.0722)) * min(layer / max(brightness(meant), 1e-3), 1.0);
             if (layer < DARK) continue;
             sum.b += 1.0;

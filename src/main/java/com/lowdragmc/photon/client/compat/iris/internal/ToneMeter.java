@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.compat.iris.internal;
 import com.lowdragmc.lowdraglib2.client.shader.HDRTarget;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.compat.iris.cut.CleanLook;
+import com.lowdragmc.photon.client.compat.iris.cut.DistanceFade;
 import com.lowdragmc.photon.client.compat.iris.cut.ExposureGuard;
 import com.lowdragmc.photon.client.compat.iris.cut.LightAround;
 import com.lowdragmc.photon.client.compat.iris.cut.Outcome;
@@ -17,6 +18,7 @@ import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
 
@@ -62,6 +64,8 @@ final class ToneMeter implements AutoCloseable {
     /** With less of it left there is not enough measured for the place to matter. */
     private static final float LEAST_ATTENTION = 0.25f;
     private static final int MILLIS_BETWEEN_MOVES = 500;
+    /** It goes with the weather and the time of the day. */
+    private static final int MILLIS_BETWEEN_FADES = 100;
     /** In stops. */
     private static final float MUCH_BRIGHTER = 0.5f;
     /** Of the greys, see {@link ToneCurve#response}. */
@@ -111,9 +115,40 @@ final class ToneMeter implements AutoCloseable {
     private final CleanLook cleanLook = new CleanLook();
     private float order;
     private boolean isChanged;
+    private final DistanceFade fade = new DistanceFade();
+    private boolean goesByDepth;
+    private boolean measuresFade;
+    private long lastFade;
 
     ToneMeter(ExposureGuard guard) {
         this.guard = guard;
+    }
+
+    /**
+     * In every frame, before anything is drawn into the picture.
+     *
+     * @param depth the texture of it that the pack's tone curve pass goes by, or 0
+     * @param fills whether the level fills that texture
+     */
+    void at(int depth, boolean fills, Matrix4fc projection) {
+        goesByDepth = depth != 0;
+        fade.at(fills ? depth : 0, projection);
+    }
+
+    /**
+     * In every frame until it is true, before the first {@link #plan}: whether it is known what the {@link #fade()} is.
+     *
+     * @param step the first one
+     */
+    boolean settleFade(PackStep step) {
+        if (!goesByDepth || fade.isSettled()) return true;
+        readback.poll();
+        if (readback.idle()) measureFade(step);
+        return false;
+    }
+
+    DistanceFade fade() {
+        return fade;
     }
 
     boolean ready() {
@@ -126,6 +161,7 @@ final class ToneMeter implements AutoCloseable {
         Arrays.fill(curves, null);
         for (var veil : veils) veil.forget();
         readmission.forget();
+        fade.forget();
         forget();
         surveyAll = true;
     }
@@ -160,6 +196,10 @@ final class ToneMeter implements AutoCloseable {
             }
         }
         lastPlan = now;
+        if (goesByDepth && curves[place] != null && now - lastFade >= MILLIS_BETWEEN_FADES) {
+            lastFade = now;
+            measuresFade = true;
+        }
         if (!isChanged) surveyAll |= cleanLook.take(view(), veils[place].stops());
         if (surveyAll) {
             for (int i = 0; i < PackStep.PLACES; i++) jobs.add(new Job(Kind.SURVEY, i, i));
@@ -186,6 +226,10 @@ final class ToneMeter implements AutoCloseable {
      * @param last  what comes out is the screen's
      */
     void measure(PackStep step, boolean first, boolean last) {
+        if (first && measuresFade) {
+            measuresFade = false;
+            measureFade(step);
+        }
         if (jobs.isEmpty()) return;
         var surveyed = jobs.stream().filter(job -> job.kind == Kind.SURVEY).map(Job::place).toList();
         if (last && !surveyed.isEmpty()) survey = target(survey, TILE, TILE * surveyed.size());
@@ -197,6 +241,8 @@ final class ToneMeter implements AutoCloseable {
             keepsOutcome = isChanged && ready() && place == boundPlace;
             if (keepsOutcome) outcome.keep(step.picture());
         }
+        // the patches would show as what lies behind them does
+        boolean near = first && goesByDepth && fade.mayMatter();
         for (var job : jobs) {
             int framebuffer = step.input(job.place);
             int x = PackStep.x(job.place), y = PackStep.y(job.place);
@@ -210,7 +256,8 @@ final class ToneMeter implements AutoCloseable {
                     case SURVEY -> TonePatches.drawGreys(framebuffer, x, y);
                 }
             }
-            step.draw();
+            if (near) step.drawNear();
+            else step.draw();
             if (!last) {
                 step.gather(values(job.kind), number);
             } else {
@@ -235,6 +282,15 @@ final class ToneMeter implements AutoCloseable {
         jobs.clear();
     }
 
+    /** By the first step alone: what it makes of a colour by how far away it is, the steps after it cannot tell apart. */
+    private void measureFade(PackStep step) {
+        DistanceFade.drawGreys(step.input(place), PackStep.x(place), PackStep.y(place));
+        step.drawDistances();
+        step.gather(fade.report(), 0);
+        step.end();
+        readback.request(fade.report(), fade::look);
+    }
+
     /** After the {@link #measure}s, with what came of these layers on the screen. */
     void shown(List<PackScene.Layer> layers, int screen) {
         if (!keepsOutcome) return;
@@ -242,7 +298,7 @@ final class ToneMeter implements AutoCloseable {
         int then = place, count = layers.size();
         float given = boundStops;
         // after the light around in the same frame
-        readback.request(outcome.compare(layers, screen, table, given), pixels -> {
+        readback.request(outcome.compare(layers, screen, table, given, fade), pixels -> {
             if (!ready || !Outcome.areThere(pixels, count)) return;
             // while the pack is not followed the table is of another exposure
             float weight = WEIGHT * guard.attention();
@@ -289,7 +345,7 @@ final class ToneMeter implements AutoCloseable {
             boolean mayGoIn = !ready && readmission.mayGoIn(curves[place] != null && order >= ENOUGH_ORDER, Util.getMillis());
             if (curves[place] != null) {
                 guard.look(ToneCurve.greys(pixels, first), light, at);
-                if (mayGoIn && whole && guard.isKnown()) {
+                if (mayGoIn && whole && guard.isKnown() && (!goesByDepth || fade.isSettled())) {
                     ready = true;
                     readmission.wentIn(Util.getMillis());
                 }
@@ -395,8 +451,8 @@ final class ToneMeter implements AutoCloseable {
         var curve = curves[place];
         var seen = curve == null ? "unseen" : "haze %.0f, unevenness %.0f, %s".formatted(curve.haze() * 255,
                 curve.unevenness() * 255, veils[place]);
-        return "at %d (%s, greys %.0f%% in order, %s), stops %.1f to %.1f, %s".formatted(place, seen, order * 100,
-                scale, table.range().x(), table.range().y(), guard);
+        return "at %d (%s, greys %.0f%% in order, %s), stops %.1f to %.1f, %s%s".formatted(place, seen, order * 100,
+                scale, table.range().x(), table.range().y(), guard, goesByDepth ? ", " + fade : "");
     }
 
     @Override
@@ -407,6 +463,7 @@ final class ToneMeter implements AutoCloseable {
         }
         if (table != null) table.close();
         scale.close();
+        fade.close();
         outcome.close();
         keepsOutcome = false;
         blackValues = tableValues = surveyValues = survey = blacks = around = null;

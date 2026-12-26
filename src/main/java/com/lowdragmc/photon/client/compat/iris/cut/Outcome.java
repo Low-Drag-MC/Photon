@@ -44,7 +44,7 @@ public final class Outcome implements AutoCloseable {
      * @param stops the table was bound with for the layers
      * @return the report to be read back for {@link #areThere} and {@link #stops}, for as many layers and maybe more
      */
-    public HDRTarget compare(List<PackScene.Layer> layers, int screen, ToneTable table, float stops) {
+    public HDRTarget compare(List<PackScene.Layer> layers, int screen, ToneTable table, float stops, DistanceFade fade) {
         int height = HEIGHT * layers.size();
         if (report == null || report.height < height) {
             if (report != null) report.destroyBuffers();
@@ -52,6 +52,7 @@ public final class Outcome implements AutoCloseable {
         }
         var shader = PhotonShaders.getToneOutcomeShader();
         table.bind(shader, stops);
+        fade.bind(shader);
         shader.setSampler("Handed", handed.getColorTextureId());
         shader.setSampler("Screen", screen);
         shader.safeGetUniform("Less").set((float) Math.pow(2, stops));
