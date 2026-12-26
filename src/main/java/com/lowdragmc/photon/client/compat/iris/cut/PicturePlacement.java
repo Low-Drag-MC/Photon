@@ -30,8 +30,11 @@ public record PicturePlacement(float share, float factor, float likeness, float 
     static final int WIDTH = 64, HEIGHT = 36;
     /** The overview of the cut's buffer is finer, for the picture may be only a part of it. */
     static final int CUT_WIDTH = WIDTH * 2, CUT_HEIGHT = HEIGHT * 2;
-    /** Size of the target that takes both overviews. */
-    public static final int REPORT_WIDTH = CUT_WIDTH, REPORT_HEIGHT = CUT_HEIGHT + HEIGHT;
+    /** Where {@link TonePatches#gather} is to put a square of the picture as the pack shows it, for how dark it is. */
+    public static final int PATCHES = (CUT_HEIGHT + HEIGHT) * CUT_WIDTH;
+    /** Size of the target that takes both overviews and the patches. */
+    public static final int REPORT_WIDTH = CUT_WIDTH,
+            REPORT_HEIGHT = CUT_HEIGHT + HEIGHT + Math.ceilDiv(TonePatches.COUNT, CUT_WIDTH);
     /** Each way, of what an overview has a single pixel for. */
     private static final int TAPS = 4;
 

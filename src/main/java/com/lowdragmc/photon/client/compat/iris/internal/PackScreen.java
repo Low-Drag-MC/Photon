@@ -65,6 +65,8 @@ final class PackScreen implements AutoCloseable {
     private static final float SAME = 4f / 255f;
     private static final float ALIKE = 16f / 255f;
     private static final float DARK = 8f / 255f;
+    /** Fog and bloom, which come after the cut, may be all there is to see of such a picture. */
+    private static final float DIM = 32f / 255f;
     /** In stops. Less than this is what the pack added between the cut and the tone curve, not a factor. */
     private static final double LEAST_FACTOR = 0.2;
     private static final float LARGEST_SHARE_ERROR = 0.01f;
@@ -86,7 +88,8 @@ final class PackScreen implements AutoCloseable {
     private boolean trying;
 
     /** Another one whenever it is too dark there to compare anything. */
-    private int swapPlace = PackStep.MIDDLE;
+    private int place = PackStep.MIDDLE;
+    private boolean isDim;
     private int sceneInput = -1;
     private float share = 1;
     private float factor = 1;
@@ -289,8 +292,8 @@ final class PackScreen implements AutoCloseable {
             PicturePlacement.drawCut(sceneTexture(), report);
         } else if (stage == Stage.SWAP) {
             cutPixels = ToneMeter.target(cutPixels, TonePatches.SIZE, TonePatches.SIZE);
-            TonePatches.drawPicture(cutPixels.frameBufferId, 0, 0, sceneTexture(), PackStep.x(swapPlace),
-                    PackStep.y(swapPlace), share, factor);
+            TonePatches.drawPicture(cutPixels.frameBufferId, 0, 0, sceneTexture(), PackStep.x(place),
+                    PackStep.y(place), share, factor);
         }
     }
 
@@ -408,7 +411,15 @@ final class PackScreen implements AutoCloseable {
             case PLACEMENT -> {
                 if (!meter.settleFade(display.first(sceneInput)) || !trying) return;
                 PicturePlacement.drawShown(display.input(sceneInput), meter.fade(), report);
-                readback.request(report, pixels -> place(() -> PicturePlacement.of(pixels)));
+                var step = display.first(sceneInput);
+                step.input(place);
+                step.draw();
+                step.gather(report, PicturePlacement.PATCHES);
+                step.end();
+                readback.request(report, pixels -> {
+                    isDim = TonePatches.brightness(pixels, PicturePlacement.PATCHES) < DIM;
+                    place(() -> PicturePlacement.of(pixels));
+                });
             }
             case SWAP -> {
                 if (trying) showSwap();
@@ -488,7 +499,9 @@ final class PackScreen implements AutoCloseable {
         if (placement.isEven()) {
             pause();
         } else if (placement.likeness() < LEAST_LIKENESS) {
-            tryAgain(() -> "colortex" + cut.colortex() + " before " + cut.pass() + " is not the picture on the screen");
+            elsewhere();
+            if (isDim) pause();
+            else tryAgain(() -> "colortex" + cut.colortex() + " before " + cut.pass() + " is not the picture on the screen");
         } else {
             share = exactShare(placement.share());
             gain = placement.gain();
@@ -521,11 +534,11 @@ final class PackScreen implements AutoCloseable {
         int drawn = 0, again = TonePatches.COUNT, swapped = 2 * TonePatches.COUNT;
         report = ToneMeter.target(report, TonePatches.COLUMNS, TonePatches.COLUMNS * 3);
         var step = display.first(sceneInput);
-        int framebuffer = step.input(swapPlace);
+        int framebuffer = step.input(place);
         if (display.isDrawn()) step.gather(report, drawn);
         step.draw();
         step.gather(report, again);
-        TonePatches.drawPicture(framebuffer, PackStep.x(swapPlace), PackStep.y(swapPlace), cutPixels.getColorTextureId(),
+        TonePatches.drawPicture(framebuffer, PackStep.x(place), PackStep.y(place), cutPixels.getColorTextureId(),
                 0, 0, 1, 1);
         // the cut has yet to get the light that is taken off what is far
         if (gain == PicturePlacement.Gain.AFTER_CUT) step.drawNear();
@@ -535,7 +548,7 @@ final class PackScreen implements AutoCloseable {
         readback.request(report, pixels -> {
             float brightness = TonePatches.brightness(pixels, again);
             if (brightness < DARK) {
-                swapPlace = (swapPlace + 1) % PackStep.PLACES;
+                elsewhere();
                 pause();
             } else if (display.isDrawn() && TonePatches.difference(pixels, again, drawn) > SAME) {
                 tryAgain(() -> display.pass() + " shows something else when it is drawn again");
@@ -558,6 +571,10 @@ final class PackScreen implements AutoCloseable {
         stage = next;
         tries = 0;
         nextTry = 0;
+    }
+
+    private void elsewhere() {
+        place = (place + 1) % PackStep.PLACES;
     }
 
     /** Nothing could be told from what there is to see. */
