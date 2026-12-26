@@ -463,9 +463,11 @@ public final class DynamicLightRenderer {
                 .put(ambientLuma(frame, p.x, p.y, p.z)).put(light.sourceRadius > 0f ? light.sourceRadius : 0f);
     }
 
-    /** Vanilla's lighting where the light sits: roughly what already lit the surfaces it is about to light. */
+    /**
+     * Vanilla's lighting where the light sits: roughly what already lit the surfaces it is about to light. Under a
+     * shader pack only those that glow by themselves are taken to be lit so.
+     */
     private static float ambientLuma(Frame frame, double x, double y, double z) {
-        if (frame.world() && IrisCompat.isUsingShaderPack()) return 0f; // the composite assumes the pack ambient instead
         var cache = frame.scene().ambient;
         long key = BlockPos.asLong(Mth.floor(x), Mth.floor(y), Mth.floor(z));
         float cached = cache.getOrDefault(key, -1f);
@@ -760,13 +762,17 @@ public final class DynamicLightRenderer {
 
         // the volume debug view shows black under the haze without reading the light buffer
         if (surfaces || LightDebug.view == 6) {
+            int ownLight = ownLight(scene, width, height);
             frame.target().bindWrite(false);
             RenderSystem.viewport(frame.x(), frame.y(), width, height);
             bindCommon(compositeShader, width, height, scale);
             compositeShader.safeGetUniform("ViewportOrigin").set(frame.x(), frame.y());
             compositeShader.safeGetUniform("PackParams").set(afterPack ? 1f : 0f, config.lightShaderPackAmbient.get().floatValue(),
-                    scene.layers == null ? 0f : 1f, 0f);
+                    scene.layers == null ? 0f : 1f, ownLight == 0 ? 0f : 1f);
             bindLayers(compositeShader, scene);
+            // null is what ShaderInstance.apply skips
+            //noinspection DataFlowIssue
+            compositeShader.setSampler("OwnLightSampler", ownLight == 0 ? null : ownLight);
             compositeShader.setSampler("SceneColorSampler", snapshot.getColorTextureId());
             compositeShader.setSampler("SceneDepthSampler", snapshot.getDepthTextureId());
             compositeShader.setSampler("IrradianceSampler", lightBuffer.getColorTextureId());
@@ -880,8 +886,28 @@ public final class DynamicLightRenderer {
     @Nullable
     private static FormatTarget layersOver(@Nullable FormatTarget target, int width, int height) {
         var layers = PackScene.drawnLayers();
-        if (layers.isEmpty()) return free(target);
-        target = allocate(target, width, height, TargetFormat.RGBA8, false);
+        return layers.isEmpty() ? free(target) : inOne(target, TargetFormat.RGBA8, layers, width, height);
+    }
+
+    /**
+     * Those of them beneath the effects, in all of which there may be what the world's surfaces glow by themselves: a
+     * mod whose passes read the picture or wait for one that does moves its glows from one layer to another.
+     */
+    private static int ownLight(LightScene scene, int width, int height) {
+        var beneath = PackScene.drawnLayers().stream().filter(layer -> layer.order() < PackScene.EFFECTS).toList();
+        boolean asItIs = beneath.size() == 1 && beneath.getFirst().alpha() == PackScene.LayerAlpha.SEEN_THROUGH;
+        if (beneath.isEmpty() || asItIs) {
+            scene.ownLight = free(scene.ownLight);
+            return asItIs ? beneath.getFirst().colorTexture() : 0;
+        }
+        // eight bits would round what is just short of seen through whole up to it
+        scene.ownLight = inOne(scene.ownLight, TargetFormat.RGBA16F, beneath, width, height);
+        return scene.ownLight.getColorTextureId();
+    }
+
+    private static FormatTarget inOne(@Nullable FormatTarget target, TargetFormat format, List<PackScene.Layer> layers, int width,
+                                      int height) {
+        target = allocate(target, width, height, format, false);
         target.setClearColor(0f, 0f, 0f, 1f);
         target.clear(Minecraft.ON_OSX);
         target.bindWrite(true);

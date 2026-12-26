@@ -5,6 +5,7 @@
     "samplers": [
         { "name": "SceneColorSampler" },
         { "name": "LayersSampler" },
+        { "name": "OwnLightSampler" },
         { "name": "SceneDepthSampler" },
         { "name": "IrradianceSampler" }
     ],

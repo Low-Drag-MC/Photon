@@ -25,6 +25,9 @@ final class LightScene {
     /** What a shader pack's picture has laid over its world, null without any. */
     @Nullable
     FormatTarget layers;
+    /** Those of them beneath the effects, null for none or one. */
+    @Nullable
+    FormatTarget ownLight;
     @Nullable
     FormatTarget lightBuffer;
     @Nullable
@@ -38,11 +41,12 @@ final class LightScene {
     void release() {
         if (snapshot != null) snapshot.destroyBuffers();
         if (layers != null) layers.destroyBuffers();
+        if (ownLight != null) ownLight.destroyBuffers();
         if (lightBuffer != null) lightBuffer.destroyBuffers();
         if (blurBuffer != null) blurBuffer.destroyBuffers();
         if (volumeBuffer != null) volumeBuffer.destroyBuffers();
         if (visibilityAtlas != null) visibilityAtlas.destroyBuffers();
-        snapshot = layers = lightBuffer = blurBuffer = volumeBuffer = visibilityAtlas = null;
+        snapshot = layers = ownLight = lightBuffer = blurBuffer = volumeBuffer = visibilityAtlas = null;
         voxels.release();
         ambient.clear();
     }
