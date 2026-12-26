@@ -15,6 +15,6 @@ public abstract class IrisRenderingPipelineMixin {
             at = @At(value = "INVOKE", target = "Lnet/irisshaders/iris/pipeline/FinalPassRenderer;renderFinalPass()V"),
             require = 0)
     private void photon$beforeFinalPass(CallbackInfo ci) {
-        CompositeCutDispatcher.beforeFinalPass((IrisRenderingPipeline) (Object) this);
+        CompositeCutDispatcher.beforeFinalPass();
     }
 }

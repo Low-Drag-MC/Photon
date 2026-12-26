@@ -14,7 +14,6 @@ import java.util.Set;
 
 import static com.lowdragmc.photon.client.compat.iris.GlslReach.Storage.UNTOUCHED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 /** Chains the way packs build them, reduced to what the finder looks at. Buffer 0 holds the scene, 3 is a g-buffer. */
@@ -62,9 +61,8 @@ class SceneCutFinderTest {
         }
     }
 
-    private static void assertCut(String pass, int colortex, String writer, String temporal, SceneCutFinder.Result result) {
-        assertNotNull(result.cut(), () -> result.reason() + " " + result.trace());
-        assertEquals(new SceneCutFinder.Cut(pass, colortex, writer, temporal), result.cut(), () -> result.trace().toString());
+    private static void assertCut(String pass, int colortex, SceneCutFinder.Result result) {
+        assertEquals(new SceneCutFinder.Cut(pass, colortex), result.cut(), result::reason);
     }
 
     private static void assertDisplay(SceneCutFinder.Result result, String pass, SceneCutFinder.Step... after) {
@@ -72,7 +70,7 @@ class SceneCutFinderTest {
     }
 
     private static void assertNone(String reason, SceneCutFinder.Result result) {
-        assertNull(result.cut(), () -> result.trace().toString());
+        assertNull(result.cut());
         assertEquals(reason, result.reason());
     }
 
@@ -83,7 +81,7 @@ class SceneCutFinderTest {
                 .pass("composite1", Set.of(0), Set.of(1))
                 .pass("composite2", Set.of(0, 1), Set.of(2), "main", "tonemap")
                 .finish(Set.of(2)).find();
-        assertCut("composite1", 0, "composite", null, result);
+        assertCut("composite1", 0, result);
         assertDisplay(result, "composite2", new SceneCutFinder.Step("final", 2));
     }
 
@@ -94,7 +92,7 @@ class SceneCutFinderTest {
                 .shadowed("composite1", Set.of(0), Set.of(0))
                 .pass("composite2", Set.of(0), Set.of(0), "BSLTonemap")
                 .finish(Set.of(0)).find();
-        assertCut("composite2", 0, "composite1", null, result);
+        assertCut("composite2", 0, result);
     }
 
     @Test
@@ -106,7 +104,7 @@ class SceneCutFinderTest {
                 .pass("composite1", Set.of(0, 2, 3), Set.of(0, 2))
                 .pass("composite2", Set.of(0), Set.of(0), "Uchimura")
                 .finish(Set.of(0)).find();
-        assertCut("composite1", 0, "composite", "composite1", result);
+        assertCut("composite1", 0, result);
     }
 
     @Test
@@ -114,7 +112,7 @@ class SceneCutFinderTest {
         var result = new Chain()
                 .pass("composite", Set.of(0, 3), Set.of(0))
                 .finish(Set.of(0), "ACESFilm").find();
-        assertCut("final", 0, "composite", null, result);
+        assertCut("final", 0, result);
         assertDisplay(result, "final");
     }
 
@@ -126,7 +124,7 @@ class SceneCutFinderTest {
                 .pass("composite1", Set.of(0), Set.of(1, 4), "tonemap")
                 .pass("composite2", Set.of(1), Set.of(2))
                 .finish(Set.of(2)).find();
-        assertCut("composite1", 0, "composite", null, result);
+        assertCut("composite1", 0, result);
         assertDisplay(result, "composite1", new SceneCutFinder.Step("composite2", 1), new SceneCutFinder.Step("final", 2));
     }
 
@@ -138,7 +136,7 @@ class SceneCutFinderTest {
                 .pass("composite2", Set.of(1), Set.of(1))
                 .pass("composite3", Set.of(0, 1), Set.of(0), "hejl")
                 .finish(Set.of(0)).find();
-        assertCut("composite1", 0, "composite", null, result);
+        assertCut("composite1", 0, result);
     }
 
     @Test
@@ -161,7 +159,7 @@ class SceneCutFinderTest {
                 .compute("composite1", Set.of(0), Set.of(1))
                 .pass("composite2", Set.of(1), Set.of(2), "agxTonemap")
                 .finish(Set.of(2)).find();
-        assertCut("composite1", 0, "composite", null, result);
+        assertCut("composite1", 0, result);
     }
 
     @Test
@@ -190,7 +188,7 @@ class SceneCutFinderTest {
                 .pass("composite1", Set.of(4), Set.of(1))
                 .pass("composite2", Set.of(0, 1), Set.of(2), "tonemap")
                 .finish(Set.of(2)).find();
-        assertNull(result.cut(), () -> result.trace().toString());
+        assertNull(result.cut());
     }
 
     @Test

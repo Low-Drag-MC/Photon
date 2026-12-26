@@ -4,8 +4,6 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Lists;
 import com.lowdragmc.photon.Photon;
-import com.lowdragmc.photon.client.compat.iris.CompositeCutContext;
-import com.lowdragmc.photon.client.compat.iris.CompositeCutListener;
 import com.lowdragmc.photon.client.compat.iris.PackChain;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.compat.iris.SceneCutFinder;
@@ -29,7 +27,10 @@ import java.util.List;
  * flip snapshots and texture names are fixed per {@code IrisRenderingPipeline} (one per pack, option set and dimension).
  * Render thread only.
  */
-final class CompositeCutRegistry implements CompositeCutListener {
+final class CompositeCutRegistry {
+
+    /** One for all, as the Iris hooks have nothing to find another by. */
+    static final CompositeCutRegistry INSTANCE = new CompositeCutRegistry();
 
     // weak: a dead pipeline is a lot of memory, and nothing tells the registry when shaders go off
     private WeakReference<IrisRenderingPipeline> pipeline = new WeakReference<>(null);
@@ -38,6 +39,9 @@ final class CompositeCutRegistry implements CompositeCutListener {
     private @Nullable SceneCutFinder.Result sceneCut;
     // holds on to much of its pipeline, so onFrameEnd() looks after it
     private @Nullable PackScreen screen;
+
+    private CompositeCutRegistry() {
+    }
 
     void invalidate() {
         pipeline = new WeakReference<>(null);
@@ -75,7 +79,7 @@ final class CompositeCutRegistry implements CompositeCutListener {
     @Nullable PackScreen screen() {
         var current = current();
         if (current == null) return null;
-        if (screen == null) screen = new PackScreen(current, chain, sceneCut());
+        if (screen == null) screen = new PackScreen(current, chain, sceneCut);
         return screen;
     }
 
@@ -90,15 +94,14 @@ final class CompositeCutRegistry implements CompositeCutListener {
         return screen == null ? "nothing has asked for it" : screen.toString();
     }
 
-    @Override
-    public boolean wants(String passName) {
+    /** Asked at every cut, before any GL work: the state is only saved and restored around the ones that are wanted. */
+    boolean wants(String cut) {
         // another pipeline's passes may have the same names
-        return screen != null && isCurrent() && screen.wants(passName);
+        return screen != null && isCurrent() && screen.wants(cut);
     }
 
-    @Override
-    public void beforePass(String passName, CompositeCutContext context) {
-        if (screen != null) screen.beforePass(passName);
+    void beforePass(String cut) {
+        if (screen != null) screen.beforePass(cut);
     }
 
     /** The pipeline in use, with what is known about it up to date; null without one of Iris' own. */
@@ -110,22 +113,15 @@ final class CompositeCutRegistry implements CompositeCutListener {
         if (current != pipeline.get()) {
             invalidate();
             pipeline = new WeakReference<>(current);
-            long began = System.nanoTime();
             try {
                 chain = PackChainReader.read(current);
                 sceneCut = chain == null ? null : SceneCutFinder.find(chain);
-                Photon.LOGGER.debug("Read the composite chain of {} in {} ms", Iris.getCurrentPackName(), (System.nanoTime() - began) / 1_000_000);
             } catch (Throwable t) {
                 // an Iris version that keeps things elsewhere, or a source nobody foresaw: the pack is just not understood
                 Photon.LOGGER.warn("Could not read the composite chain of {}", Iris.getCurrentPackName(), t);
             }
         }
         return current;
-    }
-
-    /** Null without a shader pipeline, or when its chain could not be read. */
-    @Nullable SceneCutFinder.Result sceneCut() {
-        return current() == null ? null : sceneCut;
     }
 
     static @Nullable ImmutableSet<Integer> readsFromAltAt(ImmutableList<?> passes, int index,

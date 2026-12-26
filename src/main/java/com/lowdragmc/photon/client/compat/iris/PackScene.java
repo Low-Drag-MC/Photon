@@ -143,7 +143,9 @@ public final class PackScene {
     }
 
     /**
-     * Something that changes the picture itself, with every layer below it, instead of lying over it.
+     * Something that changes the picture itself, with every layer below it, instead of lying over it. Runs between the
+     * pack's own passes: bind textures and programs through {@code RenderSystem} or {@code GlStateManager} only, and put
+     * back any stencil state and any buffer or image binding that is changed. All else is put back afterwards.
      *
      * @param missed does the same to the finished frame, never in the same frame
      */

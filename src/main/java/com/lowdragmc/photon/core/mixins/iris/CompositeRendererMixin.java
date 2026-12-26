@@ -6,7 +6,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.lowdragmc.photon.client.compat.iris.internal.CompositeCutDispatcher;
 import net.irisshaders.iris.pipeline.CompositePass;
 import net.irisshaders.iris.pipeline.CompositeRenderer;
-import net.irisshaders.iris.targets.RenderTargets;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -25,10 +24,6 @@ public abstract class CompositeRendererMixin {
     @Final
     private CompositePass compositePass;
 
-    @Shadow
-    @Final
-    private RenderTargets renderTargets;
-
     @WrapOperation(method = "renderAll",
             at = @At(value = "INVOKE", target = "Lcom/google/common/collect/ImmutableList;get(I)Ljava/lang/Object;"),
             require = 0)
@@ -36,7 +31,7 @@ public abstract class CompositeRendererMixin {
         Object pass = original.call(passes, index);
         // begin / prepare / deferred run while Iris still overrides vanilla shaders; only composite is a cut
         if (compositePass == CompositePass.COMPOSITE) {
-            CompositeCutDispatcher.beforeCompositePass(renderTargets, passes, pass, index);
+            CompositeCutDispatcher.beforeCompositePass(((CompositePassAccessor) pass).photon$name());
         }
         return pass;
     }

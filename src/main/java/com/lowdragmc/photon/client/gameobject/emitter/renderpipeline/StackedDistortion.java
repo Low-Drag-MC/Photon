@@ -73,8 +73,9 @@ public final class StackedDistortion {
         if (target == null) return;
         offsets = RenderPassPipeline.resize(offsets, target.width, target.height, false);
         int depth = target.hasOtherAttachedDepthTexture() ? target.getAttachedDepthTexture() : target.getDepthTextureId();
-        // the name of a freed texture is given out again: it says nothing about the depth of an earlier frame
-        if (!pending || offsets.getAttachedDepthTexture() != depth) offsets.attachDepthBuffer(depth);
+        // the name of a freed texture is given out again: it says nothing about the depth of an earlier frame. Without its
+        // stencil, which nothing here tests: finding out whether it has one means asking the driver, every frame
+        if (!pending || offsets.getAttachedDepthTexture() != depth) offsets.attachDepthBufferInternal(depth, false, false);
         offsets.bindWrite(false);
         if (!pending) {
             // colour only: the depth attached is the scene's

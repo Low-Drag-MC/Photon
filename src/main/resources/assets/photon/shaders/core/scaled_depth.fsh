@@ -24,9 +24,7 @@ bool straight(float a, float b, float c, float d) {
     return abs(b - a - g) <= tolerance || abs(d - c - g) <= tolerance;
 }
 
-void main() {
-    // the last texel whose centre the pack's squeezed viewport covers
-    lastTexel = ivec2(ceil(vec2(textureSize(DepthSampler, 0)) * DepthScale - 0.5)) - 1;
+float upscaled() {
     vec2 p = gl_FragCoord.xy * DepthScale - 0.5;
     ivec2 i = ivec2(floor(p));
     vec2 f = p - vec2(i);
@@ -36,7 +34,14 @@ void main() {
             && straight(tap(i + ivec2(-1, 1)), d01, d11, tap(i + ivec2(2, 1)))
             && straight(tap(i + ivec2(0, -1)), d00, d01, tap(i + ivec2(0, 2)))
             && straight(tap(i + ivec2(1, -1)), d10, d11, tap(i + ivec2(1, 2)));
-    gl_FragDepth = planar ? mix(mix(d00, d10, f.x), mix(d01, d11, f.x), f.y) : tap(ivec2(gl_FragCoord.xy * DepthScale));
+    return planar ? mix(mix(d00, d10, f.x), mix(d01, d11, f.x), f.y) : tap(ivec2(gl_FragCoord.xy * DepthScale));
+}
+
+void main() {
+    // the last texel whose centre the pack's squeezed viewport covers
+    lastTexel = ivec2(ceil(vec2(textureSize(DepthSampler, 0)) * DepthScale - 0.5)) - 1;
+    // most packs draw at full size, where every pixel has a texel of its own
+    gl_FragDepth = DepthScale < 1.0 ? upscaled() : tap(ivec2(gl_FragCoord.xy));
     if (gl_FragDepth >= NearerThan) discard;
     fragColor = vec4(0.0);
 }

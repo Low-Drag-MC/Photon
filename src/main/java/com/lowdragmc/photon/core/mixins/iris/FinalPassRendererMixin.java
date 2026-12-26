@@ -8,11 +8,8 @@ import com.lowdragmc.photon.client.compat.iris.internal.FinalPassParts;
 import net.irisshaders.iris.gl.program.ComputeProgram;
 import net.irisshaders.iris.gl.program.Program;
 import net.irisshaders.iris.pipeline.FinalPassRenderer;
-import net.irisshaders.iris.targets.RenderTargets;
 import org.jetbrains.annotations.Nullable;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -25,10 +22,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(FinalPassRenderer.class)
 public abstract class FinalPassRendererMixin implements FinalPassParts {
-
-    @Shadow
-    @Final
-    private RenderTargets renderTargets;
 
     @Unique
     private @Nullable ImmutableSet<Integer> photon$finalReadsFromAlt;
@@ -57,7 +50,7 @@ public abstract class FinalPassRendererMixin implements FinalPassParts {
     @Inject(method = "renderFinalPass",
             at = @At(value = "INVOKE", target = "Lnet/irisshaders/iris/gl/program/Program;use()V"), require = 0)
     private void photon$beforeFinalDraw(CallbackInfo ci) {
-        CompositeCutDispatcher.beforeFinalDraw(renderTargets, photon$finalReadsFromAlt);
+        CompositeCutDispatcher.beforeFinalDraw();
     }
 
     @Override

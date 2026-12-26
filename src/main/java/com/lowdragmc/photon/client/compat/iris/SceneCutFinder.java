@@ -41,18 +41,15 @@ public final class SceneCutFinder {
      * @param cut     the cut, or null when the pack is not understood
      * @param reason  why there is none, or empty
      * @param display how the scene becomes screen colours; null when not even that was found
-     * @param trace   the picture's way back from the screen, for logs
      */
-    public record Result(@Nullable Cut cut, String reason, @Nullable Display display, List<String> trace) {
+    public record Result(@Nullable Cut cut, String reason, @Nullable Display display) {
     }
 
     /**
      * @param pass     draw before this pass
      * @param colortex into the half of this buffer the pass reads
-     * @param writer   the pass that put the finished scene there
-     * @param temporal the pass that mixes in the last frame, if one was recognised
      */
-    public record Cut(String pass, int colortex, String writer, @Nullable String temporal) {
+    public record Cut(String pass, int colortex) {
     }
 
     /**
@@ -168,7 +165,7 @@ public final class SceneCutFinder {
     }
 
     public static Result find(PackChain chain) {
-        if (chain.passes().isEmpty()) return new Result(null, "no passes", null, List.of());
+        if (chain.passes().isEmpty()) return none("no passes", null);
         var finder = new SceneCutFinder(chain);
         finder.follow();
         return finder.decide();
@@ -227,20 +224,18 @@ public final class SceneCutFinder {
     }
 
     private Result decide() {
-        List<String> trace = new ArrayList<>();
         Node tonemap = null;
         for (var node : nodes) {
             if (node.curve && !node.inverseCurve) tonemap = node;
         }
-        if (tonemap == null) return new Result(null, "no pass has a tone curve", null, trace);
+        if (tonemap == null) return none("no pass has a tone curve", null);
 
         var way = wayBack(tonemap);
-        for (var stop : way) trace.add(describe(stop));
         int shown = -1;
         for (int i = 0; i < way.size(); i++) {
             if (way.get(i).part.node == tonemap) shown = i;
         }
-        if (shown < 0) return none("the tone curve of " + tonemap.pass.name() + " is not on the picture's way", null, trace);
+        if (shown < 0) return none("the tone curve of " + tonemap.pass.name() + " is not on the picture's way", null);
         // a stop is only added behind one that has a scene
         var display = new Display(tonemap.pass.name(), way.subList(0, shown).reversed().stream()
                 .map(stop -> new Step(stop.part.node.pass.name(), Objects.requireNonNull(stop.scene).buffer)).toList());
@@ -258,32 +253,30 @@ public final class SceneCutFinder {
             if (part.node == tonemap || part.node.curve || part.node.inverseCurve) continue;
             if (builds(way, i, tonemap, temporal)) built = i;
         }
-        if (built < 0) return none("no pass between the world's buffers and the post effects", display, trace);
-        String builder = way.get(built).part.node.pass.name();
+        if (built < 0) return none("no pass between the world's buffers and the post effects", display);
 
         // built > shown, so there is a stop before, and it took the scene from what this one wrote
         var scene = Objects.requireNonNull(way.get(built - 1).scene);
         Node next = nodes.stream().filter(n -> n.in.containsValue(scene)).findFirst().orElseThrow();
         if (way.get(built - 1).ambiguous) {
-            return none(builder + " hands over several colour buffers", display, trace);
+            return none(way.get(built).part.node.pass.name() + " hands over several colour buffers", display);
         }
         if (!chain.format(scene.buffer).hdr()) {
-            return none("colortex" + scene.buffer + " is no HDR buffer", display, trace);
+            return none("colortex" + scene.buffer + " is no HDR buffer", display);
         }
-        if (next.index > tonemap.index) return none("the scene is only read after the tone curve", display, trace);
+        if (next.index > tonemap.index) return none("the scene is only read after the tone curve", display);
         if (chain.kept().contains(scene.buffer) && lastOf(scene.buffer) == scene) {
-            return none("colortex" + scene.buffer + " is kept for the next frame", display, trace);
+            return none("colortex" + scene.buffer + " is kept for the next frame", display);
         }
         var rival = rivalOf(scene, tonemap);
         if (rival != null) {
-            return none(tonemap.pass.name() + " also reads " + rival + ", which does not come from " + scene, display, trace);
+            return none(tonemap.pass.name() + " also reads " + rival + ", which does not come from " + scene, display);
         }
-        return new Result(new Cut(next.pass.name(), scene.buffer, builder,
-                temporal == null ? null : temporal.pass.name()), "", display, trace);
+        return new Result(new Cut(next.pass.name(), scene.buffer), "", display);
     }
 
-    private static Result none(String reason, @Nullable Display display, List<String> trace) {
-        return new Result(null, reason, display, trace);
+    private static Result none(String reason, @Nullable Display display) {
+        return new Result(null, reason, display);
     }
 
     /**
@@ -408,15 +401,5 @@ public final class SceneCutFinder {
             if (seen.add(next)) pending.addAll(next.from);
         }
         return false;
-    }
-
-    private String describe(Stop stop) {
-        var text = new StringBuilder(stop.part.node.pass.name()).append(" <- ").append(stop.scene);
-        if (stop.ambiguous) text.append(" (one of several)");
-        if (mixesLastFrame(stop.part)) text.append(", mixes in the last frame");
-        if (readsWorldBesides(stop.part, stop.scene)) text.append(", reads the world");
-        if (stop.part.shadowMaps) text.append(", reads shadow maps");
-        if (stop.part.node.curve) text.append(stop.part.node.inverseCurve ? ", tone curve and back" : ", tone curve");
-        return text.toString();
     }
 }

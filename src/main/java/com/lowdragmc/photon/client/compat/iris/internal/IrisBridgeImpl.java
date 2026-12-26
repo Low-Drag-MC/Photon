@@ -1,11 +1,9 @@
 package com.lowdragmc.photon.client.compat.iris.internal;
 
-import com.lowdragmc.photon.client.compat.iris.CompositeCuts;
 import com.lowdragmc.photon.client.compat.iris.IrisBridge;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
 import com.lowdragmc.photon.client.compat.iris.IrisFrameTarget;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
-import com.lowdragmc.photon.client.compat.iris.SceneCutFinder;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.irisshaders.iris.gl.blending.BlendModeStorage;
@@ -25,12 +23,8 @@ public final class IrisBridgeImpl implements IrisBridge {
     // the TAAU packs (Kappa, Nostalgia): their gbuffer vertex shaders squeeze the world into this share of the screen
     private static final String RESOLUTION_SCALE = "ResolutionScale";
 
-    private final CompositeCutRegistry cuts = new CompositeCutRegistry();
+    private final CompositeCutRegistry cuts = CompositeCutRegistry.INSTANCE;
     private final IrisTargetResolver resolver = new IrisTargetResolver(cuts);
-
-    public IrisBridgeImpl() {
-        CompositeCuts.register(cuts);
-    }
 
     @Override
     public boolean isModInstalled() {
@@ -108,11 +102,6 @@ public final class IrisBridgeImpl implements IrisBridge {
     @Override
     public void invalidateLayout() {
         resolver.invalidate();
-    }
-
-    @Override
-    public @Nullable SceneCutFinder.Result sceneCut() {
-        return cuts.sceneCut();
     }
 
     @Override

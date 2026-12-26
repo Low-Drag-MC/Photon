@@ -552,15 +552,11 @@ final class PackScreen implements AutoCloseable {
                 pause();
             } else if (display.isDrawn() && TonePatches.difference(pixels, again, drawn) > SAME) {
                 tryAgain(() -> display.pass() + " shows something else when it is drawn again");
+            } else if (TonePatches.difference(pixels, again, swapped) > Math.min(ALIKE, brightness / 2)) {
+                tryAgain(() -> "the colours of colortex" + cut.colortex() + " before " + cut.pass() + " are not the ones it shows");
             } else {
-                float apart = TonePatches.difference(pixels, again, swapped);
-                Photon.LOGGER.debug("Given the pixels of the cut the shader pack shows something {} apart, of {}", apart, brightness);
-                if (apart > Math.min(ALIKE, brightness / 2)) {
-                    tryAgain(() -> "the colours of colortex" + cut.colortex() + " before " + cut.pass() + " are not the ones it shows");
-                } else {
-                    advance(Stage.MEASURING);
-                    cutPixels = destroy(cutPixels);
-                }
+                advance(Stage.MEASURING);
+                cutPixels = destroy(cutPixels);
             }
         });
     }

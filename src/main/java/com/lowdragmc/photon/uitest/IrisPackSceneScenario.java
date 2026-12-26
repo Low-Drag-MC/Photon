@@ -7,9 +7,6 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
-import com.lowdragmc.photon.client.compat.iris.CompositeCutContext;
-import com.lowdragmc.photon.client.compat.iris.CompositeCutListener;
-import com.lowdragmc.photon.client.compat.iris.CompositeCuts;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.compat.iris.cut.TonePatches;
@@ -30,9 +27,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
-import org.lwjgl.opengl.GL33;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -61,6 +56,27 @@ public class IrisPackSceneScenario implements UIScenario {
     static final Map<String, String> REFUSED = Map.of("miniature-shader-2.18.11.zip", "no pass has a tone curve",
             "SEUS PTGI HRR Test 2.1 GFME v1.9.zip", "is not the picture on the screen",
             "Revoxelation Primitive Demo V.zip", "are not the ones it shows");
+    /** Checked one by one with a marker painted there. */
+    private static final Map<String, String> CUTS = Map.ofEntries(
+            Map.entry("BSL_v10.0.zip", "composite1 into colortex0"),
+            Map.entry("BSL_v10.1.3.zip", "composite1 into colortex0"),
+            Map.entry("Bliss_v2.1.2_(Chocapic13_Shaders_edit).zip", "composite5 into colortex3"),
+            Map.entry("ComplementaryReimagined_r5.5.1.zip", "composite3 into colortex0"),
+            Map.entry("Derivative Main d24.4.14.zip", "composite3 into colortex4"),
+            Map.entry("KappaPT_v18.13_2026-5-13_13.21.zip", "composite4 into colortex0"),
+            Map.entry("Kappa_v5.4_T2.zip", "composite4 into colortex0"),
+            Map.entry("NostalgiaVX_v11.15_2026-5-13_13.35.zip", "composite5 into colortex0"),
+            Map.entry("Nostalgia_v5.2_T2.zip", "composite4 into colortex0"),
+            Map.entry("Potato_v1.0b.zip", "composite3 into colortex0"),
+            Map.entry("RRe36-shader_v10.1.zip", "composite2 into colortex0"),
+            Map.entry("Robobo1221s shaders V 6.0 Extreme.zip", "final into colortex0"),
+            Map.entry("Solas Shader V3.6.zip", "composite13 into colortex0"),
+            Map.entry("Sundial Dev Build 2026-07-04.zip", "composite8 into colortex5"),
+            Map.entry("iterationRP Alpha 0.8.25.zip", "composite65 into colortex6"),
+            Map.entry("iterationRP Alpha 0.8.26 hotfix.zip", "composite65 into colortex6"),
+            Map.entry("iterationT 3.2.0.zip", "composite7 into colortex1"),
+            Map.entry("photon_v1.3b.zip", "composite4 into colortex0"),
+            Map.entry("rethinking-voxels_r0.1-beta9.zip", "composite3 into colortex0"));
     /** One has its fog in the last pass that still knows the world. */
     private static final Map<String, String> REFUSED_IN_THE_NETHER = Map.of("Derivative Main d24.4.14.zip",
             "no pass between the world's buffers and the post effects");
@@ -157,7 +173,6 @@ public class IrisPackSceneScenario implements UIScenario {
     private static final List<String> REASONS = new ArrayList<>();
     /** The upper half of the patches, and the lower one with what is still seen through them for alpha. */
     private static final HDRTarget[] LAYERS = new HDRTarget[2];
-    private static final GpuClock CLOCK = new GpuClock();
     private static final Errors ERRORS = new Errors();
 
     private static final Consumer<RenderLevelStageEvent> SUBMIT = event -> {
@@ -264,12 +279,12 @@ public class IrisPackSceneScenario implements UIScenario {
             player.setYRot(0);
             player.setXRot(-8);
             NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.class, SUBMIT);
+            NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.class, ERRORS);
         });
         packs(s).forEach(pack -> define(s, pack));
         s.teardown("nothing is submitted any more", ctx -> {
             NeoForge.EVENT_BUS.unregister(SUBMIT);
-            CompositeCuts.unregister(CLOCK);
-            CompositeCuts.unregister(ERRORS);
+            NeoForge.EVENT_BUS.unregister(ERRORS);
             asking = submitting = false;
             large = null;
             largeColor = LARGE;
@@ -714,9 +729,10 @@ public class IrisPackSceneScenario implements UIScenario {
         String refusal = (when.equals("nether") ? REFUSED_IN_THE_NETHER : REFUSED).get(pack);
         int[] waited = {0};
         long[] began = {0};
-        s.step("the clock by itself (" + name + ")", ctx -> CompositeCuts.register(CLOCK))
+        int[] ownErrors = {0};
+        s.step("look at the pack by itself (" + name + ")", ctx -> ERRORS.most = 0)
                 .frames(30)
-                .step("that took (" + name + ")", ctx -> ctx.log(name + ": nothing " + CLOCK.stop()))
+                .step("that is how it is (" + name + ")", ctx -> ownErrors[0] = ERRORS.most)
                 .screenshot("packscene_before_" + name)
                 .frames(12)
                 .screenshot("packscene_unasked_" + name)
@@ -724,8 +740,7 @@ public class IrisPackSceneScenario implements UIScenario {
                     asking = true;
                     plan = null;
                     misses = 0;
-                    ERRORS.count = 0;
-                    CompositeCuts.register(ERRORS);
+                    ERRORS.most = 0;
                     began[0] = System.currentTimeMillis();
                 })
                 // while it is still found out how the pack works
@@ -740,22 +755,15 @@ public class IrisPackSceneScenario implements UIScenario {
                 .check(refusal != null ? "it is refused (" + name + ")" : "the pack is understood (" + name + ")", ctx -> {
                     var status = String.valueOf(IrisCompat.packSceneStatus());
                     ctx.log("%s: %d frames, %s, %s".formatted(name, waited[0], plan, status));
-                    return refusal != null ? status.startsWith("not possible") && status.endsWith(refusal) : plan != null;
+                    if (refusal != null) return status.startsWith("not possible") && status.endsWith(refusal);
+                    return plan != null && status.startsWith("before " + (when.equals("day") ? CUTS.getOrDefault(pack, "") : ""));
                 });
         if (refusal != null) {
-            s.step("stop asking (" + name + ")", ctx -> {
-                asking = false;
-                CompositeCuts.unregister(ERRORS);
-            }).check("no GL errors (" + name + ")", ctx -> ERRORS.count == 0);
+            s.step("stop asking (" + name + ")", ctx -> asking = false)
+                    .check("no GL errors (" + name + ")", ctx -> noErrors(ctx, name, ownErrors[0]));
             return;
         }
-        s.frames(5)
-                .step("start the clock (" + name + ")", ctx -> {
-                    CompositeCuts.unregister(ERRORS);
-                    CompositeCuts.register(CLOCK);
-                })
-                .frames(30)
-                .step("measuring took (" + name + ")", ctx -> ctx.log(name + ": measuring " + CLOCK.stop()))
+        s.frames(35)
                 .screenshot("packscene_asked_" + name)
                 .check("measuring does not show (" + name + ")", ctx -> {
                     double unasked = different(ctx, "packscene_before_" + name, "packscene_unasked_" + name);
@@ -766,22 +774,14 @@ public class IrisPackSceneScenario implements UIScenario {
                             name, unasked, checking1, checking2, asked));
                     return Math.max(asked, Math.max(checking1, checking2)) < unasked * 1.5 + 0.05;
                 })
-                .step("submit black patches (" + name + ")", ctx -> {
-                    CompositeCuts.register(ERRORS);
-                    submit(Painted.BLACK);
-                })
+                .step("submit black patches (" + name + ")", ctx -> submit(Painted.BLACK))
                 .frames(40)
                 .screenshot("packscene_blacks_" + name)
-                .check("no GL errors (" + name + ")", ctx -> ERRORS.count == 0)
-                .step("submit (" + name + ")", ctx -> {
-                    CompositeCuts.unregister(ERRORS);
-                    submit(Painted.OTHERS);
-                    CompositeCuts.register(CLOCK);
-                })
+                .check("no GL errors (" + name + ")", ctx -> noErrors(ctx, name, ownErrors[0]))
+                .step("submit (" + name + ")", ctx -> submit(Painted.OTHERS))
                 .frames(40)
                 .screenshot("packscene_layer_" + name)
-                .step("that took (" + name + ")", ctx ->
-                        ctx.log(name + ": with the layer " + CLOCK.stop() + ", " + IrisCompat.packSceneStatus()))
+                .step("so far (" + name + ")", ctx -> ctx.log(name + ": with the layer " + IrisCompat.packSceneStatus()))
                 .check("the layer shows in its colours (" + name + ")", ctx -> misses == 0 && inItsColours(ctx, name, "layer"));
         // it moves the exposure of some
         settle(s, name + " with the layer", 2_500);
@@ -894,10 +894,14 @@ public class IrisPackSceneScenario implements UIScenario {
         return Math.pow(light, 1 / 2.2) * 255;
     }
 
-    /** The GL errors of Photon's own work at the cuts, for the same reason as {@link GpuClock}'s. */
-    private static final class Errors implements CompositeCutListener {
-        private int count;
-        private boolean cleared;
+    private static boolean noErrors(TestContext ctx, String name, int ownErrors) {
+        ctx.log("%s: at most %d GL errors in a frame, %d of the pack by itself".formatted(name, ERRORS.most, ownErrors));
+        return ERRORS.most <= ownErrors;
+    }
+
+    /** The kinds of GL error in a frame of the level, whoever made them. */
+    private static final class Errors implements Consumer<RenderLevelStageEvent> {
+        private int most;
 
         private static int next() {
             // each kind of error is told once; a lost context has no end of them
@@ -907,64 +911,9 @@ public class IrisPackSceneScenario implements UIScenario {
         }
 
         @Override
-        public boolean wants(String passName) {
-            if (!cleared) next();
-            cleared = true;
-            return true;
-        }
-
-        @Override
-        public void beforePass(String passName, CompositeCutContext context) {
-            count += next();
-            cleared = false;
-        }
-    }
-
-    /** What Photon's own work at the cuts costs: it asks before the others are called and is called after them. */
-    private static final class GpuClock implements CompositeCutListener {
-        private final List<int[]> spans = new ArrayList<>();
-        private int began;
-        private long beganCpu;
-        private long cpu;
-        private int frames;
-
-        @Override
-        public boolean wants(String passName) {
-            if (began == 0) {
-                began = now();
-                beganCpu = System.nanoTime();
-            }
-            return true;
-        }
-
-        @Override
-        public void beforePass(String passName, CompositeCutContext context) {
-            cpu += System.nanoTime() - beganCpu;
-            spans.add(new int[]{began, now()});
-            began = 0;
-            if (passName.equals(CompositeCuts.FINAL)) frames++;
-        }
-
-        private static int now() {
-            int query = GL15.glGenQueries();
-            GL33.glQueryCounter(query, GL33.GL_TIMESTAMP);
-            return query;
-        }
-
-        String stop() {
-            CompositeCuts.unregister(this);
-            long gpu = 0;
-            for (var span : spans) {
-                gpu += GL33.glGetQueryObjecti64(span[1], GL15.GL_QUERY_RESULT) - GL33.glGetQueryObjecti64(span[0], GL15.GL_QUERY_RESULT);
-                GL15.glDeleteQueries(span);
-            }
-            var text = "%.0f us of the GPU and %.0f us of the CPU a frame, at %d cuts".formatted(gpu / 1e3 / Math.max(frames, 1),
-                    cpu / 1e3 / Math.max(frames, 1), spans.size() / Math.max(frames, 1));
-            spans.clear();
-            began = 0;
-            cpu = 0;
-            frames = 0;
-            return text;
+        public void accept(RenderLevelStageEvent event) {
+            if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY) next();
+            if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) most = Math.max(most, next());
         }
     }
 }

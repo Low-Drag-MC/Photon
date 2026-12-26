@@ -9,9 +9,6 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.PhotonConfig;
-import com.lowdragmc.photon.client.compat.iris.CompositeCutContext;
-import com.lowdragmc.photon.client.compat.iris.CompositeCutListener;
-import com.lowdragmc.photon.client.compat.iris.CompositeCuts;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
@@ -92,8 +89,9 @@ public class IrisFxInPackScenario implements UIScenario {
         camera = event.getCamera().getPosition();
     };
 
-    /** Which frames had their effects inside of the pack, seen after its passes. */
-    private static final class Watch implements CompositeCutListener {
+    /** Which frames had their effects inside of the pack. */
+    private static final class Watch implements Consumer<RenderLevelStageEvent> {
+        private boolean isInside;
         private int frames;
         private int inside;
         /** And in every frame from that one on. */
@@ -113,61 +111,55 @@ public class IrisFxInPackScenario implements UIScenario {
         }
 
         @Override
-        public boolean wants(String passName) {
-            return passName.equals(CompositeCuts.FINAL);
-        }
-
-        @Override
-        public void beforePass(String passName, CompositeCutContext context) {
+        public void accept(RenderLevelStageEvent event) {
+            if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY) {
+                isInside = false;
+                // goes the way of the effects, and only gets there with them
+                if (!EFFECTS.isEmpty()) {
+                    PackScene.drawInto(PackScene.EFFECTS + 1, picture -> isInside = !PackScene.drawnLayers().isEmpty());
+                }
+            }
+            if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
             frames++;
-            if (!PackScene.drawnLayers().isEmpty()) {
+            if (isInside) {
                 inside++;
                 if (insideSince < 0) insideSince = frames;
             } else {
                 insideSince = -1;
             }
             if (probe != null) {
-                probed = distance(context, probe);
+                probed = distance(probe);
                 probe = null;
             }
         }
 
         /** How far from the camera the pack's depth buffer has the surface seen at {@code at}. */
-        private double distance(CompositeCutContext context, Vec3 at) {
+        private double distance(Vec3 at) {
+            var target = IrisCompat.diagnosticsTarget();
+            if (target == null) return 0;
             var clip = clip(at);
-            int x = (int) ((clip.x / clip.w * 0.5 + 0.5) * context.bufferWidth() * depthScale);
-            int y = (int) ((clip.y / clip.w * 0.5 + 0.5) * context.bufferHeight() * depthScale);
+            int x = (int) ((clip.x / clip.w * 0.5 + 0.5) * target.bufferWidth() * depthScale);
+            int y = (int) ((clip.y / clip.w * 0.5 + 0.5) * target.bufferHeight() * depthScale);
+            int bound = GlStateManager.getBoundFramebuffer();
             int framebuffer = GlStateManager.glGenFramebuffers();
             GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
             GlStateManager._glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_DEPTH_ATTACHMENT, GL11.GL_TEXTURE_2D,
-                    context.depthTexture(0), 0);
+                    target.sceneDepthTexture(), 0);
             GL11.glReadBuffer(GL11.GL_NONE);
             float[] depth = new float[1];
             GL11.glReadPixels(x, y, 1, 1, GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, depth);
             GlStateManager._glDeleteFramebuffers(framebuffer);
+            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, bound);
             return PROJECTION.m32() / (depth[0] * 2 - 1 + PROJECTION.m22());
         }
     }
 
     private static final Watch WATCH = new Watch();
 
-    /** Takes what was submitted before the cut it was meant for, and hands it on when that is over. */
-    private static final CompositeCutListener THIEF = new CompositeCutListener() {
-        private final List<PackScene.Inside> stolen = new ArrayList<>();
-
-        @Override
-        public boolean wants(String passName) {
-            if (!passName.equals(CompositeCuts.FINAL_DRAW)) stolen.addAll(PackScene.take());
-            return passName.equals(CompositeCuts.FINAL);
-        }
-
-        @Override
-        public void beforePass(String passName, CompositeCutContext context) {
-            for (var layer : PackScene.layers(stolen)) {
-                PackScene.submit(layer.order(), layer.colorTexture(), layer.alpha(), layer.missed());
-            }
-            stolen.clear();
-        }
+    /** Takes what was submitted before the cut it was meant for, as if that had not come. */
+    private static final Consumer<RenderLevelStageEvent> THIEF = event -> {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_WEATHER) return;
+        for (var layer : PackScene.layers(PackScene.take())) PackScene.drawOver(layer.order(), layer.missed());
     };
 
     @Override
@@ -185,7 +177,7 @@ public class IrisFxInPackScenario implements UIScenario {
                     LightTestConfig.set(ctx.mc().options.fov(), 70);
                     LightTestConfig.set(PhotonConfig.INSTANCE.dynamicLights, true);
                     NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.class, CAMERA);
-                    CompositeCuts.register(WATCH);
+                    NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.class, WATCH);
                 })
                 .server("build the stage", sc -> {
                     var player = sc.player();
@@ -214,8 +206,8 @@ public class IrisFxInPackScenario implements UIScenario {
             stop();
             outlined = false;
             PhotonLights.remove(LIGHT);
-            CompositeCuts.unregister(THIEF);
-            CompositeCuts.unregister(WATCH);
+            NeoForge.EVENT_BUS.unregister(THIEF);
+            NeoForge.EVENT_BUS.unregister(WATCH);
             NeoForge.EVENT_BUS.unregister(CAMERA);
             IrisCompat.setModeOverride(null);
             Boolean hideGui = ctx.get("hideGui");
@@ -283,11 +275,11 @@ public class IrisFxInPackScenario implements UIScenario {
                 .screenshot("fxpack_over_" + name)
                 .step("a pack that never gets to the cut (" + name + ")", ctx -> {
                     inPack(true);
-                    CompositeCuts.register(THIEF);
+                    NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.class, THIEF);
                 })
                 .frames(30)
                 .screenshot("fxpack_missed_" + name)
-                .step("it does again (" + name + ")", ctx -> CompositeCuts.unregister(THIEF))
+                .step("it does again (" + name + ")", ctx -> NeoForge.EVENT_BUS.unregister(THIEF))
                 .check("the pictures (" + name + ")", ctx -> compare(ctx, name));
 
         both(s, "haze", name, IrisFxInPackScenario::haze);

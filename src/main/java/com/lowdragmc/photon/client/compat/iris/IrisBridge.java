@@ -95,14 +95,6 @@ public interface IrisBridge {
     default void invalidateLayout() {
     }
 
-    /**
-     * Where {@link SceneCutFinder} would cut the active pack's chain; null without a pack, or when its chain could not
-     * be read.
-     */
-    default @Nullable SceneCutFinder.Result sceneCut() {
-        return null;
-    }
-
     /** See {@link PackScene#planned()}. */
     default PackScene.@Nullable Plan packScenePlan() {
         return null;

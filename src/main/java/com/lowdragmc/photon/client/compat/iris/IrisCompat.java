@@ -148,11 +148,6 @@ public final class IrisCompat {
         DEGRADATIONS.clear();
     }
 
-    /** See {@link IrisBridge#sceneCut()}. */
-    public static @Nullable SceneCutFinder.Result sceneCut() {
-        return BRIDGE.sceneCut();
-    }
-
     static PackScene.@Nullable Plan packScenePlan() {
         return BRIDGE.packScenePlan();
     }
