@@ -248,9 +248,10 @@ public class KilaStackPackScenario implements UIScenario {
         ctx.check("the stacked haze bends the frame (" + tag + ")", movingStackIn > movingStackBeside * 2 + 2000,
                 "> " + (movingStackBeside * 2 + 2000) + " px", movingStackIn + " px");
         if (stacking) {
+            // the far edge of the ground is a line across it that may be a pixel higher or lower in any frame
+            int most = stillStackBeside * 3 / 2 + inside.right() - inside.left();
             ctx.check("a still stacked haze leaves the finished frame alone (" + tag + ")",
-                    stillStackIn < stillStackBeside * 3 / 2 + 300,
-                    "< " + (stillStackBeside * 3 / 2 + 300) + " px", stillStackIn + " px");
+                    stillStackIn < most, "< " + most + " px", stillStackIn + " px");
         } else {
             int apart = movingStack.diff(movingPlain, 12, inside, beside).count();
             int apartBeside = movingStack.diff(movingPlain, 12, beside, beside).count();
