@@ -37,6 +37,10 @@ class TonePatchesTest {
         assertEquals(ToneTable.COLOURS, levels * levels * levels);
         assertEquals(ToneTable.GOALS, number(glsl, "TONE_GOALS = (\\d+)"));
         assertEquals(ToneTable.TURNS, number(shader("core/tone_invert.fsh"), "TURNS = (\\d+)"));
+        String gather = shader("core/tone_gather.fsh");
+        assertEquals(ToneScale.STEPS, number(gather, "SCALE_STEPS = (\\d+)"));
+        assertTrue(gather.contains("SCALE_DARKEST = " + ToneCurve.DARKEST));
+        assertTrue(gather.contains("SCALE_BRIGHTEST = " + ToneCurve.BRIGHTEST));
     }
 
     @Test

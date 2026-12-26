@@ -10,6 +10,7 @@ import com.lowdragmc.photon.client.compat.iris.cut.PixelReadback;
 import com.lowdragmc.photon.client.compat.iris.cut.Readmission;
 import com.lowdragmc.photon.client.compat.iris.cut.ToneCurve;
 import com.lowdragmc.photon.client.compat.iris.cut.TonePatches;
+import com.lowdragmc.photon.client.compat.iris.cut.ToneScale;
 import com.lowdragmc.photon.client.compat.iris.cut.ToneTable;
 import com.lowdragmc.photon.client.compat.iris.cut.Veil;
 import net.minecraft.Util;
@@ -53,6 +54,13 @@ final class ToneMeter implements AutoCloseable {
     private static final float WEIGHT = 0.5f;
     /** By how much another place has to be better to move there. */
     private static final float LESS_DISTURBED = 4f / 255f;
+    /**
+     * The same while there is so much light of ours that the pack is not followed closely, and from how much on to look
+     * for one then. Some of it may never be gone.
+     */
+    private static final float FAR_LESS_DISTURBED = 24f / 255f, FAR_TOO_DISTURBED = 60f / 255f;
+    /** With less of it left there is not enough measured for the place to matter. */
+    private static final float LEAST_ATTENTION = 0.25f;
     private static final int MILLIS_BETWEEN_MOVES = 500;
     /** In stops. */
     private static final float MUCH_BRIGHTER = 0.5f;
@@ -68,6 +76,7 @@ final class ToneMeter implements AutoCloseable {
     private final ToneCurve[] curves = new ToneCurve[PackStep.PLACES];
     private final List<Job> jobs = new ArrayList<>();
     private @Nullable ToneTable table;
+    private final ToneScale scale = new ToneScale();
     /** What one step shows, for the next one. */
     private @Nullable HDRTarget blackValues;
     private @Nullable HDRTarget tableValues;
@@ -163,7 +172,7 @@ final class ToneMeter implements AutoCloseable {
             surveyOther = !surveyOther;
             if (!surveyOther) {
                 jobs.add(new Job(Kind.SURVEY, place, 0));
-            } else if (guard.attention() == 1) {
+            } else if (looksElsewhere()) {
                 jobs.add(new Job(Kind.SURVEY, nextPlace, 0));
                 nextPlace = (nextPlace + 1) % PackStep.PLACES;
             }
@@ -207,7 +216,7 @@ final class ToneMeter implements AutoCloseable {
             } else {
                 switch (job.kind) {
                     case BLACKS -> step.gather(blacks = blacks == null ? TonePatches.createSquare() : blacks, 0);
-                    case COLOURS -> table.measure(step.output(), x, y, job.number, remeasure ? 1 : WEIGHT * guard.attention(), blacks);
+                    case COLOURS -> table.measure(step.output(), x, y, job.number, remeasure ? 1 : WEIGHT * guard.attention(), blacks, scale);
                     case SURVEY -> step.gather(survey, number);
                 }
             }
@@ -304,7 +313,7 @@ final class ToneMeter implements AutoCloseable {
                 }
             }
         }
-        if (guard.attention() == 1 || curves[place] == null) moveToTheBest(pixels, places);
+        if (curves[place] == null || looksElsewhere()) moveToTheBest(pixels, places);
         var curve = curves[place];
         if (curve == null || guard.attention() < 1) return;
         if (table == null) {
@@ -327,7 +336,9 @@ final class ToneMeter implements AutoCloseable {
         float x = (PackStep.x(place) + middle) / screen.width, y = (PackStep.y(place) + middle) / screen.height;
         // as slowly as the table
         veils[place].look(curve, lightAround, x, y, WEIGHT * guard.attention(), changed, Util.getMillis());
-        return veils[place].isThick() ? null : curve;
+        if (veils[place].isThick()) return null;
+        scale.look(pixels, first, curve.disturbance(), Util.getMillis());
+        return curve;
     }
 
     private float disturbance(int place) {
@@ -336,15 +347,21 @@ final class ToneMeter implements AutoCloseable {
         return curves[place].disturbance() + guessed * LESS_DISTURBED;
     }
 
+    private boolean looksElsewhere() {
+        return guard.attention() == 1 || guard.attention() >= LEAST_ATTENTION && curves[place] != null
+                && curves[place].disturbance() > FAR_TOO_DISTURBED;
+    }
+
     private void moveToTheBest(float[] pixels, List<Integer> places) {
         long now = Util.getMillis();
         // what is found out in one place only is there some frames later
         if (curves[place] != null && now - movedAt < MILLIS_BETWEEN_MOVES) return;
+        float better = guard.attention() == 1 || curves[place] == null ? LESS_DISTURBED : FAR_LESS_DISTURBED;
         int best = place;
         for (int i = 0; i < PackStep.PLACES; i++) {
             // how it was there some looks ago may be long gone
             if (curves[i] == null || curves[place] != null && !places.contains(i)) continue;
-            if (curves[best] == null || disturbance(i) < disturbance(best) - LESS_DISTURBED) best = i;
+            if (curves[best] == null || disturbance(i) < disturbance(best) - better) best = i;
         }
         if (best == place) return;
         // where the picture is bent by now there is nothing to compare, and through a thick one nothing was told
@@ -378,8 +395,8 @@ final class ToneMeter implements AutoCloseable {
         var curve = curves[place];
         var seen = curve == null ? "unseen" : "haze %.0f, unevenness %.0f, %s".formatted(curve.haze() * 255,
                 curve.unevenness() * 255, veils[place]);
-        return "at %d (%s, greys %.0f%% in order), stops %.1f to %.1f, %s".formatted(place, seen, order * 100,
-                table.range().x(), table.range().y(), guard);
+        return "at %d (%s, greys %.0f%% in order, %s), stops %.1f to %.1f, %s".formatted(place, seen, order * 100,
+                scale, table.range().x(), table.range().y(), guard);
     }
 
     @Override
@@ -389,6 +406,7 @@ final class ToneMeter implements AutoCloseable {
             if (target != null) target.destroyBuffers();
         }
         if (table != null) table.close();
+        scale.close();
         outcome.close();
         keepsOutcome = false;
         blackValues = tableValues = surveyValues = survey = blacks = around = null;

@@ -85,20 +85,22 @@ public final class TonePatches {
 
     /** Patch 0 goes to pixel {@code first} of {@code into}, counted along its rows. */
     public static void gather(int texture, int x, int y, HDRTarget into, int first) {
-        gather(texture, x, y, into, first, 1, null);
+        gather(texture, x, y, into, first, 1, null, null);
     }
 
     /**
      * @param weight how much of the old colour is replaced
-     * @param blacks what {@link #drawBlacks} showed in the same square, to be taken off as light that lies over
-     *               everything, and to gather nothing where it is not shown in place; null to take the colours as
-     *               they are
+     * @param blacks what {@link #drawBlacks} showed in the same square, to be taken off by the {@code scale} as light
+     *               that lies over everything, and to gather nothing where it is not shown in place; null to take the
+     *               colours as they are
      */
-    static void gather(int texture, int x, int y, HDRTarget into, int first, float weight, @Nullable HDRTarget blacks) {
+    static void gather(int texture, int x, int y, HDRTarget into, int first, float weight, @Nullable HDRTarget blacks,
+                       @Nullable ToneScale scale) {
         var shader = PhotonShaders.getToneGatherShader();
         if (shader == null) return;
         shader.setSampler("Shown", texture);
         shader.setSampler("Blacks", blacks == null ? texture : blacks.getColorTextureId());
+        shader.setSampler("Scale", scale == null ? texture : scale.texture());
         shader.safeGetUniform("WithoutHaze").set(blacks == null ? 0 : 1);
         shader.safeGetUniform("Corner").set((float) x, (float) y);
         shader.safeGetUniform("First").set(first);

@@ -47,8 +47,8 @@ public final class ToneTable implements AutoCloseable {
     }
 
     /** @param blacks what black patches show in this square: bloom and fog, which will lie over a layer by themselves */
-    public void measure(int texture, int x, int y, int batch, float weight, HDRTarget blacks) {
-        TonePatches.gather(texture, x, y, measured, batch * TonePatches.COUNT, weight, blacks);
+    public void measure(int texture, int x, int y, int batch, float weight, HDRTarget blacks, ToneScale scale) {
+        TonePatches.gather(texture, x, y, measured, batch * TonePatches.COUNT, weight, blacks, scale);
     }
 
     /**
