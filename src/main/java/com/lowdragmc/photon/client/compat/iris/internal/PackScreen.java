@@ -29,6 +29,7 @@ import net.minecraft.world.level.material.FogType;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL42;
 
 import java.util.List;
@@ -400,6 +401,13 @@ final class PackScreen implements AutoCloseable {
         } catch (Throwable t) {
             if (!drawingFailed) Photon.LOGGER.error("Could not change the shader pack's picture; this is reported once", t);
             drawingFailed = true;
+        } finally {
+            // what the steps after it do not set themselves
+            RenderSystem.colorMask(true, true, true, true);
+            RenderSystem.blendEquation(GL14.GL_FUNC_ADD);
+            RenderSystem.disableCull();
+            RenderSystem.disableScissor();
+            RenderSystem.disablePolygonOffset();
         }
     }
 

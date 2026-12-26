@@ -27,6 +27,8 @@ import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL30;
 
 import java.io.IOException;
@@ -196,11 +198,29 @@ public class IrisPackSceneScenario implements UIScenario {
             int layer = LAYERS[0].getColorTextureId();
             if (large != null) SceneBlit.compositePremultipliedToBound(layer, layer, false);
         });
+        PackScene.drawInto(PackScene.EFFECTS - 1, picture -> disturb());
         boolean[] isInside = {false};
         PackScene.drawInto(2, picture -> isInside[0] = true, () -> {
             if (isInside[0]) bentTwice++;
         });
     };
+
+    /** All that a mod may leave behind it in the pack's picture: neither the layers after it nor the pack are to notice. */
+    private static void disturb() {
+        RenderSystem.colorMask(false, false, false, false);
+        RenderSystem.depthMask(true);
+        RenderSystem.enableDepthTest();
+        RenderSystem.enableBlend();
+        RenderSystem.blendFunc(GL11.GL_ONE, GL11.GL_ONE);
+        RenderSystem.blendEquation(GL14.GL_MAX);
+        RenderSystem.enableCull();
+        GL11.glCullFace(GL11.GL_FRONT);
+        RenderSystem.enablePolygonOffset();
+        RenderSystem.enableScissor(0, 0, 1, 1);
+        RenderSystem.viewport(0, 0, 1, 1);
+        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0);
+        RenderSystem.activeTexture(GL13.GL_TEXTURE7);
+    }
 
     private static void submit(Painted what) {
         submitting = true;
