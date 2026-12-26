@@ -17,7 +17,7 @@
   "photon.configuration.iris_use_translucent_particle_program": "使用光影的半透明粒子程序",
   "photon.configuration.iris_use_translucent_particle_program.tooltip": "让 Photon 的半透明队列走光影的 gbuffers_particles_translucent 程序而不是 gbuffers_particles。默认关闭：在 NeoForge 1.21.1 上 Iris 根本没有拆分原版的粒子通道，所以那个程序并不是引擎自己使用的那个。",
   "photon.configuration.fx_in_shader_pack": "特效叠进光影画面",
-  "photon.configuration.fx_in_shader_pack.tooltip": "在光影自己的泛光、曝光和色调映射之前就把特效叠进它的画面，这样光影的泛光会作用到特效上，特效的颜色仍和制作时一致。为此每帧都要测量光影怎样改变颜色，主要占用 CPU。\n\n想提高帧数可以关闭：特效会叠在完成的画面上，颜色不变，使用 Photon 自己的泛光，但不再有光影的泛光和雾。\n\n只对 Photon 能自动找到这个位置的光影生效。其余光影若能在绘制自身粒子的地方接收特效，就画在那里，否则同样叠在完成的画面上。",
+  "photon.configuration.fx_in_shader_pack.tooltip": "关闭：特效叠在光影完成的画面上，颜色和制作时一致，使用 Photon 自己的泛光。\n\n打开：在光影自己的泛光、曝光和色调映射之前就把特效叠进它的画面，这样光影的泛光会作用到特效上，特效的颜色仍和制作时一致。为此每帧都要测量光影怎样改变颜色，主要占用 CPU，可能降低帧数。\n\n只对 Photon 能自动找到这个位置的光影生效。打开此项时，其余光影若能在绘制自身粒子的地方接收特效，就画在那里，否则同样叠在完成的画面上。",
   "photon.configuration.enable_custom_effects": "启用自定义后处理",
   "photon.configuration.enable_custom_effects.tooltip": "自定义后处理链的总开关。关闭时所有效果请求都会被丢弃，不运行任何链。",
   "photon.configuration.enable_custom_effects_with_shader_pack": "光影下启用自定义后处理",

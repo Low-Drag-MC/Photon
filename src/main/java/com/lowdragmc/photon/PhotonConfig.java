@@ -39,7 +39,8 @@ public class PhotonConfig {
      *  split the vanilla particle pass at all, so that program is not what the engine itself uses. */
     public final ModConfigSpec.ConfigValue<Boolean> irisUseTranslucentParticleProgram;
     /** Effects go into a shader pack's picture later on ({@code PackScene}), where Photon finds the place for it.
-     *  The faster way when off: over the finished frame, under every pack. */
+     *  Off by default: measuring what the pack does to colours costs about a millisecond of CPU time a frame.
+     *  Without it they go over the finished frame, under every pack. */
     public final ModConfigSpec.ConfigValue<Boolean> fxInShaderPack;
     /** Default merge strategy for translucent FX — see {@code FXCompositeMode}. {@code LATE} keeps
      *  clouds from painting over FX and water from slicing them; {@code VANILLA} is the pre-2.2.2
@@ -93,7 +94,7 @@ public class PhotonConfig {
         irisCompositeMode = builder.defineEnum("iris_composite_mode", IrisCompositeMode.AUTO,
                 IrisCompositeMode.values());
         irisUseTranslucentParticleProgram = builder.define("iris_use_translucent_particle_program", false);
-        fxInShaderPack = builder.define("fx_in_shader_pack", true);
+        fxInShaderPack = builder.define("fx_in_shader_pack", false);
 
         // INHERIT is deliberately not an acceptable value here: it only means something per emitter.
         fxCompositeMode = builder.defineEnum("fx_composite_mode", FXCompositeMode.LATE,

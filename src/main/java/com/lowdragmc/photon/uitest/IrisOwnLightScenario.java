@@ -90,6 +90,7 @@ public class IrisOwnLightScenario implements UIScenario {
                     ctx.put("hideGui", ctx.mc().options.hideGui);
                     ctx.mc().options.hideGui = true;
                     LightTestConfig.set(PhotonConfig.INSTANCE.dynamicLights, true);
+                    LightTestConfig.set(PhotonConfig.INSTANCE.fxInShaderPack, true);
                     NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.class, SUBMIT);
                 })
                 .server("build it", sc -> {

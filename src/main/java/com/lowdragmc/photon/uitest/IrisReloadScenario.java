@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.PhotonConfig;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
 import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
@@ -34,19 +35,23 @@ public class IrisReloadScenario implements UIScenario {
     private static final int LOAD_WAIT_FRAMES = 600;
     private static final int MIN_DRAWN_PIXELS = 5_000;
 
-    /** {@code mode} null lets the resolver decide, which takes them into the pack's picture later. */
-    private record Setup(String tag, String pack, @Nullable IrisCompositeMode mode) {
+    /**
+     * @param mode   null lets the resolver decide
+     * @param inside whether they are to become part of the pack's picture, not to go over the finished frame
+     */
+    private record Setup(String tag, String pack, @Nullable IrisCompositeMode mode, boolean inside) {
         IrisCompositeMode expected() {
             return mode == null ? IrisCompositeMode.AFTER_PACK : mode;
         }
     }
 
     private static final List<Setup> SETUPS = List.of(
-            new Setup("bsl", "BSL_v10.1.3.zip", null),
-            new Setup("bsl_in_place", "BSL_v10.1.3.zip", IrisCompositeMode.PREMULTIPLIED_ACCUM),
-            new Setup("solas", "Solas Shader V3.6.zip", null),
-            new Setup("photon_pack", "photon_v1.3b.zip", null),
-            new Setup("photon_pack_in_place", "photon_v1.3b.zip", IrisCompositeMode.PREMULTIPLIED_ACCUM));
+            new Setup("bsl", "BSL_v10.1.3.zip", null, true),
+            new Setup("bsl_over", "BSL_v10.1.3.zip", null, false),
+            new Setup("bsl_in_place", "BSL_v10.1.3.zip", IrisCompositeMode.PREMULTIPLIED_ACCUM, false),
+            new Setup("solas", "Solas Shader V3.6.zip", null, true),
+            new Setup("photon_pack", "photon_v1.3b.zip", null, true),
+            new Setup("photon_pack_in_place", "photon_v1.3b.zip", IrisCompositeMode.PREMULTIPLIED_ACCUM, false));
 
     private static final AtomicReference<Long> DAY_TIME = new AtomicReference<>();
     private static final AtomicReference<Boolean> DAYLIGHT = new AtomicReference<>(true);
@@ -88,6 +93,7 @@ public class IrisReloadScenario implements UIScenario {
             s.step("load " + tag, ctx -> {
                         waited[0] = 0;
                         IrisCompat.setModeOverride(setup.mode());
+                        LightTestConfig.set(PhotonConfig.INSTANCE.fxInShaderPack, setup.inside());
                         LightTestConfig.selectShaderPack(pack);
                     })
                     .step("wait for " + tag, ctx -> {
@@ -120,7 +126,7 @@ public class IrisReloadScenario implements UIScenario {
                     })
                     .frames(120)
                     .step("wait until the pack takes it in (" + tag + ")", ctx -> {
-                        if (setup.mode() == null && !isTakenIn() && ++waited[0] < LOAD_WAIT_FRAMES) ctx.repeat(tag);
+                        if (setup.inside() && !isTakenIn() && ++waited[0] < LOAD_WAIT_FRAMES) ctx.repeat(tag);
                     })
                     .timeoutMs(30_000)
                     .step("record how (" + tag + ")", ctx -> ctx.put("taken_" + tag, isTakenIn()))
@@ -212,8 +218,7 @@ public class IrisReloadScenario implements UIScenario {
                 setup.expected().name(), mode);
         boolean taken = ctx.get("taken_" + tag);
         // it also counts as such while that is not known yet
-        ctx.check("the pack's own picture takes it in (" + tag + ")", taken == (setup.mode() == null),
-                setup.mode() == null, taken);
+        ctx.check("the pack's own picture takes it in (" + tag + ")", taken == setup.inside(), setup.inside(), taken);
         int loaded = drawn(ctx, "loaded", tag);
         ctx.require("the quad is on screen before any reload (" + tag + ")", loaded > MIN_DRAWN_PIXELS);
         int reloaded = drawn(ctx, "reloaded", tag);

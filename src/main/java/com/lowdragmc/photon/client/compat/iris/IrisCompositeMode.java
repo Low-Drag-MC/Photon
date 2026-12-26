@@ -27,11 +27,11 @@ public enum IrisCompositeMode implements TranslatableEnum {
      * The FX layer is held back and goes into the pack's picture later, between its composite passes
      * ({@link PackScene}). It then has the pack's bloom, but not its fog.
      *
-     * <p>Where that is not possible it is composited onto the finished frame, after all of the pack's
-     * passes, if the pack's particle program writes <b>encoded gbuffer data</b> — it declares
-     * {@code blend.<program> = off} for a target that is not the scene colour, then decodes and
-     * shades it in a later pass (Kappa, KappaPT, iterationRP). There is no way to express an
-     * arbitrary emissive VFX layer in that encoding.
+     * <p>Where the player has that turned off it is composited onto the finished frame, after all of the
+     * pack's passes. So it is where that is not possible, if the pack's particle program writes
+     * <b>encoded gbuffer data</b> — it declares {@code blend.<program> = off} for a target that is not
+     * the scene colour, then decodes and shades it in a later pass (Kappa, KappaPT, iterationRP). There
+     * is no way to express an arbitrary emissive VFX layer in that encoding.
      */
     AFTER_PACK,
     /**

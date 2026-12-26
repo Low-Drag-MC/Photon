@@ -7,6 +7,7 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.PhotonConfig;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.compat.iris.cut.TonePatches;
@@ -285,6 +286,7 @@ public class IrisPackSceneScenario implements UIScenario {
         s.step("a colourful view", ctx -> {
             ctx.put("hideGui", ctx.mc().options.hideGui);
             ctx.mc().options.hideGui = true;
+            LightTestConfig.set(PhotonConfig.INSTANCE.fxInShaderPack, true);
             var player = ctx.requirePlayer();
             var server = ctx.mc().getSingleplayerServer();
             var level = server.overworld();
