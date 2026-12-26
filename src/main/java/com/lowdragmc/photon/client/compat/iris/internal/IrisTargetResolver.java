@@ -163,7 +163,7 @@ final class IrisTargetResolver {
         int bufferWidth = renderTargets == null ? mainTarget.width : renderTargets.getCurrentWidth();
         int bufferHeight = renderTargets == null ? mainTarget.height : renderTargets.getCurrentHeight();
 
-        boolean hasCut = modeOverride == null && PhotonConfig.INSTANCE.fxInShaderPack.get() && cuts.mayTakeIn();
+        boolean hasCut = modeOverride == null && cuts.mayTakeIn();
         var freshKey = new CacheKey(pipeline, fbo.getId(), key, colorVersion, depthVersion,
                 bufferWidth, bufferHeight, modeOverride, hasCut);
         // The probe costs ~30 synchronous GL queries. Of what it depends on, only the side of the
@@ -315,9 +315,8 @@ final class IrisTargetResolver {
      * Where the FX layer goes. Into the pack's picture later on ({@link PackScene}) wherever that
      * works out: there it lies over everything the pack lights with its own programs, what others lay
      * into that picture included, and shows in the colours it was made in. Only a pack that has no
-     * such place, or with that turned off, comes down to what its particle program writes. The signal
-     * is the pack's own {@code blend.<program>} declaration, which Iris has already parsed — no pack
-     * is special-cased:
+     * such place comes down to what its particle program writes. The signal is the pack's own
+     * {@code blend.<program>} declaration, which Iris has already parsed — no pack is special-cased:
      *
      * <ul>
      *   <li>draw buffer 0 <b>is</b> the scene colour (BSL, Complementary, Solas) → composite now.</li>

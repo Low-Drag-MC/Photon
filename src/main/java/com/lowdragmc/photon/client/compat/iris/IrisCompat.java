@@ -130,7 +130,9 @@ public final class IrisCompat {
     private static @Nullable IrisCompositeMode effectiveMode() {
         if (modeOverride != null) return modeOverride;
         var configured = PhotonConfig.INSTANCE.irisCompositeMode.get();
-        return configured == IrisCompositeMode.AUTO ? null : configured;
+        if (configured != IrisCompositeMode.AUTO) return configured;
+        // off for speed: over the finished frame nothing has to be measured, and no pack changes the colours
+        return PhotonConfig.INSTANCE.fxInShaderPack.get() ? null : IrisCompositeMode.AFTER_PACK;
     }
 
     public static int compositeFramebuffer(IrisFrameTarget target) {
