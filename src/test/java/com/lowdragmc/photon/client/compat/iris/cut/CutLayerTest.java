@@ -42,7 +42,28 @@ class CutLayerTest {
     }
 
     private static float exposureLeft(float[] pixels) {
-        return CutLayer.exposureLeft(CutLayer.glow(pixels));
+        return CutLayer.exposureLeft(CutLayer.glow(pixels, 0));
+    }
+
+    @Test
+    void whatIsInThePictureAndWhatIsOverTheFrameMakeOneLayer() {
+        for (float covers : new float[]{0, 0.3f, 0.9f, 1}) {
+            for (float over : new float[]{0, 0.2f, 0.99f}) {
+                float inside = CutLayer.inside(covers, over), scene = 0.7f, light = 0.4f;
+                float picture = scene * (1 - covers * inside) + light * inside;
+                float frame = picture * (1 - covers * over) + light * over;
+                assertEquals(scene * (1 - covers) + light, frame, 1e-5, covers + " with " + over + " over the frame");
+            }
+        }
+    }
+
+    @Test
+    void whatIsOverTheFrameDoesNotLightThePicture() {
+        int all = CutLayer.GLOW_WIDTH * CutLayer.GLOW_HEIGHT;
+        float[] hides = small(1, all, 1), light = small(1, all, 1);
+        for (int i = 3; i < light.length; i += 4) light[i] = 0;
+        assertEquals(CutLayer.glow(hides, 0), CutLayer.glow(hides, 0.9f), 1e-6);
+        assertTrue(CutLayer.glow(light, 0.9f) < CutLayer.glow(light, 0) / 10);
     }
 
     private static void submit(int order, int texture) {

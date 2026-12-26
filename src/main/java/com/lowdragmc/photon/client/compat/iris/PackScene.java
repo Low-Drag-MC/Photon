@@ -23,9 +23,13 @@ import java.util.function.Consumer;
  *
  * <p>Render thread only. Steps may come from any mod while a level is rendered, from {@code RenderLevelStageEvent}'s
  * {@code AFTER_SKY} on and before the world's translucents are done: then come the pack's passes, and {@code
- * AFTER_LEVEL} is too late even for the finished frame. Each says what to do there if the pack's pass did not come, with
- * the frame bound; lower orders come first, and of the same order whatever was submitted first. All of it is drawn with
- * the matrices and the fog that were set when it was submitted.
+ * AFTER_LEVEL} is too late even for the finished frame. Lower orders come first, and of the same order whatever was
+ * submitted first. All of it is drawn with the matrices and the fog that were set when it was submitted.
+ *
+ * <p>Each step says what to do when it is <em>missed</em>, which is run with the finished frame bound, and without which
+ * it is not to be seen then. That is nothing rare: the pack's pass may not come, and while the layers of all mods
+ * together cover much of the picture everything goes over the frame. On its way from one to the other a layer is drawn
+ * both ways in the same frame, a share of it each.
  */
 public final class PackScene {
     /**
@@ -85,7 +89,7 @@ public final class PackScene {
         Runnable missed();
     }
 
-    /** For the pack's picture; {@link #missed} only if it does not get there. */
+    /** For the pack's picture; {@link #missed} is for the finished frame. */
     @ApiStatus.Internal
     public sealed interface Inside extends Step {
     }
@@ -131,19 +135,24 @@ public final class PackScene {
      *
      * @param colorTexture in display colours, 1 being white, multiplied by its coverage; has to stay as it is until
      *                     the level is rendered
+     * @param missed       lays it over the finished frame, maybe in the same frame as it goes into the picture
      */
     public static void submit(int order, int colorTexture, LayerAlpha alpha, Runnable missed) {
         var state = DrawState.now();
         STEPS.add(new Layer(order, colorTexture, alpha, () -> state.during(missed)));
     }
 
-    /** Something that changes the picture itself, with every layer below it, instead of lying over it. */
+    /**
+     * Something that changes the picture itself, with every layer below it, instead of lying over it.
+     *
+     * @param missed does the same to the finished frame, never in the same frame
+     */
     public static void drawInto(int order, Consumer<Canvas> drawing, Runnable missed) {
         var state = DrawState.now();
         STEPS.add(new Drawing(order, picture -> state.during(() -> drawing.accept(picture)), () -> state.during(missed)));
     }
 
-    /** The same, dropped if the pack's pass did not come. */
+    /** The same, for what a layer's {@code missed} takes care of: dropped where it does not get into the picture. */
     public static void drawInto(int order, Consumer<Canvas> drawing) {
         drawInto(order, drawing, NOTHING);
     }
@@ -236,16 +245,22 @@ public final class PackScene {
         boolean missed = promised && !taken && STEPS.stream().anyMatch(Inside.class::isInstance);
         endLevel();
         if (STEPS.isEmpty()) return;
-        var frame = Minecraft.getInstance().getMainRenderTarget();
-        for (var step : take(Step.class)) {
-            frame.bindWrite(true);
-            guarded(step.missed(), "Could not draw over the finished frame");
-        }
-        frame.bindWrite(true);
+        drawOverFrame(take(Step.class));
         if (missed && ++misses >= MISSES) {
             misses = 0;
             IrisCompat.abandonPackScene("the pass it was to be drawn before did not come");
         }
+    }
+
+    /** Leaves the frame bound. */
+    @ApiStatus.Internal
+    public static void drawOverFrame(List<? extends Step> steps) {
+        var frame = Minecraft.getInstance().getMainRenderTarget();
+        for (var step : steps) {
+            frame.bindWrite(true);
+            guarded(step.missed(), "Could not draw over the finished frame");
+        }
+        frame.bindWrite(true);
     }
 
     /** One mod's drawing that fails is not to take the others' along. */

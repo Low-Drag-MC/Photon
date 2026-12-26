@@ -21,7 +21,7 @@ public final class LightAround {
 
     /** The picture the pack is about to add its bloom to. */
     public static void draw(int picture, HDRTarget report) {
-        PicturePlacement.overview(picture, report, 0, WIDTH, HEIGHT, false);
+        PicturePlacement.overview(picture, report, WIDTH, HEIGHT);
     }
 
     /** @param pixels the read back report */

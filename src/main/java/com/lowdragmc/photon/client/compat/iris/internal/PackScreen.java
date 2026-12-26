@@ -12,9 +12,12 @@ import com.lowdragmc.photon.client.compat.iris.cut.CutLayer;
 import com.lowdragmc.photon.client.compat.iris.cut.ExposureGuard;
 import com.lowdragmc.photon.client.compat.iris.cut.PicturePlacement;
 import com.lowdragmc.photon.client.compat.iris.cut.PixelReadback;
+import com.lowdragmc.photon.client.compat.iris.cut.Takeover;
 import com.lowdragmc.photon.client.compat.iris.cut.ToneCurve;
 import com.lowdragmc.photon.client.compat.iris.cut.TonePatches;
+import com.lowdragmc.photon.client.postfx.runtime.SceneBlit;
 import com.lowdragmc.photon.core.mixins.iris.IrisRenderingPipelineAccessor;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.irisshaders.iris.pipeline.IrisRenderingPipeline;
 import net.irisshaders.iris.targets.RenderTargets;
 import net.minecraft.Util;
@@ -28,6 +31,7 @@ import org.lwjgl.opengl.GL42;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -94,6 +98,9 @@ final class PackScreen implements AutoCloseable {
     private final ExposureGuard guard = new ExposureGuard();
     private final ToneMeter meter = new ToneMeter(guard);
     private final TextureCopy sceneCopy = new TextureCopy();
+    private final Takeover takeover = new Takeover();
+    /** Only while one fades into the other. */
+    private final TextureCopy frameCopy = new TextureCopy();
     private @Nullable HDRTarget shown;
     private final PixelReadback glowReadback = new PixelReadback();
     private @Nullable HDRTarget glow;
@@ -169,8 +176,10 @@ final class PackScreen implements AutoCloseable {
         readback.close();
         placement = null;
         glowReadback.close();
+        takeover.forget();
         tries = 0;
         sceneCopy.close();
+        frameCopy.close();
         shown = destroy(shown);
         display.freeCopies();
         report = destroy(report);
@@ -222,7 +231,8 @@ final class PackScreen implements AutoCloseable {
      * @param screen the finished frame
      */
     void shown(List<PackScene.Layer> layers, int screen) {
-        if (stage != Stage.MEASURING) return;
+        // with some of them missing nothing can be told by what came of them
+        if (stage != Stage.MEASURING || takeover.isFading()) return;
         try {
             meter.shown(layers, screen);
         } catch (Throwable t) {
@@ -271,12 +281,24 @@ final class PackScreen implements AutoCloseable {
 
     private void takeIn() {
         var steps = PackScene.take();
+        var layers = PackScene.layers(steps);
+        long now = Util.getMillis();
+        if (layers.isEmpty()) takeover.nothing(now);
+        float over = layers.isEmpty() ? 0 : takeover.share(now);
+        if (!takeover.isFading()) frameCopy.close();
+        if (over == 1) {
+            PackScene.giveBack(steps);
+            // last of all, for some of them are only drawn on the way there
+            PackScene.drawOver(Integer.MAX_VALUE, () -> lookOver(layers));
+            guard.putNothingIn(Util.getMillis());
+            return;
+        }
         isChanged = !steps.isEmpty();
         int done = 0;
         try {
             for (var step : steps) {
                 switch (step) {
-                    case PackScene.Layer layer -> CutLayer.draw(layer, canvas);
+                    case PackScene.Layer layer -> CutLayer.draw(layer, canvas, over);
                     case PackScene.Drawing drawing -> draw(drawing);
                 }
                 done++;
@@ -284,15 +306,44 @@ final class PackScreen implements AutoCloseable {
         } finally {
             if (done < steps.size()) PackScene.giveBack(steps.subList(done, steps.size()));
         }
-        var layers = PackScene.layers(steps);
         if (layers.isEmpty()) {
             guard.putNothingIn(Util.getMillis());
             return;
         }
+        // before anything else gets there
+        if (over > 0) PackScene.drawOver(Integer.MIN_VALUE, () -> fade(layers, over));
+        var light = guard.putIn();
+        look(layers, pixels -> guard.readBack(light, CutLayer.glow(pixels, over), Util.getMillis()));
+    }
+
+    /**
+     * The frame already has the rest of them as the pack shows it, and all that was done to the picture itself: a second
+     * time, it would be bent twice as far.
+     */
+    private void fade(List<PackScene.Layer> layers, float over) {
+        if (stage != Stage.MEASURING) return;
+        var frame = Minecraft.getInstance().getMainRenderTarget();
+        int before = frameCopy.take(frame.getColorTextureId(), 0, 0, frame.width, frame.height);
+        PackScene.drawOverFrame(layers);
+        SceneBlit.fadeToBound(before, 1 - over);
+    }
+
+    /** The level is over, and so may be all there was for this pack. */
+    private void lookOver(List<PackScene.Layer> layers) {
+        if (stage != Stage.MEASURING) return;
+        look(layers, pixels -> {
+        });
+        RenderSystem.enableDepthTest();
+        RenderSystem.depthMask(true);
+    }
+
+    private void look(List<PackScene.Layer> layers, Consumer<float[]> alsoFor) {
         glow = ToneMeter.target(glow, CutLayer.GLOW_WIDTH, CutLayer.GLOW_HEIGHT * layers.size());
         for (int i = 0; i < layers.size(); i++) CutLayer.drawSmall(layers.get(i), glow, i);
-        var light = guard.putIn();
-        glowReadback.request(glow, pixels -> guard.readBack(light, CutLayer.glow(pixels), Util.getMillis()));
+        glowReadback.request(glow, pixels -> {
+            takeover.look(CutLayer.covered(pixels));
+            alsoFor.accept(pixels);
+        });
     }
 
     /** One that fails is no reason to give the pack up for all the others. */
@@ -494,8 +545,8 @@ final class PackScreen implements AutoCloseable {
     public String toString() {
         return switch (stage) {
             case REFUSED -> "not possible: " + reason;
-            case MEASURING -> "%sbefore %s into colortex%d (%.0f%% of it, x%.2f), %s".formatted(meter.ready() ? "" : "not yet, ",
-                    cut.pass(), cut.colortex(), share * 100, factor, meter);
+            case MEASURING -> "%sbefore %s into colortex%d (%.0f%% of it, x%.2f), %s, %s".formatted(
+                    meter.ready() ? "" : "not yet, ", cut.pass(), cut.colortex(), share * 100, factor, takeover, meter);
             default -> "checking (" + stage + ", try " + (tries + 1) + ")";
         };
     }
@@ -507,6 +558,7 @@ final class PackScreen implements AutoCloseable {
         glowReadback.close();
         meter.close();
         sceneCopy.close();
+        frameCopy.close();
         shown = destroy(shown);
         if (display != null) display.close();
         report = destroy(report);

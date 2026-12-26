@@ -12,7 +12,7 @@ public final class ExposureGuard {
     /** Some packs take their time, and some never rest. */
     private static final long LONGEST_WAIT_MS = 5000;
     /** An effect may miss a frame, or not be in every view there is of the world. */
-    private static final long GAP_MS = 150;
+    static final long GAP_MS = 150;
     /** So much more or less light of ours may move the exposure as far as another scene does. */
     private static final float MUCH = CutLayer.SOME_GLOW;
     /** How fast less than that moves it, for all of 1. The pack that is the quickest to follow comes to 700. */

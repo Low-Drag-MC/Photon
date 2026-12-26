@@ -82,6 +82,30 @@ public final class SceneBlit {
         RenderSystem.defaultBlendFunc();
     }
 
+    /** {@link #writeBackToBound} of only so much of it: 0 leaves the bound picture as it is, 1 replaces it. */
+    public static void fadeToBound(int colorTexture, float share) {
+        RenderSystem.assertOnRenderThread();
+        var shader = LDLibShaders.getBlitShader();
+        shader.setSampler("DiffuseSampler", colorTexture);
+        shader.apply();
+
+        GlStateManager._enableBlend();
+        GlStateManager._blendEquation(GL14.GL_FUNC_ADD);
+        GL14.glBlendColor(0, 0, 0, share);
+        GlStateManager._blendFuncSeparate(GL14.GL_CONSTANT_ALPHA, GL14.GL_ONE_MINUS_CONSTANT_ALPHA, GL11.GL_ZERO, GL11.GL_ONE);
+        GlStateManager._colorMask(true, true, true, false);
+        GlStateManager._disableDepthTest();
+        GlStateManager._depthMask(false);
+        drawFullscreenQuad();
+        shader.clear();
+
+        GL14.glBlendColor(0, 0, 0, 0);
+        GlStateManager._colorMask(true, true, true, true);
+        GlStateManager._depthMask(true);
+        GlStateManager._enableDepthTest();
+        RenderSystem.defaultBlendFunc();
+    }
+
     /**
      * Composite Photon's premultiplied FX accumulator into whatever framebuffer the caller bound.
      *

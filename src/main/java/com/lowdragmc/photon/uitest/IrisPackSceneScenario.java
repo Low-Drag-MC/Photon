@@ -13,6 +13,7 @@ import com.lowdragmc.photon.client.compat.iris.CompositeCuts;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.compat.iris.cut.TonePatches;
+import com.lowdragmc.photon.client.postfx.runtime.SceneBlit;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
@@ -27,6 +28,7 @@ import net.minecraft.world.level.material.FogType;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
@@ -38,6 +40,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
@@ -120,14 +123,35 @@ public class IrisPackSceneScenario implements UIScenario {
     private static boolean asking;
     private static boolean submitting;
     private static Painted painted;
-    /** One patch over most of the view instead of the others, bright enough to set the pack's exposure. */
-    private static boolean large;
-    private static final float[] LARGE = {1, .6f, .9f, 1};
+    /** One patch over much of the view instead of the others, bright enough to set the pack's exposure. */
+    private enum Large {
+        MIDDLE(0.25f, 0.1f, 0.75f, 0.75f), ALL(0, 0, 1, 1), HALF(0, 0, 0.5f, 1), THIRD(0, 0, 0.35f, 1), QUARTER(0, 0, 0.25f, 1);
+
+        private final float left, top, right, bottom;
+
+        Large(float left, float top, float right, float bottom) {
+            this.left = left;
+            this.top = top;
+            this.right = right;
+            this.bottom = bottom;
+        }
+
+        private ScreenshotCompare.Region of(int width, int height) {
+            return new ScreenshotCompare.Region((int) (left * width), (int) (top * height), (int) (right * width),
+                    (int) (bottom * height));
+        }
+    }
+
+    private static @Nullable Large large;
+    private static final float[] LARGE = {1, .6f, .9f, 1}, SMOKE = {.02f, .02f, .02f, .5f};
+    private static float[] largeColor = LARGE;
     private static final long FADING_MILLIS = 700;
     /** When it is all there, painted anew every frame until then. */
     private static long fadedIn;
     /** How often it was to go over the finished frame, though there was a plan. */
     private static int misses;
+    /** How often what changes the picture itself was done to the picture and to the frame. */
+    private static int bentTwice;
     private static PackScene.Plan plan;
     /** How often there was a plan again after there was none. */
     private static int returns;
@@ -147,11 +171,22 @@ public class IrisPackSceneScenario implements UIScenario {
         if (!submitting || plan == null) return;
         int bound = GlStateManager.getBoundFramebuffer();
         boolean fading = fadedIn != 0;
-        if (fading || LAYERS[0] == null || LAYERS[0].width != plan.width() || LAYERS[0].height != plan.height()) paint(plan);
+        var frame = Minecraft.getInstance().getMainRenderTarget();
+        // what may go over the frame is as large as that
+        int width = large == null ? plan.width() : frame.width, height = large == null ? plan.height() : frame.height;
+        if (fading || LAYERS[0] == null || LAYERS[0].width != width || LAYERS[0].height != height) paint(width, height);
         GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, bound);
         PackScene.submit(1, LAYERS[1].getColorTextureId(), PackScene.LayerAlpha.SEEN_THROUGH, () -> {
         });
-        PackScene.submit(PackScene.EFFECTS, LAYERS[0].getColorTextureId(), PackScene.LayerAlpha.COVERAGE, () -> misses++);
+        PackScene.submit(PackScene.EFFECTS, LAYERS[0].getColorTextureId(), PackScene.LayerAlpha.COVERAGE, () -> {
+            misses++;
+            int layer = LAYERS[0].getColorTextureId();
+            if (large != null) SceneBlit.compositePremultipliedToBound(layer, layer, false);
+        });
+        boolean[] isInside = {false};
+        PackScene.drawInto(2, picture -> isInside[0] = true, () -> {
+            if (isInside[0]) bentTwice++;
+        });
     };
 
     private static void submit(Painted what) {
@@ -167,38 +202,35 @@ public class IrisPackSceneScenario implements UIScenario {
         }
     }
 
-    private static void paint(PackScene.Plan plan) {
+    private static void paint(int width, int height) {
         forget();
         float shown = Math.clamp(1 - (fadedIn - System.currentTimeMillis()) / (float) FADING_MILLIS, 0, 1);
         if (shown == 1) fadedIn = 0;
         RenderSystem.colorMask(true, true, true, true);
         for (int l = 0; l < LAYERS.length; l++) {
-            LAYERS[l] = new HDRTarget(plan.width(), plan.height(), GL11.GL_LINEAR, false);
+            LAYERS[l] = new HDRTarget(width, height, GL11.GL_LINEAR, false);
             GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, LAYERS[l].frameBufferId);
             GL30.glClearBufferfv(GL11.GL_COLOR, 0, new float[]{0, 0, 0, l});
-            if (large) {
-                float[] color = LARGE.clone();
+            if (large != null) {
+                float[] color = largeColor.clone();
                 for (int c = 0; c < 4; c++) color[c] *= shown;
-                if (l == 0) fill(plan, large(plan.width(), plan.height()), color);
+                if (l == 0) fill(height, large.of(width, height), color);
                 continue;
             }
             for (int i = l * PATCHES.length / 2; i < (l + 1) * PATCHES.length / 2; i++) {
                 if (!painted.has(i)) continue;
                 float[] color = painted == Painted.BLACK ? new float[]{0, 0, 0, 1} : PATCHES[i].clone();
                 if (l == 1) color[3] = 1 - color[3];
-                fill(plan, patch(i, plan.width(), plan.height(), 1), color);
+                fill(height, patch(i, width, height, 1), color);
             }
         }
     }
 
-    private static void fill(PackScene.Plan plan, ScreenshotCompare.Region at, float[] color) {
-        RenderSystem.enableScissor(at.left(), plan.height() - at.bottom(), at.right() - at.left(), at.bottom() - at.top());
+    /** @param height of the framebuffer bound */
+    private static void fill(int height, ScreenshotCompare.Region at, float[] color) {
+        RenderSystem.enableScissor(at.left(), height - at.bottom(), at.right() - at.left(), at.bottom() - at.top());
         GL30.glClearBufferfv(GL11.GL_COLOR, 0, color);
         RenderSystem.disableScissor();
-    }
-
-    private static ScreenshotCompare.Region large(int width, int height) {
-        return new ScreenshotCompare.Region(width / 10, height / 10, width * 9 / 10, height * 3 / 4);
     }
 
     /** @param fraction of the patch, around its middle; y goes down */
@@ -240,7 +272,9 @@ public class IrisPackSceneScenario implements UIScenario {
             NeoForge.EVENT_BUS.unregister(SUBMIT);
             CompositeCuts.unregister(CLOCK);
             CompositeCuts.unregister(ERRORS);
-            asking = submitting = large = false;
+            asking = submitting = false;
+            large = null;
+            largeColor = LARGE;
             forget();
         }).teardown("restore", ctx -> {
             Boolean hideGui = ctx.get("hideGui");
@@ -295,6 +329,7 @@ public class IrisPackSceneScenario implements UIScenario {
         settle(s, pack + " by night", 6_000);
         shown(s, pack, "night");
         withTheLight(s, pack);
+        muchOfThePicture(s, pack);
         s.step("into a cave", ctx -> {
             time(ctx, 18000);
             go(ctx, Level.OVERWORLD, Blocks.STONE, Blocks.AIR);
@@ -422,7 +457,8 @@ public class IrisPackSceneScenario implements UIScenario {
                 // the client is only told once a second
                 .waitUntil("light (" + name + ")", ctx -> Math.floorMod(ctx.mc().level.getDayTime(), 24000) < 12000)
                 .step("a large bright layer with it (" + name + ")", ctx -> {
-                    asking = large = true;
+                    asking = true;
+                    large = Large.MIDDLE;
                     plan = null;
                     returns = 0;
                     submit(Painted.OTHERS);
@@ -435,11 +471,12 @@ public class IrisPackSceneScenario implements UIScenario {
         goesInOnce(s, pack, name, "at once", 0);
         goesInOnce(s, pack, name, "fading in", FADING_MILLIS);
         s.screenshot("packscene_after_" + name).check("it looks as if it had come later (" + name + ")", ctx -> {
-            asking = submitting = large = false;
+            asking = submitting = false;
+            large = null;
             var with = ScreenshotCompare.load(ctx, "packscene_with_" + name);
             var after = ScreenshotCompare.load(ctx, "packscene_after_" + name);
             ctx.require("the captures exist (" + name + ")", with != null && after != null);
-            var middle = large(with.whole().right(), with.whole().bottom());
+            var middle = Large.MIDDLE.of(with.whole().right(), with.whole().bottom());
             double[] is = with.mean(middle), later = after.mean(middle);
             double ground = shownAs(grass(with) / 3), groundLater = shownAs(grass(after) / 3);
             ctx.log("%s: %.0f %.0f %.0f and the ground %.0f; come later %.0f %.0f %.0f and %.0f".formatted(name, is[0], is[1], is[2],
@@ -449,6 +486,108 @@ public class IrisPackSceneScenario implements UIScenario {
             // it never comes to quite the same bloom; in the wrong exposure it was off by 48 and more
             return off < 32;
         }).frames(130);
+    }
+
+    /**
+     * With little of the scene left to see, a pack that sets its exposure by the picture shows no layer in its colours:
+     * it goes over the finished frame then, and into the picture again once there is enough of the scene.
+     */
+    private static void muchOfThePicture(ScenarioBuilder s, String pack) {
+        String name = pack.replaceAll("[^A-Za-z0-9.]+", "_").replace(".zip", "") + "_full";
+        s.step("a layer that hides everything (" + name + ")", ctx -> {
+            asking = true;
+            plan = null;
+            large = Large.ALL;
+            submit(Painted.OTHERS);
+        }).waitUntil("the plan (" + name + ")", ctx -> plan != null);
+        settle(s, name, 3_000);
+        fills(s, name, Large.ALL, true, 3);
+        fills(s, name, Large.HALF, true, 3);
+        fills(s, name, Large.THIRD, true, 3);
+        // the exposure follows such a layer, as it does a bright sky
+        fills(s, name, Large.QUARTER, false, 50);
+        fills(s, name, Large.THIRD, false, 50);
+        fills(s, name, Large.HALF, true, 3);
+        s.step("one the scene is seen through (" + name + ")", ctx -> {
+            largeColor = SMOKE;
+            large = Large.ALL;
+            forget();
+        });
+        settle(s, name + " with that", 3_000);
+        goesOver(s, name, Large.HALF, false);
+        settle(s, name + " in the picture", 3_000);
+        goesOver(s, name, Large.ALL, true);
+        s.step("the scene again (" + name + ")", ctx -> {
+            asking = submitting = false;
+            large = null;
+            largeColor = LARGE;
+        }).frames(130);
+    }
+
+    /**
+     * Drawn both ways on its way from the frame to the picture or back, a layer must not hide twice as much, and what
+     * bends the picture must not bend it twice as far.
+     */
+    private static void goesOver(ScenarioBuilder s, String name, Large what, boolean overFrame) {
+        String way = (overFrame ? "over the frame" : "into the picture") + " (" + name + ")";
+        List<Double> seen = new ArrayList<>();
+        long[] until = {0};
+        s.step(way, ctx -> {
+            seen.add(brightness());
+            if (until[0] == 0) {
+                bentTwice = 0;
+                until[0] = System.currentTimeMillis() + 1_000;
+                large = what;
+                forget();
+            }
+            if (System.currentTimeMillis() < until[0]) ctx.repeat(way);
+        }).check("it is as much of a layer all the way " + way, ctx -> {
+            double before = seen.getFirst(), after = seen.getLast();
+            double darkest = seen.stream().mapToDouble(d -> d).min().getAsDouble();
+            double brightest = seen.stream().mapToDouble(d -> d).max().getAsDouble();
+            ctx.log("%s: from %.1f to %.1f, between %.1f and %.1f in %d frames, bent twice in %d, %s".formatted(way, before, after,
+                    darkest, brightest, seen.size(), bentTwice, IrisCompat.packSceneStatus()));
+            // the pack's exposure follows what changes, a layer that hides twice as much would be 25 of it
+            return bentTwice == 0 && darkest > Math.min(before, after) - 10 && brightest < Math.max(before, after) + 10;
+        });
+    }
+
+    /** Of the wall on the left, in the last frame. */
+    private static double brightness() {
+        var frame = Minecraft.getInstance().getMainRenderTarget();
+        int width = frame.width / 4, height = frame.height / 4;
+        var pixels = BufferUtils.createByteBuffer(width * height * 4);
+        int bound = GlStateManager.getBoundFramebuffer();
+        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, frame.frameBufferId);
+        GlStateManager._readPixels(frame.width / 8, frame.height / 2, width, height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, pixels);
+        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, bound);
+        double sum = 0;
+        for (int i = 0; i < pixels.capacity(); i++) {
+            if (i % 4 != 3) sum += pixels.get(i) & 0xFF;
+        }
+        return sum / (width * height * 3);
+    }
+
+    /** @param limit how far off its colours it may be */
+    private static void fills(ScenarioBuilder s, String name, Large what, boolean overFrame, double limit) {
+        String capture = "packscene_" + what.name().toLowerCase(Locale.ROOT) + (overFrame ? "_over_" : "_in_") + name;
+        s.step(capture, ctx -> {
+            large = what;
+            forget();
+        });
+        // in the picture the exposure has to come to rest first
+        settle(s, capture, overFrame ? 700 : 3_000);
+        s.step("from here on (" + capture + ")", ctx -> misses = 0).frames(10).screenshot(capture)
+                .check("it shows in its colours (" + capture + ")", ctx -> {
+                    var picture = ScreenshotCompare.load(ctx, capture);
+                    ctx.require("the capture exists (" + capture + ")", picture != null);
+                    double[] is = picture.mean(what.of(picture.whole().right(), picture.whole().bottom()));
+                    double off = 0;
+                    for (int c = 0; c < 3; c++) off = Math.max(off, Math.abs(is[c] - LARGE[c] * 255));
+                    ctx.log("%s: %.0f %.0f %.0f, off by %.0f, over the frame %d times, %s".formatted(capture, is[0], is[1], is[2],
+                            off, misses, IrisCompat.packSceneStatus()));
+                    return plan != null && misses > 0 == overFrame && off < limit;
+                });
     }
 
     /** Taken away until the pack is at rest, and there again. */
@@ -709,7 +848,9 @@ public class IrisPackSceneScenario implements UIScenario {
                 off[c] = is[c] - Math.min(shownAs(light(goals[c]) + haze + glow), 255);
                 errors[i] = Math.max(errors[i], Math.abs(off[c]));
             }
-            for (int c = 0; c < 3; c++) {
+            // a cloud in the sun may be white many times over, and half of it still is
+            boolean whiteBehind = patch[3] < 1 && Math.min(was[0], Math.min(was[1], was[2])) > 240;
+            for (int c = 0; c < 3 && !whiteBehind; c++) {
                 int next = (c + 1) % 3;
                 if (Math.abs(goals[c] - goals[next]) > 40) sameHues &= (goals[c] > goals[next]) == (is[c] > is[next]);
             }

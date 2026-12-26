@@ -2,6 +2,8 @@ package com.lowdragmc.photon.client.compat.iris.cut;
 
 import com.lowdragmc.lowdraglib2.client.shader.HDRTarget;
 import com.lowdragmc.photon.client.PhotonShaders;
+import com.lowdragmc.photon.client.compat.iris.PackScene;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.stream.IntStream;
@@ -34,32 +36,39 @@ public record PicturePlacement(float share, float factor, float likeness, float 
 
     /** The buffer at the cut, all of it. */
     public static void drawCut(int texture, HDRTarget report) {
-        overview(texture, report, 0, CUT_WIDTH, CUT_HEIGHT, false);
+        overview(texture, null, report, 0, CUT_WIDTH, CUT_HEIGHT, TAPS);
     }
 
     /** The buffer the tone curve reads, which the picture fills. */
     public static void drawShown(int texture, HDRTarget report) {
-        overview(texture, report, CUT_HEIGHT, WIDTH, HEIGHT, false);
+        overview(texture, null, report, CUT_HEIGHT, WIDTH, HEIGHT, TAPS);
     }
 
-    static void overview(int texture, HDRTarget report, int y, int width, int height, boolean isLayer) {
-        overview(texture, report, y, width, height, isLayer, TAPS);
+    static void overview(int texture, HDRTarget report, int width, int height) {
+        overview(texture, null, report, 0, width, height, TAPS);
+    }
+
+    /** With how much of the scene it covers in alpha. */
+    static void drawLayer(PackScene.Layer layer, HDRTarget report, int y, int width, int height) {
+        overview(layer.colorTexture(), layer.alpha(), report, y, width, height, TAPS);
     }
 
     /** Single texels of it, as many as the target has room for. */
     static void samples(int texture, HDRTarget report) {
-        overview(texture, report, 0, report.width, report.height, false, 1);
+        overview(texture, null, report, 0, report.width, report.height, 1);
     }
 
-    private static void overview(int texture, HDRTarget report, int y, int width, int height, boolean isLayer, int taps) {
+    private static void overview(int texture, PackScene.@Nullable LayerAlpha layer, HDRTarget report, int y, int width,
+                                 int height, int taps) {
         var shader = PhotonShaders.getToneOverviewShader();
         if (shader == null) return;
         shader.setSampler("Source", texture);
         shader.safeGetUniform("Taps").set(taps);
         shader.safeGetUniform("Corner").set(0f, (float) y);
         shader.safeGetUniform("Size").set((float) width, (float) height);
-        shader.safeGetUniform("IsLayer").set(isLayer ? 1 : 0);
-        TonePatches.draw(shader, report.frameBufferId, 0, y, width, height, false);
+        shader.safeGetUniform("IsLayer").set(layer != null ? 1 : 0);
+        shader.safeGetUniform("SeenThrough").set(layer == PackScene.LayerAlpha.SEEN_THROUGH ? 1 : 0);
+        TonePatches.draw(shader, report.frameBufferId, 0, y, width, height, false, true);
     }
 
     /** Whether the picture was too even to tell: before a wall or an empty sky anything lies anywhere. */
