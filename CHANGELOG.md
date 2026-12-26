@@ -1,8 +1,11 @@
 # Changelog
-## v2.2.14
-* Added Frame and Fixed Rate sampling to trails and ara trails: they also record the path between ticks, so a fast swing keeps its arc instead of turning into straight segments, at the exact poses an animation system such as EntityStudio reports
-* Added a Camera Relative Position GPU data channel, exact at any distance from the world origin
-* Improved precision far from the world origin: each effect keeps an origin of its own, so particles, trails, ara trails, beams, sorting, KilaMaterial box projections and world UVs, shader graphs and post effects no longer jitter or drift there
-* Fixed ara trails with View alignment flipping and tearing at the head between ticks, textures jittering as the tail shrinks, and color over segment time flickering at the head
-* Fixed constant vertex colors sometimes coming out one step darker after ara trail smoothing or a gradient, which made shaders that read the color as data flicker
-* Bump up ldlib2 to 2.2.52 and kilagraph to 21.1.0.20
+## v2.2.15
+* Improved effects under Iris shader packs: they now go over the finished frame with Photon's own bloom in every pack. In BSL, Complementary, Solas, Photon (the pack) and similar ones their colors are no longer washed out, and distortion and scene color read the lit picture; the pack's fog and rain no longer cover them there
+* Added an option to put FX inside the shader pack's picture (fx_in_shader_pack, off by default): they go in before the pack's bloom, exposure and tone curve and keep their colors, at the cost of some CPU time every frame
+* Added PackScene, letting other mods lay what they draw into a shader pack's picture, or over its finished frame, in order with Photon's effects
+* Improved effect loading, so an effect stalls the game less the first time it plays: shared shaders load with the loading screen, effects preload one object at a time, models are parsed in the background and obj files parse faster
+* Improved custom shader materials: those with the same shader share its compiled programs instead of compiling one each
+* Fixed occlusion and soft particles being off in shader packs that render at a lower resolution, such as Kappa
+* Fixed particles at negative coordinates taking the light of the neighbouring block
+* Fixed effects showing twice when a mod renders the level a second time in a frame
+* Bump up kilagraph to 21.1.0.21
