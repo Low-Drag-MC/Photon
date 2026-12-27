@@ -95,7 +95,6 @@ public class FXHelper {
         return FilePath.resolveFile("./ldlib2/assets/%s/%s".formatted(file.getNamespace(), file.getPath()));
     }
 
-    /** The effect's file in the folder its namespace is mounted on; null when it is not mounted or has no such file. */
     @Nullable
     private static File mountedFile(ResourceLocation fxLocation) {
         if (AssetMounts.get(fxLocation.getNamespace()) == null) return null;

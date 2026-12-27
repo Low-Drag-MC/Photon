@@ -264,11 +264,14 @@ public final class FXFileActions {
         Dialog.showFileDialog(title, root, false, freeFile(root, name, suffix), Dialog.suffixFilter(suffix), file -> {
             if (file == null || file.isDirectory()) return;
             var projectFile = withSuffix(file, suffix);
-            if (!projectFile.exists()) {
+            var showing = FXDocuments.showing(projectFile);
+            var edited = showing != null && showing.isCurrentProjectDirty();
+            if (!projectFile.exists() && !edited) {
                 onPicked.accept(projectFile);
                 return;
             }
-            Dialog.showCheckBox("photon.convert_fx", Component.translatable("photon.convert_fx.overwrite", projectFile.getName()),
+            Dialog.showCheckBox("photon.convert_fx", Component.translatable(edited
+                            ? "photon.convert_fx.overwrite_edited" : "photon.convert_fx.overwrite", projectFile.getName()),
                     overwrite -> {
                         if (overwrite) {
                             onPicked.accept(projectFile);

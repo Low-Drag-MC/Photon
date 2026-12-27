@@ -100,7 +100,6 @@ public class FXProject implements IProject {
      */
     @Nullable
     private CompoundTag saved;
-    /** The file it was read from or last saved to. */
     @Nullable
     private File savedIn;
     /** How many of the file's objects could not be read, their type not being installed: saving leaves them out. */

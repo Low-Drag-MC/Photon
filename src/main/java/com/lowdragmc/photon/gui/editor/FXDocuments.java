@@ -32,7 +32,6 @@ import java.util.function.Supplier;
  */
 @OnlyIn(Dist.CLIENT)
 public final class FXDocuments {
-    /** Every FX editor in a window, on screen or minimized. */
     private static final Set<FXEditor> EDITORS = Collections.newSetFromMap(new WeakHashMap<>());
 
     private FXDocuments() {
@@ -70,7 +69,7 @@ public final class FXDocuments {
 
     /** Opens an empty project: in {@code from} when it is an FX editor, in a tab beside it otherwise. */
     public static void openNew(Editor from) {
-        load(from, FXProject.TYPE.newEmptyProject(), null);
+        reporting(from, "a new project", () -> load(from, FXProject.TYPE.newEmptyProject(), null));
     }
 
     /**
@@ -131,7 +130,6 @@ public final class FXDocuments {
         editorIn(window).loadProject(project, file);
     }
 
-    /** The FX editor showing {@code file}, in any window. */
     @Nullable
     static FXEditor showing(File file) {
         for (var editor : EDITORS) {
@@ -178,7 +176,12 @@ public final class FXDocuments {
                 return editor;
             }
         }
-        return keepingGuiScale(() -> window.createNewEditor(FXEditor::new));
+        return window.createNewEditor(FXDocuments::newEditor);
+    }
+
+    /** An editor for a tab: see {@link #keepingGuiScale}. */
+    static Editor newEditor() {
+        return keepingGuiScale(FXEditor::new);
     }
 
     /** The FX editor's own window, out of the game window; null when no window can be opened. */
@@ -232,7 +235,6 @@ public final class FXDocuments {
         if (shown != null) shown.minimizeWindow();
     }
 
-    /** The editor window that is the game's screen. */
     @Nullable
     private static EditorWindow onGameScreen() {
         return Minecraft.getInstance().screen instanceof ModularUIScreen screen ? windowIn(screen.modularUI.ui.rootElement) : null;
@@ -255,12 +257,14 @@ public final class FXDocuments {
     private static <T> T keepingGuiScale(Supplier<T> opening) {
         var minecraft = Minecraft.getInstance();
         int scale = minecraft.options.guiScale().get();
-        var opened = opening.get();
-        if (minecraft.options.guiScale().get() != scale) {
-            minecraft.options.guiScale().set(scale);
-            minecraft.resizeDisplay();
+        try {
+            return opening.get();
+        } finally {
+            if (minecraft.options.guiScale().get() != scale) {
+                minecraft.options.guiScale().set(scale);
+                minecraft.resizeDisplay();
+            }
         }
-        return opened;
     }
 
     @FunctionalInterface
@@ -268,11 +272,11 @@ public final class FXDocuments {
         void run() throws Exception;
     }
 
-    private static void reporting(Editor from, File file, Opening opening) {
+    private static void reporting(Editor from, Object opened, Opening opening) {
         try {
             opening.run();
         } catch (Exception e) {
-            Photon.LOGGER.error("Failed to open {}", file, e);
+            Photon.LOGGER.error("Failed to open {}", opened, e);
             Dialog.showNotification("editor.error", "editor.loading_failed", null).show(from);
         }
     }

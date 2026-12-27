@@ -404,7 +404,7 @@ public class TimelinePlayer {
             var clip = audioTrack.clipAt(time) instanceof AudioClip ac ? ac : null;
             var previous = audioClips.get(audioTrack);
             var instance = audioInstances.get(audioTrack);
-            if (clip != previous) {
+            if (clip != previous || instance != null && instance.isStopped()) {
                 if (instance != null) {
                     instance.requestStop();
                     audioInstances.remove(audioTrack);

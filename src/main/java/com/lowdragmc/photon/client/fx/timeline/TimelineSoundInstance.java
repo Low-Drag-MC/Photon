@@ -18,12 +18,19 @@ import java.util.function.Supplier;
  * {@link #update} each tick to reflect live volume/pitch edits and a moving target, and
  * {@link #requestStop() stopped} on clip exit/switch. When positional it follows a supplied world
  * position; otherwise it plays relative to the listener at full attenuation.
+ * <p>
+ * It loops, so it also stops by itself once its timeline no longer updates it: an editor tab out of
+ * sight is not ticked, and an effect may be dropped without being stopped. The timeline starts a new
+ * one when it goes on.
  */
 @OnlyIn(Dist.CLIENT)
 public class TimelineSoundInstance extends AbstractTickableSoundInstance {
+    static final int MAX_TICKS_WITHOUT_UPDATE = 5;
+
     @Nullable
     private Supplier<Vector3f> positionSupplier;
     private boolean stopRequested = false;
+    private int ticksWithoutUpdate;
 
     public TimelineSoundInstance(SoundEvent soundEvent, SoundSource source, float volume, float pitch,
                                  boolean attenuated, @Nullable Supplier<Vector3f> positionSupplier) {
@@ -46,6 +53,7 @@ public class TimelineSoundInstance extends AbstractTickableSoundInstance {
 
     /** Push live volume/pitch (and, when positional, an updated position source) onto the instance. */
     public void update(float volume, float pitch, @Nullable Supplier<Vector3f> positionSupplier) {
+        this.ticksWithoutUpdate = 0;
         this.volume = volume;
         this.pitch = pitch;
         if (this.positionSupplier != null && positionSupplier != null) {
@@ -72,7 +80,7 @@ public class TimelineSoundInstance extends AbstractTickableSoundInstance {
 
     @Override
     public void tick() {
-        if (stopRequested) {
+        if (stopRequested || ++ticksWithoutUpdate > MAX_TICKS_WITHOUT_UPDATE) {
             stop();
             return;
         }

@@ -2,6 +2,7 @@ package com.lowdragmc.photon.gui.editor;
 
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.configurator.EditAction;
+import com.lowdragmc.lowdraglib2.editor.resource.FilePath;
 import com.lowdragmc.lowdraglib2.math.Transform;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.fx.FXData;
@@ -30,6 +31,7 @@ import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -260,8 +262,8 @@ public final class FXInstanceEditing {
 
     /**
      * The fx id a {@code .fx} file is loaded by: the file under the last {@code assets/<namespace>/fx/} of its
-     * path, which the editor's assets folder and resource packs share; null for any other file, or a name no id
-     * can have (see {@link #isUnderFxFolder}).
+     * path, which the editor's assets folder and resource packs share, a folder a namespace is mounted on standing for
+     * {@code assets/<namespace>/}; null for any other file, or a name no id can have (see {@link #isUnderFxFolder}).
      */
     @Nullable
     public static ResourceLocation idOf(File file) {
@@ -277,7 +279,7 @@ public final class FXInstanceEditing {
     @Nullable
     private static String[] fxPath(File file) {
         if (!file.getName().endsWith(FX.SUFFIX)) return null;
-        var path = file.toPath().toAbsolutePath().normalize();
+        var path = Path.of(FilePath.toGameRelative(file.getPath())).toAbsolutePath().normalize();
         for (int i = path.getNameCount() - 4; i >= 0; i--) {
             if ("assets".equals(path.getName(i).toString()) && "fx".equals(path.getName(i + 2).toString())) {
                 var rest = path.subpath(i + 3, path.getNameCount()).toString().replace(File.separatorChar, '/');

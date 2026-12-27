@@ -9,6 +9,11 @@ import com.lowdragmc.lowdraglib2.editor.ui.menu.FileMenu;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
+import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -20,12 +25,17 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.fx.FXHelper;
 import com.lowdragmc.photon.client.fx.timeline.AnimationTrack;
+import com.lowdragmc.photon.client.fx.timeline.AudioClip;
+import com.lowdragmc.photon.client.fx.timeline.TimelineSoundInstance;
+import com.lowdragmc.photon.client.fx.timeline.Track;
 import com.lowdragmc.photon.client.fx.timeline.property.PositionPropertyType;
 import com.lowdragmc.photon.client.gameobject.EmptyFXObject;
+import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.gui.editor.FXDocuments;
 import com.lowdragmc.photon.gui.editor.FXEditor;
 import com.lowdragmc.photon.gui.editor.FXFileType;
+import com.lowdragmc.photon.gui.editor.FXInstanceEditing;
 import com.lowdragmc.photon.gui.editor.FXProject;
 import com.lowdragmc.photon.gui.editor.FXProjectConverter;
 import com.lowdragmc.photon.gui.editor.view.timeline.PhotonTrackTypes;
@@ -33,6 +43,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
@@ -42,17 +54,19 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 /**
  * {@code .fx} files as documents, from an editor that is not the FX editor: opened in a tab beside it and only once,
- * edited and saved in place, exported again from a project without asking, read from a mounted folder rather than
- * the packs, and opened in a window of their own.
+ * edited and saved in place, exported again from a project without asking, never saved over what another tab has not
+ * saved, silent out of sight, read from a mounted folder rather than the packs, and opened in a window of their own.
  */
 @LDLRegisterClient(name = "fx_documents", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class FxDocumentScenario implements UIScenario {
     private static final String DIR = "uitest_documents";
     private static final String MOUNTED = "uitest_mounted";
+    private static final String MOUNTED_ELSEWHERE = "uitest_mounted_elsewhere";
 
     /** Another mod's editor: all it does is know the two file types. */
     private static final class HostEditor extends Editor {
@@ -83,6 +97,7 @@ public class FxDocumentScenario implements UIScenario {
                     stranger.putString("type", "uitest_not_installed");
                     objects.add(stranger);
                     write(file("unknown"), unknown);
+                    write(file("sound"), sounding());
                     FXHelper.clearCache();
                 })
                 .openModularUI("another editor", ctx -> {
@@ -217,6 +232,82 @@ public class FxDocumentScenario implements UIScenario {
             });
         });
 
+        s.group("written over a file another tab has open", g -> {
+            g.step("save another .fx as the first, which has an edit", ctx -> {
+                open(ctx, file("old"));
+                ctx.put("saver", fxEditor(ctx));
+                emitter(fxEditor(ctx)).config.setDuration(88);
+                emitter(tab(window(ctx), file("one"))).config.setDuration(66);
+                fxEditor(ctx).saveAsProject(file("one"), null);
+            });
+            g.frames(4);
+            confirm(g, "the file dialog");
+            g.step("it is refused, and both keep what they have", ctx -> {
+                FXEditor saver = ctx.get("saver");
+                ctx.check("the author is told", says(ctx, "photon.save_as.open_edited", "one.fx"), "told", dialogTexts(ctx));
+                ctx.check("the file is as it was", durationIn(file("one")) == 55, 55, durationIn(file("one")));
+                ctx.check("so are the edits there", emitter(tab(window(ctx), file("one"))).config.getDuration() == 66, 66,
+                        emitter(tab(window(ctx), file("one"))).config.getDuration());
+                ctx.check("this one is still the other file", file("old").equals(saver.getCurrentProjectFile()), file("old"), saver.getCurrentProjectFile());
+                ctx.check("still to be saved", saver.isCurrentProjectDirty(), true, false);
+                closeDialogs(ctx);
+                tab(window(ctx), file("one")).saveProject(null, false);
+                saver.saveAsProject(file("one"), null);
+            });
+            g.frames(4);
+            confirm(g, "the file dialog");
+            g.step("with nothing to lose there it is saved, and open once", ctx -> {
+                FXEditor saver = ctx.get("saver");
+                ctx.check("the file has it", durationIn(file("one")) == 88, 88, durationIn(file("one")));
+                ctx.check("the game plays it", duration(FXHelper.getFX(id("one"))) == 88, 88, duration(FXHelper.getFX(id("one"))));
+                ctx.check("this one is that file now", file("one").equals(saver.getCurrentProjectFile()), file("one"), saver.getCurrentProjectFile());
+                ctx.check("nothing to save", !saver.isCurrentProjectDirty(), false, true);
+                var emptied = window(ctx).getEditors().keySet().stream()
+                        .filter(editor -> editor instanceof FXEditor && editor.getCurrentProject() == null).toList();
+                ctx.check("the other tab let go of it", emptied.size() == 1, 1, emptied.size());
+                emptied.forEach(Editor::exit);
+            });
+            g.step("convert an .fx over a project open with an edit", ctx -> {
+                open(ctx, project("one"));
+                emitter(fxEditor(ctx)).config.setDuration(99);
+                var menu = TreeBuilder.Menu.start();
+                FXFileType.INSTANCE.appendFileMenu(fxEditor(ctx), file("old"), menu);
+                menu.build().getChildren().stream().filter(entry -> isNamed(entry.getKey().getB(), "photon.convert_fx"))
+                        .findFirst().orElseThrow().getContent().run();
+            });
+            g.frames(4);
+            g.step("under its name", ctx -> ctx.query().type(Dialog.class).one().element().selfAndAllChildren()
+                    .filter(TextField.class::isInstance).map(TextField.class::cast).findFirst().orElseThrow()
+                    .setText(LDLib2.getAssetsDir().toPath().relativize(project("one").toPath()).toString()));
+            g.frames(2);
+            confirm(g, "the file dialog");
+            g.step("the author is asked about the edits", ctx -> {
+                ctx.check("asked", says(ctx, "photon.convert_fx.overwrite_edited", "one.fxproj"), "asked", dialogTexts(ctx));
+                ctx.check("they are still there", emitter(fxEditor(ctx)).config.getDuration() == 99, 99, emitter(fxEditor(ctx)).config.getDuration());
+                closeDialogs(ctx);
+                fxEditor(ctx).closeCurrentProject(false, null);
+                fxEditor(ctx).exit();
+            });
+        });
+
+        s.group("the sound of a timeline out of sight", g -> {
+            g.step("open one with a sound", ctx -> open(ctx, file("sound")));
+            g.waitUntil("it plays", ctx -> sound(ctx) != null);
+            g.step("go to the other tab", ctx -> {
+                ctx.put("soundTab", fxEditor(ctx));
+                ctx.put("sound", sound(ctx));
+                window(ctx).showEditor(ctx.get("host"));
+            });
+            g.waitUntil("it stops", ctx -> ctx.<TimelineSoundInstance>get("sound").isStopped());
+            g.step("come back", ctx -> window(ctx).showEditor(ctx.get("soundTab")));
+            g.waitUntil("it plays again", ctx -> sound(ctx) != null && !sound(ctx).isStopped());
+            g.step("close the tab", ctx -> {
+                ctx.put("sound", sound(ctx));
+                fxEditor(ctx).exit();
+            });
+            g.waitUntil("it stops with it", ctx -> ctx.<TimelineSoundInstance>get("sound").isStopped());
+        });
+
         s.group("a mounted namespace is read from its folder", g -> {
             g.step("mount a folder nothing in the packs knows", ctx -> {
                 write(mounted("two"), 30, false);
@@ -234,6 +325,24 @@ public class FxDocumentScenario implements UIScenario {
                 fxEditor(ctx).saveProject(null, false);
                 var id = ResourceLocation.fromNamespaceAndPath(MOUNTED, "two");
                 ctx.check("the new one", duration(FXHelper.getFX(id)) == 31, 31, duration(FXHelper.getFX(id)));
+                fxEditor(ctx).closeCurrentProject(false, null);
+            });
+            g.step("mount a folder not named after its namespace", ctx -> {
+                write(mountedElsewhere(), 30, false);
+                AssetMounts.mount(MOUNTED_ELSEWHERE, new File(mountFolder(), "elsewhere"), MOUNTED_ELSEWHERE);
+                FXHelper.clearCache();
+                var id = ResourceLocation.fromNamespaceAndPath(MOUNTED_ELSEWHERE, "three");
+                ctx.check("a file in it has the id it loads by", id.equals(FXInstanceEditing.idOf(mountedElsewhere())), id,
+                        FXInstanceEditing.idOf(mountedElsewhere()));
+                ctx.check("it loads", duration(FXHelper.getFX(id)) == 30, 30, duration(FXHelper.getFX(id)));
+                FXDocuments.open(ctx.get("host"), mountedElsewhere());
+            });
+            g.frames(6);
+            g.step("a save there plays at once too", ctx -> {
+                emitter(fxEditor(ctx)).config.setDuration(32);
+                fxEditor(ctx).saveProject(null, false);
+                var id = ResourceLocation.fromNamespaceAndPath(MOUNTED_ELSEWHERE, "three");
+                ctx.check("the new one", duration(FXHelper.getFX(id)) == 32, 32, duration(FXHelper.getFX(id)));
                 fxEditor(ctx).closeCurrentProject(false, null);
             });
         });
@@ -301,6 +410,7 @@ public class FxDocumentScenario implements UIScenario {
 
         s.teardown("unmount and delete the fixtures", ctx -> {
             AssetMounts.unmount(MOUNTED);
+            AssetMounts.unmount(MOUNTED_ELSEWHERE);
             var own = EditorWindow.osWindowOf(FXEditor.WINDOW_ID);
             if (own != null) own.close();
             // out of the minimized windows
@@ -403,12 +513,50 @@ public class FxDocumentScenario implements UIScenario {
         position.putKey(0, 40, 40);
         var track = (AnimationTrack) PhotonTrackTypes.ANIMATION.create().targetId(mover.id());
         track.properties().add(position);
+        return effect(mover, track);
+    }
+
+    private static CompoundTag sounding() {
+        var track = PhotonTrackTypes.AUDIO.create();
+        track.clips().add(new AudioClip(0, 100_000, 1));
+        return effect(new EmptyFXObject(), track);
+    }
+
+    private static CompoundTag effect(IFXObject object, Track track) {
         var fx = new FX();
-        fx.getFxData().objects().add(mover);
+        fx.getFxData().objects().add(object);
         fx.getFxData().timeline().tracks().add(track);
         var tag = fx.serializeNBT(Platform.getFrozenRegistry());
         tag.putInt("version", FXProject.VERSION);
         return tag;
+    }
+
+    @Nullable
+    private static TimelineSoundInstance sound(TestContext ctx) {
+        Map<?, TimelineSoundInstance> playing = ctx.getField(fxEditor(ctx).runtime.timelinePlayer, "audioInstances");
+        return playing.values().stream().findFirst().orElse(null);
+    }
+
+    private static void confirm(ScenarioBuilder g, String dialog) {
+        g.click("confirm " + dialog, ctx -> ctx.query().withClass("__confirm-button__").one().as(UIElement.class), GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        g.frames(4);
+    }
+
+    private static List<Component> dialogTexts(TestContext ctx) {
+        return ctx.query().type(Dialog.class).list().stream().flatMap(dialog -> dialog.element().selfAndAllChildren())
+                .filter(TextElement.class::isInstance).map(element -> ((TextElement) element).getText()).toList();
+    }
+
+    private static boolean says(TestContext ctx, String key, Object... args) {
+        return dialogTexts(ctx).contains(Component.translatable(key, args));
+    }
+
+    private static boolean isNamed(Component name, String key) {
+        return name.getContents() instanceof TranslatableContents translatable && translatable.getKey().equals(key);
+    }
+
+    private static void closeDialogs(TestContext ctx) {
+        ctx.query().type(Dialog.class).list().forEach(dialog -> dialog.as(Dialog.class).close());
     }
 
     private static float moverX(FXEditor editor) {
@@ -451,6 +599,10 @@ public class FxDocumentScenario implements UIScenario {
 
     private static File mounted(String name) {
         return new File(mountFolder(), "assets/" + MOUNTED + "/fx/" + name + FX.SUFFIX);
+    }
+
+    private static File mountedElsewhere() {
+        return new File(mountFolder(), "elsewhere/fx/three" + FX.SUFFIX);
     }
 
     private static void delete(File directory) {

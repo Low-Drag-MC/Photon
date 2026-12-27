@@ -725,6 +725,8 @@
   "photon.convert_fx": "将 .fx 转换为工程…",
   "photon.convert_fx.save_as": "保存转换后的工程",
   "photon.convert_fx.overwrite": "%s 已存在，要替换它吗？",
+  "photon.convert_fx.overwrite_edited": "%s 正打开着，还有没保存的修改，替换后这些修改会丢失。仍要替换吗？",
+  "photon.save_as.open_edited": "%s 正在另一个标签里打开着，还有没保存的修改。请先在那边保存或关掉它，或者换个文件名。",
   "photon.convert_fx.missing": "有 %s 个引用的资源未找到，已保留原引用（详见日志）。",
   "photon.manage_fxpack": "管理 FXPack…",
   "photon.manage_fxpack.empty": "（包内没有特效）",

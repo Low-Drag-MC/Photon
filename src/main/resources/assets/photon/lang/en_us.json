@@ -725,6 +725,8 @@
   "photon.convert_fx": "Convert .fx to Project...",
   "photon.convert_fx.save_as": "Save the Converted Project",
   "photon.convert_fx.overwrite": "%s already exists. Replace it?",
+  "photon.convert_fx.overwrite_edited": "%s is open with changes that are not saved. Replacing it loses them. Replace it anyway?",
+  "photon.save_as.open_edited": "%s is open in another tab with changes that are not saved. Save or close it there first, or pick another name.",
   "photon.convert_fx.missing": "%s referenced resources could not be found, so their references were kept as they are (see the log).",
   "photon.manage_fxpack": "Manage FXPack...",
   "photon.manage_fxpack.empty": "(no effects in this pack)",

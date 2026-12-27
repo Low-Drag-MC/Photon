@@ -66,7 +66,7 @@ public class FXEditor extends Editor {
 
     @Override
     protected Editor createNewEditorInstance() {
-        return new FXEditor();
+        return FXDocuments.newEditor();
     }
 
     public void reloadEffect() {
@@ -111,7 +111,6 @@ public class FXEditor extends Editor {
                 EditorLayoutStore.loadFloatingScales(project)));
     }
 
-    /** The open {@code .fx}, or null when a project is open or nothing is. */
     @Nullable
     private FXProject openFx() {
         return getCurrentProject() instanceof FXProject project && project.getProjectType() == FXFileType.INSTANCE ? project : null;
@@ -153,10 +152,15 @@ public class FXEditor extends Editor {
         var fx = openFx();
         var id = fx == null ? null : FXInstanceEditing.idOf(file);
         if (id != null && FXFileActions.refuseCycle(this, fx, id)) return false;
-        if (!super.writeProject(file)) return false;
-        // saved over a file another tab has open
         var showing = FXDocuments.showing(file);
-        if (showing != null && !showing.isCurrentProjectDirty()) FXFileActions.showWritten(this, file);
+        var replaced = showing == this ? null : showing;
+        if (replaced != null && replaced.isCurrentProjectDirty()) {
+            FXFileActions.notify(this, "ldlib.gui.editor.menu.save_failed", Component.translatable("photon.save_as.open_edited", file.getName()));
+            return false;
+        }
+        if (!super.writeProject(file)) return false;
+        // left open in both tabs, each save would undo the other's
+        if (replaced != null) replaced.closeCurrentProject(false, null);
         return true;
     }
 
