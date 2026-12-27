@@ -8,4 +8,5 @@
 * Fixed occlusion and soft particles being off in shader packs that render at a lower resolution, such as Kappa
 * Fixed particles at negative coordinates taking the light of the neighbouring block
 * Fixed effects showing twice when a mod renders the level a second time in a frame
-* Bump up kilagraph to 21.1.0.21
+* Fixed variables not being draggable from the blackboard into shader graphs and post effect graphs; one dropped onto a port of its type is now connected to it
+* Bump up ldlib2 to 2.2.53 and kilagraph to 21.1.0.21.a
