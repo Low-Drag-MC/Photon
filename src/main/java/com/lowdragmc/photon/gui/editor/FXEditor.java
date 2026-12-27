@@ -5,15 +5,19 @@ import com.lowdragmc.lowdraglib2.editor.project.IProject;
 import com.lowdragmc.lowdraglib2.editor.keymap.EditorAction;
 import com.lowdragmc.lowdraglib2.editor.keymap.KeyChord;
 import com.lowdragmc.lowdraglib2.editor.keymap.KeyContext;
+import com.lowdragmc.lowdraglib2.editor.keymap.KeymapCategories;
 import com.lowdragmc.lowdraglib2.editor.ui.Editor;
+import com.lowdragmc.lowdraglib2.editor.ui.EditorLayoutStore;
 import com.lowdragmc.lowdraglib2.editor.ui.sceneeditor.sceneobject.utils.TransformGizmo;
 import com.lowdragmc.lowdraglib2.gui.texture.SpriteTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import com.lowdragmc.photon.client.fx.FXRuntime;
 import com.lowdragmc.photon.gui.editor.view.FXHierarchyView;
 import com.lowdragmc.photon.gui.editor.view.FXTimelineView;
 import com.lowdragmc.photon.gui.editor.view.scene.SceneView;
 import net.minecraft.MethodsReturnNonnullByDefault;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
@@ -54,7 +58,6 @@ public class FXEditor extends Editor {
     protected void initMenus() {
         super.initMenus();
         fileMenu.addProjectProvider(FXProject.TYPE);
-        // .fx files show in the asset browser and open (as a converted project); they are not created from New
         fileMenu.addProjectProvider(FXFileType.INSTANCE);
         fileMenu.registerNewMenuCreator((tab, menu) -> menu.remove(FXFileType.INSTANCE.name));
         // the editor's, not the project's: converting and managing packs need no project open
@@ -76,10 +79,85 @@ public class FXEditor extends Editor {
     @Override
     protected void loadNewProject(IProject project, @Nullable File projectFile) {
         if (project instanceof FXProject fxProject) {
+            if (project.getProjectType() == FXFileType.INSTANCE) startFromProjectLayout();
             super.loadNewProject(project, projectFile);
             fxProject.setEditor(this);
             showProject(fxProject);
+            if (fxProject.getUnreadable() > 0) {
+                FXFileActions.notify(this, "photon.fx_file", Component.translatable("photon.fx_file.unreadable", fxProject.getUnreadable()));
+            }
         }
+    }
+
+    @Override
+    protected void onAdded() {
+        super.onAdded();
+        FXDocuments.track(this, true);
+    }
+
+    @Override
+    protected void onRemoved() {
+        super.onRemoved();
+        FXDocuments.track(this, false);
+    }
+
+    /** The first {@code .fx} opens arranged the way projects are; from then on each keeps its own layout. */
+    private static void startFromProjectLayout() {
+        var project = FXProject.TYPE.getName();
+        var fxFile = FXFileType.INSTANCE.getName();
+        if (EditorLayoutStore.load(fxFile).isPresent()) return;
+        EditorLayoutStore.load(project).ifPresent(layout -> EditorLayoutStore.save(fxFile, layout,
+                EditorLayoutStore.loadFloating(project), EditorLayoutStore.loadFloatingBounds(project),
+                EditorLayoutStore.loadFloatingScales(project)));
+    }
+
+    /** The open {@code .fx}, or null when a project is open or nothing is. */
+    @Nullable
+    private FXProject openFx() {
+        return getCurrentProject() instanceof FXProject project && project.getProjectType() == FXFileType.INSTANCE ? project : null;
+    }
+
+    /** The open {@code .fx} when only a mod or a resource pack holds it: it cannot be saved where it is. */
+    @Nullable
+    private FXProject readOnlyFx() {
+        var file = getCurrentProjectFile();
+        return file != null && openFx() instanceof FXProject project && AssetFiles.isReadOnly(file) ? project : null;
+    }
+
+    @Override
+    public Component getTitle() {
+        return readOnlyFx() == null ? super.getTitle() : Component.translatable("photon.fx_file.read_only", super.getTitle());
+    }
+
+    @Override
+    public void saveProject(@Nullable Runnable onFinish, boolean showNotification) {
+        var readOnly = readOnlyFx();
+        if (readOnly != null) {
+            FXFileActions.saveAsProject(this, readOnly, onFinish);
+        } else {
+            super.saveProject(onFinish, showNotification);
+        }
+    }
+
+    @Override
+    public void saveAsProject(@Nullable Runnable onFinish) {
+        if (readOnlyFx() != null) {
+            saveAsProject(FXFileActions.copyOf(getCurrentProjectFile()), onFinish);
+        } else {
+            super.saveAsProject(onFinish);
+        }
+    }
+
+    @Override
+    protected boolean writeProject(File file) {
+        var fx = openFx();
+        var id = fx == null ? null : FXInstanceEditing.idOf(file);
+        if (id != null && FXFileActions.refuseCycle(this, fx, id)) return false;
+        if (!super.writeProject(file)) return false;
+        // saved over a file another tab has open
+        var showing = FXDocuments.showing(file);
+        if (showing != null && !showing.isCurrentProjectDirty()) FXFileActions.showWritten(this, file);
+        return true;
     }
 
     private void showProject(FXProject fxProject) {
@@ -133,6 +211,12 @@ public class FXEditor extends Editor {
                 context -> !sceneView.sceneEditor.isCameraMoving(), KeyContext.SPECIFICITY_STATE));
 
         keymap.registerAll(
+                EditorAction.builder(PhotonEditorActions.EXPORT_FX)
+                        .category(KeymapCategories.FILE)
+                        .defaultChord(KeyChord.ctrl(GLFW.GLFW_KEY_E))
+                        .when(KeyContext.withProject())
+                        .onAction(context -> FXFileActions.exportFxAgain(this))
+                        .build(),
                 gizmoAction(PhotonEditorActions.GIZMO_NONE, TransformGizmo.Mode.NONE, GLFW.GLFW_KEY_Q, gizmoUsable),
                 gizmoAction(PhotonEditorActions.GIZMO_TRANSLATE, TransformGizmo.Mode.TRANSLATE, GLFW.GLFW_KEY_W, gizmoUsable),
                 gizmoAction(PhotonEditorActions.GIZMO_ROTATE, TransformGizmo.Mode.ROTATE, GLFW.GLFW_KEY_E, gizmoUsable),

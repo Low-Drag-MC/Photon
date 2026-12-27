@@ -13,6 +13,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.DialogSizeStore;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ScrollerView;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.fx.FXHelper;
@@ -32,6 +33,8 @@ import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
@@ -53,6 +56,11 @@ public final class FXFileActions {
                 export.disabledLeaf("photon.export_fxpack");
                 return;
             }
+            if (project.getExportFile() != null && project.getProjectType() == FXProject.TYPE) {
+                export.leaf(Icons.EXPORT, Component.translatable("photon.export_fx.again", project.getExportFile().getName())
+                                .append(editor.getKeymap().shortcutHint(PhotonEditorActions.EXPORT_FX)),
+                        () -> exportFx(editor, project, project.getExportFile()));
+            }
             // plain .fx: pure definition data (references only) — usable wherever the
             // referenced resources already exist (this machine, a mod jar, an .fxpack)
             export.leaf("photon.export_fx", () -> showExportFxDialog(editor, project));
@@ -61,32 +69,86 @@ public final class FXFileActions {
             // accumulate, shared resources are stored once)
             export.leaf("photon.export_fxpack", () -> showExportFxPackDialog(editor, project));
         });
+        if (project != null && project.getProjectType() == FXFileType.INSTANCE) {
+            menu.leaf(Icons.SAVE, "photon.fx_file.save_as_project", () -> saveAsProject(editor, project, null));
+        }
         menu.leaf(Icons.IMPORT, "photon.convert_fx", () -> showConvertFxDialog(editor));
         menu.leaf(Icons.FOLDER, "photon.manage_fxpack", () -> showManageFxPackDialog(editor));
     }
 
     // ---- export ------------------------------------------------------------------------------------
 
+    /**
+     * Exports the open project to the {@code .fx} it went to last, asking where the first time.
+     *
+     * @return whether there was a project to export
+     */
+    static boolean exportFxAgain(Editor editor) {
+        if (!(editor.getCurrentProject() instanceof FXProject project) || project.getProjectType() != FXProject.TYPE) return false;
+        if (project.getExportFile() == null) {
+            showExportFxDialog(editor, project);
+        } else {
+            exportFx(editor, project, project.getExportFile());
+        }
+        return true;
+    }
+
     private static void showExportFxDialog(Editor editor, FXProject project) {
-        var fx = project.getFx();
         Dialog.showFileDialog("ldlib.gui.editor.tips.save_as", new File(LDLib2.getAssetsDir(), "%s/fx/".formatted(Photon.MOD_ID)), false,
                 Dialog.suffixFilter(FX.SUFFIX), file -> {
                     if (file == null || file.isDirectory()) return;
-                    var target = withSuffix(file, FX.SUFFIX);
-                    var id = FXInstanceEditing.idOf(target);
-                    if (id != null && refuseCycle(editor, project, id)) return;
-                    try {
-                        var fileData = fx.serializeNBT(Platform.getFrozenRegistry());
-                        // stamp the format version so FXHelper can run the datafixer on future loads
-                        fileData.putInt("version", FXProject.VERSION);
-                        NbtIo.writeCompressed(fileData, target.toPath());
-                        FXHelper.clearCache();
-                        if (id != null) project.addKnownAs(id);
-                    } catch (Exception e) {
-                        Photon.LOGGER.error("Failed to export fx to {}", target, e);
-                        showError(editor, "photon.export_fx", e);
-                    }
+                    exportFx(editor, project, withSuffix(file, FX.SUFFIX));
                 }).show(editor);
+    }
+
+    private static void exportFx(Editor editor, FXProject project, File target) {
+        var id = FXInstanceEditing.idOf(target);
+        if (id != null && refuseCycle(editor, project, id)) return;
+        var showing = FXDocuments.showing(target);
+        if (showing != null && showing != editor && showing.isCurrentProjectDirty()) {
+            Dialog.showCheckBox("photon.export_fx", Component.translatable("photon.export_fx.open_edited", target.getName()), replace -> {
+                if (replace) writeExport(editor, project, target, id);
+            }).show(editor);
+            return;
+        }
+        writeExport(editor, project, target, id);
+    }
+
+    private static void writeExport(Editor editor, FXProject project, File target, @Nullable ResourceLocation id) {
+        try {
+            writeFx(project.getFx(), target);
+        } catch (Exception e) {
+            Photon.LOGGER.error("Failed to export fx to {}", target, e);
+            showError(editor, "photon.export_fx", e);
+            return;
+        }
+        project.setExportFile(target);
+        if (id != null) {
+            project.addKnownAs(id);
+            FXHelper.invalidate(List.of(id));
+        }
+        if (project.getProjectType() == FXFileType.INSTANCE && FXDocuments.isSame(editor.getCurrentProjectFile(), target)) {
+            project.markSaved(target);
+        }
+        showWritten(editor, target);
+        Dialog.showNotification(Component.translatable("photon.export_fx.done", target.getName()).getString(), 2).show(editor);
+    }
+
+    /** {@code file} was written by {@code by}: an editor that has it open would show, and save over it, what it held before. */
+    static void showWritten(Editor by, File file) {
+        try {
+            FXDocuments.showWritten(by, file);
+        } catch (Exception e) {
+            Photon.LOGGER.error("Failed to open {} again", file, e);
+        }
+    }
+
+    static void writeFx(FX fx, File target) throws IOException {
+        var tag = fx.serializeNBT(Platform.getFrozenRegistry());
+        // the format version, so FXHelper can run the datafixer on future loads
+        tag.putInt("version", FXProject.VERSION);
+        Files.createDirectories(target.getAbsoluteFile().getParentFile().toPath());
+        NbtIo.writeCompressed(tag, target.toPath());
     }
 
     private static void showExportFxPackDialog(Editor editor, FXProject project) {
@@ -97,7 +159,7 @@ public final class FXFileActions {
                     var packFile = withSuffix(file, FXPacks.SUFFIX);
                     // the fx's id becomes <packname>:<name>
                     var projectFile = editor.getCurrentProjectFile();
-                    var defaultName = projectFile != null ? baseName(projectFile, FXProject.TYPE.getSuffix()) : "effect";
+                    var defaultName = projectFile != null ? baseName(projectFile, project.getSuffix()) : "effect";
                     Dialog.stringEditorDialog("photon.export_fxpack.fx_name", defaultName, null,
                             name -> exportIntoFxPack(editor, project, packFile, name)).show(editor);
                 }).show(editor);
@@ -152,21 +214,54 @@ public final class FXFileActions {
         var fxDir = new File(LDLib2.getAssetsDir(), Photon.MOD_ID + "/fx");
         Dialog.showFileDialog("photon.convert_fx", Platform.getGamePath().toFile(), true,
                 fxDir.isDirectory() ? fxDir : LDLib2.getAssetsDir(), Dialog.suffixFilter(FX.SUFFIX), file -> {
-                    if (file == null || !file.isFile()) return;
-                    pickProjectFile(editor, baseName(file, FX.SUFFIX), projectFile -> openConverted(editor, projectFile,
-                            () -> FXProjectConverter.convertFile(file, projectFile)));
+                    if (file == null || !AssetFiles.isFile(file)) return;
+                    convertAndOpen(editor, file);
                 }).show(editor);
     }
 
+    /**
+     * Saves the open {@code .fx}, edits included, as a project and goes on with that one.
+     *
+     * @param onFinish runs once the project is saved and open
+     */
+    static void saveAsProject(Editor editor, FXProject open, @Nullable Runnable onFinish) {
+        var fxFile = editor.getCurrentProjectFile();
+        if (fxFile == null) return;
+        pickProjectFile(editor, "photon.fx_file.save_as_project", baseName(fxFile, FX.SUFFIX), projectFile -> {
+            var converted = convert(editor, projectFile, () -> FXProjectConverter.convertOpen(open, fxFile, projectFile));
+            if (converted == null) return;
+            closeReplaced(projectFile);
+            // its edits are in the project now
+            editor.closeCurrentProject(false, null);
+            showConverted(editor, converted, projectFile);
+            if (onFinish != null) onFinish.run();
+        });
+    }
+
+    /** The project's file was replaced on purpose: offering to save the one open from it over that would undo it. */
+    private static void closeReplaced(File projectFile) {
+        var showing = FXDocuments.showing(projectFile);
+        if (showing != null) showing.closeCurrentProject(false, null);
+    }
+
+    /** Where a copy of an effect the packs hold may be written: a file of that name that is not taken. */
+    static File copyOf(File fxFile) {
+        return freeFile(new File(LDLib2.getAssetsDir(), "%s/fx".formatted(Photon.MOD_ID)), baseName(fxFile, FX.SUFFIX), FX.SUFFIX);
+    }
+
+    private static File freeFile(File directory, String name, String suffix) {
+        var file = new File(directory, name + suffix);
+        for (int i = 1; AssetFiles.exists(file); i++) {
+            file = new File(directory, name + "_" + i + suffix);
+        }
+        return file;
+    }
+
     /** Asks where a converted project goes, confirming before it replaces an existing file. */
-    private static void pickProjectFile(Editor editor, String name, Consumer<File> onPicked) {
+    private static void pickProjectFile(Editor editor, String title, String name, Consumer<File> onPicked) {
         var root = LDLib2.getAssetsDir();
         var suffix = FXProject.TYPE.getSuffix();
-        var defaultFile = new File(root, name + suffix);
-        for (int i = 1; defaultFile.exists(); i++) {
-            defaultFile = new File(root, name + "_" + i + suffix);
-        }
-        Dialog.showFileDialog("photon.convert_fx.save_as", root, false, defaultFile, Dialog.suffixFilter(suffix), file -> {
+        Dialog.showFileDialog(title, root, false, freeFile(root, name, suffix), Dialog.suffixFilter(suffix), file -> {
             if (file == null || file.isDirectory()) return;
             var projectFile = withSuffix(file, suffix);
             if (!projectFile.exists()) {
@@ -187,23 +282,29 @@ public final class FXFileActions {
         FXProjectConverter.Result run() throws Exception;
     }
 
+    /** Converts and opens the project: in {@code editor} when it is an FX editor, in a tab beside it otherwise. */
     private static void openConverted(Editor editor, File projectFile, Conversion conversion) {
-        FXProjectConverter.Result result;
+        var result = convert(editor, projectFile, conversion);
+        if (result == null) return;
+        closeReplaced(projectFile);
+        showConverted(editor, result, projectFile);
+    }
+
+    @Nullable
+    private static FXProjectConverter.Result convert(Editor editor, File projectFile, Conversion conversion) {
         try {
-            result = conversion.run();
+            var result = conversion.run();
+            result.warnings().forEach(warning -> Photon.LOGGER.warn("fx conversion: {}", warning));
+            return result;
         } catch (Exception e) {
             Photon.LOGGER.error("Failed to convert fx into {}", projectFile, e);
             showError(editor, "photon.convert_fx", e);
-            return;
+            return null;
         }
-        result.warnings().forEach(warning -> Photon.LOGGER.warn("fx conversion: {}", warning));
-        var current = editor.getCurrentProjectFile();
-        if (current != null && current.getAbsoluteFile().toPath().normalize()
-                .equals(projectFile.getAbsoluteFile().toPath().normalize())) {
-            // its file was replaced on purpose: offering to save the old project over it would undo that
-            editor.closeCurrentProject(false, null);
-        }
-        editor.loadProject(result.project(), projectFile);
+    }
+
+    private static void showConverted(Editor editor, FXProjectConverter.Result result, File projectFile) {
+        FXDocuments.load(editor, result.project(), projectFile);
         if (!result.warnings().isEmpty()) {
             notify(editor, "photon.convert_fx", Component.translatable("photon.convert_fx.missing", result.warnings().size()));
         }
@@ -305,7 +406,7 @@ public final class FXFileActions {
             label.style(style -> style.tooltips(Component.literal(fxId.toString())));
             return row.addChildren(label,
                     ResourceDialogs.iconButton(Icons.IMPORT, "photon.manage_fxpack.convert", e ->
-                            pickProjectFile(editor, name, projectFile -> {
+                            pickProjectFile(editor, "photon.convert_fx.save_as", name, projectFile -> {
                                 dialog.close();
                                 openConverted(editor, projectFile,
                                         () -> FXProjectConverter.convertPacked(packFile, fxId, projectFile));
@@ -349,7 +450,7 @@ public final class FXFileActions {
      * Whether exporting {@code project} as {@code id} would make one of its FX instances place it inside
      * itself; if so the author is told through which effect.
      */
-    private static boolean refuseCycle(Editor editor, FXProject project, ResourceLocation id) {
+    static boolean refuseCycle(Editor editor, FXProject project, ResourceLocation id) {
         var through = cycleThrough(project, id);
         if (through == null) return false;
         notify(editor, "photon.fx_instance", Component.translatable("photon.fx_instance.export_cycle", id.toString(), through.toString()));
@@ -369,20 +470,25 @@ public final class FXFileActions {
         return null;
     }
 
-    /** Open the source of an FX instance: the {@code .fx} under the editor's assets folder, converted into a project. */
+    /** Opens the {@code .fx} an fx id names, wherever it is: an assets folder, a mod or a resource pack. */
     public static void openSource(Editor editor, @Nullable ResourceLocation fx) {
         if (fx == null) return;
-        var file = new File(LDLib2.getAssetsDir(), fx.getNamespace() + "/fx/" + fx.getPath() + FX.SUFFIX);
-        if (!file.isFile()) {
-            notify(editor, "photon.fx_instance", Component.translatable("photon.fx_instance.open_source.elsewhere", fx.toString()));
+        var file = FXHelper.fileOf(fx);
+        if (!AssetFiles.isFile(file)) {
+            notify(editor, "photon.fx_file", Component.translatable("photon.fx_file.not_found", fx.toString()));
             return;
         }
-        convertAndOpen(editor, file);
+        FXDocuments.open(editor, file);
     }
 
     static void convertAndOpen(Editor editor, File file) {
-        pickProjectFile(editor, baseName(file, FX.SUFFIX), projectFile -> openConverted(editor, projectFile,
-                () -> FXProjectConverter.convertFile(file, projectFile)));
+        pickProjectFile(editor, "photon.convert_fx.save_as", baseName(file, FX.SUFFIX), projectFile -> openConverted(editor, projectFile, () -> {
+            // open somewhere, it is converted as it is seen there
+            var showing = FXDocuments.showing(file);
+            return showing != null && showing.getCurrentProject() instanceof FXProject open
+                    ? FXProjectConverter.convertOpen(open, file, projectFile)
+                    : FXProjectConverter.convertFile(file, projectFile);
+        }));
     }
 
     /** An {@code .fx} outside an assets folder's {@code <namespace>/fx/} has no id an effect can load it by. */

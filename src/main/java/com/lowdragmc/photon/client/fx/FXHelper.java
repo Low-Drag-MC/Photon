@@ -1,6 +1,9 @@
 package com.lowdragmc.photon.client.fx;
 
 import com.lowdragmc.lowdraglib2.Platform;
+import com.lowdragmc.lowdraglib2.editor.resource.FilePath;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
+import com.lowdragmc.lowdraglib2.utils.AssetMounts;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.fixer.PhotonFXProjectDataFixer;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.CustomShaderMaterial;
@@ -16,12 +19,19 @@ import net.minecraft.resources.ResourceLocation;
 
 import javax.annotation.Nullable;
 import javax.annotation.ParametersAreNonnullByDefault;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -74,6 +84,39 @@ public class FXHelper {
     /** The resource an fx id is read from: {@code photon:example} → {@code photon:fx/example.fx}. */
     public static ResourceLocation fileLocation(ResourceLocation fxLocation) {
         return fxLocation.withPath(path -> FX_PATH + path + FX.SUFFIX);
+    }
+
+    /**
+     * The file an fx id names in the editor's assets folder, or in the folder its namespace is mounted on. One only
+     * in a mod or a resource pack is named the same way and is not on disk: read it with {@link AssetFiles}.
+     */
+    public static File fileOf(ResourceLocation fxLocation) {
+        var file = fileLocation(fxLocation);
+        return FilePath.resolveFile("./ldlib2/assets/%s/%s".formatted(file.getNamespace(), file.getPath()));
+    }
+
+    /** The effect's file in the folder its namespace is mounted on; null when it is not mounted or has no such file. */
+    @Nullable
+    private static File mountedFile(ResourceLocation fxLocation) {
+        if (AssetMounts.get(fxLocation.getNamespace()) == null) return null;
+        var file = fileOf(fxLocation);
+        return file.isFile() ? file : null;
+    }
+
+    /**
+     * A mounted namespace is read from its folder. The packs may hold it too, as a build copied it: a save there would
+     * not show until the next build.
+     */
+    private static InputStream open(ResourceLocation fxLocation) throws IOException {
+        var mounted = mountedFile(fxLocation);
+        return mounted != null ? Files.newInputStream(mounted.toPath())
+                : Minecraft.getInstance().getResourceManager().open(fileLocation(fxLocation));
+    }
+
+    /** Whether anything provides the effect, without reading it. */
+    public static boolean exists(ResourceLocation fxLocation) {
+        return mountedFile(fxLocation) != null
+                || Minecraft.getInstance().getResourceManager().getResource(fileLocation(fxLocation)).isPresent();
     }
 
     /** Bumped whenever loaded effects are forgotten (a reload, {@link #invalidate}, {@link #clearCache}). */
@@ -148,14 +191,16 @@ public class FXHelper {
         if (cached != null) {
             return cached;
         }
-        var result = new ArrayList<ResourceLocation>();
+        var ids = new HashSet<ResourceLocation>();
         Minecraft.getInstance().getResourceManager()
                 .listResources("fx", location -> location.getPath().endsWith(FX.SUFFIX))
                 .forEach((location, resource) -> {
                     var path = location.getPath(); // fx/<name>.fx
-                    result.add(ResourceLocation.fromNamespaceAndPath(location.getNamespace(),
+                    ids.add(ResourceLocation.fromNamespaceAndPath(location.getNamespace(),
                             path.substring(FX_PATH.length(), path.length() - FX.SUFFIX.length())));
                 });
+        AssetMounts.all().forEach(mount -> addMounted(mount, ids));
+        var result = new ArrayList<>(ids);
         // by namespace first, so the list reads the way it is displayed ("ns:path") and every effect from
         // one pack sits together. ResourceLocation's own order is path-first, which interleaves packs.
         result.sort(Comparator.comparing(ResourceLocation::getNamespace).thenComparing(ResourceLocation::getPath));
@@ -164,6 +209,20 @@ public class FXHelper {
         return listing;
     }
 
+    /** The effects in a mounted namespace's folder: one just saved there is not in the packs yet. */
+    private static void addMounted(AssetMounts.Mount mount, Collection<ResourceLocation> into) {
+        var folder = new File(mount.getDirectory(), FX_PATH).toPath();
+        if (!Files.isDirectory(folder)) return;
+        try (var files = Files.walk(folder)) {
+            files.map(file -> folder.relativize(file).toString().replace(File.separatorChar, '/'))
+                    .filter(path -> path.endsWith(FX.SUFFIX))
+                    .map(path -> ResourceLocation.tryBuild(mount.getNamespace(), path.substring(0, path.length() - FX.SUFFIX.length())))
+                    .filter(Objects::nonNull)
+                    .forEach(into::add);
+        } catch (IOException | UncheckedIOException e) {
+            Photon.LOGGER.warn("Failed to list the effects in {}", folder, e);
+        }
+    }
 
     @Nullable
     public static FX getFX(ResourceLocation fxLocation, boolean useCache) {
@@ -184,8 +243,7 @@ public class FXHelper {
     /** {@code fix = false}: the file as stored, e.g. to pack it for a recipient that fixes it itself. */
     @Nullable
     public static CompoundTag readTag(ResourceLocation fxLocation, boolean fix) {
-        var resourceLocation = fileLocation(fxLocation);
-        try (var inputStream = Minecraft.getInstance().getResourceManager().open(resourceLocation)) {
+        try (var inputStream = open(fxLocation)) {
             var tag = NbtIo.readCompressed(inputStream, NbtAccounter.unlimitedHeap());
             if (fix) tag = applyVersionFixes(tag);
             if (tag.contains("resources", Tag.TAG_COMPOUND)) {
@@ -195,7 +253,7 @@ public class FXHelper {
             }
             return tag;
         } catch (Exception e) {
-            Photon.LOGGER.warn("Failed to load fx {} ({})", fxLocation, resourceLocation, e);
+            Photon.LOGGER.warn("Failed to load fx {} ({})", fxLocation, fileLocation(fxLocation), e);
             return null;
         }
     }

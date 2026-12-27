@@ -185,6 +185,8 @@ public final class FXPackExporter {
             if (!seen.add(id)) continue;
             var resource = Minecraft.getInstance().getResourceManager().getResource(FXHelper.fileLocation(id)).orElse(null);
             if (resource == null) {
+                // saved into a mod's own folder since the last build: it ships with the mod like the rest of them
+                if (FXHelper.exists(id)) continue;
                 warnings.add("FX instance source %s does not resolve, so it is not packed".formatted(id));
                 continue;
             }
