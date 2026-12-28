@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client;
 
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.compat.iris.IrisOverlay;
 import com.lowdragmc.photon.client.fx.FXPreloader;
@@ -43,6 +44,8 @@ import java.util.List;
 
 @EventBusSubscriber(modid = Photon.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME)
 public class PhotonClientListeners {
+    private static boolean entitiesHeldBack;
+
     @SubscribeEvent
     public static void onRegisterCommands(RegisterClientCommandsEvent event) {
         var dispatcher = event.getDispatcher();
@@ -121,7 +124,8 @@ public class PhotonClientListeners {
      * <ul>
      *   <li><b>AFTER_BLOCK_ENTITIES</b> — the last stage before {@code RenderType.translucent()} goes
      *       down. Snapshot the opaque-only depth {@code FXCompositeMode.LATE} depth-tests against, so
-     *       a water surface cannot slice an effect in half.</li>
+     *       a water surface cannot slice an effect in half. With Iris a little later, see
+     *       {@link #beforeBlockLayer}.</li>
      *   <li><b>AFTER_PARTICLES</b> — standalone post-effect consumption for frames without Photon
      *       particles (the particle pipeline seam never runs then).</li>
      * </ul>
@@ -137,10 +141,23 @@ public class PhotonClientListeners {
                 event.getCamera().getPosition());
         DynamicLightRenderer.onStage(event);
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) {
-            OpaqueDepthCapture.capture();
+            if (IrisCompat.isModInstalled()) entitiesHeldBack = true;
+            else onOpaqueDrawn();
         } else if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
             PhotonPostFX.onLevelStageAfterParticles();
         }
+    }
+
+    /** With Iris, entities come after AFTER_BLOCK_ENTITIES: only the next block layer, the translucent one, finds them drawn. */
+    public static void beforeBlockLayer() {
+        if (!entitiesHeldBack) return;
+        entitiesHeldBack = false;
+        onOpaqueDrawn();
+    }
+
+    private static void onOpaqueDrawn() {
+        DynamicLightRenderer.onOpaqueDrawn();
+        OpaqueDepthCapture.capture();
     }
 
     /** Before other mods submit anything for the level. */

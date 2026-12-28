@@ -29,7 +29,8 @@
     "iris.FinalPassRendererMixin",
     "iris.FullScreenQuadRendererAccessor",
     "iris.IrisRenderingPipelineAccessor",
-    "iris.IrisRenderingPipelineMixin"
+    "iris.IrisRenderingPipelineMixin",
+    "iris.LevelRendererMixin"
   ],
   "mixins": [
   ],

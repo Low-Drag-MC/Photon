@@ -186,11 +186,13 @@ public final class DynamicLightRenderer {
             prepare(new Frame(DynamicLightManager.scene(mc.level), mc.level, event.getCamera().getPosition(),
                     new Matrix4f(event.getModelViewMatrix()), new Matrix4f(event.getProjectionMatrix()), event.getFrustum(),
                     event.getPartialTick().getGameTimeDeltaPartialTick(false), main, 0, 0, main.width, main.height, true));
-        } else if (stage == RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) {
-            if (!IrisCompat.isUsingShaderPack()) apply(false);
         } else if (stage == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
             if (!IrisCompat.isUsingShaderPack()) renderMarkers(event.getPoseStack().last().pose());
         }
+    }
+
+    public static void onOpaqueDrawn() {
+        if (!IrisCompat.isUsingShaderPack()) apply(false);
     }
 
     /**
