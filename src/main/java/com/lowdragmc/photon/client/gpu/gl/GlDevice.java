@@ -20,7 +20,9 @@ import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.opengl.ARBParallelShaderCompile;
 import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.KHRParallelShaderCompile;
 
 public final class GlDevice implements GpuDevice {
     /** Everything a buffer written by a kernel can be used as next. */
@@ -34,6 +36,8 @@ public final class GlDevice implements GpuDevice {
     @Nullable
     private static String unsupported;
 
+    private static final int ALL_THREADS = 0xFFFFFFFF;
+
     private final GpuLimits limits;
     private final GlReadbacks readbacks = new GlReadbacks();
     private final int uniformBuffer = glGenBuffers();
@@ -43,6 +47,9 @@ public final class GlDevice implements GpuDevice {
 
     private GlDevice() {
         limits = new GpuLimits(glGetInteger(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT));
+        var caps = GL.getCapabilities();
+        if (caps.GL_KHR_parallel_shader_compile) KHRParallelShaderCompile.glMaxShaderCompilerThreadsKHR(ALL_THREADS);
+        else if (caps.GL_ARB_parallel_shader_compile) ARBParallelShaderCompile.glMaxShaderCompilerThreadsARB(ALL_THREADS);
     }
 
     @Nullable
@@ -73,13 +80,14 @@ public final class GlDevice implements GpuDevice {
             unsupported = "OpenGL 4.3 (compute shaders), this is " + glGetString(GL_VERSION);
         } else {
             try {
-                new GlComputePipeline("probe", """
+                var device = new GlDevice();
+                device.createPipeline("probe", """
                         #version 430
                         layout(local_size_x = 1) in;
                         layout(std430, binding = 0) buffer B { uint b[]; };
                         void main() { b[0] = 1u; }
                         """).close();
-                instance = new GlDevice();
+                instance = device;
             } catch (ComputeCompileException e) {
                 unsupported = "GLSL 4.30: " + e.getMessage();
             }
@@ -119,7 +127,7 @@ public final class GlDevice implements GpuDevice {
     }
 
     @Override
-    public ComputePipeline createPipeline(String label, String glsl) throws ComputeCompileException {
+    public ComputePipeline startPipeline(String label, String glsl) {
         return new GlComputePipeline(label, glsl);
     }
 

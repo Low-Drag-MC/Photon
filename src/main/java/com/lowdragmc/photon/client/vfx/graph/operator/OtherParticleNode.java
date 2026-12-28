@@ -11,14 +11,14 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefi
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
+import com.lowdragmc.photon.client.vfx.graph.SystemReference;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import java.util.List;
 import net.minecraft.network.chat.Component;
 
 @NodeAttribute(name = "vfx_other_particle", group = "vfx_operator/vfx_particle", graphTypes = VFXGraph.class, priority = 1)
-public class OtherParticleNode extends VFXOperator {
-    public static final String SYSTEM = "system";
+public class OtherParticleNode extends VFXOperator implements SystemReference {
     public static final String BY = "by";
     public static final String INDEX = "Index";
     public static final String HANDLE = "Handle";
@@ -53,8 +53,13 @@ public class OtherParticleNode extends VFXOperator {
     }
 
     @Override
+    public String system() {
+        return option(SYSTEM, String.class, "").strip();
+    }
+
+    @Override
     protected void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        var other = vfx.other(option(SYSTEM, String.class, "").strip());
+        var other = vfx.other(system());
         if (other == null) {
             ctx.error(Component.translatable("vfx.error.no_system"));
             ctx.output("value", ctx.unavailable(attribute().type()));

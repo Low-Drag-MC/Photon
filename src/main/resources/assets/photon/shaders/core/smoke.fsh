@@ -4,6 +4,7 @@
 
 #moj_import <fog.glsl>
 #moj_import <photon:lit_particle.glsl>
+#moj_import <photon:vfx/smoke_fire.glsl>
 
 uniform mat4 ModelViewMat;
 uniform mat4 SmokeToCamera;
@@ -19,11 +20,14 @@ uniform sampler3D SmokeFlow;
 uniform sampler3D SmokeLight;
 // the most of either in every four cells
 uniform sampler3D SmokeBricks;
+// light of the fire
+uniform sampler3D SmokeGlow;
 uniform vec3 SmokeSize;
 // thickness, shadow, cells a step, the heat at which it glows most
 uniform vec4 SmokeLook;
 uniform vec3 SmokeHot;
 uniform vec3 SmokeCool;
+uniform vec3 SmokeFire;
 uniform vec3 SmokeFadeLow;
 uniform vec3 SmokeFadeHigh;
 
@@ -93,8 +97,7 @@ void main() {
         float distance = stride * blocks;
         vec4 smoke = texture(SmokeVolume, uvw);
         if (glows) {
-            float heat = texture(SmokeFlow, uvw).w / SmokeLook.w;
-            float hot = clamp((heat - 0.12) / 0.88, 0.0, 1.0);
+            float hot = ps_fire(texture(SmokeFlow, uvw).w, SmokeLook.w);
             vec3 flame = mix(SmokeCool, SmokeHot, hot * hot) * (hot * weight * distance * seen);
             color += flame;
             glow += hot * weight * distance * seen;
@@ -105,7 +108,9 @@ void main() {
             float shade = mix(1.0, 0.65 * through.r + 0.35 * (0.3 + 0.7 * through.g), SmokeLook.y);
             float inside = mix(1.0, 0.5 + 0.5 * through.g, SmokeLook.y);
             vec3 albedo = smoke.rgb / smoke.a;
-            color += albedo * (blockLight * inside + skyLight * shade) * (covered * seen);
+            vec3 light = blockLight * inside + skyLight * shade;
+            if (glows) light += SmokeFire * texture(SmokeGlow, uvw).r;
+            color += albedo * light * (covered * seen);
             tint += albedo * (covered * seen);
             middle += t * covered * seen;
             seen *= 1.0 - covered;

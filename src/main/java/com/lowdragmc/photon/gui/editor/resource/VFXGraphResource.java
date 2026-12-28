@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResourceProviderCon
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.IGraphReferenceResolver;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphView;
 import com.lowdragmc.photon.client.PhotonIcons;
+import com.lowdragmc.photon.client.vfx.graph.StableIds;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.group.CommonGroups;
@@ -50,8 +51,12 @@ public class VFXGraphResource extends GraphResource<VFXGraph> {
 
     @Override
     public void buildBuiltin(BuiltinResourceProvider<CompoundTag> provider) {
-        VFXPresets.all().forEach((name, graph) -> provider.addResource(name, serializeGraphResource(graph.get())));
-        provider.addResource(CommonGroups.NAME, serializeGraphResource(CommonGroups.build()));
+        VFXPresets.all().forEach((name, graph) -> addBuiltin(provider, name, graph.get()));
+        addBuiltin(provider, CommonGroups.NAME, CommonGroups.build());
+    }
+
+    private void addBuiltin(BuiltinResourceProvider<CompoundTag> provider, String name, VFXGraph graph) {
+        provider.addResource(name, StableIds.of(serializeGraphResource(graph), name));
     }
 
     @Override

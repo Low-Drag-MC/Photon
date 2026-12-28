@@ -628,12 +628,13 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         var world = simulationToWorld(new ShaderExpr(VFXAttributes.POSITION.variable(), GlslType.VEC3), Meaning.POSITION);
         var kernel = kernel(emission, GROUP_SIZE,
                 system + PARTICLE_BUFFERS + VIEW.declare("PV_View", VIEW_BINDING) + "#define PV_WORLD_POSITION " + world + "\n"
-                        + PACK_LIGHT + "#define PV_STRIDE " + layout.stride() + "u\n" + glsl.variables(emission, OutputGlsl.READ_BY_RENDERERS)
+                        + PACK_LIGHT + "#define PV_STRIDE " + layout.stride() + "u\n"
+                        + "// what is seen of a particle grows with this power of its size\n#define PV_COVERS " + (ribbon == null ? "2.0" : "1.0") + "\n" + glsl.variables(emission, OutputGlsl.READ_BY_RENDERERS)
                         + OutputGlsl.DECLARATIONS,
                 OutputGlsl.prologue(glsl.loads()) + ParticleKernels.keepStart(emission), OutputGlsl.EXPANSION);
         return new CompiledVFX.Output(step.model().getUid(), context.name(), context.shape(), kernel, Set.copyOf(all), context.lighting(),
                 context.sort(), culls, context.range(), quad == null ? 1 : quad.columns(), quad == null ? 1 : quad.rows(),
-                context instanceof MeshOutputContext meshes ? meshes.sizes() : null, ribbon, light, smoke, context.look());
+                context instanceof MeshOutputContext meshes ? meshes.sizes() : null, ribbon, light, smoke, emission.feeds, context.look());
     }
 
     private CompiledVFX.Kernel kernel(Emission emission, int groupSize, String declarations, String prologue, String epilogue) {
@@ -892,16 +893,27 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     @Override
     @Nullable
     public SmokeData smoke(String name) {
-        int found = -1;
-        for (int i = 0; i < chains.size(); i++) {
-            var chain = chains.get(i);
-            if (chain.outputs().stream().noneMatch(output -> output.context() instanceof SmokeOutputContext)) continue;
-            if (name.isEmpty() ? found < 0 || i == systemIndex : chain.initialize().context().name().equals(name)) found = i;
-        }
+        int found = smoking(name);
         if (found < 0) return null;
         var smoke = new SmokeData(found);
         use(smoke);
         return smoke;
+    }
+
+    @Override
+    public boolean feedSmoke(String name) {
+        stage.feeds = smoking(name);
+        return stage.feeds >= 0;
+    }
+
+    private int smoking(String name) {
+        int found = -1;
+        for (int i = 0; i < chains.size(); i++) {
+            var chain = chains.get(i);
+            if (chain.outputs().stream().noneMatch(output -> output.context() instanceof SmokeOutputContext)) continue;
+            if (name.isEmpty() ? found < 0 || i == systemIndex : found < 0 && chain.initialize().context().name().equals(name)) found = i;
+        }
+        return found;
     }
 
     @Override

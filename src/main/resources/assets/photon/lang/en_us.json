@@ -4335,5 +4335,10 @@
   "kg.node.vfx_raycast_colliders.out.hit": "Whether there is one.",
   "kg.node.vfx_raycast_colliders.out.normal": "Which way the surface faces.",
   "kg.node.vfx_raycast_colliders.out.point": "Where it was hit.",
-  "kg.node.vfx_raycast_colliders.out.velocity": "How it moves, in blocks per second."
+  "kg.node.vfx_raycast_colliders.out.velocity": "How it moves, in blocks per second.",
+
+  "vfx.port.fireLight": "Fire Light",
+  "photon.vfx.preset.missile_swarm": "Missile Swarm (volumetric)",
+  "photon.vfx.preset.lidar": "LiDAR Scanner",
+  "kg.node.vfx_output_smoke.option.fireLight.tooltip": "How brightly the glowing gas lights the smoke around it. 0 for not at all."
 }

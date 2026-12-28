@@ -34,6 +34,8 @@ final class Emission {
     final Set<VFXData> data = new LinkedHashSet<>();
     final Map<Integer, OtherParticles> others = new LinkedHashMap<>();
     final List<Trigger> triggers = new ArrayList<>();
+    /** The system whose gas it feeds from outside, or -1. */
+    int feeds = -1;
     /** Filled in once the queues are known. */
     final List<Call> calls = new ArrayList<>();
 

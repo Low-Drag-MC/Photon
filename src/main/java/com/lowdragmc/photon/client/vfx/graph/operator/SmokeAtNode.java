@@ -10,14 +10,13 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDe
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
+import com.lowdragmc.photon.client.vfx.graph.SystemReference;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import java.util.Map;
 import net.minecraft.network.chat.Component;
 
 @NodeAttribute(name = "vfx_smoke_at", group = "vfx_operator/vfx_world", graphTypes = VFXGraph.class, priority = 5)
-public class SmokeAtNode extends VFXOperator {
-    public static final String SYSTEM = "system";
-
+public class SmokeAtNode extends VFXOperator implements SystemReference {
     private static final Map<String, GlslType> OUTPUTS = Map.of("velocity", GlslType.VEC3, "density", GlslType.FLOAT,
             "color", GlslType.VEC3, "heat", GlslType.FLOAT, "inside", GlslType.BOOL);
 
@@ -38,8 +37,18 @@ public class SmokeAtNode extends VFXOperator {
     }
 
     @Override
+    public String system() {
+        return option(SYSTEM, String.class, "").strip();
+    }
+
+    @Override
+    public boolean isToSmoke() {
+        return true;
+    }
+
+    @Override
     protected void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        var smoke = vfx.smoke(option(SYSTEM, String.class, "").strip());
+        var smoke = vfx.smoke(system());
         if (smoke == null) {
             ctx.error(Component.translatable("vfx.error.no_smoke"));
             OUTPUTS.forEach((port, type) -> ctx.output(port, ctx.unavailable(type)));

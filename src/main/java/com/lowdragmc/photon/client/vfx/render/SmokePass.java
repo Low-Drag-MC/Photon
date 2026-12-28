@@ -37,7 +37,7 @@ import org.joml.Vector3f;
 /** Draws {@link VFXOutputSmoke}s: the far sides of each box, where a ray starts looking for what is in front of them. */
 public final class SmokePass extends PhotonFXRenderPass {
     private static final int VERTICES = 36;
-    private static final List<String> VOLUMES = List.of("SmokeVolume", "SmokeFlow", "SmokeLight", "SmokeBricks");
+    private static final List<String> VOLUMES = List.of("SmokeVolume", "SmokeFlow", "SmokeLight", "SmokeBricks", "SmokeGlow");
 
     /** Only for how it blends; what a user picks as the material has no say here. */
     private static final MaterialSetting STATE = new MaterialSetting(INVERSE);
@@ -124,6 +124,7 @@ public final class SmokePass extends PhotonFXRenderPass {
         shader.safeGetUniform("SmokeLook").set(look.thickness(), look.shadow(), look.stride(), look.hotAt());
         shader.safeGetUniform("SmokeHot").set(look.hot());
         shader.safeGetUniform("SmokeCool").set(look.cool());
+        shader.safeGetUniform("SmokeFire").set(look.hot().add(look.cool(), new Vector3f()).mul(0.5f * look.fireLight()));
         shader.safeGetUniform("SmokeFadeLow").set(grid.fade(frame.pose(), false));
         shader.safeGetUniform("SmokeFadeHigh").set(grid.fade(frame.pose(), true));
         shader.safeGetUniform("SmokeLightAt").set(smoke.isFullBright() ? -1 : frame.light() & 0xFFFF, frame.light() >> 16);
@@ -137,6 +138,7 @@ public final class SmokePass extends PhotonFXRenderPass {
         bind(device, shader, 1, grid.flow(), true);
         bind(device, shader, 2, grid.light(), true);
         bind(device, shader, 3, grid.bricks(), false);
+        bind(device, shader, 4, grid.glow(), true);
         // a mirrored box is inside out
         glCullFace(toCamera.determinant3x3() < 0 ? GL_BACK : GL_FRONT);
         glDrawArrays(GL_TRIANGLES, 0, VERTICES);

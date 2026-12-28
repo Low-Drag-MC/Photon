@@ -117,7 +117,7 @@ public class VfxArrangementScenario implements UIScenario {
         for (int i = 0; i < cards.size(); i++) {
             for (int j = i + 1; j < cards.size(); j++) {
                 ElementBounds a = ElementBounds.of(cards.get(i)), b = ElementBounds.of(cards.get(j));
-                if (a.x() < b.right() && b.x() < a.right() && a.y() < b.bottom() && b.y() < a.bottom()) over.add(called(cards.get(i)) + " / " + called(cards.get(j)));
+                if (a.x() < b.right() && b.x() < a.right() && a.y() < b.bottom() && b.y() < a.bottom()) over.add(called(cards.get(i)) + " " + a + " / " + called(cards.get(j)) + " " + b);
             }
         }
         ctx.check("none on another: " + name, over.isEmpty(), "none", over);

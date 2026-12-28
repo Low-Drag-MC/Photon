@@ -40,8 +40,8 @@ public class ScreenSizeBlock extends VFXBlock {
         switch (option(MODE, String.class, EXACT)) {
             case AT_LEAST -> {
                 vfx.read(VFXAttributes.ALPHA);
-                ctx.line("if (" + size + " < " + wanted + ") " + vfx.write(VFXAttributes.ALPHA) + " *= (" + size + " * " + size
-                        + ") / max(" + wanted + " * " + wanted + ", 1e-12);");
+                ctx.line("if (" + size + " < " + wanted + ") " + vfx.write(VFXAttributes.ALPHA) + " *= pow(max(" + size + ", 0.0) / "
+                        + wanted + ", PV_COVERS);");
                 ctx.line(vfx.write(VFXAttributes.SIZE) + " = max(" + size + ", " + wanted + ");");
             }
             case AT_MOST -> ctx.line(vfx.write(VFXAttributes.SIZE) + " = min(" + size + ", " + wanted + ");");

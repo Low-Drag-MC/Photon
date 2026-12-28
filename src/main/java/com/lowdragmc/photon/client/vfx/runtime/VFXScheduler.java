@@ -235,7 +235,7 @@ public final class VFXScheduler {
             if (step == null) continue;
             for (var system : instance.systems()) for (var smoke : system.smokes()) {
                 guarded(instance, () -> rests.add(new Rest(instance, smoke.advance(commands, recorder, instance, system, step.duration(),
-                        step.time(), step.pose(), system.alive()).iterator())));
+                        step.time(), step.pose()).iterator())));
             }
         }
         while (!rests.isEmpty()) {

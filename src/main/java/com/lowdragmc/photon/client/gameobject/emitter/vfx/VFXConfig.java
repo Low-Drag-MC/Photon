@@ -313,6 +313,7 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
             case RIBBON -> "vfx_output_ribbon";
             case LIGHT -> "vfx_output_light";
             case SMOKE -> "vfx_output_smoke";
+            case FEED -> "vfx_output_feed_smoke";
         };
     }
 

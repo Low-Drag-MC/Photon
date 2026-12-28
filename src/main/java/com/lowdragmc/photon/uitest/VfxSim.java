@@ -62,6 +62,13 @@ final class VfxSim implements AutoCloseable {
         instance.reset(seed);
     }
 
+    /** From the beginning once more, with the same seed. */
+    VfxSim again() {
+        time = 0;
+        instance.reset(instance.seed());
+        return this;
+    }
+
     /** The length of the steps from here on, one tick at most. */
     VfxSim step(double seconds) {
         step = seconds;

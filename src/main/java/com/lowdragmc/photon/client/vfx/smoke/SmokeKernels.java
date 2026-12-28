@@ -8,39 +8,58 @@ import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.SmokeGlsl;
 import com.lowdragmc.photon.client.vfx.runtime.VFXProgram;
 import java.util.Objects;
+import java.util.function.BiFunction;
 import java.util.stream.Stream;
 import org.jetbrains.annotations.Nullable;
 
 /** One step of a {@link SmokeGrid}, in the order they run. What each does is at the top of its file. */
-record SmokeKernels(ComputePipeline splat, ComputePipeline plan, ComputePipeline sources, ComputePipeline solid, ComputePipeline move,
+record SmokeKernels(ComputePipeline plan, ComputePipeline sources, ComputePipeline solid, ComputePipeline move,
                     ComputePipeline force, ComputePipeline divergence, ComputePipeline relaxEven, ComputePipeline relaxOdd,
-                    ComputePipeline project, ComputePipeline swirls, ComputePipeline light, ComputePipeline bricks) {
+                    ComputePipeline project, ComputePipeline swirls, ComputePipeline light, ComputePipeline bricks,
+                    ComputePipeline glowEven, ComputePipeline glowOdd) {
     private static final OutputGlsl.Variant VARIANT = new OutputGlsl.Variant(0, false, false);
     /** Over-relaxation: how far the pressure goes towards what its neighbours ask for. */
     private static final String OVERSHOOT = "PS_OVERSHOOT 1.75";
+
+    /** Has the particles of an output say what they give. Null when it does not build. */
+    @Nullable
+    static ComputePipeline splat(VFXProgram.SystemProgram program, CompiledVFX.Output output) {
+        return program.output(output, VARIANT);
+    }
 
     /** Null when the driver refuses one of them; the program has the problem then. */
     @Nullable
     static SmokeKernels build(VFXProgram.SystemProgram program, CompiledVFX.Output output) {
         var obstacles = SmokeGlsl.Obstacles.of(Objects.requireNonNull(output.smoke()).box());
-        var all = new SmokeKernels(program.output(output, VARIANT), kernel(program, "plan"), kernel(program, "sources"),
-                kernel(program, "solid", SmokeGlsl.head() + obstacles.declare(true)), kernel(program, "move"),
-                kernel(program, "force", SmokeGlsl.head("PS_FASTEST 200.0") + obstacles.declare(false)),
-                kernel(program, "divergence", SmokeGlsl.head("PS_KEPT_PRESSURE 0.98")), kernel(program, "relax", SmokeGlsl.head("PS_TURN 0", OVERSHOOT)),
-                kernel(program, "relax", SmokeGlsl.head("PS_TURN 1", OVERSHOOT)), kernel(program, "project"), kernel(program, "swirls"),
-                kernel(program, "light"), kernel(program, "bricks"));
+        each(obstacles, (name, head) -> {
+            program.prepare(key(name, head), "smoke " + name, source(name, head));
+            return null;
+        });
+        var all = each(obstacles, (name, head) -> program.kernel(key(name, head), "smoke " + name, source(name, head)));
         return all.each().allMatch(Objects::nonNull) ? all : null;
     }
 
+    /** @param kernel gives one for its name and what goes before the code in its file */
+    private static SmokeKernels each(SmokeGlsl.Obstacles obstacles, BiFunction<String, String, ComputePipeline> kernel) {
+        var head = SmokeGlsl.head();
+        return new SmokeKernels(kernel.apply("plan", head), kernel.apply("sources", head),
+                kernel.apply("solid", head + obstacles.declare(true)), kernel.apply("move", head),
+                kernel.apply("force", SmokeGlsl.head("PS_FASTEST 200.0") + obstacles.declare(false)),
+                kernel.apply("divergence", SmokeGlsl.head("PS_KEPT_PRESSURE 0.98")), kernel.apply("relax", SmokeGlsl.head("PS_TURN 0", OVERSHOOT)),
+                kernel.apply("relax", SmokeGlsl.head("PS_TURN 1", OVERSHOOT)), kernel.apply("project", head), kernel.apply("swirls", head),
+                kernel.apply("light", head), kernel.apply("bricks", head),
+                kernel.apply("glow", SmokeGlsl.head("PS_TURN 0")), kernel.apply("glow", SmokeGlsl.head("PS_TURN 1")));
+    }
+
     private Stream<ComputePipeline> each() {
-        return Stream.of(splat, plan, sources, solid, move, force, divergence, relaxEven, relaxOdd, project, swirls, light, bricks);
+        return Stream.of(plan, sources, solid, move, force, divergence, relaxEven, relaxOdd, project, swirls, light, bricks, glowEven, glowOdd);
     }
 
-    private static ComputePipeline kernel(VFXProgram.SystemProgram program, String name) {
-        return kernel(program, name, SmokeGlsl.head());
+    private static String key(String name, String head) {
+        return "smoke " + name + "\n" + head;
     }
 
-    private static ComputePipeline kernel(VFXProgram.SystemProgram program, String name, String head) {
-        return program.kernel("smoke " + name + "\n" + head, "smoke " + name, () -> ShaderSource.kernelWith(Photon.id("smoke/" + name), head));
+    private static VFXProgram.Source source(String name, String head) {
+        return () -> ShaderSource.kernelWith(Photon.id("smoke/" + name), head);
     }
 }

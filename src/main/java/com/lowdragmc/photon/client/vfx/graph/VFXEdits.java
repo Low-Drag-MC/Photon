@@ -20,6 +20,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
@@ -590,15 +591,25 @@ public final class VFXEdits {
         }
     }
 
-    /** Switches off all emitters but one and those it needs to be set off, of which nothing is drawn. */
+    /**
+     * Switches off all emitters but one and those it needs: what sets it off or is asked by name, of which nothing is
+     * drawn, and the smoke it feeds or reads.
+     */
     public static void playOnly(VFXGraph graph, UUID initialize) {
         var outline = VFXOutline.of(graph);
         var needed = new LinkedHashSet<Emitter>();
         for (var emitter : outline.emitters()) {
             if (emitter.initialize().getUid().equals(initialize)) needed.add(emitter);
         }
+        var smoking = new HashSet<Emitter>();
         var open = new ArrayList<>(needed);
         for (int i = 0; i < open.size(); i++) {
+            for (var reference : references(open.get(i))) {
+                var other = referred(outline, open.get(i), reference);
+                if (other == null) continue;
+                if (reference.isToSmoke()) smoking.add(other);
+                if (needed.add(other)) open.add(other);
+            }
             for (var wire : open.get(i).initialize().getInputsById().get(VFXContext.FLOW_IN).getConnectedWires()) {
                 if (!isTrigger(wire)) continue;
                 var section = ((BlockNodeModel) wire.getFromPort().getNodeModel()).getContextNodeModel();
@@ -609,8 +620,46 @@ public final class VFXEdits {
         }
         for (var emitter : outline.emitters()) {
             if (!needed.contains(emitter)) emitter.initialize().setState(ModelState.DISABLED);
-            else if (!emitter.initialize().getUid().equals(initialize)) emitter.outputs().forEach(output -> output.setState(ModelState.DISABLED));
+            else if (!emitter.initialize().getUid().equals(initialize)) {
+                for (var output : emitter.outputs()) {
+                    if (!smoking.contains(emitter) || !isSmoke(output)) output.setState(ModelState.DISABLED);
+                }
+            }
         }
+    }
+
+    private static boolean isSmoke(ContextNodeModel output) {
+        return VFXContext.of(output) instanceof SmokeOutputContext && output.getState() != ModelState.DISABLED;
+    }
+
+    /** What goes by other systems in an emitter, in its module groups too. */
+    private static List<SystemReference> references(Emitter emitter) {
+        var references = new ArrayList<SystemReference>();
+        var seen = new LinkedHashSet<AbstractNodeModel>(emitter.sections());
+        var open = new ArrayList<>(seen);
+        for (int i = 0; i < open.size(); i++) {
+            var node = open.get(i);
+            if (node.getState() == ModelState.DISABLED) continue;
+            if (VFXGraph.nodeOf(node) instanceof SystemReference reference) references.add(reference);
+            var next = new ArrayList<>(VFXOutline.sources(node));
+            if (node instanceof ContextNodeModel section) next.addAll(section.getBlocks());
+            var group = node instanceof NodeModel module ? VFXGroups.of(module) : null;
+            if (group != null) next.add(group.model());
+            for (var other : next) if (seen.add(other)) open.add(other);
+        }
+        return references;
+    }
+
+    /** The one the compiler finds for it. */
+    @Nullable
+    private static Emitter referred(VFXOutline outline, Emitter from, SystemReference reference) {
+        var name = reference.system();
+        if (!reference.isToSmoke()) {
+            return outline.emitters().stream().filter(emitter -> emitter != from && !name.isEmpty() && emitter.name().equals(name)).findFirst().orElse(null);
+        }
+        var smoking = outline.emitters().stream().filter(emitter -> emitter.outputs().stream().anyMatch(VFXEdits::isSmoke)).toList();
+        if (name.isEmpty() && smoking.contains(from)) return from;
+        return smoking.stream().filter(emitter -> name.isEmpty() || emitter.name().equals(name)).findFirst().orElse(null);
     }
 
     public static boolean isTrigger(@Nullable WireModel wire) {

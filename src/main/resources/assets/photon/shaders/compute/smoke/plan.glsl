@@ -5,14 +5,14 @@ layout(local_size_x = 1) in;
 #define PS_PLAN_ACCESS
 #moj_import <photon:vfx/smoke_plan.glsl>
 
-layout(std430, binding = 2) readonly buffer PV_State { uint pv_state[]; };
+layout(std430, binding = 5) readonly buffer PS_Splats { uint pv_drawArguments[2]; uint ps_large; uint ps_fed; };
 
 uvec4 groups(vec3 cells) {
     return uvec4(ceil(cells / 4.0), 0u);
 }
 
 void main() {
-    bool busy = ps_fresh != 0 || pv_state[8] > 0u || uintBitsToFloat(max(ps_mostSmoke, ps_mostHeat)) > PS_NOTHING;
+    bool busy = ps_fresh != 0 || ps_fed != 0u || uintBitsToFloat(max(ps_mostSmoke, ps_mostHeat)) > PS_NOTHING;
     if (!busy) {
         for (int i = 0; i < 4; i++) ps_groups[i] = uvec4(0u);
         ps_idle = 1u;

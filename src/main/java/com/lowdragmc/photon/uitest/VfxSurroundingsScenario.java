@@ -25,7 +25,11 @@ import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.block.*;
+import com.lowdragmc.photon.client.vfx.graph.block.SpeedBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.*;
+import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.RaycastBodiesNode;
 import com.lowdragmc.photon.client.vfx.runtime.VFXHost;
 import java.lang.reflect.Proxy;
 import java.util.List;
@@ -84,6 +88,7 @@ public class VfxSurroundingsScenario implements UIScenario {
                 .step("colliders keep particles out", VfxSurroundingsScenario::colliders)
                 .step("a rising one takes them along", VfxSurroundingsScenario::rising)
                 .step("entities", VfxSurroundingsScenario::entities)
+                .step("rays at them", VfxSurroundingsScenario::rays)
                 .step("on what is seen", VfxSurroundingsScenario::playScene)
                 .frames(10)
                 .step("they are on the blocks there", VfxSurroundingsScenario::onScene)
@@ -330,6 +335,54 @@ public class VfxSurroundingsScenario implements UIScenario {
             var center = box.getCenter();
             near(ctx, "and know where it is", 0, max(particles, p -> new Vec3(p.get("scale", 0), p.get("scale", 1), p.get("scale", 2)).distanceTo(center)), 0.02);
         }
+    }
+
+    private static void rays(TestContext ctx) {
+        var stand = stand(ctx);
+        var box = stand.getBoundingBox();
+        try (var sim = new VfxSim(graph -> {
+            var system = system(graph, 2000).startBetween(SetAttributeBlock.Position.class, new Vector3f(-6, 0, -6), new Vector3f(-3, 4, -3));
+            var speed = graph.addBlock(system.initialize, SpeedBlock.class);
+            VFXGraph.setOption(speed, SpeedBlock.MODE, SpeedBlock.RANDOM);
+            VFXGraph.setOption(system.update, UpdateContext.MOVE, false);
+            var direction = graph.addNode(GetAttributeNode.class, -600, 0);
+            VFXGraph.setOption(direction, AttributeOption.ATTRIBUTE, "velocity");
+            var ray = graph.addNode(RaycastBodiesNode.Entities.class, -300, 0);
+            VFXGraph.setOption(ray, EntityOptions.WHO, EntityOptions.LIVING);
+            VFXGraph.setInput(ray, "distance", 5f);
+            graph.connect(direction, GetAttributeNode.VALUE, ray, "direction");
+            store(system, ray, "point", "scale");
+            store(system, ray, "normal", "angle");
+            store(system, ray, "away", "size");
+        }).in(ctx.level(), origin())) {
+            int hits = 0, wrong = 0;
+            for (var p : sim.run(0.1).particles()) {
+                var from = new Vec3(p.get("position", 0), p.get("position", 1), p.get("position", 2)).add(origin().x, origin().y, origin().z);
+                if (box.inflate(0.01).contains(from)) continue;
+                var way = new Vec3(p.get("velocity", 0), p.get("velocity", 1), p.get("velocity", 2)).normalize();
+                var hit = box.clip(from, from.add(way.scale(5)));
+                double expected = hit.map(at -> at.distanceTo(from)).orElse(5.0);
+                if (hit.isPresent()) hits++;
+                var normal = new Vec3(p.get("angle", 0), p.get("angle", 1), p.get("angle", 2));
+                if (Math.abs(p.get("size") - expected) > 0.01 || hit.isPresent() && normal.dot(way) >= 0) wrong++;
+            }
+            ctx.log(hits + " rays hit the armor stand, " + wrong + " are wrong");
+            ctx.check("some hit it", hits > 40, "> 40", hits);
+            ctx.check("where it is", wrong <= hits / 50, "none", wrong);
+        }
+
+        var ball = collider(ColliderConfig.Shape.Sphere, new Vector3f(0, 2, 0), config -> config.setRadius(1));
+        var rig = new CollisionFeaturesScenario.Rig(ctx.level(), new Vector3f((float) origin().x, (float) origin().y, (float) origin().z), ball, new ParticleEmitter());
+        rig.tick(1);
+        try (var sim = new VfxSim(graph -> {
+            var system = system(graph, 1).start(SetAttributeBlock.Position.class, new Vector3f(0, 6, 0));
+            VFXGraph.setOption(system.update, UpdateContext.MOVE, false);
+            var ray = graph.addNode(RaycastBodiesNode.Colliders.class, -300, 0);
+            store(system, ray, "away", "size");
+        }).in(host(ctx.level(), rig), root(rig).getFxOrigin(new Vector3d())).at(root(rig).fxLocalToWorld(), root(rig).getFxOrigin(new Vector3d()))) {
+            near(ctx, "down to the collider", 3, sim.run(0.1).particles().getFirst().get("size"), 1e-3);
+        }
+        rig.remove();
     }
 
     private static void store(VfxGraphs system, NodeModel from, String port, String attribute) {

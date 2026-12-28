@@ -66,6 +66,11 @@ public final class SmokeGrid implements AutoCloseable {
     }
 
     private static final int BRICK = 4;
+    /** How often in a step the light of the fire goes on to the next bricks. */
+    private static final int GLOW_ROUNDS = 3;
+
+    private record Source(VFXInstance.SystemState system, CompiledVFX.Output output, ComputePipeline kernel) {
+    }
 
     private final CompiledVFX.Output output;
     private final SmokeSettings settings;
@@ -76,12 +81,13 @@ public final class SmokeGrid implements AutoCloseable {
     /** The length of the edge of one. */
     public final float cell;
 
+    private final List<Source> sources = new ArrayList<>(1);
     private final List<AutoCloseable> owned = new ArrayList<>();
     // what is there, what it was moved to, and what the forces made of that; then they change places
     private GpuVolume flow, movedFlow, nextFlow;
     private GpuVolume smoke, movedSmoke, nextSmoke;
     private GpuVolume pressure, pressureBefore;
-    private final GpuVolume swirls, solid, divergence, addedSmoke, pull, addedHeat, light, bricks;
+    private final GpuVolume swirls, solid, divergence, addedSmoke, pull, addedHeat, light, bricks, glow;
     private final GpuBuffer splats, plan;
 
     private boolean fresh = true;
@@ -122,7 +128,8 @@ public final class SmokeGrid implements AutoCloseable {
             pull = volume(device, "pull", Format.RGBA16F, 2);
             addedHeat = volume(device, "added heat", Format.R16F, 2);
             light = volume(device, "light", Format.RG16F, 2);
-            bricks = volume(device, "bricks", Format.R16F, BRICK);
+            bricks = volume(device, "bricks", Format.RGBA16F, BRICK);
+            glow = volume(device, "glow", Format.R16F, BRICK);
             splats = own(device.createBuffer("vfx smoke splats", SmokeGlsl.splatBytes(cellCount())));
             plan = own(device.createBuffer("vfx smoke plan", PLAN_BYTES));
         } catch (RuntimeException e) {
@@ -138,8 +145,16 @@ public final class SmokeGrid implements AutoCloseable {
         return kernels == null ? null : new SmokeGrid(device, output, program.system().space(), kernels, detail);
     }
 
+    /** @param output of a smoke, or one that feeds another's */
     public static void preload(VFXProgram.SystemProgram program, CompiledVFX.Output output) {
-        SmokeKernels.build(program, output);
+        SmokeKernels.splat(program, output);
+        if (output.smoke() != null) SmokeKernels.build(program, output);
+    }
+
+    /** Has it fed by the particles of one more output. */
+    public void feed(VFXInstance.SystemState system, CompiledVFX.Output output) {
+        var kernel = SmokeKernels.splat(system.program(), output);
+        if (kernel != null) sources.add(new Source(system, output, kernel));
     }
 
     private int cells(float length) {
@@ -181,14 +196,14 @@ public final class SmokeGrid implements AutoCloseable {
      * Has {@code seconds} go by. What is to be recorded for it comes back in parts: each needs those before it, but the
      * same one of several grids can go side by side.
      *
+     * @param system the one it belongs to
      * @param time   of the effect, after them
      * @param pose   where the effect is by then
-     * @param living particles of its system, as far as known
      */
     public List<Runnable> advance(CommandList commands, VFXScheduler.Recorder recorder, VFXInstance instance, VFXInstance.SystemState system,
-                                  float seconds, float time, VFXPose pose, int living) {
+                                  float seconds, float time, VFXPose pose) {
         waiting += seconds;
-        idle = living > 0 ? 0 : idle + seconds;
+        idle = sources.stream().anyMatch(source -> source.system.alive() > 0) ? 0 : idle + seconds;
         if (waiting < shortestStep(instance.distance()) - 1e-4f) return List.of();
         float step = Math.min(waiting, LONGEST_STEP);
         waiting = 0;
@@ -209,26 +224,30 @@ public final class SmokeGrid implements AutoCloseable {
         var parts = new ArrayList<Runnable>();
         parts.add(() -> {
             recorder.prepareData(instance, system, obstacles.data(true));
-            kernel(commands, kernels.plan(), grid).storage(STATE, system.state().all(), GpuAccess.READ)
-                    .storage(SmokeGlsl.SPLATS, plan.all(), GpuAccess.READ_WRITE).dispatch(1);
             commands.fill(splats.all(), 0);
         });
         parts.add(() -> {
-            var splat = recorder.bindOutput(instance, system, kernels.splat(), output.kernel());
-            if (splat != null) {
-                splat.uniform(SmokeGlsl.GRID_BINDING, grid).storage(ATTRIBUTES, system.attributes().all(), GpuAccess.READ)
-                        .storage(LISTS, system.lists().all(), GpuAccess.READ).storage(STATE, system.state().all(), GpuAccess.READ)
-                        .storage(SmokeGlsl.SPLATS, splats.all(), GpuAccess.READ_WRITE).dispatchIndirect(system.groups());
+            for (var source : sources) {
+                var from = source.system;
+                var splat = recorder.bindOutput(instance, from, source.kernel, source.output.kernel());
+                if (splat == null) continue;
+                splat.uniform(SmokeGlsl.GRID_BINDING, grid).storage(ATTRIBUTES, from.attributes().all(), GpuAccess.READ)
+                        .storage(LISTS, from.lists().all(), GpuAccess.READ).storage(STATE, from.state().all(), GpuAccess.READ)
+                        .storage(SmokeGlsl.SPLATS, splats.all(), GpuAccess.READ_WRITE).dispatchIndirect(from.groups());
             }
+        });
+        parts.add(() -> kernel(commands, kernels.plan(), grid).storage(SmokeGlsl.SPLATS, plan.all(), GpuAccess.READ_WRITE)
+                .storage(SmokeGlsl.SPLATS + 1, splats.all(), GpuAccess.READ).dispatch(1));
+        parts.add(() -> {
             var solids = kernel(commands, kernels.solid(), grid).image(0, solid, GpuAccess.WRITE);
             recorder.bindData(instance, system, solids, obstacles.data(true));
             solids.dispatchIndirect(groups(0));
             planned(commands, kernels.move(), grid).volume(TEXTURES, flow, true).volume(TEXTURES + 1, smoke, true)
                     .image(0, movedFlow, GpuAccess.WRITE).image(1, movedSmoke, GpuAccess.WRITE).dispatchIndirect(groups(0));
+            kernel(commands, kernels.sources(), grid).storage(SmokeGlsl.SPLATS + 1, splats.all(), GpuAccess.READ)
+                    .image(0, addedSmoke, GpuAccess.WRITE).image(1, pull, GpuAccess.WRITE).image(2, addedHeat, GpuAccess.WRITE)
+                    .dispatchIndirect(groups(1));
         });
-        parts.add(() -> kernel(commands, kernels.sources(), grid).storage(SmokeGlsl.SPLATS + 1, splats.all(), GpuAccess.READ)
-                .image(0, addedSmoke, GpuAccess.WRITE).image(1, pull, GpuAccess.WRITE).image(2, addedHeat, GpuAccess.WRITE)
-                .dispatchIndirect(groups(1)));
         parts.add(() -> {
             var force = planned(commands, kernels.force(), grid).volume(TEXTURES, flow, true).volume(TEXTURES + 1, smoke, true)
                     .volume(TEXTURES + 2, movedFlow, true).volume(TEXTURES + 3, movedSmoke, true).volume(TEXTURES + 4, swirls, true)
@@ -251,8 +270,14 @@ public final class SmokeGrid implements AutoCloseable {
             kernel(commands, kernels.swirls(), grid).volume(TEXTURES, nextFlow, true).image(0, swirls, GpuAccess.WRITE).dispatchIndirect(groups(0));
             kernel(commands, kernels.light(), grid).volume(TEXTURES, nextSmoke, true).image(0, light, GpuAccess.WRITE).dispatchIndirect(groups(1));
             kernel(commands, kernels.bricks(), grid).volume(TEXTURES, nextSmoke, false).volume(TEXTURES + 1, nextFlow, false)
-                    .image(0, bricks, GpuAccess.WRITE).storage(SmokeGlsl.SPLATS, plan.all(), GpuAccess.READ_WRITE).dispatchIndirect(groups(2));
+                    .image(0, bricks, GpuAccess.WRITE).image(1, glow, GpuAccess.WRITE)
+                    .storage(SmokeGlsl.SPLATS, plan.all(), GpuAccess.READ_WRITE).dispatchIndirect(groups(2));
         });
+        for (int i = 0; i < GLOW_ROUNDS * 2 && settings.look().glows(); i++) {
+            var spread = i % 2 == 0 ? kernels.glowEven() : kernels.glowOdd();
+            parts.add(() -> kernel(commands, spread, grid).volume(TEXTURES, bricks, false).image(0, glow, GpuAccess.READ_WRITE)
+                    .dispatchIndirect(groups(2)));
+        }
         return parts;
     }
 
@@ -332,6 +357,7 @@ public final class SmokeGrid implements AutoCloseable {
         grid.put(buffer, base, "ps_drag", gas.drag());
         grid.put(buffer, base, "ps_vorticity", detail.vorticity());
         grid.put(buffer, base, "ps_expansion", gas.expansion());
+        grid.put(buffer, base, "ps_hotAt", settings.look().hotAt());
         grid.putInts(buffer, base, "ps_closed", settings.box().walls() ? 1 : 0);
         grid.putInts(buffer, base, "ps_fresh", fresh ? 1 : 0);
     }
@@ -449,9 +475,14 @@ public final class SmokeGrid implements AutoCloseable {
         return light;
     }
 
-    /** The most of anything in every {@link #BRICK} cells along each axis. */
+    /** For every {@link #BRICK} cells along each axis the most of anything first. */
     public GpuVolume bricks() {
         return bricks;
+    }
+
+    /** How much light of the fire gets there, for every one of the {@link #bricks}. */
+    public GpuVolume glow() {
+        return glow;
     }
 
     @Override

@@ -49,17 +49,14 @@ import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import org.joml.Vector3f;
 
 /** A storm of dust that becomes a figure, strikes who is near with lightning and collapses, every 20 seconds. */
-final class GuardianPreset {
+final class GuardianPreset extends PresetBuilder {
     private static final int GRAINS = 200_000;
-    /** Where the ground is for an effect in the middle of a block. */
-    private static final float GROUND = -0.5f;
     private static final int BOLT_POINTS = 24;
 
-    private final VFXGraph graph;
     private final VFXSystemBuilder.Node clock;
 
     private GuardianPreset(VFXGraph graph) {
-        this.graph = graph;
+        super(graph);
         clock = graph.node(EffectTimeNode.class);
     }
 
@@ -81,7 +78,7 @@ final class GuardianPreset {
         var home = graph.node(MeshPointNode.class).input("center", new Vector3f(0, GROUND, 0));
         graph.expose("figure", VFXTypes.MESH, new MeshValue(new ObjModelSource(Photon.id("models/guardian.obj"))), home.model(), "mesh");
         var position = attribute("position");
-        var luck = graph.node(RandomNode.class).option("type", "Vec3");
+        var luck = random3();
 
         var phase = expression("time:FLOAT home:VEC3 luck:VEC3", "hold:FLOAT storm:FLOAT gusts:FLOAT gravity:VEC3", """
                 float t = mod(time, 20.0);
@@ -193,7 +190,7 @@ final class GuardianPreset {
         flames.start(SetAttributeBlock.Size.class).onTheWay(0.02f, 0.055f);
         flames.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 0.55f, 2f));
         flames.update(TurbulenceBlock.class).input("strength", 2.5f).input("frequency", 1.6f);
-        fade(flames.output(QuadOutputContext.class).material(glow(), BlendMode.Preset.ADDITIVE),
+        fade(flames.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE),
                 0xFFD8FFFF, 0xFF50E0FF, 0xC01878FF, 0x000830C0);
         flames.output(LightOutputContext.class).option(LightOutputContext.MOST, 4).input("range", 8f).input("intensity", 1.6f)
                 .block(SetAttributeBlock.Color.class).input("value", new HDRColor(0.25f, 0.75f, 1, 1, 1));
@@ -240,7 +237,7 @@ final class GuardianPreset {
         bolts.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.45f, 0.85f, 1, 1, 5f));
         var bands = bolts.output(RibbonOutputContext.class).option(RibbonOutputContext.CONNECT, RibbonOutputContext.BY_POSITION)
                 .material(texture("laser"), BlendMode.Preset.ADDITIVE);
-        overLife(bands, "alpha");
+        overLife(bands, "alpha", 1f, 0f);
     }
 
     private void wave() {
@@ -252,7 +249,7 @@ final class GuardianPreset {
                 vec2 away = position.xz / max(length(position.xz), 1e-3);
                 velocity = vec3(away * (7.0 + 2.5 * luck.x * luck.x), 0.1 + luck.y * luck.y * 1.8).xzy;""").called("Outward");
         wire(attribute("position"), "value", outward, "position");
-        wire(graph.node(RandomNode.class).option("type", "Vec3"), "value", outward, "luck");
+        wire(random3(), "value", outward, "luck");
         wire(outward, "velocity", wave.start(SetAttributeBlock.Velocity.class), "value");
         wave.start(SetAttributeBlock.Lifetime.class).onTheWay(0.7f, 1.8f);
         wave.start(SetAttributeBlock.Size.class).onTheWay(0.02f, 0.05f);
@@ -260,7 +257,7 @@ final class GuardianPreset {
         wave.update(DragBlock.class).input("drag", 1.1f);
         wave.update(TurbulenceBlock.class).input("strength", 3f).input("frequency", 0.7f);
         wave.update(CollideBlocksBlock.class).input("bounce", 0.3f).input("friction", 0f);
-        fade(wave.output(QuadOutputContext.class).option(OutputContext.CULL, true).material(glow(), BlendMode.Preset.ADDITIVE),
+        fade(wave.output(QuadOutputContext.class).option(OutputContext.CULL, true).material(circle(), BlendMode.Preset.ADDITIVE),
                 0xFFE8FFFF, 0xFF58D8FF, 0xC02060FF, 0x00081890);
     }
 
@@ -273,52 +270,15 @@ final class GuardianPreset {
         smoke.start(SetAttributeBlock.Lifetime.class).onTheWay(1.2f, 2.6f);
         smoke.start(SetAttributeBlock.Size.class).onTheWay(0.8f, 1.5f);
         smoke.start(SetAttributeBlock.Angle.class).between(new Vector3f(), new Vector3f(0, 0, 360));
-        smoke.start(SetAttributeBlock.Any.class).option(AttributeOption.ATTRIBUTE, "texIndex").onTheWay(0f, 3.99f);
         smoke.update(DragBlock.class).input("drag", 1.8f);
-        var clouds = smoke.output(QuadOutputContext.class).option(QuadOutputContext.COLUMNS, 2).option(QuadOutputContext.ROWS, 2)
-                .material(texture("smoke"), BlendMode.Preset.ALPHA);
-        clouds.block(AttributeOverLifeBlock.class).option(AttributeOverLifeBlock.ATTRIBUTE, "size").input("from", 0.7f).input("to", 2.2f);
+        var clouds = puffs(smoke, BlendMode.Preset.ALPHA);
+        overLife(clouds, "size", 0.7f, 2.2f);
         fade(clouds, 0x0038465C, 0x4038465C, 0x20303C50, 0x00283448);
-    }
-
-    private void wire(VFXSystemBuilder.Node from, String output, VFXSystemBuilder.Node to, String input) {
-        graph.connect(from.model(), output, to.model(), input);
-    }
-
-    private VFXSystemBuilder.Node attribute(String name) {
-        return graph.node(GetAttributeNode.class).option(AttributeOption.ATTRIBUTE, name);
-    }
-
-    private VFXSystemBuilder.Node times(VFXSystemBuilder.Node from, String output, float factor) {
-        var product = graph.node(MultiplyNode.class);
-        wire(from, output, product, "a");
-        return product.input("b", factor);
-    }
-
-    private VFXSystemBuilder.Node expression(String inputs, String outputs, String body) {
-        return graph.node(ExpressionNode.class).option(ExpressionNode.OPTION, VFXSystemBuilder.spec(inputs, outputs, body));
-    }
-
-    private static IMaterial glow() {
-        return new CustomShaderMaterial(Photon.id("circle"));
-    }
-
-    private static IMaterial texture(String name) {
-        return new TextureMaterial(Photon.id("textures/particle/" + name + ".png"));
     }
 
     private static IMaterial disc() {
         var disc = new TextureMaterial(Photon.id("textures/particle/circle.png"));
         disc.setDiscardThreshold(0.3f);
         return disc;
-    }
-
-    private static void fade(VFXSystemBuilder.Context output, int... argb) {
-        output.block(AttributeOverLifeBlock.class).option(AttributeOverLifeBlock.ATTRIBUTE, "color")
-                .input("gradient", new GradientValue(new GradientColor(argb), RenderTypeGraphTypes.BlendMode.BLEND));
-    }
-
-    private static void overLife(VFXSystemBuilder.Context output, String attribute) {
-        output.block(AttributeOverLifeBlock.class).option(AttributeOverLifeBlock.ATTRIBUTE, attribute).input("from", 1f).input("to", 0f);
     }
 }

@@ -51,6 +51,7 @@ public final class SmokeGlsl {
             .add("ps_drag", GlslType.FLOAT)
             .add("ps_vorticity", GlslType.FLOAT)
             .add("ps_expansion", GlslType.FLOAT)
+            .add("ps_hotAt", GlslType.FLOAT)
             .add("ps_closed", GlslType.INT)
             // whether it begins with nothing in it
             .add("ps_fresh", GlslType.INT);
@@ -97,7 +98,7 @@ public final class SmokeGlsl {
 
     static String declarations() {
         return GRID.declare("PS_Grid", GRID_BINDING) + SPLAT_DEFINES + """
-                layout(std430, binding = 4) buffer PS_Splats { uint pv_drawArguments[2]; uint ps_large; uint ps_unused; int ps_splats[]; };
+                layout(std430, binding = 4) buffer PS_Splats { uint pv_drawArguments[2]; uint ps_large; uint ps_fed; int ps_splats[]; };
                 #define PV_COUNT pv_alive
                 #define PV_SLOT(n) pv_lists[PV_CAPACITY * (1u + pv_list) + (n)]
                 vec4 ps_place, ps_given, ps_toward;
@@ -114,6 +115,7 @@ public final class SmokeGlsl {
                     vec3 ps_at = (ps_place.xyz - ps_corner) / (2.0 * ps_cell);
                     float ps_wanted = min(ps_place.w / (2.0 * ps_cell), 1e4);
                     if (p_alive && ps_wanted > 0.0 && all(lessThan(abs(ps_at), vec3(1e5)))) {
+                        ps_fed = 1u;
                         float ps_give[PS_SPLAT_WORDS];
                         ps_give[0] = ps_sane(ps_given.w, 256.0);
                         for (int i = 0; i < 3; i++) ps_give[1 + i] = ps_sane(ps_given.w * max(ps_given[i], 0.0), 256.0);

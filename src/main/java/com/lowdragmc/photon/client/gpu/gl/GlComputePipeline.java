@@ -7,33 +7,38 @@ import static org.lwjgl.opengl.GL43C.GL_PROGRAM;
 import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.gpu.ComputePipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
+import org.jetbrains.annotations.Nullable;
 
 final class GlComputePipeline implements ComputePipeline {
     private final String label;
     final int program;
+    /** Until it is known to have built. */
+    @Nullable
+    private String glsl;
+    private int shader;
     private boolean closed;
 
-    GlComputePipeline(String label, String glsl) throws ComputeCompileException {
+    GlComputePipeline(String label, String glsl) {
         this.label = label;
-        int shader = glCreateShader(GL_COMPUTE_SHADER);
+        this.glsl = glsl;
+        shader = glCreateShader(GL_COMPUTE_SHADER);
         glShaderSource(shader, glsl);
         glCompileShader(shader);
-        if (glGetShaderi(shader, GL_COMPILE_STATUS) == GL_FALSE) {
-            var log = glGetShaderInfoLog(shader);
-            glDeleteShader(shader);
-            throw new ComputeCompileException(label, log, glsl);
-        }
-        int program = glCreateProgram();
+        program = glCreateProgram();
         glAttachShader(program, shader);
         glLinkProgram(program);
+    }
+
+    @Override
+    public void require() throws ComputeCompileException {
+        if (glsl == null) return;
+        if (closed) throw new IllegalStateException("Kernel " + label + " is closed");
+        if (glGetShaderi(shader, GL_COMPILE_STATUS) == GL_FALSE) throw new ComputeCompileException(label, glGetShaderInfoLog(shader), glsl);
+        if (glGetProgrami(program, GL_LINK_STATUS) == GL_FALSE) throw new ComputeCompileException(label, glGetProgramInfoLog(program), glsl);
         glDetachShader(program, shader);
         glDeleteShader(shader);
-        if (glGetProgrami(program, GL_LINK_STATUS) == GL_FALSE) {
-            var log = glGetProgramInfoLog(program);
-            glDeleteProgram(program);
-            throw new ComputeCompileException(label, log, glsl);
-        }
-        this.program = program;
+        shader = 0;
+        glsl = null;
         GlDevice.label(GL_PROGRAM, program, label);
     }
 
@@ -51,9 +56,14 @@ final class GlComputePipeline implements ComputePipeline {
         if (closed) return;
         closed = true;
         if (RenderSystem.isOnRenderThread()) {
-            glDeleteProgram(program);
+            delete();
         } else {
-            RenderSystem.recordRenderCall(() -> glDeleteProgram(program));
+            RenderSystem.recordRenderCall(this::delete);
         }
+    }
+
+    private void delete() {
+        glDeleteProgram(program);
+        glDeleteShader(shader);
     }
 }

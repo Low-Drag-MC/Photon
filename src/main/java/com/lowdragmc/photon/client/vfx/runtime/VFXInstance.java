@@ -68,7 +68,9 @@ public final class VFXInstance implements AutoCloseable {
             try {
                 for (var output : system.outputs()) {
                     var smoke = output.smoke() == null ? null : SmokeGrid.create(device, program, output, smokeDetail);
-                    if (smoke != null) smokes.add(smoke);
+                    if (smoke == null) continue;
+                    smokes.add(smoke);
+                    smoke.feed(this, output);
                 }
             } catch (RuntimeException e) {
                 close();
@@ -130,7 +132,7 @@ public final class VFXInstance implements AutoCloseable {
             return smokes.stream().anyMatch(SmokeGrid::isVisible);
         }
 
-        int alive() {
+        public int alive() {
             return alive;
         }
 
@@ -460,6 +462,9 @@ public final class VFXInstance implements AutoCloseable {
         try {
             for (var system : program.systems()) {
                 systems.all.add(new SystemState(device, system, sparing ? PhotonConfig.INSTANCE.gpuSmokeDetail.get().floatValue() : 1));
+            }
+            for (var system : systems.all) for (var output : system.program.system().outputs()) {
+                if (output.feeds() >= 0) systems.all.get(output.feeds()).smokes.stream().findFirst().ifPresent(smoke -> smoke.feed(system, output));
             }
             systems.events.allocate(device);
             if (sparing) VFXBudget.add(this);

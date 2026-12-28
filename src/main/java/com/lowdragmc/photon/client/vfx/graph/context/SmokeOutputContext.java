@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.vfx.graph.context;
 
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
+import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
@@ -49,6 +50,7 @@ public class SmokeOutputContext extends OutputContext {
     public static final String HOT = "hotColor";
     public static final String COOL = "coolColor";
     public static final String HOT_AT = "hotAt";
+    public static final String FIRE_LIGHT = "fireLight";
     public static final String STRIDE = "stride";
 
     public static final int MOST_CELLS = 160;
@@ -82,6 +84,7 @@ public class SmokeOutputContext extends OutputContext {
         context.addOption(in("shading", HOT), TypeHandles.HDR_COLOR).withDefaultValue(new HDRColor(0, 0, 0, 1, 1)).build();
         context.addOption(in("shading", COOL), TypeHandles.HDR_COLOR).withDefaultValue(new HDRColor(0, 0, 0, 1, 1)).build();
         number(context, "shading", HOT_AT, 1);
+        number(context, "shading", FIRE_LIGHT, 1);
         number(context, "shading", STRIDE, 1);
     }
 
@@ -111,6 +114,11 @@ public class SmokeOutputContext extends OutputContext {
     @Override
     public void onDefinePorts(IPortDefinitionContext context) {
         super.onDefinePorts(context);
+        defineSource(context);
+    }
+
+    /** The inputs for what a particle gives, for {@link #source} to read. */
+    static void defineSource(IPortDefinitionContext context) {
         context.addInputPort("radius", TypeHandles.FLOAT).withDefaultValue(0.5f);
         context.addInputPort("smokeRate", TypeHandles.FLOAT).withDefaultValue(3f);
         context.addInputPort("heatRate", TypeHandles.FLOAT).withDefaultValue(3f);
@@ -138,14 +146,19 @@ public class SmokeOutputContext extends OutputContext {
                         number(EXPANSION, 0), vector(WIND)),
                 new SmokeSettings.Detail(number(VORTICITY, 0), number(TURBULENCE, 0), number(TURBULENCE_SIZE, 0.01f), number(TURBULENCE_SPEED, 0),
                         Mth.clamp(option(ROUNDS, Integer.class, 20), 4, 200)),
-                new SmokeSettings.Look(number(THICKNESS, 0), Mth.clamp(number(SHADOW, 0), 0, 1), color(HOT), color(COOL), number(HOT_AT, 0.01f),
+                new SmokeSettings.Look(number(THICKNESS, 0), Mth.clamp(number(SHADOW, 0), 0, 1), color(HOT), color(COOL), number(HOT_AT, 0.01f), number(FIRE_LIGHT, 0),
                         Mth.clamp(number(STRIDE, 0), 0.25f, 4)));
+    }
+
+    /** @param position in the space the gas is simulated in, like {@code velocity} and {@code radius} */
+    static SmokeGlsl.Source source(ShaderCompileContext ctx, VFXScope vfx, ShaderExpr position, ShaderExpr velocity, ShaderExpr radius) {
+        return new SmokeGlsl.Source(position, velocity, radius, vfx.read(VFXAttributes.COLOR), ctx.input("smokeRate"), ctx.input("heatRate"),
+                ctx.input("carry"));
     }
 
     @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        SmokeGlsl.emit(ctx, new SmokeGlsl.Source(vfx.read(VFXAttributes.POSITION), vfx.read(VFXAttributes.VELOCITY), ctx.input("radius"),
-                vfx.read(VFXAttributes.COLOR), ctx.input("smokeRate"), ctx.input("heatRate"), ctx.input("carry")));
+        SmokeGlsl.emit(ctx, source(ctx, vfx, vfx.read(VFXAttributes.POSITION), vfx.read(VFXAttributes.VELOCITY), ctx.input("radius")));
     }
 
     @Override

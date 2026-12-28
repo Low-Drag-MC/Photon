@@ -14,6 +14,7 @@ import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
+import com.lowdragmc.photon.client.vfx.graph.StableIds;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
@@ -34,6 +35,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.EffectTimeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
+import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -66,7 +68,30 @@ public class VfxEditsScenario implements UIScenario {
                 .step("a section that is switched off is passed by", VfxEditsScenario::switchedOff)
                 .step("one plays alone", VfxEditsScenario::alone)
                 .step("nodes in a ring", VfxEditsScenario::ring)
+                .step("Photon's own graphs are the same every time", VfxEditsScenario::sameEveryTime)
                 .step("copies of what triggers", VfxEditsScenario::triggers);
+    }
+
+    private static void sameEveryTime(TestContext ctx) {
+        VFXPresets.all().forEach((name, preset) -> {
+            var resource = VFXGraphResource.INSTANCE;
+            var one = StableIds.of(resource.serializeGraphResource(preset.get()), name);
+            var other = StableIds.of(resource.serializeGraphResource(preset.get()), name);
+            ctx.check(name + " is", one.equals(other));
+            var kernels = kernels(resource.deserializeGraphResource(one, null));
+            ctx.check("so are the kernels of " + name, !kernels.isEmpty() && kernels.equals(kernels(resource.deserializeGraphResource(other, null))));
+        });
+    }
+
+    private static List<String> kernels(VFXGraph graph) {
+        var kernels = new ArrayList<String>();
+        for (var system : VFXCompiler.compile(graph).systems()) {
+            kernels.add(system.spawn().glsl());
+            kernels.add(system.initialize().glsl());
+            system.passes().forEach(pass -> kernels.add(pass.kernel().glsl()));
+            system.outputs().forEach(output -> kernels.add(output.kernel().glsl()));
+        }
+        return kernels;
     }
 
     private static void places(TestContext ctx) {

@@ -3,7 +3,7 @@
 layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 #moj_import <photon:vfx/smoke_grid.glsl>
 
-layout(std430, binding = 5) readonly buffer PS_Splats { uint pv_drawArguments[2]; uint ps_large; uint ps_unused; int ps_splats[]; };
+layout(std430, binding = 5) readonly buffer PS_Splats { uint pv_drawArguments[2]; uint ps_large; uint ps_fed; int ps_splats[]; };
 layout(binding = 0, rgba16f) writeonly uniform image3D ps_addedSmoke;
 layout(binding = 1, rgba16f) writeonly uniform image3D ps_pull;
 layout(binding = 2, r16f) writeonly uniform image3D ps_addedHeat;

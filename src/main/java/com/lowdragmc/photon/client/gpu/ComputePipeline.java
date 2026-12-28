@@ -7,6 +7,12 @@ package com.lowdragmc.photon.client.gpu;
 public interface ComputePipeline extends AutoCloseable {
     String label();
 
+    /**
+     * Waits until it is built. Who needs several starts them all before asking for the first: a driver can build them
+     * side by side.
+     */
+    void require() throws ComputeCompileException;
+
     @Override
     void close();
 }

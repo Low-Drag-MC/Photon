@@ -57,7 +57,19 @@ public interface GpuDevice {
     /** One with undefined contents, for kernels to fill. */
     GpuVolume createVolume(String label, GpuVolume.Format format, int width, int height, int depth);
 
-    ComputePipeline createPipeline(String label, String glsl) throws ComputeCompileException;
+    /** Has it built without waiting for that: see {@link ComputePipeline#require}. */
+    ComputePipeline startPipeline(String label, String glsl);
+
+    default ComputePipeline createPipeline(String label, String glsl) throws ComputeCompileException {
+        var pipeline = startPipeline(label, glsl);
+        try {
+            pipeline.require();
+        } catch (ComputeCompileException e) {
+            pipeline.close();
+            throw e;
+        }
+        return pipeline;
+    }
 
     /**
      * Runs the recorded commands in order and leaves the GPU state as it found it. Results are visible to whatever is

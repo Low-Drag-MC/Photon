@@ -4,7 +4,6 @@ import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
 import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
-import com.lowdragmc.lowdraglib2.editor.resource.BuiltinPath;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap;
@@ -108,8 +107,7 @@ public class CacheSetting extends ToggleGroup {
         var cache = loaded.cache();
         var text = Component.translatable(cache.loops() ? "photon.vfx.cache.facts.loop" : "photon.vfx.cache.facts", "%.1f".formatted(cache.duration()),
                 "%.0f".formatted(cache.rate()), cache.tracks().stream().mapToInt(SimulationCache.Track::most).sum(), "%.1f".formatted(cache.bytes() / 1048576f));
-        // the nodes of what ships with the game are others every time it starts
-        var entry = config.getGraph() instanceof BuiltinPath ? null : VFXPrograms.get(config.getGraph());
+        var entry = VFXPrograms.get(config.getGraph());
         if (entry != null && entry.program().problems().isEmpty() && cache.graph() != SimulationCache.fingerprint(entry.program().compiled())) {
             text.append("\n").append(Component.translatable("photon.vfx.cache.outdated"));
         }

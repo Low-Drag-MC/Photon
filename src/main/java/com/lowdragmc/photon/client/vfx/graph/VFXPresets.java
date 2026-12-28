@@ -1,5 +1,13 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
+import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.circle;
+import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.down;
+import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.fade;
+import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.gradient;
+import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.overLife;
+import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.puffs;
+import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.texture;
+
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.CurveValue;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.GradientValue;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
@@ -74,6 +82,8 @@ public final class VFXPresets {
         BUILDERS.put("flock", VFXPresets::flock);
         BUILDERS.put("mesh_dust", VFXPresets::meshDust);
         BUILDERS.put("guardian", GuardianPreset::build);
+        BUILDERS.put("missile_swarm", MissileSwarmPreset::build);
+        BUILDERS.put("lidar", LidarPreset::build);
         BUILDERS.put("smoke", VFXPresets::smoke);
         BUILDERS.put("burning_gas", VFXPresets::burningGas);
     }
@@ -369,31 +379,6 @@ public final class VFXPresets {
                 0x0060FFF0, 0xFF40E8D8, 0xFF2090FF, 0x002030FF);
     }
 
-    // ---- what they share ---------------------------------------------------------------------
-
-    private static IMaterial circle() {
-        return new CustomShaderMaterial(Photon.id("circle"));
-    }
-
-    /** Each particle is one of the four puffs in the texture. */
-    private static VFXSystemBuilder.Context puffs(VFXSystemBuilder system, BlendMode.Preset blend) {
-        system.start(SetAttributeBlock.Any.class).option(AttributeOption.ATTRIBUTE, "texIndex").onTheWay(0f, 3.99f);
-        return system.output(QuadOutputContext.class).option(QuadOutputContext.COLUMNS, 2).option(QuadOutputContext.ROWS, 2)
-                .material(texture("smoke"), blend);
-    }
-
-    private static IMaterial texture(String name) {
-        return new TextureMaterial(Photon.id("textures/particle/" + name + ".png"));
-    }
-
-    private static Vector3f down(float strength) {
-        return new Vector3f(0, -strength, 0);
-    }
-
-    private static GradientValue gradient(int... argb) {
-        return new GradientValue(new GradientColor(argb), RenderTypeGraphTypes.BlendMode.BLEND);
-    }
-
     private static void smoke(VFXGraph graph) {
         var puffs = graph.system().capacity(128).world();
         puffs.spawn(SpawnRateBlock.class).input("rate", 24f);
@@ -428,24 +413,5 @@ public final class VFXPresets {
         embers.update(CarriedBySmokeBlock.class).input("drag", 7f);
         embers.update(TurbulenceBlock.class).input("strength", 3f).input("frequency", 1.4f).input("evolution", 1f);
         fade(embers.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE), 0xFFFFE0A0, 0xFFFFA030, 0xFFFF5010, 0x00801000);
-    }
-
-    private static void fade(VFXSystemBuilder.Context output, int... argb) {
-        output.block(AttributeOverLifeBlock.class).option(AttributeOverLifeBlock.ATTRIBUTE, "color").input("gradient", gradient(argb));
-    }
-
-    private static VFXSystemBuilder.Node overLife(VFXSystemBuilder.Context output, String attribute, float from, float to) {
-        return output.block(AttributeOverLifeBlock.class).option(AttributeOverLifeBlock.ATTRIBUTE, attribute)
-                .input("from", from).input("to", to);
-    }
-
-    /** @param start when it begins, as a share of the lifetime */
-    private static void overLife(VFXSystemBuilder.Context output, String attribute, float from, float to, float start) {
-        overLife(output, attribute, from, to).input("curve", new CurveValue(List.of(line(0, 0, start, 0), line(start, 0, 1, 1)), 0, 1));
-    }
-
-    private static ExplicitCubicBezierCurve2 line(float x0, float y0, float x1, float y1) {
-        return new ExplicitCubicBezierCurve2(new Vector2f(x0, y0), new Vector2f(x0 + (x1 - x0) / 3, y0 + (y1 - y0) / 3),
-                new Vector2f(x1 - (x1 - x0) / 3, y1 - (y1 - y0) / 3), new Vector2f(x1, y1));
     }
 }

@@ -102,10 +102,10 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
     }
 
     public enum Shape {
-        QUAD, MESH, RIBBON, LIGHT, SMOKE;
+        QUAD, MESH, RIBBON, LIGHT, SMOKE, FEED;
 
         public boolean isDrawn() {
-            return this != LIGHT;
+            return this != LIGHT && this != FEED;
         }
     }
 
@@ -121,11 +121,12 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
      * @param range     null for all
      * @param meshSizes the share of the picture's height a particle takes up at least with each of several meshes; null
      *                  for the meshes to go by weight or index
+     * @param feeds     the system whose smoke it is one more source of, or -1
      * @param look      how it is drawn, unless the playing object says otherwise
      */
     public record Output(UUID id, String name, Shape shape, Kernel kernel, Set<VFXAttribute> written, String lighting,
                          String sort, boolean culls, @Nullable Range range, int columns, int rows, @Nullable Vector4f meshSizes, @Nullable Ribbon ribbon,
-                         @Nullable LightGlsl.Settings light, @Nullable SmokeSettings smoke, OutputLook look) {
+                         @Nullable LightGlsl.Settings light, @Nullable SmokeSettings smoke, int feeds, OutputLook look) {
     }
 
     /**

@@ -75,8 +75,9 @@ public abstract class SetAttributeBlock extends VFXBlock {
                     ? new ShaderExpr("(" + a + " + int(floor(" + way + " * float(" + b + " - " + a + " + 1))))", type)
                     : new ShaderExpr("mix(" + a + ", " + b + ", " + way + ")", type);
         }
-        var given = vfx.toSimulation(value, attribute.meaning(), space());
-        Composition.write(ctx, vfx, attribute, option(Composition.OPTION, String.class, Composition.OVERWRITE),
+        var composition = option(Composition.OPTION, String.class, Composition.OVERWRITE);
+        var given = vfx.toSimulation(value, Composition.meaning(attribute.meaning(), composition), space());
+        Composition.write(ctx, vfx, attribute, composition,
                 "(" + given + ")");
     }
 

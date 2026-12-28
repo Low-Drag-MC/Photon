@@ -42,8 +42,12 @@ public record SmokeSettings(Box box, Gas gas, Detail detail, Look look) {
      * @param thickness how much light a block of smoke of density one swallows
      * @param shadow    how dark it gets where no light comes through
      * @param hot       how it glows at {@code hotAt} and above, already times its intensity; {@code cool} where it begins to
+     * @param fireLight how brightly what glows lights the smoke around it
      * @param stride    cells between two looks at it
      */
-    public record Look(float thickness, float shadow, Vector3f hot, Vector3f cool, float hotAt, float stride) {
+    public record Look(float thickness, float shadow, Vector3f hot, Vector3f cool, float hotAt, float fireLight, float stride) {
+        public boolean glows() {
+            return hot.lengthSquared() + cool.lengthSquared() > 0;
+        }
     }
 }

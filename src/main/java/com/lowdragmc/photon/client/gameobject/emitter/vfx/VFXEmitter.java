@@ -35,6 +35,7 @@ import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
 import com.google.common.collect.MapMaker;
+import com.lowdragmc.photon.client.vfx.smoke.SmokeGrid;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -225,6 +226,9 @@ public class VFXEmitter extends Emitter {
             }
             for (var light : lights) context.onRenderThread(light::preload);
             for (var smoke : smokes) context.onRenderThread(smoke::preload);
+            for (var system : entry.program().systems()) for (var output : system.system().outputs()) {
+                if (output.feeds() >= 0) context.onRenderThread(() -> SmokeGrid.preload(system, output));
+            }
         });
         for (var reaction : config.getReactions()) reaction.getAction().preload(context);
     }
@@ -331,7 +335,7 @@ public class VFXEmitter extends Emitter {
         for (int i = 0; i < systems.size(); i++) {
             for (var output : systems.get(i).system().outputs()) {
                 switch (output.shape()) {
-                    case LIGHT -> { }
+                    case LIGHT, FEED -> { }
                     case SMOKE -> smokes.add(new VFXOutputSmoke(instance, i, output, runtime.output(output), this));
                     default -> draws.add(new VFXOutputDraw(instance, i, output, runtime.output(output), this));
                 }

@@ -104,6 +104,9 @@ public interface VFXScope {
     @Nullable
     SmokeData smoke(String system);
 
+    /** Has the output being compiled feed that gas. False when there is none. */
+    boolean feedSmoke(String system);
+
     void use(VFXData data);
 
     /** @param library e.g. {@code photon:vfx/noise.glsl} */

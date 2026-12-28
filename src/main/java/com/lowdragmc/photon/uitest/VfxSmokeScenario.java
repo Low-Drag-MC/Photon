@@ -4,6 +4,7 @@ import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
 import static org.lwjgl.opengl.GL30C.*;
 
 import com.lowdragmc.lowdraglib2.math.HDRColor;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -16,12 +17,16 @@ import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.gpu.GpuVolume;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
+import com.lowdragmc.photon.client.vfx.graph.SystemReference;
+import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.CarriedBySmokeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnPeriodicBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.FeedSmokeContext;
+import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.SmokeAtNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.VFXOperator;
@@ -62,6 +67,8 @@ public class VfxSmokeScenario implements UIScenario {
                 .step("nothing goes on without any", VfxSmokeScenario::rests)
                 .step("skipping ahead", VfxSmokeScenario::catchesUp)
                 .step("all ways to feed it", VfxSmokeScenario::feeds)
+                .step("others feed it, too", VfxSmokeScenario::fedByOthers)
+                .step("fire lights the smoke around it", VfxSmokeScenario::lights)
                 .step("bodies push it about", VfxSmokeScenario::bodies)
                 .step("other particles know it", VfxSmokeScenario::known)
                 .step("and go along", VfxSmokeScenario::carries)
@@ -443,11 +450,113 @@ public class VfxSmokeScenario implements UIScenario {
         }
     }
 
+    private static VfxGraphs feeder(VFXGraph graph, String name, VFXSpace space) {
+        var system = new VfxGraphs(graph, FeedSmokeContext.class).capacity(8).space(space.id()).burst(1).start(SetAttributeBlock.Lifetime.class, 1000f)
+                .start(SetAttributeBlock.Position.class, new Vector3f(0.5f, 0.25f, 0));
+        VFXGraph.setOption(system.output, SystemReference.SYSTEM, name);
+        VFXGraph.setInput(system.output, "radius", 0.6f);
+        VFXGraph.setInput(system.output, "smokeRate", 2f);
+        VFXGraph.setInput(system.output, "heatRate", 0f);
+        VFXGraph.setInput(system.output, "carry", 0f);
+        return system;
+    }
+
+    /** Whichever spaces the two are in, it gets as much and in the same place as if the particle were its own. */
+    private static void fedByOthers(TestContext ctx) {
+        double ball = 2 * 0.5 * Math.pow(0.6, 3) * 32 * Math.PI / 105;
+        var pose = new Matrix4f().translate(0.3f, -0.2f, 0.1f).rotateY((float) Math.PI / 2).scale(1.5f);
+        for (var gas : VFXSpace.values()) for (var source : VFXSpace.values()) {
+            var name = source + " feeds " + gas;
+            try (var sim = new VfxSim(graph -> {
+                var smoke = calm(graph).space(gas.id()).burst(0);
+                smoke.spawn.getBlocks().getFirst().setState(ModelState.DISABLED);
+                feeder(graph, "", source);
+            }).step(STEP).at(pose, new Vector3d(100000, 64, -200000))) {
+                sim.run(0.5);
+                var problems = sim.program.problems();
+                ctx.require(name + ": it builds " + problems, problems.isEmpty());
+                var grid = grid(sim);
+                double size = gas == VFXSpace.LOCAL ? 1.5 : 1;
+                // how far it reaches is a length in its own space
+                near(ctx, name + ": as much", ball * (source == VFXSpace.LOCAL ? Math.pow(1.5, 3) : 1), new Cells(grid.smoke()).sum(3) * volume(grid) * Math.pow(size, 3), ball * 0.15);
+                var box = grid.whole(sim.instance.latestPose());
+                var center = new Cells(grid.smoke()).center(3);
+                var at = gas == VFXSpace.WORLD ? new Vector3d(box.minX + center.x * grid.cell, box.minY + center.y * grid.cell, box.minZ + center.z * grid.cell)
+                        : new Vector3d(grid.toWorld(pose, new Vector3d()).transformPosition(new Vector3f((float) center.x, (float) center.y, (float) center.z)))
+                                .add(100000, 64, -200000);
+                var expected = new Vector3d(pose.transformPosition(new Vector3f(0.5f, 0.25f, 0))).add(100000, 64, -200000);
+                near(ctx, name + ": where the particle is", 0, at.distance(expected), 0.04);
+            }
+        }
+
+        try (var sim = new VfxSim(graph -> {
+            VFXGraph.setOption(calm(graph).initialize, InitializeContext.NAME, "one");
+            var other = calm(graph);
+            VFXGraph.setOption(other.initialize, InitializeContext.NAME, "other");
+            VFXGraph.setInput(other.output, "smokeRate", 1f);
+            VFXGraph.setInput(other.output, "heatRate", 0f);
+            feeder(graph, "other", VFXSpace.LOCAL);
+            feeder(graph, "other", VFXSpace.WORLD);
+        }).step(STEP)) {
+            sim.run(0.5);
+            var grid = grid(sim, 1);
+            near(ctx, "its own and those of two more add up", ball * 2.5, new Cells(grid.smoke()).sum(3) * volume(grid), ball * 0.1);
+            near(ctx, "the one not named gets nothing of it", ball * 1.5, new Cells(grid(sim, 0).smoke()).sum(3) * volume(grid), ball * 0.05);
+        }
+
+        var lonely = new VFXGraph(false);
+        calm(lonely);
+        feeder(lonely, "nobody", VFXSpace.LOCAL);
+        ctx.check("feeding none is a mistake", !VFXCompiler.compile(lonely).errors().isEmpty());
+
+        var graph = new VFXGraph(false);
+        VFXGraph.setOption(calm(graph).initialize, InitializeContext.NAME, "gas");
+        var ember = new VfxGraphs(graph).burst(1);
+        ember.each(CarriedBySmokeBlock.class);
+        var source = feeder(graph, "gas", VFXSpace.LOCAL);
+        VFXEdits.playOnly(graph, source.initialize.getUid());
+        var compiled = VFXCompiler.compile(graph);
+        ctx.check("played alone it has its gas", compiled.errors().isEmpty() && compiled.systems().size() == 2
+                && compiled.systems().stream().anyMatch(system -> system.outputs().stream().anyMatch(output -> output.smoke() != null)), "2 systems", compiled.systems().size());
+    }
+
     private static VfxGraphs hot(VFXGraph graph) {
         var system = calm(graph);
         set(system, SmokeOutputContext.BUOYANCY, 5f);
         VFXGraph.setInput(system.output, "heatRate", 4f);
         return system;
+    }
+
+    private static VfxSim fire(float opacity, HDRColor color) {
+        return sim(system -> {
+            VFXGraph.setInput(system.output, "heatRate", 4f);
+            VFXGraph.setInput(system.output, "smokeRate", 4f);
+            set(system, SmokeOutputContext.THICKNESS, opacity);
+            set(system, SmokeOutputContext.HOT, color);
+        });
+    }
+
+    private static void lights(TestContext ctx) {
+        var red = new HDRColor(1, 0.2f, 0.1f, 1, 3);
+        try (var clear = fire(0, red); var thick = fire(20, red); var dark = fire(0, new HDRColor(0, 0, 0, 1, 1))) {
+            var first = new Cells(grid(clear.run(STEP * 4)).glow());
+            var glow = new Cells(grid(clear.run(1)).glow());
+            int middle = glow.width / 2, last = glow.width - 1;
+            ctx.check("all of it is a number", glow.allFinite());
+            ctx.check("there is light", glow.get(middle, middle, middle, 0) > 0.05, "> 0.05", glow.get(middle, middle, middle, 0));
+            for (int x = middle; x < last; x++) {
+                float near = glow.get(x, middle, middle, 0), far = glow.get(x + 1, middle, middle, 0);
+                ctx.check("less farther away: " + (x + 1), far < near && far > 0, "< " + near, far);
+                near(ctx, "the same on the other side", near, glow.get(last - x, middle, middle, 0), near * 0.03);
+            }
+            float ahead = glow.get(last, middle, middle, 0);
+            float behind = new Cells(grid(thick.run(1 + STEP * 4)).glow()).get(last, middle, middle, 0);
+            ctx.check("smoke is in its way", behind < ahead * 0.5 && behind > 0, "< " + ahead * 0.5, behind);
+            near(ctx, "none without a colour", 0, new Cells(grid(dark.run(1)).glow()).max(0), 0);
+
+            var again = new Cells(grid(clear.again().run(STEP * 4)).glow());
+            near(ctx, "it begins without the light of the last time", first.max(0), again.max(0), first.max(0) * 0.01);
+        }
     }
 
     /** What the node says at 500 places that stay where they are, compared with what is in the volumes. */

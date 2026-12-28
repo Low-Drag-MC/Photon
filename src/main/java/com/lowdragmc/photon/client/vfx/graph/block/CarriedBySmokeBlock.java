@@ -11,15 +11,14 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefi
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
+import com.lowdragmc.photon.client.vfx.graph.SystemReference;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import net.minecraft.network.chat.Component;
 
 @UseWithContext(UpdateContext.class)
 @NodeAttribute(name = "vfx_carried_by_smoke", group = "vfx_block/vfx_force", graphTypes = VFXGraph.class, priority = 1)
-public class CarriedBySmokeBlock extends AbstractForceBlock {
-    public static final String SYSTEM = "system";
-
+public class CarriedBySmokeBlock extends AbstractForceBlock implements SystemReference {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         context.addOption(SYSTEM, TypeHandles.STRING).withDefaultValue("").build();
@@ -32,8 +31,18 @@ public class CarriedBySmokeBlock extends AbstractForceBlock {
     }
 
     @Override
+    public String system() {
+        return option(SYSTEM, String.class, "").strip();
+    }
+
+    @Override
+    public boolean isToSmoke() {
+        return true;
+    }
+
+    @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        var smoke = vfx.smoke(option(SYSTEM, String.class, "").strip());
+        var smoke = vfx.smoke(system());
         if (smoke == null) {
             ctx.error(Component.translatable("vfx.error.no_smoke"));
             return;

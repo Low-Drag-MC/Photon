@@ -14,11 +14,13 @@ import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PositionShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
+import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
@@ -184,6 +186,25 @@ public class VfxSimulationScenario implements UIScenario {
             near(ctx, "a local point goes through the object's transform: x", 3, particle.get("position", 0), 1e-3);
             near(ctx, "z", -2, particle.get("position", 2), 1e-3);
             near(ctx, "a world direction does not", 1, particle.get("velocity", 1), 1e-3);
+        }
+        try (var sim = new VfxSim(graph -> {
+            var system = new VfxGraphs(graph).space(VFXSpace.WORLD.id()).burst(1)
+                    .start(SetAttributeBlock.Position.class, new Vector3f(1, 0, 0))
+                    .start(SetAttributeBlock.Lifetime.class, 10f);
+            var offset = graph.addBlock(system.initialize, SetAttributeBlock.Position.class);
+            VFXGraph.setOption(offset, Composition.OPTION, Composition.ADD);
+            VFXGraph.setInput(offset, "value", new Vector3f(1, 1, 0));
+            var around = graph.addBlock(system.initialize, PositionShapeBlock.class);
+            VFXGraph.setOption(around, Composition.OPTION, Composition.ADD);
+            VFXGraph.setOption(around, ShapePorts.OPTION, "sphere");
+            VFXGraph.setInput(around, "radius", 0f);
+            VFXGraph.setInput(around, "center", new Vector3f(0, 2, 0));
+        })) {
+            var pose = new Matrix4f().translation(3, 5, 0).rotateY((float) Math.PI / 2).scale(2);
+            var particle = sim.at(pose, new Vector3d(64, 0, 0)).run(0.05).particles().getFirst();
+            near(ctx, "what is added to a place turns with the object, but does not move it there again: x", 3, particle.get("position", 0), 1e-3);
+            near(ctx, "y", 11, particle.get("position", 1), 1e-3);
+            near(ctx, "z", -4, particle.get("position", 2), 1e-3);
         }
     }
 

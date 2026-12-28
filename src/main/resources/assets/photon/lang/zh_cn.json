@@ -4335,5 +4335,10 @@
   "kg.node.vfx_raycast_colliders.out.hit": "是否命中。",
   "kg.node.vfx_raycast_colliders.out.normal": "表面的朝向。",
   "kg.node.vfx_raycast_colliders.out.point": "命中的位置。",
-  "kg.node.vfx_raycast_colliders.out.velocity": "它的速度，单位是格每秒。"
+  "kg.node.vfx_raycast_colliders.out.velocity": "它的速度，单位是格每秒。",
+
+  "vfx.port.fireLight": "火光照明",
+  "photon.vfx.preset.missile_swarm": "导弹雨（体积）",
+  "photon.vfx.preset.lidar": "激光雷达扫描",
+  "kg.node.vfx_output_smoke.option.fireLight.tooltip": "发光的气体把周围的烟照得多亮。0 表示不照亮。"
 }

@@ -56,7 +56,7 @@ public final class OutputGlsl {
             case QUAD -> Kind.TILE;
             case MESH -> Kind.TILE_MODEL;
             case RIBBON -> Kind.TRAIL;
-            case LIGHT, SMOKE -> throw new IllegalArgumentException("They have no instances");
+            case LIGHT, SMOKE, FEED -> throw new IllegalArgumentException("They have no instances");
         };
     }
 
@@ -65,7 +65,7 @@ public final class OutputGlsl {
             case QUAD -> QUAD_WORDS;
             case MESH -> MESH_WORDS;
             case RIBBON -> RibbonGlsl.segmentWords(Objects.requireNonNull(output.ribbon()));
-            case LIGHT, SMOKE -> 0;
+            case LIGHT, SMOKE, FEED -> 0;
         };
     }
 
@@ -81,7 +81,7 @@ public final class OutputGlsl {
         return switch (output.shape()) {
             case LIGHT -> glsl.replace(DECLARATIONS, LightGlsl.declarations(Objects.requireNonNull(output.light())))
                     .replace(EXPANSION, LightGlsl.expansion());
-            case SMOKE -> glsl.replace(DECLARATIONS, SmokeGlsl.declarations()).replace(EXPANSION, SmokeGlsl.expansion());
+            case SMOKE, FEED -> glsl.replace(DECLARATIONS, SmokeGlsl.declarations()).replace(EXPANSION, SmokeGlsl.expansion());
             case RIBBON -> glsl.replace(DECLARATIONS, RibbonGlsl.pointDeclarations(Objects.requireNonNull(output.ribbon())))
                     .replace(EXPANSION, RibbonGlsl.point(output.ribbon(), light(output), variant.custom));
             case QUAD, MESH -> glsl.replace(DECLARATIONS, declarations(variant)).replace(EXPANSION, expansion(output, variant));

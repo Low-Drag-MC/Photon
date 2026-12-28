@@ -62,7 +62,7 @@ public class PositionMeshBlock extends VFXBlock {
         var normal = ctx.temp(GlslType.VEC3, placement.outsideNormal("place.normal"));
         Composition.write(ctx, vfx, VFXAttributes.POSITION, composition(), "(" + vfx.toSimulation(new ShaderExpr(
                 "(" + placement.outside("place.position") + " + " + normal + " * " + ctx.input("lift") + ")", GlslType.VEC3),
-                Meaning.POSITION, space()) + ")");
+                Composition.meaning(Meaning.POSITION, composition()), space()) + ")");
         ctx.line(vfx.write(VFXAttributes.DIRECTION) + " = pv_direction(" + vfx.toSimulation(normal, Meaning.DIRECTION, space()) + ");");
         if (option(COLOR, Boolean.class, false)) ctx.line(vfx.write(VFXAttributes.COLOR) + " = place.color;");
         ctx.line("}");

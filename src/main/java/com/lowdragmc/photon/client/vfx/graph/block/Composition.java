@@ -24,6 +24,11 @@ public final class Composition {
         if (BLEND.equals(composition)) context.addInputPort(BLEND_PORT, TypeHandles.FLOAT).withDefaultValue(0.5f);
     }
 
+    /** As what a value is brought into the simulation's space: one added to a position is a way from there. */
+    static VFXAttribute.Meaning meaning(VFXAttribute.Meaning meaning, String composition) {
+        return ADD.equals(composition) && meaning == VFXAttribute.Meaning.POSITION ? VFXAttribute.Meaning.DIRECTION : meaning;
+    }
+
     static void write(ShaderCompileContext ctx, VFXScope vfx, VFXAttribute attribute, String composition, String value) {
         boolean number = attribute.type() != GlslType.BOOL;
         String result = switch (number ? composition : OVERWRITE) {

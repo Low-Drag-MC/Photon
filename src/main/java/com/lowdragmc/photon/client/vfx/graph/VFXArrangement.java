@@ -135,7 +135,7 @@ public final class VFXArrangement {
         float height = 0;
         for (var source : VFXOutline.sources(target)) {
             if (source == place || outline.placeOf(source) != place || !placed.add(source)) continue;
-            float x = left - NODE_WIDTH - NODE_GAP;
+            float x = left - width(source) - NODE_GAP;
             source.setPosition(new Vector2f(x, top + height));
             height += Math.max(height(source), placeFeeds(outline, place, source, x, top + height, placed)) + 2 * ROW;
         }
@@ -149,6 +149,12 @@ public final class VFXArrangement {
             bottom = Math.max(bottom, node.getPosition().y + height(node) + 2 * ROW);
         }
         return bottom == -Float.MAX_VALUE ? new Vector2f(-NODE_WIDTH - NODE_GAP, 0) : new Vector2f(left, bottom);
+    }
+
+    /** A long name makes a node wider. */
+    private static float width(AbstractNodeModel node) {
+        int letters = node.getTitle().getString().length() + (node instanceof NodeModel model ? model.getName().length() : 0);
+        return Math.max(NODE_WIDTH, 50 + 6 * letters);
     }
 
     public static float height(AbstractNodeModel node) {

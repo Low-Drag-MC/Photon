@@ -35,7 +35,8 @@ public class VfxPresetsScenario implements UIScenario {
             "vortex", new View(9, 0, 100, NIGHT),
             "ribbons", new View(6, 1.5, 60, NIGHT),
             "flock", new View(12, 0, 100, 6000),
-            "mesh_dust", new View(6, 1.5, 60, NIGHT));
+            "mesh_dust", new View(6, 1.5, 60, NIGHT),
+            "missile_swarm", new View(16, 0, 45, NIGHT));
 
     @Override
     public void define(ScenarioBuilder s) {
@@ -78,7 +79,9 @@ public class VfxPresetsScenario implements UIScenario {
             if (particles.isEmpty()) continue;
             double away = VfxSim.max(particles,
                     p -> middle.distance(p.get("position", 0), p.get("position", 1), p.get("position", 2)));
-            ctx.check(name + ", system " + i + " is around its object", away < 35, 35, away);
+            // the scanner's points are as far away as its rays reach
+            double most = name.equals("lidar") ? 41 : 35;
+            ctx.check(name + ", system " + i + " is around its object", away < most, most, away);
         }
         ctx.check("looks as the graph says", emitter.getConfig().getOutputs().isEmpty());
         ctx.check(name + " without an error in OpenGL", VfxTest.glError() == 0);
