@@ -53,7 +53,10 @@ public class PhotonPostProcessing {
         int mipLevel = PhotonConfig.INSTANCE.bloomMipLevel.get();
         if (LAST_WIDTH == width && LAST_HEIGHT == height && MIPS.size() == mipLevel) return;
 
-        HIGH_LIGHT = resize(HIGH_LIGHT, width / 2, height / 2);
+        // a small target, or many levels, would halve down to nothing
+        var w = Math.max(width / 2, 1);
+        var h = Math.max(height / 2, 1);
+        HIGH_LIGHT = resize(HIGH_LIGHT, w, h);
         OUTPUT = resize(OUTPUT, width, height);
 
         MIPS.forEach(Mip::clear);
@@ -62,11 +65,9 @@ public class PhotonPostProcessing {
             MIPS.add(new Mip());
         }
 
-        var w = width / 2;
-        var h = height / 2;
         for (Mip mip : MIPS) {
-            w = w / 2;
-            h = h / 2;
+            w = Math.max(w / 2, 1);
+            h = Math.max(h / 2, 1);
             mip.updateScreenSize(w, h);
         }
 

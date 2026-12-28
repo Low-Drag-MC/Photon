@@ -19,7 +19,6 @@ import com.lowdragmc.photon.client.light.DynamicLight;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;

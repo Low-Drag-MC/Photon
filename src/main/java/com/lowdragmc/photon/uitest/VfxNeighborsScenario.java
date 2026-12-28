@@ -171,7 +171,8 @@ public class VfxNeighborsScenario implements UIScenario {
             var particles = sim.run(10 * STEP).particles();
             ctx.check("all are still there", particles.size() == 20000, 20000, particles.size());
             ctx.check("somewhere", particles.stream().allMatch(p -> vector(p, "position").isFinite()));
-            ctx.check("not all in one place any more", VfxSim.distinct(particles.subList(0, 100), p -> p.get("position", 0)));
+            long places = particles.stream().limit(100).map(p -> vector(p, "position")).distinct().count();
+            ctx.check("not all in one place any more", places == 100, 100, places);
         }
         ctx.log("20000 in one place, 10 steps: " + (System.nanoTime() - before) / 1000000 + " ms with everything");
     }

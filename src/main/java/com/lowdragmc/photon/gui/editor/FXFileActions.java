@@ -20,6 +20,7 @@ import com.lowdragmc.photon.client.fx.FXInstances;
 import com.lowdragmc.photon.client.gameobject.FXInstanceObject;
 import com.lowdragmc.photon.client.fx.fxpack.FXPackExporter;
 import com.lowdragmc.photon.client.fx.fxpack.FXPacks;
+import com.lowdragmc.photon.gui.editor.bake.FlipbookDialog;
 import com.lowdragmc.photon.gui.editor.resource.ResourceDialogs;
 import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
@@ -51,6 +52,7 @@ public final class FXFileActions {
             if (project == null) {
                 export.disabledLeaf("photon.export_fx");
                 export.disabledLeaf("photon.export_fxpack");
+                export.disabledLeaf("photon.export_flipbook");
                 return;
             }
             // plain .fx: pure definition data (references only) — usable wherever the
@@ -60,6 +62,7 @@ public final class FXFileActions {
             // the self-contained distribution format (additive: exports into the same pack
             // accumulate, shared resources are stored once)
             export.leaf("photon.export_fxpack", () -> showExportFxPackDialog(editor, project));
+            if (editor instanceof FXEditor fxEditor) export.leaf("photon.export_flipbook", () -> FlipbookDialog.show(fxEditor, project));
         });
         menu.leaf(Icons.IMPORT, "photon.convert_fx", () -> showConvertFxDialog(editor));
         menu.leaf(Icons.FOLDER, "photon.manage_fxpack", () -> showManageFxPackDialog(editor));
