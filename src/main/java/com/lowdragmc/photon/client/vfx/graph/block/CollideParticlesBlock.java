@@ -11,10 +11,6 @@ import com.lowdragmc.photon.client.vfx.data.NeighborData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 
-/**
- * Keeps particles of a system from overlapping, each a ball as large as it is drawn. In a stage of its own that runs a
- * few times a pile of them settles.
- */
 @UseWithContext(UpdateContext.class)
 @NodeAttribute(name = "vfx_collide_particles", group = "vfx_block/vfx_collision", graphTypes = VFXGraph.class, priority = 14)
 public class CollideParticlesBlock extends VFXBlock {

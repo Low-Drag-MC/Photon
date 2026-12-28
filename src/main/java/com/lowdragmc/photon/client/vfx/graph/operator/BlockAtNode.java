@@ -11,7 +11,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.data.world.BlockData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 
-/** Whether a place is inside a block or a fluid. */
 @NodeAttribute(name = "vfx_block_at", group = "vfx_operator/vfx_world", graphTypes = VFXGraph.class, priority = 6)
 public class BlockAtNode extends VFXOperator {
     @Override

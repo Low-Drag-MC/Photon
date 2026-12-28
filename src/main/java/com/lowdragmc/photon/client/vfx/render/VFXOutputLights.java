@@ -32,7 +32,6 @@ public final class VFXOutputLights implements VFXScheduler.FrameWork, AutoClosea
     private final LightGlsl.Settings settings;
     private final Buffers buffers = new Buffers();
     private boolean requested;
-    // the latest report
     @Nullable
     private ByteBuffer lights;
     private final Vector3d origin = new Vector3d();
@@ -63,7 +62,6 @@ public final class VFXOutputLights implements VFXScheduler.FrameWork, AutoClosea
         system.output(output, VARIANT);
     }
 
-    /** Has the lights looked for again after the next steps. */
     public void request() {
         if (requested) return;
         requested = true;

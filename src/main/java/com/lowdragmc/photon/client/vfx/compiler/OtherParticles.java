@@ -24,7 +24,6 @@ public final class OtherParticles implements VFXData {
     private final VFXSpace space;
     private final int capacity;
     final Set<VFXAttribute> asked = new LinkedHashSet<>();
-    /** Whether anyone looks for a particle it knew before. */
     boolean followed;
     // settled once every stage of every system is emitted
     AttributeLayout layout;
@@ -42,7 +41,6 @@ public final class OtherParticles implements VFXData {
         return "pd_other" + system;
     }
 
-    /** How many there are. */
     public ShaderExpr count() {
         return new ShaderExpr(name() + "_count()", GlslType.INT);
     }
@@ -52,20 +50,19 @@ public final class OtherParticles implements VFXData {
         return new ShaderExpr(name() + "_at(" + index + ")", GlslType.INT);
     }
 
-    /** Two numbers to know the particle in that slot by. They fit into any attribute. */
+    /** Slot and id as floats, so that any attribute can hold them. */
     public ShaderExpr handle(ShaderExpr slot) {
         asked.add(VFXAttributes.PARTICLE_ID);
         return new ShaderExpr(name() + "_handle(" + slot + ")", GlslType.VEC2);
     }
 
-    /** The slot of the particle with that handle, as long as it lives. */
     public ShaderExpr find(ShaderExpr handle) {
         asked.add(VFXAttributes.PARTICLE_ID);
         followed = true;
         return new ShaderExpr(name() + "_find(" + handle + ")", GlslType.INT);
     }
 
-    /** What the particle in that slot has for an attribute, in the space of the reading system. */
+    /** In the space of the reading system. */
     public ShaderExpr read(VFXAttribute attribute, ShaderExpr slot) {
         asked.add(attribute.stored());
         var value = new ShaderExpr(name() + "_" + attribute.stored().name() + "(" + slot + ")"

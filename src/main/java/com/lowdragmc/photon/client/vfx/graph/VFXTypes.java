@@ -29,7 +29,6 @@ public final class VFXTypes {
         TypeHandleHelpers.setCustomDefaultValue(LOOK, OutputLook::defaultValue);
     }
 
-    /** What exposed variables can be. */
     public static final List<TypeHandle> VARIABLES = Stream.concat(RenderTypeGraphTypes.VARIABLE_SUPPORT_TYPES.stream(),
             Stream.of(MESH, VOLUME)).toList();
     public static final List<TypeHandle> ALL = Stream.concat(RenderTypeGraphTypes.SUPPORT_TYPES.stream(),

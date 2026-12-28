@@ -6,7 +6,6 @@ import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleRendererS
 
 /** What {@link ParticleInstanceRenderer} draws and what each instance carries, wherever the settings for it live. */
 public interface ParticleInstanceSource {
-    /** A mesh, rather than a quad. */
     boolean isModel();
 
     IModelSource modelSource();

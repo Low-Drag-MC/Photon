@@ -32,7 +32,6 @@ public record NeighborData(float radius) implements VFXData {
             .add("tableSize", GlslType.INT).add("capacity", GlslType.INT).add("stride", GlslType.INT).add("positionAt", GlslType.INT)
             .add("velocityAt", GlslType.INT).add("sizeAt", GlslType.INT).add("massAt", GlslType.INT);
 
-    /** The kernels that build a grid, the same for every system. */
     private record Kernels(ComputePipeline clear, ComputePipeline fill) {
         @Nullable
         private static Kernels instance;
@@ -46,6 +45,13 @@ public record NeighborData(float radius) implements VFXData {
                 }
             }
             return instance;
+        }
+
+        private static void drop() {
+            if (instance == null) return;
+            instance.clear.close();
+            instance.fill.close();
+            instance = null;
         }
 
         private static ComputePipeline kernel(GpuDevice device, String part) throws ComputeCompileException {
@@ -69,7 +75,11 @@ public record NeighborData(float radius) implements VFXData {
         }
     }
 
-    /** What its GLSL names begin with, after {@code pd_}. */
+    /** Its shader file may be another one now. */
+    public static void reload() {
+        Kernels.drop();
+    }
+
     public String name() {
         return "crowd" + Integer.toUnsignedString(Float.hashCode(radius), 36);
     }

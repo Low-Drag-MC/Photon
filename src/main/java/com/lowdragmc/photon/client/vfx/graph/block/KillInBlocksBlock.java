@@ -14,7 +14,6 @@ import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import java.util.List;
 
-/** Ends particles that get into blocks or fluids, or out of the fluid they belong in. */
 @UseWithContext({InitializeContext.class, UpdateContext.class})
 @NodeAttribute(name = "vfx_kill_blocks", group = "vfx_block/vfx_collision", graphTypes = VFXGraph.class, priority = 4)
 public class KillInBlocksBlock extends VFXBlock {

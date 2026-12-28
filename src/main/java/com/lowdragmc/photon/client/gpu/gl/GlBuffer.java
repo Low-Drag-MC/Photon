@@ -1,12 +1,15 @@
 package com.lowdragmc.photon.client.gpu.gl;
 
-import static org.lwjgl.opengl.GL31C.*;
+import static org.lwjgl.opengl.GL43C.*;
 
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.Locale;
 
 final class GlBuffer implements GpuBuffer {
+    /** From which size on it is worth asking the driver whether there was room for it. */
+    private static final long LARGE = 1 << 24;
+
     final int id;
     private final String label;
     private final long size;
@@ -21,8 +24,16 @@ final class GlBuffer implements GpuBuffer {
         this.owned = true;
         this.id = glGenBuffers();
         glBindBuffer(GL_COPY_WRITE_BUFFER, id);
+        boolean large = size >= LARGE;
+        for (int i = 0; large && i < 8 && glGetError() != GL_NO_ERROR; i++) ;
         glBufferData(GL_COPY_WRITE_BUFFER, size, GL_DYNAMIC_COPY);
+        boolean failed = large && glGetError() == GL_OUT_OF_MEMORY;
         glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+        if (failed) {
+            glDeleteBuffers(id);
+            throw new IllegalStateException(String.format(Locale.ROOT, "The GPU has no %d MB left for %s", size >> 20, label));
+        }
+        GlDevice.label(GL_BUFFER, id, label);
     }
 
     /** Someone else's buffer: closing this one leaves it alone. */

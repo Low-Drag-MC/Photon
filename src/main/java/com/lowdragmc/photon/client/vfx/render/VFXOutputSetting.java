@@ -126,8 +126,6 @@ public class VFXOutputSetting extends RendererSetting implements IConfigurable, 
         }
     }
 
-    // ---- saving and editing ------------------------------------------------------------------
-
     @Override
     public CompoundTag serializeNBT(HolderLookup.@NotNull Provider provider) {
         var tag = IPersistedSerializable.super.serializeNBT(provider);

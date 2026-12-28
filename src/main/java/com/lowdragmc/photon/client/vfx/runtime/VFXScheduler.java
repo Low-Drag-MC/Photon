@@ -39,12 +39,11 @@ import org.joml.Vector3f;
  * GPU as often as one does. Everything here is on the render thread.
  */
 public final class VFXScheduler {
-    /** Steps between two looks at how many particles are left. */
+    /** In steps, between two looks at how many particles are left. */
     private static final int READBACK_INTERVAL = 4;
 
     /** Work for the frame that follows the steps: writing out what is drawn. */
     public interface FrameWork {
-        /** The effect it is for. */
         VFXInstance instance();
 
         /** The first half, which may ask for a sort before {@link #record}: those of all effects run side by side. */
@@ -74,6 +73,7 @@ public final class VFXScheduler {
 
     public static void frameBegins() {
         frames++;
+        GpuDevice.pollExisting();
     }
 
     /** Frames since launch, to tell whether one passed that left something out. */
@@ -94,22 +94,23 @@ public final class VFXScheduler {
         return pending.isEmpty() && frameWork.isEmpty();
     }
 
-    /** Runs everything queued while no frame is being drawn. */
+    /** For while no frame is being drawn. */
     public static void flush() {
         flush(null, null);
     }
 
-    /** Runs everything queued, for a frame drawn from {@code camera} with {@code scene} already in it. */
+    /** For a frame drawn from {@code camera} with {@code scene} already in it. */
     public static void flush(@Nullable Camera camera, @Nullable VFXScene scene) {
         if (isIdle()) return;
         var device = GpuDevice.get();
+        // first of all: who hears of something may end an effect or start one
+        if (device != null) device.pollReadbacks();
         var instances = pending.stream().filter(instance -> !instance.closed).toList();
         var work = List.copyOf(frameWork);
         pending.clear();
         frameWork.clear();
         if (device == null) return;
         try {
-            device.pollReadbacks();
             var commands = new CommandList(device);
             var recorder = new Recorder(commands, camera, scene);
             recordSteps(device, commands, recorder, instances);
@@ -133,6 +134,7 @@ public final class VFXScheduler {
         } catch (RuntimeException e) {
             // it must not take the frame along
             Photon.LOGGER.error("Running GPU effects failed", e);
+            work.forEach(FrameWork::failed);
         }
     }
 
@@ -141,7 +143,7 @@ public final class VFXScheduler {
      * everything the others put in, and what it already has of this one does no harm.
      */
     private static void guarded(VFXInstance instance, Runnable work) {
-        if (instance.isBroken()) return;
+        if (instance.closed || instance.isBroken()) return;
         try {
             work.run();
         } catch (RuntimeException e) {
@@ -149,7 +151,6 @@ public final class VFXScheduler {
         }
     }
 
-    /** A system about to take a step. */
     private record Turn(VFXInstance instance, VFXInstance.SystemState system, UniformRange uniforms, Map<String, Object> values) {
         CompiledVFX.ParticleSystem compiled() {
             return system.program().system();
@@ -175,7 +176,9 @@ public final class VFXScheduler {
                 var step = instance.steps.poll();
                 if (step == null) continue;
                 // what was reported so far counts from the origin before
-                if (instance.latest != null && step.shift().lengthSquared() > 0) collect(commands, instance);
+                if (instance.latest != null && (step.shift().lengthSquared() > 0 || step.silent() != instance.latest.silent())) {
+                    instance.events().collect(commands, instance);
+                }
                 instance.latest = step;
                 instance.events().stepped();
                 var uniforms = recorder.step(instance, step);
@@ -193,7 +196,7 @@ public final class VFXScheduler {
 
         for (var instance : instances) {
             if (instance.latest == null || instance.isBroken()) continue;
-            collect(commands, instance);
+            instance.events().collect(commands, instance);
             if (!instance.looksNow(READBACK_INTERVAL)) continue;
             int generation = instance.generation();
             for (var system : instance.systems()) {
@@ -214,10 +217,6 @@ public final class VFXScheduler {
                     .storage(STATE, system.state.all(), GpuAccess.WRITE)
                     .dispatch((Math.max(capacity, words) + GROUP_SIZE - 1) / GROUP_SIZE);
         }
-    }
-
-    private static void collect(CommandList commands, VFXInstance instance) {
-        instance.events().collect(commands, Objects.requireNonNull(instance.latest).pose(), instance.listeners);
     }
 
     /** One step of systems that do not wait for each other. */
@@ -279,7 +278,6 @@ public final class VFXScheduler {
         }
     }
 
-    /** Binds what every kernel of an effect reads. */
     public static final class Recorder {
         /** @param variables by what they are set to: steps made up for at once may each have had other values */
         private record Shared(Map<Map<String, Object>, UniformRange> variables, UniformRange environment, List<GpuTexture> textures) {
@@ -341,7 +339,6 @@ public final class VFXScheduler {
                     unshifted ? instance.latest.shift() : new Vector3f());
         }
 
-        /** Lets the data the coming kernels use get itself ready. */
         private void prepare(List<Turn> turns, boolean unshifted, Function<Turn, CompiledVFX.Kernel> kernels) {
             int rounds = turns.stream().flatMap(turn -> kernels.apply(turn).data().stream())
                     .mapToInt(data -> data.data().preparations()).max().orElse(0);
@@ -356,7 +353,6 @@ public final class VFXScheduler {
             }
         }
 
-        /** Whether there is anything of {@code instance} to look at yet. */
         public boolean hasParticles(VFXInstance instance) {
             return !instance.closed && !instance.isBroken() && instance.latest != null && !instance.systems().isEmpty();
         }
@@ -374,7 +370,7 @@ public final class VFXScheduler {
             return bind(instance, system, pipeline, kernel, step(instance, instance.latest), instance.values());
         }
 
-        /** The uniforms of the step an effect is at, or null before its first. */
+        /** Null before its first. */
         @Nullable
         public UniformRange latestStep(VFXInstance instance) {
             return instance.latest == null ? null : step(instance, instance.latest);

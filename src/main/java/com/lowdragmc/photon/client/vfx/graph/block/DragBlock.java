@@ -11,7 +11,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 
-/** Slows particles down: the share of its velocity one loses in a second, for a mass of one. */
 @UseWithContext(UpdateContext.class)
 @NodeAttribute(name = "vfx_drag", group = "vfx_block/vfx_force", graphTypes = VFXGraph.class, priority = 8)
 public class DragBlock extends AbstractForceBlock {

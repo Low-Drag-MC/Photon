@@ -13,7 +13,7 @@ final class GlVolume implements GpuVolume {
             GL_UNPACK_SKIP_ROWS, GL_UNPACK_SKIP_IMAGES};
     private int id;
 
-    GlVolume(int width, int height, int depth, int channels, FloatBuffer values) {
+    GlVolume(String label, int width, int height, int depth, int channels, FloatBuffer values) {
         var saved = new int[UNPACKING.length];
         for (int i = 0; i < saved.length; i++) {
             saved[i] = glGetInteger(UNPACKING[i]);
@@ -27,6 +27,7 @@ final class GlVolume implements GpuVolume {
         glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAX_LEVEL, 0);
         glTexImage3D(GL_TEXTURE_3D, 0, channels == 1 ? GL_R32F : channels == 2 ? GL_RG16F : GL_RGBA16F, width, height, depth, 0,
                 channels == 1 ? GL_RED : channels == 2 ? GL_RG : GL_RGBA, GL_FLOAT, values);
+        GlDevice.label(GL_TEXTURE, id, label);
         glBindTexture(GL_TEXTURE_3D, bound);
         GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, buffer);
         for (int i = 0; i < saved.length; i++) {

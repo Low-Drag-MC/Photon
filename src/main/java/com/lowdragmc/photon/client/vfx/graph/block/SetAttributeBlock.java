@@ -18,11 +18,9 @@ import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import java.util.List;
 import org.joml.Vector4f;
 
-/** Gives an attribute a value, or a random one between two. The usual attributes have a block of their own. */
 public abstract class SetAttributeBlock extends VFXBlock {
     public static final String RANDOM = "random";
     public static final String OFF = "Off";
-    /** One random number for the whole vector. */
     public static final String UNIFORM = "Uniform";
     public static final String PER_COMPONENT = "Per Component";
     private static final List<String> RANDOMS = List.of(OFF, UNIFORM, PER_COMPONENT);
@@ -84,13 +82,12 @@ public abstract class SetAttributeBlock extends VFXBlock {
 
     private static Object defaultOf(VFXAttribute attribute) {
         if (attribute == VFXAttributes.COLOR) return new HDRColor(new Vector4f(1f), 1f);
+        if (attribute == VFXAttributes.ORIENTATION) return new Vector4f(0f, 0f, 0f, 1f);
         float all = attribute == VFXAttributes.SCALE || attribute == VFXAttributes.ALPHA
                 || attribute == VFXAttributes.LIFETIME || attribute == VFXAttributes.MASS ? 1f
                 : attribute == VFXAttributes.SIZE ? 0.1f : attribute == VFXAttributes.LIGHT ? 15f : 0f;
         return AttributeOption.all(attribute.type(), all);
     }
-
-    // ---- one per attribute -------------------------------------------------------------------
 
     @UseWithContext({InitializeContext.class, UpdateContext.class, OutputContext.class})
     @NodeAttribute(name = "vfx_set_position", group = "vfx_block/vfx_attribute", graphTypes = VFXGraph.class)
@@ -173,7 +170,6 @@ public abstract class SetAttributeBlock extends VFXBlock {
         }
     }
 
-    /** Any attribute by name: the rest of the built-in ones, another mod's, or one of the graph's own. */
     @UseWithContext({InitializeContext.class, UpdateContext.class, OutputContext.class})
     @NodeAttribute(name = "vfx_set_attribute", group = "vfx_block/vfx_attribute", graphTypes = VFXGraph.class, priority = 10)
     public static class Any extends SetAttributeBlock {

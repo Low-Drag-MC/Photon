@@ -15,7 +15,7 @@ import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import java.util.List;
 
-/** Editors for the values that say where something comes from. Each edit makes a new value. */
+/** Each edit makes a new value: a port's own can be the default that all of them share. */
 public final class SourceValueConfigurators {
     public static final float MESH_PREVIEW = 64;
 
@@ -29,9 +29,9 @@ public final class SourceValueConfigurators {
     }
 
     public static IConfigurable volume(IFieldValueConfigurable value) {
-        // edited apart from the value, which stays as it is
         var source = new IVolumeSource[]{(value.getValue() instanceof VolumeValue volume ? volume : VolumeValue.defaultValue()).copy()};
         return IConfigurable.create(group -> {
+            var listening = new boolean[1];
             group.addConfigurator(new ConfiguratorSelectorConfigurator<>("photon.volume_source", () -> source[0].name(), name -> {
                 if (name.equals(source[0].name())) return;
                 source[0] = PhotonRegistries.VOLUME_SOURCES.get(name).value().get();
@@ -39,8 +39,10 @@ public final class SourceValueConfigurators {
             }, "mesh_distance", true, List.copyOf(PhotonRegistries.VOLUME_SOURCES.keys()), name -> "photon.volume_source." + name,
                     (name, inner) -> {
                         source[0].buildConfigurator(inner);
-                        inner.addEventListener(Configurator.CHANGE_EVENT,
-                                event -> value.setValue(new VolumeValue(source[0])));
+                        // the same group is filled again for another source
+                        if (listening[0]) return;
+                        listening[0] = true;
+                        inner.addEventListener(Configurator.CHANGE_EVENT, event -> value.setValue(new VolumeValue(source[0])));
                     }));
         });
     }

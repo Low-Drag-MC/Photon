@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxEditing.*;
-
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.ItemLibrary;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.Model;
@@ -13,10 +11,13 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import java.util.List;
 import java.util.Set;
 import org.lwjgl.glfw.GLFW;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.*;
 
 /** The emitters of a graph as cards: what can be done to them with the mouse. */
 @LDLRegisterClient(name = "vfx_overview", group = "photon", registry = UIScenario.REGISTRY,
@@ -146,7 +147,7 @@ public class VfxOverviewScenario implements UIScenario {
     private static void cards(ScenarioBuilder s) {
         s.click("add an emitter", ctx -> last(ctx, text("photon.vfx.editor.add_emitter")), 0)
                 .frames(5);
-        menu(s, "fire", "flames");
+        menu(s, text("photon.vfx.preset.fire"), "flames");
         s.step("it has a name of its own", ctx -> {
                     equal(ctx, "emitters", 6, emitters(ctx).size());
                     ctx.check("flames 2", emitter(ctx, "flames 2") != null);
@@ -255,7 +256,38 @@ public class VfxOverviewScenario implements UIScenario {
                     ctx.check("as many", nodes >= ctx.<Integer>get("own"), ctx.get("own"), nodes);
                 });
         for (int i = 0; i < 2; i++) click(s, UNDO);
-        s.step("back to the emitters", ctx -> view(ctx).close()).frames(3);
+        s.step("still on the same canvas", ctx -> {
+                    ctx.check("the module", view(ctx).getPlace() == module(ctx, "dust", "Homeward"));
+                    equal(ctx, "with all of its nodes", ctx.get("own"), VFXOutline.of(graph(ctx)).nodesOf(module(ctx, "dust", "Homeward")).size());
+                    view(ctx).edit(() -> new VFXEdits(graph(ctx)).remove(List.of(module(ctx, "dust", "Homeward"))));
+                })
+                .frames(3)
+                .step("a module that goes takes its canvas along", ctx -> ctx.check("back at the emitters", view(ctx).getPlace() == null));
+        click(s, UNDO);
+        s.step("it is there again", ctx -> {
+                    ctx.check("the module", module(ctx, "dust", "Homeward") != null);
+                    view(ctx).close();
+                })
+                .frames(3);
+        typedAndGone(s);
+    }
+
+    /** A value still being typed counts, whatever is done next. */
+    private static void typedAndGone(ScenarioBuilder s) {
+        s.click("a module", ctx -> row(ctx, "dust", "Gusts"), 0)
+                .frames(3)
+                .click("its frequency", ctx -> field(ctx, "vfx.port.frequency"), 0)
+                .key(GLFW.GLFW_KEY_A, GLFW.GLFW_MOD_CONTROL)
+                .type("2.5")
+                .step("open another at once", ctx -> view(ctx).open(module(ctx, "dust", "Homeward")))
+                .frames(3)
+                .step("it was taken", ctx -> {
+                    equal(ctx, "frequency", 2.5f, value(module(ctx, "dust", "Gusts"), "frequency"));
+                    view(ctx).close();
+                })
+                .frames(3);
+        click(s, UNDO);
+        s.step("one step back", ctx -> equal(ctx, "frequency", 0.55f, value(module(ctx, "dust", "Gusts"), "frequency")));
     }
 
     private static void select(TestContext ctx, List<? extends Model> models) {

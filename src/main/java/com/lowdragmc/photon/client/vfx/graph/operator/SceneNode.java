@@ -13,7 +13,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.data.SceneData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 
-/** What is seen on the screen where a place would be: how far behind it, which way it faces and its colour. */
 @NodeAttribute(name = "vfx_scene", group = "vfx_operator/vfx_world", graphTypes = VFXGraph.class, priority = 8)
 public class SceneNode extends VFXOperator {
     @Override
@@ -44,6 +43,6 @@ public class SceneNode extends VFXOperator {
         ctx.output("normal", new ShaderExpr("pv_direction(" + vfx.fromSimulation(vfx.worldToSimulation(
                 new ShaderExpr("pd_sceneNormal(" + uv + ", " + point + ")", GlslType.VEC3), Meaning.DIRECTION), Meaning.DIRECTION, space)
                 + ")", GlslType.VEC3));
-        ctx.output("color", new ShaderExpr("textureLod(pd_sceneColorTexture, " + uv + ", 0.0).rgb", GlslType.VEC3));
+        ctx.output("color", new ShaderExpr("pd_sceneColor(" + uv + ")", GlslType.VEC3));
     }
 }

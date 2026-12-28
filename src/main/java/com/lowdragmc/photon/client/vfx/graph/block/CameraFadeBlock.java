@@ -11,7 +11,6 @@ import com.lowdragmc.photon.client.vfx.data.CameraData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 
-/** Fades particles out that come too near to the camera, and those far away. */
 @UseWithContext(OutputContext.class)
 @NodeAttribute(name = "vfx_camera_fade", group = "vfx_block/vfx_output", graphTypes = VFXGraph.class, priority = 9)
 public class CameraFadeBlock extends VFXBlock {

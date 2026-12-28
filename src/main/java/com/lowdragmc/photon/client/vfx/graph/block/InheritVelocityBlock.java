@@ -11,10 +11,8 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
-import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 
-/** Adds some of the velocity the playing object has. */
-@UseWithContext({InitializeContext.class, UpdateContext.class})
+@UseWithContext(InitializeContext.class)
 @NodeAttribute(name = "vfx_inherit_velocity", group = "vfx_block/vfx_velocity", graphTypes = VFXGraph.class, priority = 9)
 public class InheritVelocityBlock extends VFXBlock {
     @Override

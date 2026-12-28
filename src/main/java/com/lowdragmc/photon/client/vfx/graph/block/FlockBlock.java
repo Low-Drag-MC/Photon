@@ -11,7 +11,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.NeighborsNode;
 
-/** Has particles keep together the way birds do: not too close, in one direction, near the others. */
 @UseWithContext(UpdateContext.class)
 @NodeAttribute(name = "vfx_flock", group = "vfx_block/vfx_force", graphTypes = VFXGraph.class, priority = 2)
 public class FlockBlock extends AbstractForceBlock {

@@ -19,10 +19,10 @@ public interface VFXScope {
     /** The space this system keeps positions and directions in. */
     VFXSpace space();
 
-    /** The particle's value as it is at this point. An error on the asking node where there is no particle. */
+    /** As it is at this point. An error on the asking node where there is no particle. */
     ShaderExpr read(VFXAttribute attribute);
 
-    /** The variable to assign the particle's value to. */
+    /** The variable to assign to. */
     String write(VFXAttribute attribute);
 
     /** What it was when this stage began, before any block changed it. */
@@ -40,7 +40,6 @@ public interface VFXScope {
     /** Whether anything up to this point gives it a value of its own. */
     boolean isWritten(VFXAttribute attribute);
 
-    /** When in a step a trigger goes off. */
     enum Firing {
         /** At the end of the step, as many times as told. */
         NOW,
@@ -55,7 +54,6 @@ public interface VFXScope {
     /** Sends the particle to whatever the block being compiled is wired to. Only while particles are updated. */
     void fire(Firing firing, String amount);
 
-    /** Whether this is the first step of the particle. */
     ShaderExpr isNewborn();
 
     /** The particle ends with this step. The blocks below still run. */
@@ -73,10 +71,8 @@ public interface VFXScope {
     /** 0..1, another one every step. */
     ShaderExpr randomEachStep(int index);
 
-    /** Brings a value given in {@code from} into the space the system simulates in. */
     ShaderExpr toSimulation(ShaderExpr value, VFXAttribute.Meaning meaning, VFXSpace from);
 
-    /** The other way round. */
     ShaderExpr fromSimulation(ShaderExpr value, VFXAttribute.Meaning meaning, VFXSpace to);
 
     /**
@@ -85,22 +81,23 @@ public interface VFXScope {
      */
     ShaderExpr worldToSimulation(ShaderExpr value, VFXAttribute.Meaning meaning);
 
-    /** The other way round. */
     ShaderExpr simulationToWorld(ShaderExpr value, VFXAttribute.Meaning meaning);
+
+    /** What a length in simulation space is multiplied by to be one in the world. */
+    String worldLength();
 
     ShaderExpr system(SystemValue value);
 
-    /** What an input of the node being compiled is given that takes a mesh or a volume. {@link VFXData} makes it readable. */
+    /** A mesh or a volume given to the node being compiled. {@link VFXData} makes it readable. */
     VFXInput object(String port);
 
     /** Another particle system of the graph, by the name its Initialize has. Null when none has it but maybe this one. */
     @Nullable
     OtherParticles other(String system);
 
-    /** Makes {@code data}'s functions callable. */
     void use(VFXData data);
 
-    /** Makes the functions of a shader library callable, e.g. {@code photon:vfx/noise.glsl}. */
+    /** @param library e.g. {@code photon:vfx/noise.glsl} */
     void include(String library);
 
     // ---- in a spawn stage --------------------------------------------------------------------

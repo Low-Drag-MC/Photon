@@ -3933,5 +3933,21 @@
   "photon.vfx.editor.source.parameter": "Exposed Variable",
   "photon.vfx.editor.source.new_parameter": "Make a New One",
   "photon.vfx.editor.source.computed": "Already Computed",
-  "photon.vfx.editor.source.operator": "Other Nodes…"
+  "photon.vfx.editor.source.operator": "Other Nodes…",
+
+  "vfx.error.attribute_type": "The attribute %s is a %s here and a %s elsewhere. Give one of them another name",
+  "photon.vfx.editor.move_up": "Move Up",
+  "photon.vfx.editor.move_down": "Move Down",
+  "photon.vfx.preset.fountain": "Fountain",
+  "photon.vfx.preset.sparks": "Sparks",
+  "photon.vfx.preset.fire": "Fire",
+  "photon.vfx.preset.explosion": "Explosion",
+  "photon.vfx.preset.fireworks": "Fireworks",
+  "photon.vfx.preset.snow": "Snow",
+  "photon.vfx.preset.rain": "Rain",
+  "photon.vfx.preset.vortex": "Vortex",
+  "photon.vfx.preset.ribbons": "Ribbons",
+  "photon.vfx.preset.flock": "Flock",
+  "photon.vfx.preset.mesh_dust": "Mesh Dissolve",
+  "photon.vfx.preset.guardian": "Guardian"
 }

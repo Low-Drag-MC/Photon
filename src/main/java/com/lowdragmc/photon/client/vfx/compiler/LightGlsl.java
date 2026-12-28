@@ -7,7 +7,7 @@ import java.nio.ByteBuffer;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
-/** The end of an output kernel that lists lights for the CPU to take over, and the way back out of that list. */
+/** The end of an output kernel that lists lights for the CPU, and the way back out of that list. */
 public final class LightGlsl {
     private static final int VECTORS = 5;
     private static final int RECORD_BYTES = VECTORS * 16;
@@ -21,7 +21,7 @@ public final class LightGlsl {
         }
     }
 
-    /** What the light of a particle is like, places and directions along the world's axes from the effect's origin. */
+    /** In world axes, positions from the effect's origin. */
     public record Light(ShaderExpr position, ShaderExpr range, ShaderExpr color, ShaderExpr intensity, ShaderExpr velocity,
                         ShaderExpr sourceRadius, ShaderExpr direction, ShaderExpr volumetric, ShaderExpr innerAngle, ShaderExpr outerAngle) {
     }
@@ -65,14 +65,11 @@ public final class LightGlsl {
         return sb.append("        }\n    }\n").toString();
     }
 
-    /** How many lights a filled buffer has. */
     public static int count(ByteBuffer data, Settings settings) {
         return Math.min(data.getInt(0), settings.most);
     }
 
     /**
-     * Makes {@code target} the light a kernel listed {@code index}th.
-     *
      * @param origin  where its positions count from
      * @param seconds since the kernel ran, for the particle to have gone on flying
      */

@@ -9,14 +9,13 @@ import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 
-/** A row for something a graph has a value for, and the object playing it may have another. */
+/** Marks a row whose value overrides the graph's, with a button that takes the graph's again. */
 public final class OverriddenRow {
     public static final String RESET_CLASS = "__overridden-row_reset__";
 
     private OverriddenRow() {
     }
 
-    /** Marks {@code row} while {@code overridden}, with a button that takes the graph's value again. */
     public static void attach(ConfiguratorGroup row, BooleanSupplier overridden, Runnable reset) {
         var button = new Button().noText().setOnClick(event -> {
             if (overridden.getAsBoolean()) reset.run();

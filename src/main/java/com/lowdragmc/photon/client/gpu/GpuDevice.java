@@ -20,18 +20,23 @@ public interface GpuDevice {
      */
     int FIRST_TEXTURE_SLOT = 48;
 
-    /** The device, or null where the driver has no compute shaders ({@link #unsupportedReason()} says what is missing). */
+    /** Null where the driver has no compute shaders. */
     @Nullable
     static GpuDevice get() {
         RenderSystem.assertOnRenderThread();
         return GlDevice.get();
     }
 
+    /** {@link #pollReadbacks} for while nothing runs, without making a device for it. */
+    static void pollExisting() {
+        var device = GlDevice.existing();
+        if (device != null) device.pollReadbacks();
+    }
+
     static boolean isSupported() {
         return get() != null;
     }
 
-    /** What the driver lacks, or null when {@link #isSupported()}. */
     @Nullable
     static String unsupportedReason() {
         RenderSystem.assertOnRenderThread();

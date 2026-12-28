@@ -4,7 +4,6 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMesh;
 import java.util.stream.IntStream;
 import org.joml.Vector3f;
 
-/** The distance to a mesh at every place of a box around it. */
 final class DistanceBaker {
     /** Triangles that are looked at one by one rather than split up further. */
     private static final int LEAF = 4;
@@ -164,7 +163,7 @@ final class DistanceBaker {
         return best;
     }
 
-    /** The square of the distance to one triangle, by which of its corners, sides or face is closest. */
+    /** The square of the distance to one triangle. */
     private float triangle(int t, float x, float y, float z) {
         var c = corners;
         float abx = c[t + 3] - c[t], aby = c[t + 4] - c[t + 1], abz = c[t + 5] - c[t + 2];

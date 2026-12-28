@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.gpu.gl;
 
 import static org.lwjgl.opengl.GL32C.*;
+import static org.lwjgl.opengl.GL43C.GL_BUFFER;
 
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gpu.GpuSlice;
@@ -13,6 +14,9 @@ import org.lwjgl.system.MemoryUtil;
 
 /** Copies on their way back from the GPU, in the order they were asked for. */
 final class GlReadbacks {
+    private static final int LARGEST_KEPT = 1 << 20;
+    private static final int MOST_KEPT = 64;
+
     private record Staging(int id, int size) {
     }
 
@@ -45,7 +49,7 @@ final class GlReadbacks {
                 glBindBuffer(GL_COPY_READ_BUFFER, next.staging.id);
                 glGetBufferSubData(GL_COPY_READ_BUFFER, 0, data);
                 glBindBuffer(GL_COPY_READ_BUFFER, 0);
-                free.add(next.staging);
+                giveBack(next.staging);
                 next.receiver.accept(data);
             } catch (RuntimeException e) {
                 Photon.LOGGER.error("A GPU readback failed", e);
@@ -53,6 +57,11 @@ final class GlReadbacks {
                 MemoryUtil.memFree(data);
             }
         }
+    }
+
+    private void giveBack(Staging staging) {
+        if (staging.size > LARGEST_KEPT || free.size() >= MOST_KEPT) glDeleteBuffers(staging.id);
+        else free.add(staging);
     }
 
     private Staging take(int size) {
@@ -64,6 +73,7 @@ final class GlReadbacks {
         glBindBuffer(GL_COPY_WRITE_BUFFER, id);
         glBufferData(GL_COPY_WRITE_BUFFER, capacity, GL_STREAM_READ);
         glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+        GlDevice.label(GL_BUFFER, id, "readback");
         return new Staging(id, capacity);
     }
 }

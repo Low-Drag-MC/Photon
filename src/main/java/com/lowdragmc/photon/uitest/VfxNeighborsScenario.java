@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxSim.max;
-
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
@@ -17,12 +15,15 @@ import com.lowdragmc.photon.client.vfx.graph.block.FlockBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.NeighborsNode;
+import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.uitest.VfxSim.Particle;
 import java.util.List;
 import java.util.function.Consumer;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+
+import static com.lowdragmc.photon.uitest.VfxSim.max;
 
 /** What particles know about each other, against everyone being compared with everyone. */
 @LDLRegisterClient(name = "vfx_neighbors", group = "photon", registry = UIScenario.REGISTRY,
@@ -40,6 +41,7 @@ public class VfxNeighborsScenario implements UIScenario {
                 .step("two balls", VfxNeighborsScenario::twoBalls)
                 .step("a pile", VfxNeighborsScenario::pile)
                 .step("a flock", VfxNeighborsScenario::flock)
+                .step("while the shaders are loaded again", VfxNeighborsScenario::reloaded)
                 .step("no OpenGL error", ctx -> ctx.check("none", VfxTest.glError() == 0));
     }
 
@@ -228,6 +230,21 @@ public class VfxNeighborsScenario implements UIScenario {
             }
         }
         return most;
+    }
+
+    private static void reloaded(TestContext ctx) {
+        try (var sim = sim(500, system -> {
+            system.startBetween(SetAttributeBlock.Position.class, new Vector3f(-1), new Vector3f(1));
+            var node = system.graph.addNode(NeighborsNode.class, -300, 0);
+            VFXGraph.setInput(node, NeighborsNode.RADIUS, 0.4f);
+            store(system, node, "count", "customData0");
+        })) {
+            double before = VfxSim.mean(sim.run(3 * STEP).particles(), p -> p.get("customData0"));
+            VFXPrograms.reload();
+            double after = VfxSim.mean(sim.run(3 * STEP).particles(), p -> p.get("customData0"));
+            ctx.check("they had some", before > 1, "> 1", before);
+            near(ctx, "and still have", before, after, 0);
+        }
     }
 
     private static void flock(TestContext ctx) {

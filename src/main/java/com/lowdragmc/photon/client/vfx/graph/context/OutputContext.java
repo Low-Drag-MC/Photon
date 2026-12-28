@@ -23,15 +23,12 @@ public abstract class OutputContext extends VFXContext {
     public static final String LIGHTING = "lighting";
     public static final String SORT = "sort";
     public static final String CULL = "cull";
-    /** The material and the other render settings, an {@link OutputLook}. */
+    /** An {@link OutputLook}. */
     public static final String LOOK = "look";
 
     public static final String LIGHT_FULL = "Full Bright";
-    /** The light where the effect object is. */
     public static final String LIGHT_OBJECT = "Object";
-    /** Each particle's {@code light} attribute. */
     public static final String LIGHT_PARTICLE = "Particle";
-    /** The light where each particle is. */
     public static final String LIGHT_WORLD = "World";
     private static final List<String> LIGHTS = List.of(LIGHT_FULL, LIGHT_OBJECT, LIGHT_WORLD, LIGHT_PARTICLE);
 
@@ -64,7 +61,6 @@ public abstract class OutputContext extends VFXContext {
         flowIn(context);
     }
 
-    /** What becomes of a particle. */
     public abstract CompiledVFX.Shape shape();
 
     public final OutputLook look() {
@@ -90,7 +86,7 @@ public abstract class OutputContext extends VFXContext {
         return LIGHTING.equals(optionId) ? LIGHTS : SORT.equals(optionId) ? SORTS : List.of();
     }
 
-    /** What the user calls it, empty when they did not name it. */
+    /** Empty when the user did not name it. */
     public String name() {
         return option(NAME, String.class, "").strip();
     }

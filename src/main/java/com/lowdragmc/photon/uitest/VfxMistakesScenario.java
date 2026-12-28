@@ -129,8 +129,26 @@ public class VfxMistakesScenario implements UIScenario {
                 .step("code with a brace too many", ctx -> {
                     var graph = new VFXGraph(false);
                     var block = graph.addBlock(new VfxGraphs(graph).burst(1).update, CustomBlock.class);
-                    VFXGraph.setOption(block, CustomBlock.SPEC, ExpressionNode.toJson(new ExpressionNode.ExpressionSpec(List.of(), List.of(), "}")));
-                    expect(ctx, graph, "vfx.error.braces", block);
+                    for (var code : List.of("}", "{", "} void main() {", "float a = 1.0; /* and on", "if (true) { // }")) {
+                        VFXGraph.setOption(block, CustomBlock.SPEC, ExpressionNode.toJson(new ExpressionNode.ExpressionSpec(List.of(), List.of(), code)));
+                        expect(ctx, graph, "vfx.error.braces", block);
+                    }
+                    for (var code : List.of("", "// }", "/* { */", "if (true) { /* } */ } // {", "float a = 1.0; // the end")) {
+                        VFXGraph.setOption(block, CustomBlock.SPEC, ExpressionNode.toJson(new ExpressionNode.ExpressionSpec(List.of(), List.of(), code)));
+                        var problems = VFXProgram.build(graph).problems();
+                        ctx.check("fine: " + code, problems.isEmpty(), "no problem", problems);
+                    }
+                })
+                .step("one name for two kinds of numbers", ctx -> {
+                    var graph = new VFXGraph(false);
+                    var system = new VfxGraphs(graph).burst(1);
+                    NodeModel block = null;
+                    for (var type : List.of("FLOAT", "VEC3")) {
+                        block = graph.addBlock(system.update, CustomBlock.class);
+                        VFXGraph.setOption(block, CustomBlock.SPEC, ExpressionNode.toJson(new ExpressionNode.ExpressionSpec(List.of(),
+                                List.of(new ExpressionNode.PortSpec("heat", type)), "heat *= 0.5;")));
+                    }
+                    expect(ctx, graph, "vfx.error.attribute_type", block);
                 })
                 .step("nothing broke outside", ctx -> ctx.check("no error in OpenGL", VfxTest.glError() == 0));
     }

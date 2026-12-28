@@ -11,7 +11,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import java.util.List;
 
-/** An orientation, as the {@code orientation} attribute takes it. */
 @NodeAttribute(name = "vfx_rotation", group = "vfx_operator/vfx_rotation", graphTypes = VFXGraph.class, priority = 10)
 public class RotationNode extends VFXOperator {
     private static final String FROM = "from";

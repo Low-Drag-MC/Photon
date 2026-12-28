@@ -1,5 +1,3 @@
-// Numbers and turns, for every kernel of a VFX graph. Nothing here knows of particles.
-
 uint pv_hash(uint v) {
     uint s = v * 747796405u + 2891336453u;
     uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
@@ -22,18 +20,21 @@ float pv_unit(uint bits) {
     return float(bits >> 8u) * (1.0 / 16777216.0);
 }
 
+// by its bits: drivers turn !(a < b) into a >= b, and isnan into false
+bool pv_isNaN(float x) {
+    return (floatBitsToUint(x) & 0x7FFFFFFFu) > 0x7F800000u;
+}
+
 // a direction without a direction is up, not NaN
 vec3 pv_direction(vec3 v) {
     float l = length(v);
     return l > 1e-12 ? v / l : vec3(0.0, 1.0, 0.0);
 }
 
-// something to divide by
 vec3 pv_nonzero(vec3 v) {
     return mix(v, vec3(1e-6), lessThan(abs(v), vec3(1e-6)));
 }
 
-// some direction at a right angle to n
 vec3 pv_perpendicular(vec3 n) {
     return normalize(abs(n.y) < 0.99 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
 }
@@ -84,6 +85,16 @@ vec4 pv_fromAxes(vec3 x, vec3 y, vec3 z) {
         q = vec4(z.x + x.z, y.z + z.y, 1.0 + z.z - x.x - y.y, x.y - y.x);
     }
     return normalize(q);
+}
+
+vec4 pv_turnOf(mat4 matrix) {
+    return pv_fromAxes(pv_direction(matrix[0].xyz), pv_direction(matrix[1].xyz), pv_direction(matrix[2].xyz));
+}
+
+// one that does not turn anything where there is none
+vec4 pv_unitTurn(vec4 q) {
+    float l = length(q);
+    return l > 1e-12 ? q / l : vec4(0.0, 0.0, 0.0, 1.0);
 }
 
 // z towards forward, y as near to up as that allows

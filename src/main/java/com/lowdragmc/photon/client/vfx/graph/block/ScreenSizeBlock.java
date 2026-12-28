@@ -13,7 +13,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import java.util.List;
 
-/** Sizes particles by the pixels they cover. */
 @UseWithContext(OutputContext.class)
 @NodeAttribute(name = "vfx_screen_size", group = "vfx_block/vfx_output", graphTypes = VFXGraph.class, priority = 7)
 public class ScreenSizeBlock extends VFXBlock {
@@ -36,7 +35,7 @@ public class ScreenSizeBlock extends VFXBlock {
     @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
         var wanted = ctx.temp(GlslType.FLOAT, "max(" + ctx.input("pixels") + ", 0.0) * " + CameraData.blocksPerPixel(vfx) + " * max("
-                + CameraData.depth(ctx, vfx, vfx.read(VFXAttributes.POSITION)) + ", 0.0)");
+                + CameraData.depth(ctx, vfx, vfx.read(VFXAttributes.POSITION)) + ", 0.0) / max(" + vfx.worldLength() + ", 1e-6)");
         var size = vfx.read(VFXAttributes.SIZE);
         switch (option(MODE, String.class, EXACT)) {
             case AT_LEAST -> {

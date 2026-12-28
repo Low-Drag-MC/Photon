@@ -7,9 +7,7 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import java.util.List;
 
-/** What the blocks changing a velocity from outside have in common. */
 public abstract class AbstractForceBlock extends VFXBlock {
-    /** How a particle takes the push; not every force offers it. */
     public static final String FLOW = "applies";
     /** An acceleration, for a mass of one. */
     public static final String FORCE = "As Force";
@@ -42,8 +40,8 @@ public abstract class AbstractForceBlock extends VFXBlock {
     }
 
     /** 1 at the middle to 0 at the {@code radius} input, by the {@code falloff} power; 1 everywhere without a radius. */
-    protected final String falloff(ShaderCompileContext ctx, String distance) {
-        var radius = ctx.temp(GlslType.FLOAT, ctx.input("radius").code());
+    protected final String falloff(ShaderCompileContext ctx, VFXScope vfx, String distance) {
+        var radius = ctx.temp(GlslType.FLOAT, ctx.input("radius") + scale(vfx));
         return "(" + radius + " <= 0.0 ? 1.0 : pow(clamp(1.0 - " + distance + " / " + radius + ", 0.0, 1.0), max("
                 + ctx.input("falloff") + ", 1e-4)))";
     }

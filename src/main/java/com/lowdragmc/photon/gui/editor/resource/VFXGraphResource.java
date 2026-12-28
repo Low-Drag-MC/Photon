@@ -19,7 +19,6 @@ import java.util.function.Supplier;
 import net.minecraft.nbt.CompoundTag;
 import org.jetbrains.annotations.Nullable;
 
-/** The library of {@link VFXGraph}s, one resource per GPU effect. */
 public class VFXGraphResource extends GraphResource<VFXGraph> {
     public static final VFXGraphResource INSTANCE = new VFXGraphResource();
     /** The built-in graph a new object plays. */

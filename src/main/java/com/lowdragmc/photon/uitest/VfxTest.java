@@ -73,6 +73,10 @@ final class VfxTest {
     static ResourceLocation effect(String name, IFXObject... objects) {
         var fx = new FX();
         fx.getFxData().objects().addAll(Arrays.asList(objects));
+        return effect(name, fx);
+    }
+
+    static ResourceLocation effect(String name, FX fx) {
         var tag = fx.serializeNBT(Platform.getFrozenRegistry());
         tag.putInt("version", FXProject.VERSION);
         var location = Photon.id("uitest_" + name);

@@ -12,7 +12,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.data.CameraData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 
-/** Where on the screen a place is, 0..1 from the lower left, and how far in front of the camera. */
 @NodeAttribute(name = "vfx_screen_position", group = "vfx_operator/vfx_world", graphTypes = VFXGraph.class, priority = 9)
 public class ScreenPositionNode extends VFXOperator {
     @Override

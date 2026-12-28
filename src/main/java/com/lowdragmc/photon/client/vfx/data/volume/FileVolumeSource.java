@@ -18,7 +18,6 @@ import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
-/** A volume from a {@code .vf} or {@code .fga} file, which Houdini, Blender and others write. */
 @LDLRegisterClient(name = "volume_file", registry = "photon:volume_source")
 public final class FileVolumeSource implements IVolumeSource {
     private record Key(ResourceLocation file, boolean zUp) {

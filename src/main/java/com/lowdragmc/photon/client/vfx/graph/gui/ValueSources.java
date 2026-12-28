@@ -41,7 +41,6 @@ import org.joml.Vector2f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
-/** What an input can take its value from, as a menu. */
 final class ValueSources {
     private static final Map<TypeHandle, String> RANDOM = Map.of(TypeHandles.FLOAT, "Float", RenderTypeGraphTypes.VEC2, "Vec2",
             RenderTypeGraphTypes.VEC3, "Vec3", RenderTypeGraphTypes.VEC4, "Vec4", TypeHandles.INT, "Int");
@@ -94,7 +93,6 @@ final class ValueSources {
         return menu;
     }
 
-    /** Feeds the input from the output that {@code source} makes. */
     private void feed(String name, Supplier<PortModel> source) {
         view.edit(name, () -> {
             var output = source.get();
@@ -192,12 +190,12 @@ final class ValueSources {
         });
     }
 
-    /** What is worked out for other inputs already. */
     private void computations(TreeBuilder.Menu menu) {
         var outputs = new LinkedHashSet<PortModel>();
         var current = VFXOutline.sourceOf(input);
+        var fed = VFXOutline.fedBy((AbstractNodeModel) input.getNodeModel());
         for (var node : graph.graphModel.getNodeModels()) {
-            if (!(node instanceof NodeModel model) || !VFXOutline.computes(model) || depends(model, (AbstractNodeModel) input.getNodeModel())) continue;
+            if (!(node instanceof NodeModel model) || !VFXOutline.computes(model) || fed.contains(model)) continue;
             for (var output : model.getOutputsById().values()) {
                 if (output != current && output.isConnected() && graph.graphModel.isCompatiblePort(input, output)) outputs.add(output);
             }
@@ -211,14 +209,6 @@ final class ValueSources {
                 branch.leaf(use, () -> feed("photon.vfx.editor.source.computed", () -> output));
             }
         });
-    }
-
-    private static boolean depends(AbstractNodeModel node, AbstractNodeModel on) {
-        if (node == on) return true;
-        for (var source : VFXOutline.sources(node)) {
-            if (depends(source, on)) return true;
-        }
-        return false;
     }
 
     private void operators(float x, float y) {

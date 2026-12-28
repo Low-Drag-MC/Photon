@@ -8,24 +8,19 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefi
 import com.lowdragmc.photon.client.vfx.compiler.VFXStage;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 
-/** Moves every living particle on by one step. The options run after the blocks. */
+/** The options run after the blocks. */
 @NodeAttribute(name = "vfx_update", group = "vfx_context", graphTypes = VFXGraph.class, priority = 80)
 public class UpdateContext extends VFXContext {
-    /** position += velocity * dt */
     public static final String MOVE = "move";
-    /** angle += angularVelocity * dt */
     public static final String TURN = "turn";
-    /** age += dt */
     public static final String AGE = "age";
     /** Dies once its age passes its lifetime, when the system gives particles one. */
     public static final String REAP = "reap";
 
-    /** Whether it does one of the above. */
     public boolean does(String option) {
         return option(option, Boolean.class, true);
     }
 
-    /** How many times in a step it goes over the particles. */
     public int iterations() {
         return 1;
     }

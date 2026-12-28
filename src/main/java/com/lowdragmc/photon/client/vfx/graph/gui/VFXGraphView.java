@@ -6,7 +6,6 @@ import com.lowdragmc.lowdraglib2.configurator.EditAction;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
-import com.lowdragmc.lowdraglib2.gui.ui.data.Horizontal;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
@@ -16,6 +15,7 @@ import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphLogger;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.SubgraphRegistry;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.DockSlot;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphChangeset;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphElement;
@@ -31,14 +31,13 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ContextualMenuHelpers;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.GraphElementModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.Model;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImpl;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.GraphModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wiget.PlacematModel;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wiget.StickyNoteModel;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
@@ -130,7 +129,6 @@ public class VFXGraphView extends KGGraphView {
     /** The graph as the last step of the history has it. */
     @Nullable
     private CompoundTag recorded;
-    private boolean edited;
     /** What was built last. */
     @Nullable
     private CompoundTag played;
@@ -165,6 +163,13 @@ public class VFXGraphView extends KGGraphView {
         Style.defaultPipeline(tools.getLayout(), layout -> layout.flexDirection(FlexDirection.ROW).alignItems(AlignItems.CENTER).gapAll(2));
         header.getChildren().getFirst().addChild(tools);
         graphView.addEventListener(UIEvents.LAYOUT_CHANGED, event -> arrangePanels());
+        // a shader function was opened in place of it, or is saved somewhere else
+        SubgraphRegistry.Listener functions = path -> playAnew();
+        addEventListener(UIEvents.ADDED, event -> {
+            SubgraphRegistry.INSTANCE.registerListener(functions);
+            playAnew();
+        });
+        addEventListener(UIEvents.REMOVED, event -> SubgraphRegistry.INSTANCE.unregisterListener(functions));
     }
 
     /** The panels take what room there is, until someone gives them another size. */
@@ -209,7 +214,6 @@ public class VFXGraphView extends KGGraphView {
         fitting = plays;
         sought = null;
         recorded = plays ? graph.graphModel.serializeNBT(Platform.getFrozenRegistry()) : null;
-        edited = false;
         showTools();
         return this;
     }
@@ -231,13 +235,11 @@ public class VFXGraphView extends KGGraphView {
         return getGraph() == null ? null : getGraph().graphModel.getModel(uid);
     }
 
-    /** The module, section or shared computation whose nodes are on the canvas; null while it shows the emitters. */
     @Nullable
     public AbstractNodeModel getPlace() {
         return place != null && model(place) instanceof AbstractNodeModel node ? node : null;
     }
 
-    /** The emitter a section belongs to. */
     @Nullable
     Emitter emitterOf(AbstractNodeModel node) {
         var section = node instanceof BlockNodeModel block ? block.getContextNodeModel() : node;
@@ -261,7 +263,6 @@ public class VFXGraphView extends KGGraphView {
         return outline().placeOf(node) == node && !(node instanceof BlockNodeModel) && !(node instanceof ContextNodeModel);
     }
 
-    /** The worst there is to say about a module, section or shared computation and what is computed for it. */
     @Nullable
     GraphLogger.Level problemOf(AbstractNodeModel node) {
         return problems.get(node);
@@ -273,17 +274,17 @@ public class VFXGraphView extends KGGraphView {
         problems.clear();
         if (vfx() == null) return;
         building = SETTLED;
-        edited = true;
+        var now = VFXOutline.of(vfx());
         for (var node : vfx().graphModel.getNodeModels()) {
-            if (node != null) problem(node);
-            if (node instanceof ContextNodeModel context) context.getBlocks().forEach(this::problem);
+            if (node != null) problem(node, now);
+            if (node instanceof ContextNodeModel context) context.getBlocks().forEach(block -> problem(block, now));
         }
     }
 
-    private void problem(AbstractNodeModel node) {
+    private void problem(AbstractNodeModel node, VFXOutline outline) {
         var level = getLoggedLevel(node);
         if (level == null) return;
-        var at = VFXOutline.of(vfx()).placeOf(node);
+        var at = outline.placeOf(node);
         if (problems.get(at) != GraphLogger.Level.ERROR) problems.put(at, level);
     }
 
@@ -297,7 +298,10 @@ public class VFXGraphView extends KGGraphView {
         }
         model.getCurrentGraphChangeDescription().clear();
         outline = null;
-        if (getPlace() == null) place = null;
+        if (place != null && getPlace() == null) {
+            place = null;
+            restoreSight();
+        }
         if (place == null) showEmitters();
         else showComputation(getPlace());
         shape = shape();
@@ -358,6 +362,10 @@ public class VFXGraphView extends KGGraphView {
             put(new PlacedElement(this, (NodeModel) source, true, new Vector2f(left - VFXArrangement.NODE_WIDTH, top)));
             top += PlacedElement.sourceHeight((NodeModel) source) + 12;
         }
+        // before the wires, which follow them
+        for (var bend : vfx().graphModel.getWireReroutePointModels()) {
+            if (bend != null && bend.getSourcePort() != null && getModelElement(bend.getSourcePort()) != null) createAndAddModelElement(bend);
+        }
         for (var wire : vfx().graphModel.getWireModels()) {
             if (wire != null && getModelElement(wire.getFromPort()) != null && getModelElement(wire.getToPort()) != null) createAndAddModelElement(wire);
         }
@@ -384,6 +392,7 @@ public class VFXGraphView extends KGGraphView {
             shape.add(nodesAt(at));
             shape.add(outline().sharedBy(at));
             for (var node : nodesAt(at)) shape.add(outline().sharedBy(node));
+            shape.addAll(model.getWireReroutePointModels());
         } else {
             for (var emitter : outline().emitters()) {
                 shape.add(emitter);
@@ -440,7 +449,9 @@ public class VFXGraphView extends KGGraphView {
     @Override
     protected void updateGraphModelChanges() {
         super.updateGraphModelChanges();
-        if (stale) rebuildGraphUI();
+        if (!stale) return;
+        record();
+        rebuildGraphUI();
     }
 
     private void refreshRows() {
@@ -495,6 +506,7 @@ public class VFXGraphView extends KGGraphView {
     /** Shows what is computed for a module, a section or several of them. */
     public void open(AbstractNodeModel node) {
         if (vfx() == null || !(node instanceof NodeModel)) return;
+        record();
         if (place == null) left = new float[]{graphView.getOffsetX(), graphView.getOffsetY(), graphView.getScale()};
         place = outline().placeOf(node).getUid();
         strangers.clear();
@@ -511,25 +523,28 @@ public class VFXGraphView extends KGGraphView {
         sought = null;
     }
 
-    /** Back to the emitters, with what was worked on selected. */
+    /** Back to the emitters. */
     public void close() {
         var from = getPlace();
         if (place == null) return;
+        record();
         place = null;
-        fitting = false;
         rebuildGraphUI();
-        if (left != null) {
-            graphView.setScale(left[2]);
-            graphView.setOffsetX(left[0]);
-            graphView.setOffsetY(left[1]);
-            graphView.centerOn(left[0] + graphView.getContentWidth() / left[2] / 2, left[1] + graphView.getContentHeight() / left[2] / 2);
-        } else {
-            fitting = true;
-        }
+        restoreSight();
         batchSelection(() -> {
             clearAllSelected();
             if (from != null && getModelElement(from) != null) addSelected(from);
         });
+    }
+
+    /** The emitters as they were seen before a module was opened. */
+    private void restoreSight() {
+        fitting = left == null;
+        if (left == null) return;
+        graphView.setScale(left[2]);
+        graphView.setOffsetX(left[0]);
+        graphView.setOffsetY(left[1]);
+        graphView.centerOn(left[0] + graphView.getContentWidth() / left[2] / 2, left[1] + graphView.getContentHeight() / left[2] / 2);
     }
 
     @Override
@@ -552,7 +567,6 @@ public class VFXGraphView extends KGGraphView {
         return element instanceof PlacedElement placed ? placed.rect() : super.contentRectOf(model);
     }
 
-    /** How much of the canvas the panels on the left and on the right cover. */
     private float covered(DockSlot top, DockSlot bottom) {
         float covered = 0;
         for (var slot : List.of(top, bottom)) {
@@ -580,7 +594,6 @@ public class VFXGraphView extends KGGraphView {
         graphView.centerOn(x + (after - before) / 2 / scale, y);
     }
 
-    /** Shows the module, section or computation that {@code model} is part of, or the node itself on its canvas. */
     @Override
     public void reveal(Model model) {
         if (vfx() == null) {
@@ -666,20 +679,18 @@ public class VFXGraphView extends KGGraphView {
         return getSelected().stream().filter(type::isInstance).map(type::cast).toList();
     }
 
-    /** The selected emitters. */
     private List<Emitter> selectedEmitters() {
         return outline().emitters().stream().filter(emitter -> isSelected(emitter.initialize())).toList();
     }
 
     // ---- changing ----------------------------------------------------------------------------
 
-    /** Makes a change as one step of the history. */
     void edit(String name, Runnable change) {
         dispatchCommand(new GraphEdit(name, change));
         outline = null;
     }
 
-    /** Makes a change to the graph as one step of the history. */
+    /** One step of the history. */
     public void edit(Runnable change) {
         edit("photon.vfx.editor.values", change);
     }
@@ -694,14 +705,12 @@ public class VFXGraphView extends KGGraphView {
         record();
         boolean done = super.dispatchCommand(command);
         if (done && vfx() != null) recorded = vfx().graphModel.serializeNBT(Platform.getFrozenRegistry());
-        edited = false;
         return done;
     }
 
     /** Values are written right into the graph while they are being changed: makes a step of the history of that. */
     private void record() {
-        if (!edited || recorded == null || vfx() == null) return;
-        edited = false;
+        if (recorded == null || vfx() == null) return;
         var before = recorded;
         var after = vfx().graphModel.serializeNBT(Platform.getFrozenRegistry());
         if (after.equals(before)) return;
@@ -741,26 +750,33 @@ public class VFXGraphView extends KGGraphView {
     }
 
     boolean takes(ContextNodeModel section, BlockNodeModel module) {
-        return VFXEdits.fits(module, section);
+        return VFXEdits.fits(module, section) && graphOf(module) != null;
     }
 
-    /** Puts a module that was dragged before the one at {@code index}, or a copy of it. */
+    /** That of another editor for a module dragged from there. */
+    @Nullable
+    private static VFXGraph graphOf(BlockNodeModel module) {
+        return module.getGraphModel() instanceof CustomGraphModelImpl model && model.getGraph() instanceof VFXGraph graph ? graph : null;
+    }
+
     void drop(BlockNodeModel module, ContextNodeModel section, int index, boolean copy) {
         if (!takes(section, module) || isReadOnly()) return;
-        var moved = new BlockNodeModel[1];
-        edit(copy ? "graph.duplicate" : "photon.vfx.editor.move", () -> {
-            if (copy) moved[0] = edits().pasteModules(edits().copyModules(List.of(module)), section, index).getFirst();
-            else moved[0] = edits().move(module, section, index);
-        });
-        choose(moved[0]);
+        var from = graphOf(module);
+        var moved = new ArrayList<BlockNodeModel>();
+        if (copy || from != vfx()) {
+            var copied = new VFXEdits(from).copyModules(List.of(module));
+            edit("graph.duplicate", () -> moved.addAll(edits().pasteModules(copied, section, index)));
+        } else {
+            edit("photon.vfx.editor.move", () -> moved.add(edits().move(module, section, index)));
+        }
+        choose(moved.toArray(GraphElementModel[]::new));
     }
 
-    /** What can be added to an emitter. */
     TreeBuilder.Menu sectionMenu(Emitter emitter) {
         var menu = TreeBuilder.Menu.start();
         addable(menu, emitter, SpawnContext.class);
         addable(menu, emitter, EventContext.class);
-        if (emitter.updates().stream().allMatch(section -> VFXContext.of(section) instanceof SimulationStageContext)) addable(menu, emitter, UpdateContext.class);
+        if (VFXEdits.takesUpdate(emitter)) addable(menu, emitter, UpdateContext.class);
         addable(menu, emitter, SimulationStageContext.class);
         menu.crossLine();
         for (var output : List.of(QuadOutputContext.class, MeshOutputContext.class, RibbonOutputContext.class, LightOutputContext.class)) addable(menu, emitter, output);
@@ -775,11 +791,10 @@ public class VFXGraphView extends KGGraphView {
         });
     }
 
-    /** The emitters a context that belongs to none could go to. */
     TreeBuilder.Menu attachMenu(ContextNodeModel loose) {
         var menu = TreeBuilder.Menu.start();
         for (var emitter : outline().emitters()) {
-            menu.leaf(nameOf(emitter), () -> edit("photon.vfx.editor.attach", () -> edits().attach(emitter, loose)));
+            if (VFXEdits.takes(emitter, loose)) menu.leaf(nameOf(emitter), () -> edit("photon.vfx.editor.attach", () -> edits().attach(emitter, loose)));
         }
         return menu;
     }
@@ -791,7 +806,7 @@ public class VFXGraphView extends KGGraphView {
             system.output(QuadOutputContext.class);
         }));
         menu.crossLine();
-        VFXPresets.all().forEach((name, preset) -> menu.branch(Component.literal(name), branch -> {
+        VFXPresets.all().forEach((name, preset) -> menu.branch(Component.translatable("photon.vfx.preset." + name), branch -> {
             var graph = preset.get();
             for (var emitter : VFXOutline.of(graph).emitters()) {
                 branch.leaf(Component.literal(emitter.name().isEmpty() ? name : emitter.name()), () -> {
@@ -804,10 +819,13 @@ public class VFXGraphView extends KGGraphView {
 
     private void addEmitter(Vector2f at, Consumer<VFXGraph> build) {
         var before = new HashSet<>(outline().emitters().stream().map(Emitter::initialize).toList());
-        edit("photon.vfx.editor.add_emitter", () -> build.accept(vfx()));
-        var added = outline().emitters().stream().map(Emitter::initialize).filter(initialize -> !before.contains(initialize)).findFirst().orElse(null);
-        if (added != null) added.setPosition(room(at));
-        choose(added);
+        var added = new ContextNodeModel[1];
+        edit("photon.vfx.editor.add_emitter", () -> {
+            build.accept(vfx());
+            added[0] = VFXOutline.of(vfx()).emitters().stream().map(Emitter::initialize).filter(initialize -> !before.contains(initialize)).findFirst().orElse(null);
+            if (added[0] != null) added[0].setPosition(room(at));
+        });
+        choose(added[0]);
     }
 
     private void paste(VFXEdits.Copy copy, @Nullable Vector2f at, @Nullable String name) {
@@ -839,7 +857,6 @@ public class VFXGraphView extends KGGraphView {
                 graphView.getOffsetY() + graphView.getContentHeight() / graphView.getScale() / 4);
     }
 
-    /** Lays out the emitters, or the nodes on the canvas of a module. */
     public void arrange() {
         var at = getPlace();
         edit("photon.vfx.editor.arrange", () -> {
@@ -873,13 +890,10 @@ public class VFXGraphView extends KGGraphView {
             super.cutSelectedElements();
             return;
         }
+        var taken = place == null ? take() : null;
         copySelectedElements();
-        // only what was copied
-        var emitters = place == null ? selectedEmitters().stream().map(Emitter::initialize).toList() : List.of();
-        var modules = place == null ? selected(BlockNodeModel.class) : List.of();
-        if (!emitters.isEmpty()) deleteSelectedElements(emitters::contains);
-        else if (!modules.isEmpty()) deleteSelectedElements(modules::contains);
-        else deleteSelectedElements();
+        if (taken == null) deleteSelectedElements();
+        else deleteSelectedElements(taken.from::contains);
     }
 
     @Override
@@ -888,8 +902,8 @@ public class VFXGraphView extends KGGraphView {
             super.copySelectedElements();
             return;
         }
-        var copy = place == null ? copySelection() : null;
-        if (copy != null) ClipboardManager.INSTANCE.copyDirect(copy);
+        var taken = place == null ? take() : null;
+        if (taken != null) ClipboardManager.INSTANCE.copyDirect(taken.copy);
         else if (selectOwn()) super.copySelectedElements();
     }
 
@@ -901,12 +915,20 @@ public class VFXGraphView extends KGGraphView {
         return true;
     }
 
+    private record Taken(VFXEdits.Copy copy, List<? extends GraphElementModel> from) {
+    }
+
+    /** What a copy of the selection has. One kind of thing: they go to different places. */
     @Nullable
-    private VFXEdits.Copy copySelection() {
+    private Taken take() {
         var emitters = selectedEmitters();
-        if (!emitters.isEmpty()) return edits().copy(emitters);
+        if (!emitters.isEmpty()) return new Taken(edits().copy(emitters), emitters.stream().map(Emitter::initialize).toList());
+        var sections = selected(ContextNodeModel.class);
+        if (!sections.isEmpty()) return new Taken(edits().copySections(sections), sections);
         var modules = selected(BlockNodeModel.class);
-        return modules.isEmpty() ? null : edits().copyModules(modules);
+        if (!modules.isEmpty()) return new Taken(edits().copyModules(modules), modules);
+        var computations = selected(AbstractNodeModel.class);
+        return computations.isEmpty() ? null : new Taken(edits().copyComputations(computations), computations);
     }
 
     @Nullable
@@ -935,13 +957,13 @@ public class VFXGraphView extends KGGraphView {
 
     @Override
     public void duplicateSelectedElements() {
-        var emitters = vfx() == null || place != null ? List.<Emitter>of() : selectedEmitters();
-        var modules = vfx() == null || place != null ? List.<BlockNodeModel>of() : selected(BlockNodeModel.class);
-        if (!emitters.isEmpty()) {
-            put(edits().copy(emitters), new Vector2f(emitters.getFirst().initialize().getPosition()));
-        } else if (modules.isEmpty()) {
+        var taken = vfx() == null || place != null ? null : take();
+        if (taken == null) {
             if (vfx() == null || selectOwn()) super.duplicateSelectedElements();
+        } else if (taken.copy.kind() != VFXEdits.Kind.MODULES) {
+            put(taken.copy, new Vector2f(selectedPosition()));
         } else if (!isReadOnly()) {
+            var modules = selected(BlockNodeModel.class);
             var sections = new LinkedHashMap<ContextNodeModel, List<BlockNodeModel>>();
             for (var module : modules) sections.computeIfAbsent(module.getContextNodeModel(), section -> new ArrayList<>()).add(module);
             var added = new ArrayList<BlockNodeModel>();
@@ -953,12 +975,33 @@ public class VFXGraphView extends KGGraphView {
         }
     }
 
+    private Vector2f selectedPosition() {
+        var section = selected(ContextNodeModel.class).stream().findFirst().orElse(null);
+        var emitter = section == null ? null : emitterOf(section);
+        return emitter != null ? emitter.initialize().getPosition() : section != null ? section.getPosition() : middle();
+    }
+
     private void put(VFXEdits.Copy copy, Vector2f at) {
         if (isReadOnly() || place != null) return;
-        if (copy.emitters()) {
-            paste(copy, at, null);
-            return;
+        switch (copy.kind()) {
+            case EMITTERS -> paste(copy, at, null);
+            case SECTIONS -> {
+                // into the emitter that is selected, or that something is selected in
+                var into = selected(AbstractNodeModel.class).stream().map(this::emitterOf).filter(Objects::nonNull).findFirst().orElse(null);
+                var pasted = new ArrayList<GraphElementModel>();
+                edit("graph.paste", () -> pasted.addAll(edits().pasteSections(copy, into == null ? null : into.initialize(), room(at))));
+                choose(pasted.toArray(GraphElementModel[]::new));
+            }
+            case MODULES -> putModules(copy);
+            case COMPUTATIONS -> {
+                var pasted = new ArrayList<GraphElementModel>();
+                edit("graph.paste", () -> pasted.addAll(edits().pasteComputations(copy)));
+                choose(pasted.toArray(GraphElementModel[]::new));
+            }
         }
+    }
+
+    private void putModules(VFXEdits.Copy copy) {
         // behind the module that is selected, or at the end of the section that is
         var modules = selected(BlockNodeModel.class);
         var section = !modules.isEmpty() ? modules.getLast().getContextNodeModel() : selected(ContextNodeModel.class).stream().findFirst().orElse(null);
@@ -977,7 +1020,8 @@ public class VFXGraphView extends KGGraphView {
         var at = getContentViewContainer().worldToLocalLayoutOffset(new Vector2f(x, y));
         if (place != null) {
             var menu = super.createMenu(x, y).remove("graph.auto_layout").remove(ContextualMenuHelpers.CREATE_STICKY_NOTE_ITEM.getName())
-                    .remove(ContextualMenuHelpers.CREATE_PLACEMAT_ITEM.getName());
+                    .remove(ContextualMenuHelpers.CREATE_PLACEMAT_ITEM.getName())
+                    .remove("graph.commands.covert_wires_to_portals");
             menu.crossLine();
             return menu.leaf("photon.vfx.editor.arrange", this::arrange).leaf("photon.vfx.editor.back", this::close);
         }
@@ -1003,18 +1047,18 @@ public class VFXGraphView extends KGGraphView {
             menu.leaf("photon.vfx.editor.add_module", () -> addModule(section, -1, x, y));
             menu.leaf("photon.vfx.editor.open", () -> open(section));
             var emitter = emitterOf(section);
-            if (VFXEdits.canMove(emitter, section, -1)) menu.leaf("graph.move_block_up", () -> edit("photon.vfx.editor.move", () -> edits().move(emitter, section, -1)));
-            if (VFXEdits.canMove(emitter, section, 1)) menu.leaf("graph.move_block_down", () -> edit("photon.vfx.editor.move", () -> edits().move(emitter, section, 1)));
+            if (VFXEdits.canMove(emitter, section, -1)) menu.leaf("photon.vfx.editor.move_up", () -> edit("photon.vfx.editor.move", () -> edits().move(emitter, section, -1)));
+            if (VFXEdits.canMove(emitter, section, 1)) menu.leaf("photon.vfx.editor.move_down", () -> edit("photon.vfx.editor.move", () -> edits().move(emitter, section, 1)));
         }
         if (!getSelected().isEmpty()) {
             menu.crossLine();
-            if (!modules.isEmpty() || !emitters.isEmpty()) {
+            if (!selected(AbstractNodeModel.class).isEmpty()) {
                 menu.leaf("graph.cut", this::cutSelectedElements).leaf("graph.copy", this::copySelectedElements).leaf("graph.duplicate", this::duplicateSelectedElements);
             }
             menu.leaf("graph.delete", () -> deleteSelectedElements());
         }
         var copy = copied();
-        if (copy != null && (copy.emitters() || !modules.isEmpty() || section != null)) menu.leaf("graph.paste", () -> put(copy, at));
+        if (copy != null && (copy.kind() != VFXEdits.Kind.MODULES || !modules.isEmpty() || section != null)) menu.leaf("graph.paste", () -> put(copy, at));
         menu.crossLine();
         menu.branch("photon.vfx.editor.add_emitter", branch -> addEmitters(branch, () -> at));
         menu.leaf(ContextualMenuHelpers.CREATE_STICKY_NOTE_ITEM.getName(), () -> dispatchCommand(new GraphCommands.CreateStickyNoteCommand(at)));
@@ -1060,10 +1104,18 @@ public class VFXGraphView extends KGGraphView {
         building = 0;
     }
 
+    /** Also where nothing of the graph itself is another: a shader function can be. */
+    private void playAnew() {
+        if (vfx() == null) return;
+        played = null;
+        building = Math.max(building, 0);
+    }
+
     /** The graph as it plays: whoever sets off the one that plays alone is there too, unseen. */
     private VFXGraph played() {
         if (alone == null || !(model(alone) instanceof ContextNodeModel)) return vfx();
         var copy = new VFXGraph(false);
+        copy.graphModel.setReferenceResolver(vfx().graphModel.getReferenceResolver());
         copy.graphModel.deserializeNBT(Platform.getFrozenRegistry(), vfx().graphModel.serializeNBT(Platform.getFrozenRegistry()));
         VFXEdits.playOnly(copy, alone);
         return copy;
@@ -1076,7 +1128,7 @@ public class VFXGraphView extends KGGraphView {
                 .anyMatch(element -> element != null && element.getSizeWidth() > 0);
     }
 
-    /** A saved graph without where its nodes are, which makes no difference to how it plays. */
+    /** Where its nodes are makes no difference to how it plays. */
     private static CompoundTag withoutPlaces(CompoundTag graph) {
         for (var node : graph.getCompound("_additional").getList("nodes", Tag.TAG_COMPOUND)) ((CompoundTag) node).remove("position");
         return graph;
@@ -1111,7 +1163,6 @@ public class VFXGraphView extends KGGraphView {
         graph.setBuildProblems(works || !entry.program().compiled().errors().isEmpty() ? List.of() : entry.program().problems());
         refreshGraphLogger();
         building = -1;
-        edited = false;
         if (works) previewTool.show(entry, config());
     }
 

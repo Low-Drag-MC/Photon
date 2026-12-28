@@ -10,7 +10,6 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 
-/** How old the particle is: in seconds, and as the share of its life that is over. */
 @NodeAttribute(name = "vfx_age", group = "vfx_operator/vfx_particle", graphTypes = VFXGraph.class, priority = 9)
 public class AgeNode extends VFXOperator {
     @Override

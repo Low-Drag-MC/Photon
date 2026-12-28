@@ -1,9 +1,6 @@
 package com.lowdragmc.photon.client.gpu;
 
-/**
- * A block of GPU memory. Kernels, uniform blocks, indirect arguments and vertex fetch all take a {@link GpuSlice} of
- * one, so several small buffers can later share one allocation without their users noticing.
- */
+/** Its users take a {@link GpuSlice}, so that several small buffers can later share one allocation. */
 public interface GpuBuffer extends AutoCloseable {
     String label();
 

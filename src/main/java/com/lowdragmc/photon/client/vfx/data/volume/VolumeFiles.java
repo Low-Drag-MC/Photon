@@ -7,14 +7,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.StringTokenizer;
 import org.joml.Vector3f;
 
-/** The files volumes come in. */
 public final class VolumeFiles {
     private static final int MOST = 256;
 
     private VolumeFiles() {
     }
 
-    /** A {@code .vf} file, or else a {@code .fga} one, told apart by how they begin. */
     public static Volume read(byte[] file) throws IOException {
         var start = new String(file, 0, Math.min(3, file.length), StandardCharsets.US_ASCII);
         return start.equals("VF_") ? readVf(file) : readFga(new String(file, StandardCharsets.US_ASCII));
@@ -45,6 +43,8 @@ public final class VolumeFiles {
             check(width, height, depth);
             var min = new Vector3f(next(numbers), next(numbers), next(numbers));
             var max = new Vector3f(next(numbers), next(numbers), next(numbers));
+            var size = max.sub(min, new Vector3f());
+            if (!size.isFinite() || !(Math.min(size.x, Math.min(size.y, size.z)) > 0)) throw new IOException("A box from " + min + " to " + max);
             var values = new float[width * height * depth * 3];
             for (int i = 0; i < values.length; i++) values[i] = next(numbers);
             return new Volume(width, height, depth, 3, finite(values), min, max);

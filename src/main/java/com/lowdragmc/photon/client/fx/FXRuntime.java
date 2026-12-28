@@ -13,6 +13,7 @@ import com.lowdragmc.photon.client.gameobject.EmptyFXObject;
 import com.lowdragmc.photon.client.gameobject.FXInstanceObject;
 import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
+import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.RuntimeValue;
 import com.lowdragmc.photon.client.gameobject.emitter.data.SubEmittersSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
@@ -641,6 +642,18 @@ public class FXRuntime implements IScene {
         }
         // <=1: this may be queried mid-engine-tick, before the root has ticked this round
         return host.tickCount() - fxRoot.getLastHostTick() <= 1;
+    }
+
+    /** Whether it plays until something stops it: an emitter loops, or its timeline goes round and round. */
+    public boolean loopsForever() {
+        if (timelinePlayer.loopsForever()) return true;
+        for (var object : objects.values()) {
+            if (object instanceof IParticleEmitter emitter && emitter.isLooping()
+                    || object instanceof FXInstanceObject instance && instance.nestedPlayer() != null && instance.nestedPlayer().loopsForever()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

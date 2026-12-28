@@ -25,11 +25,7 @@ import java.util.UUID;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
-/**
- * What is selected as rows in the inspector: an emitter with all of its sections, a section with its modules, or one
- * module. An input shows its value or what feeds it, with the inputs of that below it, and a button to choose another
- * source.
- */
+/** What is selected as rows in the inspector. An input that is wired has the inputs of what feeds it below it. */
 final class VFXParameters {
     private final VFXGraphView view;
     private final Map<Object, Boolean> folded = new HashMap<>();
@@ -122,8 +118,6 @@ final class VFXParameters {
         }
     }
 
-    // ---- rows --------------------------------------------------------------------------------
-
     private static final int DEEPEST = 6;
 
     private FoldGroup fold(Component title, AbstractNodeModel node, String part, boolean open, java.util.function.Consumer<ConfiguratorGroup> rows) {
@@ -166,7 +160,7 @@ final class VFXParameters {
         }
     }
 
-    /** A value that is set here. {@code extra} goes at the end of its line. */
+    /** @param extra goes at the end of the line */
     private void constant(ConfiguratorGroup group, PortModel port, @Nullable UIElement extra) {
         var made = new ConfiguratorGroup();
         port.buildConfigurator(made);
@@ -208,7 +202,6 @@ final class VFXParameters {
         return !node.getNodeOptions().isEmpty() || VFXOutline.computes(node);
     }
 
-    /** Opens what an input can take its value from. */
     @Nullable
     private UIElement source(PortModel input) {
         if (view.isReadOnly()) return null;

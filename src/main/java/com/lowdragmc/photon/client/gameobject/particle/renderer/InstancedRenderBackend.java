@@ -354,7 +354,7 @@ abstract class InstancedRenderBackend {
         unbindVertexArray();
     }
 
-    /** Vanilla draws without binding what it believes to be bound still. */
+    /** Vanilla skips binding the vertex array it believes to be bound still. */
     private static void unbindVertexArray() {
         glBindVertexArray(0);
         BufferUploader.invalidate();
@@ -684,7 +684,7 @@ abstract class InstancedRenderBackend {
         }
     }
 
-    /** Room for {@code instances} and {@code points} with nothing uploaded: a compute kernel fills the buffers. */
+    /** Uploads nothing: a compute kernel fills the buffers. */
     void reserve(int instances, int points) {
         init();
         if (resource == null) return;
@@ -698,7 +698,6 @@ abstract class InstancedRenderBackend {
         drawRange(shader, 0, instanceCount);
     }
 
-    /** Draws as many instances as five uints at {@code offset} in {@code arguments}, a buffer object, say. */
     void drawIndirect(ShaderInstance shader, int arguments, long offset) {
         if (resource == null) return;
         prepareDraw(shader, 0);
@@ -724,7 +723,7 @@ abstract class InstancedRenderBackend {
         drawCalls++;
     }
 
-    /** Binds everything a draw starting at instance {@code first} reads. False when this backend cannot start there. */
+    /** False when this backend cannot start at {@code first}. */
     private boolean prepareDraw(ShaderInstance shader, int first) {
         if (resource != null) glBindVertexArray(resource.vao);
         if (first != pointedBase && resource != null) {

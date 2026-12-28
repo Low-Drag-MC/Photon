@@ -8,9 +8,8 @@ import java.util.function.Consumer;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * GPU work in the order it has to appear to run in. Commands that touch nothing in common may run side by side: a
- * backend puts a barrier in front of a command only when that one reads or overwrites what an earlier one left
- * unsynchronised ({@link HazardTracker}). Record the same stage of many systems together and they share one barrier.
+ * GPU work in the order it has to appear to run in. A barrier goes only in front of a command that needs one
+ * ({@link HazardTracker}): record the same stage of many systems together and they share it.
  */
 public final class CommandList {
 
@@ -23,7 +22,6 @@ public final class CommandList {
     public record Sampled(int slot, GpuTexture texture) {
     }
 
-    /** A range of {@link #uniformData()} bound as a uniform block. */
     public record Uniform(int binding, int offset, int size) {
     }
 
@@ -35,7 +33,6 @@ public final class CommandList {
     public record Upload(GpuSlice target, ByteBuffer data) implements Command {
     }
 
-    /** Sets every 32-bit word of the range. */
     public record Fill(GpuSlice target, int word) implements Command {
     }
 
@@ -67,15 +64,11 @@ public final class CommandList {
         return commands.isEmpty() && last.isEmpty();
     }
 
-    /** Everything written through {@link #uniforms}, ready to read from 0 on. */
     public ByteBuffer uniformData() {
         return uniforms.duplicate().order(ByteOrder.nativeOrder()).flip();
     }
 
-    /**
-     * Room for a uniform block that lives as long as this list. {@code writer} gets the buffer and the offset the
-     * block starts at, to fill with absolute puts; the range is zeroed.
-     */
+    /** Lives as long as this list. {@code writer} fills the zeroed block by absolute puts from the offset it gets. */
     public UniformRange uniforms(int size, UniformWriter writer) {
         int start = (uniforms.position() + uniformAlignment - 1) / uniformAlignment * uniformAlignment;
         int end = start + size;
@@ -106,7 +99,6 @@ public final class CommandList {
         last.add(new Readback(source, receiver));
     }
 
-    /** What {@link #readbackLast} was given, to run after {@link #commands()}. */
     public List<Readback> lastReadbacks() {
         return last;
     }
@@ -116,7 +108,6 @@ public final class CommandList {
         leftovers.add(resource);
     }
 
-    /** What {@link #closeAfter} was given, for the device to close. */
     public List<AutoCloseable> leftovers() {
         return leftovers;
     }
@@ -142,8 +133,8 @@ public final class CommandList {
     }
 
     /**
-     * Hands a copy of {@code source} to {@code receiver} a few frames later, on the render thread, without waiting for
-     * the GPU. The buffer it gets is only valid during the call.
+     * Hands a copy of {@code source} to {@code receiver} a few frames later, on the render thread. The buffer it
+     * gets is only valid during the call.
      */
     public void readback(GpuSlice source, Consumer<ByteBuffer> receiver) {
         commands.add(new Readback(source, receiver));
@@ -178,7 +169,6 @@ public final class CommandList {
             if (x > 0) commands.add(new Dispatch(pipeline, storages, uniforms, textures, x, 1, 1, null));
         }
 
-        /** Group counts from three uints on the GPU. */
         public void dispatchIndirect(GpuSlice arguments) {
             commands.add(new Dispatch(pipeline, storages, uniforms, textures, 0, 0, 0, arguments));
         }

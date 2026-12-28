@@ -13,7 +13,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 
-/** Keeps particles out of a shape, or inside it. They bounce, slide and wear off as told. */
 @UseWithContext(UpdateContext.class)
 @NodeAttribute(name = "vfx_collide_shape", group = "vfx_block/vfx_collision", graphTypes = VFXGraph.class, priority = 10)
 public class CollideShapeBlock extends VFXBlock {
@@ -50,7 +49,8 @@ public class CollideShapeBlock extends VFXBlock {
             var normal = ctx.temp(GlslType.VEC3, "vec3(0.0)");
             ctx.line("if (" + gap + " < -PD_SKIN) {");
             ctx.line(normal + " = " + side + shape.slope(ctx, at.code()) + ";");
-            ctx.line("if (dot(" + way + ", " + normal + ") < -" + gap + ") hit = PD_Hit(0.0, " + normal + ", -" + gap + " * " + scale + ", vec3(0.0));");
+            ctx.line("if (dot(" + way + ", " + normal + ") < -" + gap + ") hit = PD_Hit(0.0, " + normal + ", -" + gap + " * length("
+                    + world(vfx, shape.outside(normal.code())) + "), vec3(0.0));");
             ctx.line("} else {");
             // as far as nothing can be in the way, but never less than a share of it
             var before = ctx.temp(GlslType.FLOAT, "0.0");
@@ -79,7 +79,6 @@ public class CollideShapeBlock extends VFXBlock {
         });
     }
 
-    /** Into the space of the block. */
     private String own(VFXScope vfx, String world) {
         return vfx.fromSimulation(vfx.worldToSimulation(new ShaderExpr(world, GlslType.VEC3), Meaning.POSITION), Meaning.POSITION, space()).code();
     }

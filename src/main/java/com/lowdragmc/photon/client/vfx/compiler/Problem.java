@@ -7,11 +7,7 @@ import java.util.regex.Pattern;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
-/**
- * Why a graph does not play, for its user to read.
- *
- * @param node the one to blame, null when that is not known
- */
+/** @param node the one to blame, null when that is not known */
 public record Problem(Component text, @Nullable UUID node) {
     /** Where code written by the user goes: a function named after its node, with the first line of the code below. */
     public static final String CUSTOM_FUNCTION = "pv_custom_";
@@ -22,7 +18,6 @@ public record Problem(Component text, @Nullable UUID node) {
         return new Problem(Component.literal(error.message()), error.nodeUid());
     }
 
-    /** What the driver said, in terms of the user's own code when it is about that. */
     public static Problem of(ComputeCompileException refused) {
         var complaint = refused.getComplaint();
         if (complaint == null) return new Problem(Component.literal(refused.getMessage()), null);

@@ -11,7 +11,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 
-/** A field of swirls: following it, particles neither bunch up nor thin out. */
 @NodeAttribute(name = "vfx_curl_noise", group = "vfx_operator/vfx_noise", graphTypes = VFXGraph.class, priority = 9)
 public class CurlNoiseNode extends VFXOperator {
     @Override

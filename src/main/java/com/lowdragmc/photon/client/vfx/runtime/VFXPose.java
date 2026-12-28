@@ -33,12 +33,10 @@ public record VFXPose(Matrix4f localToWorld, Vector3d origin) {
         return pose.from(new Vector3d(Math.rint(place.x / GRID) * GRID, Math.rint(place.y / GRID) * GRID, Math.rint(place.z / GRID) * GRID));
     }
 
-    /** Where in the world the object is. */
     public Vector3d place() {
         return new Vector3d(origin).add(localToWorld.m30(), localToWorld.m31(), localToWorld.m32());
     }
 
-    /** The same pose counted from another origin. */
     VFXPose from(Vector3d other) {
         if (other.equals(origin)) return this;
         var offset = offset(origin, other);

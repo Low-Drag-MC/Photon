@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.vfx.compiler;
 
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
 
 /**
  * What the kernels of a particle system and the code that runs them agree on: bindings, buffers, uniform blocks and
@@ -34,7 +35,6 @@ public final class KernelInterface {
     public static final int QUEUE = 8;
     public static final int FIRST_DATA_STORAGE = 9;
 
-    // uniform blocks
     public static final int VARIABLES_BINDING = 0;
     public static final int ENVIRONMENT_BINDING = 1;
     public static final int STEP_BINDING = 2;
@@ -50,7 +50,6 @@ public final class KernelInterface {
     public static final int LIST = 40;
     public static final int FINISHED = 64;
     public static final int STEPS = 68;
-    /** One more than the id of the last particle born. */
     public static final int NEXT_ID = 44;
     public static final int STATE_HEADER = 80;
     /** The slot the fraction of a birth left over from the last step is in; spawners' own follow. */
@@ -84,10 +83,10 @@ public final class KernelInterface {
             .add("pv_modelPivot", GlslType.VEC3)
             .add("pv_objectAge", GlslType.FLOAT)
             .add("pv_objectPosition", GlslType.VEC3)
-            .add("pv_flags", GlslType.INT)
+            // the farthest a vertex of it is from its middle
+            .add("pv_modelReach", GlslType.FLOAT)
             .add("pv_objectRotation", GlslType.VEC4);
 
-    /** What {@link #MATH} and all generated code calls. */
     static final String COMMON = "photon:vfx/common.glsl";
 
     static final String MATH = """
@@ -138,67 +137,74 @@ public final class KernelInterface {
             float pv_births = 0.0;
             float pv_burstCount = 0.0;
             bool pv_allDone = true;
+            // the step begins and ends that far into the loop it begins in
             float pv_t0, pv_t1, pv_delay, pv_duration, pv_cycle, pv_lastMoment;
+            float pv_loopsBefore, pv_loopsLeft;
             int pv_loops;
             bool pv_endless;
             // the loop the middle of this step is in, and how far into the part of it the spawner is on for that is
+            float pv_loopHere() {
+                return pv_duration < 0.0 ? 0.0 : floor(0.5 * (pv_t0 + pv_t1) / pv_cycle);
+            }
             int pv_loop() {
-                return pv_duration < 0.0 ? 0 : int(floor(0.5 * (pv_t0 + pv_t1) / pv_cycle));
+                return int(pv_loopsBefore + pv_loopHere());
             }
             float pv_loopTime() {
-                return 0.5 * (pv_t0 + pv_t1) - float(pv_loop()) * (pv_duration < 0.0 ? 0.0 : pv_cycle) - pv_delay;
+                return 0.5 * (pv_t0 + pv_t1) - (pv_duration < 0.0 ? 0.0 : pv_loopHere() * pv_cycle) - pv_delay;
+            }
+            // the loops that are over by then, and how long the spawner has been on for in the one after them
+            vec2 pv_loopsUntil(float t) {
+                t = min(t, pv_loopsLeft * pv_cycle);
+                float over = floor(t / pv_cycle);
+                return vec2(over, clamp(t - over * pv_cycle - pv_delay, 0.0, pv_duration));
             }
             // seconds of this step the spawner is on for
             float pv_active() {
                 if (pv_duration < 0.0) return max(0.0, pv_t1 - max(pv_t0, pv_delay));
-                float total = 0.0;
-                float loop = floor(pv_t0 / pv_cycle);
-                for (int i = 0; i < 2; i++, loop += 1.0) {
-                    if (pv_loops > 0 && loop >= float(pv_loops)) break;
-                    float on = loop * pv_cycle + pv_delay;
-                    total += max(0.0, min(pv_t1, on + pv_duration) - max(pv_t0, on));
-                }
-                return total;
+                vec2 on = pv_loopsUntil(pv_t1) - pv_loopsUntil(pv_t0);
+                return max(0.0, on.x * pv_duration + on.y);
+            }
+            // how often something that starts then and comes back every period has come by t
+            float pv_until(float t, float first, float period) {
+                return max(0.0, ceil((t - first) / period));
             }
             // how often this step passes the moment that far into a loop
             float pv_passes(float moment) {
                 pv_lastMoment = max(pv_lastMoment, moment);
-                if (pv_duration < 0.0) return pv_delay + moment >= pv_t0 && pv_delay + moment < pv_t1 ? 1.0 : 0.0;
+                float at = pv_delay + moment;
+                if (pv_duration < 0.0) return at >= pv_t0 && at < pv_t1 ? 1.0 : 0.0;
                 if (moment > pv_duration) return 0.0;
-                float count = 0.0;
-                float loop = floor(pv_t0 / pv_cycle);
-                for (int i = 0; i < 2; i++, loop += 1.0) {
-                    if (pv_loops > 0 && loop >= float(pv_loops)) break;
-                    float at = loop * pv_cycle + pv_delay + moment;
-                    if (at >= pv_t0 && at < pv_t1) count += 1.0;
-                }
-                return count;
+                return min(pv_until(pv_t1, at, pv_cycle), pv_loopsLeft) - min(pv_until(pv_t0, at, pv_cycle), pv_loopsLeft);
             }
             // how often it passes one of the moments a period apart, from the first on
-            float pv_until(float t, float first, float period) {
-                return max(0.0, ceil((t - first) / period));
-            }
             float pv_repeats(float first, float period) {
                 if (pv_duration < 0.0) {
                     pv_endless = true;
                     return pv_until(pv_t1 - pv_delay, first, period) - pv_until(pv_t0 - pv_delay, first, period);
                 }
-                float count = 0.0;
-                float loop = floor(pv_t0 / pv_cycle);
-                for (int i = 0; i < 2; i++, loop += 1.0) {
-                    if (pv_loops > 0 && loop >= float(pv_loops)) break;
-                    float on = loop * pv_cycle + pv_delay;
-                    count += pv_until(min(pv_t1 - on, pv_duration), first, period) - pv_until(min(pv_t0 - on, pv_duration), first, period);
-                }
-                return count;
+                vec2 before = pv_loopsUntil(pv_t0);
+                vec2 after = pv_loopsUntil(pv_t1);
+                return (after.x - before.x) * pv_until(pv_duration, first, period)
+                        + pv_until(after.y, first, period) - pv_until(before.y, first, period);
             }
             bool pv_done() {
                 if (pv_duration < 0.0) return !pv_endless && pv_t1 > pv_delay + pv_lastMoment;
-                return pv_loops > 0 && pv_t1 >= float(pv_loops) * pv_cycle;
+                return pv_loops > 0 && floor(pv_t1 / pv_cycle) >= pv_loopsLeft;
             }
             """;
 
     private KernelInterface() {
+    }
+
+    /** Between the space of a local system and the world's axes. */
+    static String transformed(boolean toWorld, String value, Meaning meaning) {
+        var matrix = toWorld ? "pv_object" : "pv_worldToLocal";
+        return switch (meaning) {
+            case PLAIN -> value;
+            case POSITION -> "(" + matrix + " * vec4(" + value + ", 1.0)).xyz";
+            case DIRECTION -> "(mat3(" + matrix + ") * " + value + ")";
+            case ROTATION -> "pv_multiply(" + (toWorld ? "pv_turnOf(pv_object)" : "pv_conjugate(pv_turnOf(pv_localToWorld))") + ", " + value + ")";
+        };
     }
 
     static String capacity(int capacity) {

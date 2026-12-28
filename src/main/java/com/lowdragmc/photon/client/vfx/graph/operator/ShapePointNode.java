@@ -12,7 +12,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
 
-/** The place on a shape that three numbers in 0..1 stand for: along it, across it, and in from the middle to the surface. */
 @NodeAttribute(name = "vfx_shape_point", group = "vfx_operator/vfx_shapes", graphTypes = VFXGraph.class, priority = 9)
 public class ShapePointNode extends VFXOperator {
     @Override

@@ -8,7 +8,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 
-/** A burst every so many seconds, for as long as the spawner is on. */
 @UseWithContext(SpawnContext.class)
 @NodeAttribute(name = "vfx_spawn_periodic", group = "vfx_block/vfx_spawning", graphTypes = VFXGraph.class, priority = 7)
 public class SpawnPeriodicBlock extends VFXBlock {

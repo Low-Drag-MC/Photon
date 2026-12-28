@@ -4,7 +4,6 @@ import java.util.regex.Pattern;
 import lombok.Getter;
 import org.jetbrains.annotations.Nullable;
 
-/** A kernel the driver rejected. */
 @Getter
 public class ComputeCompileException extends Exception {
     /** NVIDIA's {@code 0(12) : error C1503: text}, Mesa's {@code 0:12(3): error: text}, and {@code ERROR: 0:12: text}. */
@@ -17,7 +16,7 @@ public class ComputeCompileException extends Exception {
 
     private final String label;
     private final String source;
-    /** The first thing the driver names a line for; null when it says it in a way of its own. */
+    /** Null when the driver names lines in a way of its own. */
     @Nullable
     private final Complaint complaint;
 

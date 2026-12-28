@@ -17,7 +17,6 @@ public final class VFXAttributes {
 
     public static final VFXAttribute POSITION = spatial("position", Meaning.POSITION);
     public static final VFXAttribute VELOCITY = spatial("velocity", Meaning.DIRECTION);
-    /** Where it was before this step. */
     public static final VFXAttribute PREVIOUS_POSITION = spatial("previousPosition", Meaning.POSITION);
     /** What a shape block found out besides the position; forces and velocity blocks read it. */
     public static final VFXAttribute DIRECTION = spatial("direction", Meaning.DIRECTION);
@@ -33,8 +32,8 @@ public final class VFXAttributes {
     /** Turns about the particle's own axes, on top of {@link #ORIENTATION}. */
     public static final VFXAttribute ANGLE = plain("angle", GlslType.VEC3, "vec3(0.0)");
     public static final VFXAttribute ANGULAR_VELOCITY = plain("angularVelocity", GlslType.VEC3, "vec3(0.0)");
-    /** A unit quaternion in simulation space. */
-    public static final VFXAttribute ORIENTATION = plain("orientation", GlslType.VEC4, "vec4(0.0, 0.0, 0.0, 1.0)");
+    public static final VFXAttribute ORIENTATION = register(new VFXAttribute("orientation", GlslType.VEC4,
+            "vec4(0.0, 0.0, 0.0, 1.0)", Meaning.ROTATION, null));
     public static final VFXAttribute PIVOT = plain("pivot", GlslType.VEC3, "vec3(0.0)");
     public static final VFXAttribute MASS = plain("mass", GlslType.FLOAT, "1.0");
     /** The frame of a sprite sheet, with the way to the next one as its fraction. */
@@ -43,7 +42,6 @@ public final class VFXAttributes {
     public static final VFXAttribute PARTICLE_ID = plain("particleId", GlslType.INT, "0");
     /** Whether it touched something in this step. */
     public static final VFXAttribute COLLIDED = plain("collided", GlslType.BOOL, "false");
-    /** Contacts since it was born. */
     public static final VFXAttribute COLLISIONS = plain("collisions", GlslType.INT, "0");
     /** Block and sky light, 0..15, for an output that lights particles one by one. */
     public static final VFXAttribute LIGHT = plain("light", GlslType.VEC2, "vec2(15.0)");
@@ -71,7 +69,6 @@ public final class VFXAttributes {
         return register(new VFXAttribute(name, GlslType.VEC3, "vec3(0.0)", meaning, null));
     }
 
-    /** Makes an attribute available to every graph's Set and Get nodes under its name. */
     public static VFXAttribute register(VFXAttribute attribute) {
         if (BY_NAME.putIfAbsent(attribute.name(), attribute) != null) {
             throw new IllegalArgumentException("Attribute " + attribute.name() + " is already there");

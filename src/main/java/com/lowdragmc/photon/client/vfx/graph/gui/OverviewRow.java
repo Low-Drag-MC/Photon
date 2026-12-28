@@ -18,7 +18,6 @@ import org.joml.Vector4f;
 
 /** A line of a card: the title of a section, a module or a computation. */
 abstract class OverviewRow<T extends AbstractNodeModel> extends GraphElement<T> {
-    /** A module on its way to another place. */
     record Dragged(BlockNodeModel module) {
     }
 
@@ -90,7 +89,6 @@ abstract class OverviewRow<T extends AbstractNodeModel> extends GraphElement<T> 
         view.parameters.show(getModel());
     }
 
-    /** Puts up what changed. */
     void refresh() {
     }
 

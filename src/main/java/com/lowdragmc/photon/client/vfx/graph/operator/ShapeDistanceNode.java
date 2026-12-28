@@ -14,7 +14,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
 
-/** How far a place is from a shape, below zero inside, and the direction away from it. */
 @NodeAttribute(name = "vfx_shape_distance", group = "vfx_operator/vfx_shapes", graphTypes = VFXGraph.class, priority = 10)
 public class ShapeDistanceNode extends VFXOperator {
     @Override

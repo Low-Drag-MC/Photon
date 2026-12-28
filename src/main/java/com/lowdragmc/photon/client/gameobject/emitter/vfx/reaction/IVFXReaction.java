@@ -16,8 +16,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 
 /**
- * What an emitter does when its graph reports something through an Output Event, without anyone writing code for it.
- * It saves and edits its own settings; a mod adds one with {@code @LDLRegisterClient(registry = "photon:vfx_reaction")}.
+ * What an emitter does when its graph reports something through an Output Event. A mod adds one with
+ * {@code @LDLRegisterClient(registry = "photon:vfx_reaction")}.
  */
 public interface IVFXReaction extends IConfigurable, IPersistedSerializable, ILDLRegisterClient<IVFXReaction, Supplier<IVFXReaction>> {
     Codec<IVFXReaction> CODEC = PhotonRegistries.VFX_REACTIONS.optionalCodec().dispatch(ILDLRegisterClient::getRegistryHolderOptional,

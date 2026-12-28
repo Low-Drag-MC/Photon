@@ -15,9 +15,11 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wire.WireModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import java.util.ArrayList;
@@ -47,7 +49,6 @@ public final class VFXEdits {
 
     // ---- sections ----------------------------------------------------------------------------
 
-    /** Gives {@code emitter} another section, where one of its kind belongs. */
     public ContextNodeModel add(Emitter emitter, Class<? extends VFXContext> type) {
         var added = graph.addContext(type, emitter.initialize().getPosition().x, emitter.initialize().getPosition().y);
         var updates = new ArrayList<>(emitter.updates());
@@ -66,10 +67,12 @@ public final class VFXEdits {
         return added;
     }
 
-    /** Joins them in this order. The outputs draw what is there after the last update. */
+    /** The outputs draw what is there after the last update. */
     private void chain(ContextNodeModel initialize, List<ContextNodeModel> updates, List<ContextNodeModel> outputs) {
-        for (var section : updates) release(section);
-        for (var section : outputs) release(section);
+        var own = new HashSet<AbstractNodeModel>(updates);
+        own.add(initialize);
+        for (var section : updates) release(section, own);
+        for (var section : outputs) release(section, own);
         var last = initialize;
         for (var section : updates) {
             graph.flow(last, section);
@@ -78,8 +81,10 @@ public final class VFXEdits {
         for (var section : outputs) graph.flow(last, section);
     }
 
-    private void release(ContextNodeModel section) {
-        model.deleteWires(List.copyOf(section.getInputsById().get(VFXContext.FLOW_IN).getConnectedWires()));
+    /** An output can be another emitter's as well, and stays that. */
+    private void release(ContextNodeModel section, Set<AbstractNodeModel> from) {
+        model.deleteWires(section.getInputsById().get(VFXContext.FLOW_IN).getConnectedWires().stream()
+                .filter(wire -> wire.getFromPort() == null || from.contains(wire.getFromPort().getNodeModel())).toList());
     }
 
     public void remove(Emitter emitter, ContextNodeModel section) {
@@ -96,7 +101,6 @@ public final class VFXEdits {
         });
     }
 
-    /** Moves a simulation stage up or down among the others. */
     public void move(Emitter emitter, ContextNodeModel stage, int by) {
         var updates = new ArrayList<>(emitter.updates());
         int from = updates.indexOf(stage), to = from + by;
@@ -115,8 +119,24 @@ public final class VFXEdits {
         return VFXContext.of(section) instanceof SimulationStageContext;
     }
 
-    /** Joins a context that belongs to nothing to {@code emitter}. */
+    /** Whether {@code section} can become one of {@code emitter}. */
+    public static boolean takes(Emitter emitter, ContextNodeModel section) {
+        return isSection(section) && (isStage(section) || !(VFXContext.of(section) instanceof UpdateContext) || takesUpdate(emitter));
+    }
+
+    /** Other than an Initialize, which makes an emitter, and an event for code, which belongs to none. */
+    public static boolean isSection(ContextNodeModel model) {
+        var context = VFXContext.of(model);
+        return context instanceof OutputContext || context instanceof UpdateContext || context instanceof SpawnContext || context instanceof EventContext;
+    }
+
+    /** One Update is all there can be: each moves the particles on. */
+    public static boolean takesUpdate(Emitter emitter) {
+        return emitter.updates().stream().allMatch(VFXEdits::isStage);
+    }
+
     public void attach(Emitter emitter, ContextNodeModel loose) {
+        if (!takes(emitter, loose)) return;
         var context = VFXContext.of(loose);
         var updates = new ArrayList<>(emitter.updates());
         var outputs = new ArrayList<>(emitter.outputs());
@@ -133,7 +153,6 @@ public final class VFXEdits {
         pruning(() -> model.deleteNodes(emitter.sections(), true, true));
     }
 
-    /** A name for an emitter that no other one has. */
     public String freeName(String wanted) {
         var taken = new HashSet<String>();
         for (var node : model.getNodeModels()) {
@@ -154,16 +173,12 @@ public final class VFXEdits {
         return block;
     }
 
-    /** Whether modules of this kind can be in {@code section}. */
     public static boolean fits(BlockNodeModel module, ContextNodeModel section) {
         return module instanceof ICustomNodeModel custom && custom.getNode() instanceof BlockNode node
                 && section.getSupportBlockClasses().contains(node.getClass());
     }
 
-    /**
-     * Puts a module before the one that is at {@code index} now, in its own section or another one that takes it. In
-     * another one it is a new model under the same id.
-     */
+    /** Puts it before what is at {@code index} now. In another section it becomes a new model under the same id. */
     public BlockNodeModel move(BlockNodeModel module, ContextNodeModel to, int index) {
         var from = module.getContextNodeModel();
         if (from == to) {
@@ -198,7 +213,7 @@ public final class VFXEdits {
 
     // ---- anything ----------------------------------------------------------------------------
 
-    /** Removes emitters (by their Initialize), sections, modules, shared computations and whatever else there is. */
+    /** An Initialize stands for its whole emitter. */
     public void remove(Collection<? extends GraphElementModel> elements) {
         pruning(() -> {
             for (var element : List.copyOf(elements)) {
@@ -222,12 +237,10 @@ public final class VFXEdits {
 
     // ---- what feeds them ---------------------------------------------------------------------
 
-    /** Takes away what is wired to {@code input}: its own value counts again. */
     public void release(PortModel input) {
         pruning(() -> model.deleteWires(List.copyOf(input.getConnectedWires())));
     }
 
-    /** Feeds {@code input} from {@code output} instead of whatever feeds it now. */
     public void feed(PortModel input, PortModel output) {
         pruning(() -> {
             model.deleteWires(List.copyOf(input.getConnectedWires()));
@@ -235,7 +248,7 @@ public final class VFXEdits {
         });
     }
 
-    /** Runs {@code change}, then deletes the nodes nothing uses any more because of it. */
+    /** Also deletes what nothing uses any more because of {@code change}; what was unused before stays. */
     private void pruning(Runnable change) {
         var before = unused();
         change.run();
@@ -257,32 +270,50 @@ public final class VFXEdits {
 
     // ---- copies ------------------------------------------------------------------------------
 
+    public enum Kind {
+        EMITTERS, SECTIONS, MODULES, COMPUTATIONS
+    }
+
     /**
-     * Emitters or modules that were copied.
-     *
-     * @param own   them with what only they use
-     * @param whole them with everything they use, for a graph that does not have the rest
-     * @param links the wires between the two
+     * @param own      what was copied with what only it uses
+     * @param whole    the same with everything it uses, for a graph that does not have the rest
+     * @param links    the wires from the rest into {@code own}
+     * @param triggers those from modules in it to emitters and events that are not
      */
-    public record Copy(boolean emitters, CompoundTag own, CompoundTag whole, ListTag links) {
+    public record Copy(Kind kind, CompoundTag own, CompoundTag whole, ListTag links, ListTag triggers) {
     }
 
     public Copy copy(Collection<Emitter> emitters) {
         var sections = new ArrayList<ContextNodeModel>();
         for (var emitter : emitters) sections.addAll(emitter.sections());
-        return copy(sections, null);
+        return copy(Kind.EMITTERS, sections, null, List.of());
     }
 
-    public Copy copyModules(Collection<? extends BlockNodeModel> modules) {
-        var outline = VFXOutline.of(graph);
+    public Copy copySections(Collection<ContextNodeModel> chosen) {
+        var sections = sections(VFXOutline.of(graph));
+        sections.retainAll(chosen);
+        return copy(Kind.SECTIONS, sections, null, List.of());
+    }
+
+    private static List<ContextNodeModel> sections(VFXOutline outline) {
         var sections = new ArrayList<ContextNodeModel>();
         for (var emitter : outline.emitters()) sections.addAll(emitter.sections());
         sections.addAll(outline.loose());
-        sections.removeIf(section -> section.getBlocks().stream().noneMatch(modules::contains));
-        return copy(sections, Set.copyOf(modules));
+        return sections;
     }
 
-    private Copy copy(List<ContextNodeModel> sections, @Nullable Set<BlockNodeModel> only) {
+    /** @param shared places of their own, see {@link VFXOutline} */
+    public Copy copyComputations(Collection<AbstractNodeModel> shared) {
+        return copy(Kind.COMPUTATIONS, List.of(), null, shared);
+    }
+
+    public Copy copyModules(Collection<? extends BlockNodeModel> modules) {
+        var sections = sections(VFXOutline.of(graph));
+        sections.removeIf(section -> section.getBlocks().stream().noneMatch(modules::contains));
+        return copy(Kind.MODULES, sections, Set.copyOf(modules), List.of());
+    }
+
+    private Copy copy(Kind kind, List<ContextNodeModel> sections, @Nullable Set<BlockNodeModel> only, Collection<AbstractNodeModel> computations) {
         var outline = VFXOutline.of(graph);
         var places = new LinkedHashSet<AbstractNodeModel>();
         for (var section : sections) {
@@ -293,6 +324,10 @@ public final class VFXEdits {
         }
         var own = new LinkedHashSet<AbstractNodeModel>();
         for (var place : places) own.addAll(outline.nodesOf(place));
+        for (var place : computations) {
+            own.add(place);
+            own.addAll(outline.nodesOf(place));
+        }
         outline.users().forEach((shared, users) -> {
             if (users.isEmpty() || !places.containsAll(users)) return;
             own.add(shared);
@@ -320,7 +355,18 @@ public final class VFXEdits {
                 if (all.add(from)) open.add(from);
             }
         }
-        return new Copy(only == null, tag(sections, own, only), tag(sections, all, only), links);
+        var triggers = new ListTag();
+        for (var place : places) {
+            if (!TriggerBlock.is(place)) continue;
+            for (var target : ((NodeModel) place).getOutputsById().get(TriggerBlock.EVENT).getConnectedPorts()) {
+                if (!(target.getNodeModel() instanceof ContextNodeModel set) || only == null && sections.contains(set)) continue;
+                var link = new CompoundTag();
+                link.putUUID("from", place.getUid());
+                link.putUUID("to", set.getUid());
+                triggers.add(link);
+            }
+        }
+        return new Copy(kind, tag(sections, own, only), tag(sections, all, only), links, triggers);
     }
 
     private CompoundTag tag(List<ContextNodeModel> sections, Collection<AbstractNodeModel> nodes, @Nullable Set<BlockNodeModel> only) {
@@ -334,7 +380,7 @@ public final class VFXEdits {
         return tag;
     }
 
-    /** Leaves only the blocks with these ids in a saved context, wherever they are in it. */
+    /** The blocks can be at any depth of a saved context. */
     private static void thinOut(CompoundTag tag, Set<UUID> kept) {
         for (var key : tag.getAllKeys()) {
             if (key.equals("blocks") && tag.get(key) instanceof ListTag blocks) {
@@ -368,7 +414,26 @@ public final class VFXEdits {
         return names;
     }
 
-    /** Puts copied modules into {@code section}; those that cannot be there are left out. */
+    /** @param into what they become sections of, as far as it takes them; null to leave them loose */
+    public List<ContextNodeModel> pasteSections(Copy copy, @Nullable ContextNodeModel into, Vector2f at) {
+        var pasted = new ArrayList<ContextNodeModel>();
+        for (var node : paste(copy).values()) {
+            if (node instanceof ContextNodeModel section) pasted.add(section);
+        }
+        for (var section : pasted) {
+            section.setPosition(new Vector2f(at));
+            for (var emitter : VFXOutline.of(graph).emitters()) {
+                if (emitter.initialize() == into && !emitter.sections().contains(section)) attach(emitter, section);
+            }
+        }
+        return pasted;
+    }
+
+    public List<AbstractNodeModel> pasteComputations(Copy copy) {
+        return List.copyOf(paste(copy).values());
+    }
+
+    /** Those that cannot be in {@code section} are left out. */
     public List<BlockNodeModel> pasteModules(Copy copy, ContextNodeModel section, int index) {
         var pasted = new ArrayList<BlockNodeModel>();
         var carriers = new ArrayList<ContextNodeModel>();
@@ -385,7 +450,7 @@ public final class VFXEdits {
         return pasted;
     }
 
-    /** The nodes made, in the order they were copied in, by what they are copies of. */
+    /** @return the new nodes in the order they were copied in, by the ids of the old ones */
     private Map<UUID, AbstractNodeModel> paste(Copy copy) {
         boolean here = true;
         for (var link : copy.links) here &= model.getModel(((CompoundTag) link).getUUID("from")) instanceof NodeModel;
@@ -397,6 +462,11 @@ public final class VFXEdits {
             if (pasted.containsKey(id)) made.put(id, pasted.get(id));
         }
         pasted.forEach(made::putIfAbsent);
+        for (var entry : copy.triggers) {
+            var link = (CompoundTag) entry;
+            if (!(model.getModel(link.getUUID("to")) instanceof ContextNodeModel set) || !TriggerBlock.is(made.get(link.getUUID("from")))) continue;
+            model.createWire(set.getInputsById().get(VFXContext.FLOW_IN), ((NodeModel) made.get(link.getUUID("from"))).getOutputsById().get(TriggerBlock.EVENT));
+        }
         if (!here) return made;
         for (var entry : copy.links) {
             var link = (CompoundTag) entry;
@@ -431,7 +501,6 @@ public final class VFXEdits {
         }
     }
 
-    /** The wire from a trigger to what it sets off. */
     public static boolean isTrigger(@Nullable WireModel wire) {
         return wire != null && wire.getFromPort() != null && TriggerBlock.is(wire.getFromPort().getNodeModel());
     }

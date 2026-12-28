@@ -101,7 +101,6 @@ public final class FXPackExporter {
     private final Set<String> packingInProgress = new HashSet<>();
     /** Asset locations already handled (packed or deliberately skipped). */
     private final Set<ResourceLocation> handledAssets = new HashSet<>();
-    /** The effects that particles play. */
     private final Set<ResourceLocation> playedEffects = new LinkedHashSet<>();
 
     private FXPackExporter(HolderLookup.Provider provider) {
@@ -256,7 +255,6 @@ public final class FXPackExporter {
         if (tag.contains("graph", Tag.TAG_STRING)) {
             rewriteFullscreenGraphRef(tag);
         }
-        // a VFX emitter's graph (VFXConfig)
         if (tag.contains("vfxGraph", Tag.TAG_STRING)) {
             rewritePathField(tag, "vfxGraph", VFXGraphResource.INSTANCE.getResourceInstance());
         }

@@ -15,7 +15,6 @@ public final class GpuSort implements AutoCloseable {
     private static final int BLOCK = 512;
     private static final int GROUPS = 12;
 
-    /** What is sorted: the uints of an item. */
     public enum Items {
         PAIRS(2), QUADS(4);
 
@@ -55,7 +54,7 @@ public final class GpuSort implements AutoCloseable {
         }
     }
 
-    /** One buffer to sort. Holds the scratch it needs, so keep it with the buffer. */
+    /** Holds the scratch it needs, so keep it with the buffer. */
     public static final class Job implements AutoCloseable {
         private final GpuSlice items;
         private final int levels;
@@ -95,7 +94,7 @@ public final class GpuSort implements AutoCloseable {
         }
     }
 
-    /** The sort, or null where the driver refuses it. */
+    /** Null where the driver refuses it. */
     @Nullable
     public static GpuSort get(GpuDevice device) {
         if (instance == null && failure == null) {
@@ -109,14 +108,13 @@ public final class GpuSort implements AutoCloseable {
         return instance;
     }
 
-    /** @param capacity the most items there can be in {@code buffer} */
     public Job job(GpuSlice buffer, int capacity, Items items) {
         int levels = 0;
         while ((long) BLOCK << levels < capacity) levels++;
         return new Job(device, buffer, levels, items);
     }
 
-    /** Records the sorting of all of {@code jobs}, side by side: they share their barriers. */
+    /** Side by side, so that all {@code jobs} share their barriers. */
     public void record(CommandList commands, List<Job> jobs) {
         int levels = 0;
         for (var job : jobs) {
@@ -150,7 +148,6 @@ public final class GpuSort implements AutoCloseable {
         }
     }
 
-    /** Drops the kernels, for a resource reload. */
     public static void reload() {
         if (instance != null) instance.close();
         instance = null;

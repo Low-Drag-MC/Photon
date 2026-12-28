@@ -16,7 +16,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
 
-/** Places particles on a shape, or in it, and leaves the direction away from it in {@code direction}. */
+/** Leaves the direction away from the shape in {@code direction}. */
 @UseWithContext({InitializeContext.class, UpdateContext.class})
 @NodeAttribute(name = "vfx_position_shape", group = "vfx_block/vfx_position", graphTypes = VFXGraph.class, priority = 10)
 public class PositionShapeBlock extends VFXBlock {

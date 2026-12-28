@@ -6,7 +6,6 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -17,16 +16,18 @@ import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
-import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.ForceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
@@ -63,7 +64,9 @@ public class VfxEditsScenario implements UIScenario {
                 .step("several things go at once", VfxEditsScenario::removingSeveral)
                 .step("copies go to other graphs", VfxEditsScenario::elsewhere)
                 .step("a section that is switched off is passed by", VfxEditsScenario::switchedOff)
-                .step("one plays alone", VfxEditsScenario::alone);
+                .step("one plays alone", VfxEditsScenario::alone)
+                .step("nodes in a ring", VfxEditsScenario::ring)
+                .step("copies of what triggers", VfxEditsScenario::triggers);
     }
 
     private static void places(TestContext ctx) {
@@ -344,6 +347,47 @@ public class VfxEditsScenario implements UIScenario {
         equal(ctx, "it and what sets it off", 2, systems.size());
         equal(ctx, "only one is drawn", 1L, systems.stream().filter(system -> !system.outputs().isEmpty()).count());
         ctx.check("it compiles", errors(graph).isEmpty(), "no error", errors(graph));
+    }
+
+    private static void ring(TestContext ctx) {
+        var made = new VfxGraphs(new VFXGraph(false)).burst(1);
+        var graph = made.graph;
+        var size = (BlockNodeModel) graph.addBlock(made.update, SetAttributeBlock.Size.class);
+        var a = graph.addNode(MultiplyNode.class, 0, 0);
+        var b = graph.addNode(MultiplyNode.class, 200, 0);
+        graph.connect(a, "out", b, "a");
+        graph.connect(b, "out", a, "a");
+        graph.connect(b, "out", size, "value");
+        var outline = VFXOutline.of(graph);
+        ctx.check("used by the module", outline.nodesOf(size).contains(b) || outline.sharedBy(size).contains(b));
+        ctx.check("it says so", !errors(graph).isEmpty());
+        var edits = new VFXEdits(graph);
+        var pasted = edits.pasteEmitters(edits.copy(outline.emitters()), new Vector2f(500, 0), null);
+        equal(ctx, "a copy", 1, pasted.size());
+        edits.remove(List.of(size));
+        ctx.check("it goes with the module", !nodes(graph).contains(a) && !nodes(graph).contains(b));
+    }
+
+    private static void triggers(TestContext ctx) {
+        var graph = new VFXGraph(false);
+        var child = new VfxGraphs(graph).start(SetAttributeBlock.Lifetime.class, 1f);
+        var made = new VfxGraphs(graph).burst(1);
+        made.trigger(TriggerBlock.DEATH, child);
+        var out = graph.addContext(OutputEventContext.class, 300, 0);
+        graph.connect(made.trigger(TriggerBlock.BIRTH, child), TriggerBlock.EVENT, out, VFXContext.FLOW_IN);
+        var edits = new VFXEdits(graph);
+        ctx.check("an event for code belongs to no emitter", VFXOutline.of(graph).loose().equals(List.of(out)) && !VFXEdits.takes(emitter(graph, 0), out));
+        var parent = VFXOutline.of(graph).emitters().stream().filter(emitter -> emitter.initialize() == made.initialize).findFirst().orElseThrow();
+        var copy = edits.pasteEmitters(edits.copy(List.of(parent)), new Vector2f(500, 0), null).getFirst();
+        equal(ctx, "the copy sets off the same emitter", 4L, triggersInto(child.initialize));
+        equal(ctx, "and tells code the same", 2L, triggersInto(out));
+        ctx.check("it compiles", errors(graph).isEmpty(), "no error", errors(graph));
+        edits.remove(VFXOutline.of(graph).emitters().stream().filter(emitter -> emitter.initialize() == copy).findFirst().orElseThrow());
+        equal(ctx, "gone with the copy", 2L, triggersInto(child.initialize));
+    }
+
+    private static long triggersInto(ContextNodeModel section) {
+        return section.getInputsById().get(VFXContext.FLOW_IN).getConnectedWires().stream().filter(VFXEdits::isTrigger).count();
     }
 
     // ---- looking at it -----------------------------------------------------------------------

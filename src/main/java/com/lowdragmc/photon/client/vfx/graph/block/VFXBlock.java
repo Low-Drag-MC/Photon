@@ -45,7 +45,7 @@ public abstract class VFXBlock extends ShaderBlockNode {
         return 0;
     }
 
-    /** An option's value, also while ports are defined. */
+    /** Works while ports are defined, too. */
     protected final <T> T option(String id, Class<T> type, T fallback) {
         return VFXContext.optionOf(getNodeModel(), id, type, fallback);
     }
@@ -58,7 +58,6 @@ public abstract class VFXBlock extends ShaderBlockNode {
         context.addOption(id, TypeHandles.BOOL).withDefaultValue(value).build();
     }
 
-    /** Lets the user say what the block's positions and directions are relative to; {@link #space()} reads it. */
     protected final void spaceOption(IOptionDefinitionContext context) {
         choices.add(context, SPACE, VFXSpace.IDS, VFXSpace::label);
     }
@@ -96,7 +95,6 @@ public abstract class VFXBlock extends ShaderBlockNode {
         context.addInputPort(port, RenderTypeGraphTypes.VEC3).withDefaultValue(new Vector3f(x, y, z));
     }
 
-    /** The kind of port an attribute is edited with. */
     protected static TypeHandle portType(VFXAttribute attribute) {
         if (attribute == VFXAttributes.COLOR) return TypeHandles.HDR_COLOR;
         return portType(attribute.type());

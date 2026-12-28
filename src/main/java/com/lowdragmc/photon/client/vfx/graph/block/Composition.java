@@ -8,7 +8,6 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import java.util.List;
 
-/** How a block's value goes together with the one the particle already has. */
 public final class Composition {
     public static final String OPTION = "composition";
     public static final String OVERWRITE = "Overwrite";
@@ -25,7 +24,6 @@ public final class Composition {
         if (BLEND.equals(composition)) context.addInputPort(BLEND_PORT, TypeHandles.FLOAT).withDefaultValue(0.5f);
     }
 
-    /** Assigns {@code value}, an expression of the attribute's type. */
     static void write(ShaderCompileContext ctx, VFXScope vfx, VFXAttribute attribute, String composition, String value) {
         boolean number = attribute.type() != GlslType.BOOL;
         String result = switch (number ? composition : OVERWRITE) {

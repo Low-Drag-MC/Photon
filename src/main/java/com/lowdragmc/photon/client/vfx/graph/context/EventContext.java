@@ -8,7 +8,6 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefi
 import com.lowdragmc.photon.client.vfx.compiler.VFXStage;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 
-/** Particles are born whenever code sends the effect an event of this name; what it sent along is their source. */
 @NodeAttribute(name = "vfx_event", group = "vfx_context", graphTypes = VFXGraph.class, priority = 98)
 public class EventContext extends VFXContext {
     public static final String NAME = "name";

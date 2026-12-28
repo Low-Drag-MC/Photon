@@ -11,7 +11,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import java.util.List;
 
-/** Lets particles bounce off the blocks of the world and slide along them, wherever they are, seen or not. */
 @UseWithContext(UpdateContext.class)
 @NodeAttribute(name = "vfx_collide_blocks", group = "vfx_block/vfx_collision", graphTypes = VFXGraph.class, priority = 20)
 public class CollideBlocksBlock extends VFXBlock {

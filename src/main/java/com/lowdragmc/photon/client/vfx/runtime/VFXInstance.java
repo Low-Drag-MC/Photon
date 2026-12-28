@@ -36,7 +36,6 @@ public final class VFXInstance implements AutoCloseable {
      */
     private static final int MOST_STEPS_AT_ONCE = 200;
 
-    /** The buffers of one particle system. */
     public static final class SystemState implements AutoCloseable {
         private final VFXProgram.SystemProgram program;
         final GpuBuffer attributes;
@@ -121,14 +120,14 @@ public final class VFXInstance implements AutoCloseable {
     /**
      * @param index  counts from the last reset
      * @param values what the variables were set to for it
+     * @param silent whether nobody is told what the particles report in it
      */
     record Step(float duration, float time, VFXPose pose, VFXPose previous, Vector3f shift, Vector3f velocity,
-                boolean spawning, int index, Map<String, Object> values) {
+                boolean spawning, int index, Map<String, Object> values, boolean silent) {
     }
 
     private final VFXProgram program;
     private final Map<String, Object> values = new HashMap<>();
-    /** {@link #values} as the last step took them along. */
     private Map<String, Object> taken = Map.of();
     final ArrayDeque<Step> steps = new ArrayDeque<>();
     final Map<String, List<Consumer<VFXEvent>>> listeners = new HashMap<>();
@@ -148,6 +147,7 @@ public final class VFXInstance implements AutoCloseable {
     Step latest;
     /** Seconds every step takes, 0 to have them follow whoever asks for time to pass. */
     private double fixedStep;
+    private boolean silent;
     private int stoppedAfter = -1;
     /** The step in which what code sent last is born. */
     private int busyUntil;
@@ -202,7 +202,6 @@ public final class VFXInstance implements AutoCloseable {
         return systems.all;
     }
 
-    /** Back to an empty system at time zero. */
     public void reset(int seed) {
         this.seed = seed;
         steps.clear();
@@ -232,6 +231,11 @@ public final class VFXInstance implements AutoCloseable {
      */
     public void setStepRate(double perSecond) {
         fixedStep = perSecond > 0 ? 1 / perSecond : 0;
+    }
+
+    /** Has listeners not hear of what happens from here on, while an effect only catches up with a moment. */
+    public void setSilent(boolean silent) {
+        this.silent = silent;
     }
 
     /**
@@ -281,7 +285,7 @@ public final class VFXInstance implements AutoCloseable {
             var velocity = after.localToWorld().getTranslation(new Vector3f())
                     .sub(before.localToWorld().getTranslation(new Vector3f())).div((float) duration);
             steps.add(new Step((float) duration, (float) (start + duration * i), after, before,
-                    i == 1 ? shift : new Vector3f(), velocity, spawning, stepCount++, values()));
+                    i == 1 ? shift : new Vector3f(), velocity, spawning, stepCount++, values(), silent));
             before = after;
         }
         this.pose = before;
@@ -321,7 +325,6 @@ public final class VFXInstance implements AutoCloseable {
         return generation;
     }
 
-    /** Whether it is time to look how many particles are left, once every so many steps. */
     boolean looksNow(int interval) {
         if (latest == null || latest.index < nextLook) return false;
         nextLook = latest.index + interval;
@@ -332,7 +335,7 @@ public final class VFXInstance implements AutoCloseable {
         return broken;
     }
 
-    /** Something about it does not work. It is over then, until it is reset. */
+    /** It is over then, until it is reset. */
     void fail(RuntimeException why) {
         if (broken) return;
         broken = true;
@@ -342,17 +345,20 @@ public final class VFXInstance implements AutoCloseable {
 
     void allocate(GpuDevice device) {
         if (!systems.all.isEmpty()) return;
-        for (var system : program.systems()) {
-            systems.all.add(new SystemState(device, system));
+        try {
+            for (var system : program.systems()) {
+                systems.all.add(new SystemState(device, system));
+            }
+            systems.events.allocate(device);
+        } catch (RuntimeException e) {
+            systems.close();
+            throw e;
         }
-        systems.events.allocate(device);
     }
 
     EventBox events() {
         return systems.events;
     }
-
-    // ---- events ------------------------------------------------------------------------------
 
     /**
      * Has {@code count} particles born where the graph waits for an event of that name, with the next step.
@@ -372,9 +378,7 @@ public final class VFXInstance implements AutoCloseable {
         listeners.computeIfAbsent(event, name -> new ArrayList<>()).add(listener);
     }
 
-    // ---- exposed variables -------------------------------------------------------------------
-
-    /** Gives an exposed variable a value of its own; null goes back to the graph's. */
+    /** @param value null goes back to the graph's */
     public void set(String variable, @Nullable Object value) {
         if (value == null) {
             values.remove(variable);
@@ -383,7 +387,7 @@ public final class VFXInstance implements AutoCloseable {
         }
     }
 
-    /** What it was given for a variable; null while it goes by the graph. */
+    /** Null while it goes by the graph. */
     @Nullable
     public Object value(String variable) {
         return values.get(variable);
@@ -393,7 +397,7 @@ public final class VFXInstance implements AutoCloseable {
         values.clear();
     }
 
-    /** What the variables are set to now. The same map as before as long as nothing changed. */
+    /** The same map as before as long as nothing changed. */
     Map<String, Object> values() {
         if (!taken.equals(values)) taken = Map.copyOf(values);
         return taken;
@@ -408,7 +412,6 @@ public final class VFXInstance implements AutoCloseable {
         });
     }
 
-    /** What to bind for a sampler of the program. */
     SamplerDefault texture(String sampler) {
         var inputs = program.compiled().inputs();
         for (var entry : inputs.variableSamplers().entrySet()) {
@@ -424,6 +427,8 @@ public final class VFXInstance implements AutoCloseable {
         if (closed) return;
         closed = true;
         steps.clear();
+        listeners.clear();
+        host = VFXHost.NOWHERE;
         systems.close();
     }
 }

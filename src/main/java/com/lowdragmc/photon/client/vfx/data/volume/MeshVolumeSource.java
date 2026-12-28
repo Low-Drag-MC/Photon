@@ -23,6 +23,8 @@ public final class MeshVolumeSource implements IVolumeSource {
     private record Settings(int resolution, float shell) {
     }
 
+    /** Of one mesh: a slider that is dragged asks for one after the other. */
+    private static final int MOST = 6;
     // by identity: a mesh that was loaded again is another one
     private static final Map<PhotonMesh, VolumeCache> CACHES = new MapMaker().weakKeys().makeMap();
 
@@ -61,7 +63,7 @@ public final class MeshVolumeSource implements IVolumeSource {
         if (shape.isEmpty()) return null;
         int resolution = Math.clamp(this.resolution, 8, 128);
         float shell = this.shell;
-        return CACHES.computeIfAbsent(shape, mesh -> new VolumeCache())
+        return CACHES.computeIfAbsent(shape, mesh -> new VolumeCache(MOST))
                 .get(new Settings(resolution, shell), () -> DistanceBaker.bake(shape, resolution, shell));
     }
 

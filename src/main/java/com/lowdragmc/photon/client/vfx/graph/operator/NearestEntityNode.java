@@ -13,7 +13,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.EntityOptions;
 
-/** The entity whose box is closest to a place. */
 @NodeAttribute(name = "vfx_nearest_entity", group = "vfx_operator/vfx_world", graphTypes = VFXGraph.class, priority = 3)
 public class NearestEntityNode extends VFXOperator {
     @Override

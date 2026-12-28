@@ -16,7 +16,6 @@ public final class Choices {
     private final Map<String, List<String>> all = new LinkedHashMap<>();
     private final Map<String, Function<String, String>> labels = new HashMap<>();
 
-    /** An option that is one of {@code values}, the first unless it is said otherwise. */
     public void add(IOptionDefinitionContext context, String id, List<String> values) {
         add(context, id, values, Choices::label);
     }
@@ -31,7 +30,6 @@ public final class Choices {
         return all.getOrDefault(id, List.of());
     }
 
-    /** What is shown for one of the words of an option. */
     public Component shown(String id, String value) {
         return Component.translatable(labels.getOrDefault(id, Choices::label).apply(value));
     }
@@ -41,7 +39,7 @@ public final class Choices {
                 .withConfigurable((value, type) -> ChoiceConfigurator.build(value, values, label)).build();
     }
 
-    /** What a port or an option is called. Those a user made up have no translation. */
+    /** Ports a user made up have no translation. */
     public static Component field(String id) {
         return Component.translatableWithFallback("vfx.port." + id, id);
     }

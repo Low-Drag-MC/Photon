@@ -8,7 +8,6 @@ import com.lowdragmc.photon.client.vfx.compiler.SystemValue;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 
-/** The clock of the effect, which stands still when the effect does. */
 @NodeAttribute(name = "vfx_time", group = "vfx_operator/vfx_system", graphTypes = VFXGraph.class, priority = 10)
 public class EffectTimeNode extends VFXOperator {
     @Override

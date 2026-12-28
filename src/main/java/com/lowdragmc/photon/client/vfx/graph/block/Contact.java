@@ -10,7 +10,6 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import java.util.List;
 
-/** What every collision block asks for and does once something is hit, whatever it was. */
 final class Contact {
     private static final String RADIUS = "radiusFrom";
     private static final String NONE = "Nothing";
@@ -36,15 +35,9 @@ final class Contact {
     /** How often a particle can bounce within one step: off a floor, a wall and another one. */
     private static final int BOUNCES = 3;
 
-    /**
-     * Stops the particle at the first thing in its way, and again on the way it takes from there.
-     *
-     * @param sweep finds it, a {@code PD_Hit} in world axes
-     */
+    /** @param sweep finds what is in the way, a {@code PD_Hit} in world axes */
     static void sweep(VFXBlock block, ShaderCompileContext ctx, VFXScope vfx, Sweep sweep) {
-        var scale = ctx.temp(GlslType.FLOAT, "length(" + vfx.simulationToWorld(new ShaderExpr("vec3(0.0, 1.0, 0.0)", GlslType.VEC3),
-                Meaning.DIRECTION) + ")");
-        var radius = ctx.temp(GlslType.FLOAT, radius(block, ctx, vfx) + " * " + scale);
+        var radius = ctx.temp(GlslType.FLOAT, radius(block, ctx, vfx) + " * " + vfx.worldLength());
         var from = ctx.temp(GlslType.VEC3, vfx.simulationToWorld(vfx.readStart(VFXAttributes.POSITION), Meaning.POSITION).code());
         var rest = ctx.temp(GlslType.FLOAT, vfx.deltaTime().code());
         ctx.line("for (int bounce = 0; bounce <= " + BOUNCES + " && p_alive; bounce++) {");
@@ -52,9 +45,10 @@ final class Contact {
         ctx.line("PD_Hit hit = PD_MISS;");
         sweep.emit(from.code(), to.code(), radius.code(), rest.code());
         ctx.line("if (hit.time > 1.0) break;");
+        var normal = ctx.temp(GlslType.VEC3, vfx.worldToSimulation(new ShaderExpr("hit.normal", GlslType.VEC3), Meaning.DIRECTION).code());
         // what it hit goes on moving for the rest of the step
         var distance = ctx.temp(GlslType.FLOAT, "(dot(" + to + " - " + from + " - hit.velocity * " + rest
-                + ", hit.normal) * (1.0 - hit.time) - hit.depth) / max(" + scale + ", 1e-6)");
+                + ", hit.normal) * (1.0 - hit.time) - hit.depth) * length(" + normal + ")");
         ctx.line(from + " = mix(" + from + ", " + to + ", hit.time) + hit.normal * hit.depth;");
         ctx.line(rest + " *= 1.0 - hit.time;");
         // too narrow to get out of in one step: it waits where it is instead of going through
@@ -64,28 +58,27 @@ final class Contact {
         ctx.line("break;");
         ctx.line("}");
         respond(block, ctx, vfx, distance.code(),
-                "pv_direction(" + vfx.worldToSimulation(new ShaderExpr("hit.normal", GlslType.VEC3), Meaning.DIRECTION) + ")",
+                "pv_direction(" + normal + ")",
                 vfx.worldToSimulation(new ShaderExpr("hit.velocity", GlslType.VEC3), Meaning.DIRECTION));
         ctx.line("}");
     }
 
     interface Sweep {
         /**
-         * Emits what assigns {@code hit}, given where the particle comes from, where it goes to and how large it is.
+         * Emits what assigns {@code hit}.
          *
-         * @param rest the seconds it has for the way
+         * @param rest the seconds the particle has for the way
          */
         void emit(String from, String to, String radius, String rest);
     }
 
     /** Where the particle gets to in this step if nothing is in the way. */
-    static ShaderExpr next(ShaderCompileContext ctx, VFXScope vfx) {
+    private static ShaderExpr next(ShaderCompileContext ctx, VFXScope vfx) {
         var position = vfx.read(VFXAttributes.POSITION);
         return !vfx.moves() || !vfx.isWritten(VFXAttributes.VELOCITY) ? position : ctx.temp(GlslType.VEC3,
                 position + " + " + vfx.read(VFXAttributes.VELOCITY) + " * " + vfx.deltaTime());
     }
 
-    /** How far from its position a particle touches things. */
     static String radius(VFXBlock block, ShaderCompileContext ctx, VFXScope vfx) {
         return switch (block.option(RADIUS, String.class, SIZE)) {
             case NONE -> "0.0";
@@ -101,13 +94,9 @@ final class Contact {
      *
      * @param distance how far {@link #next} is from touching, below zero; in simulation space, as is
      * @param normal   the direction out, of length one
+     * @param moving   the velocity of what was hit
      */
-    static void respond(VFXBlock block, ShaderCompileContext ctx, VFXScope vfx, String distance, String normal) {
-        respond(block, ctx, vfx, distance, normal, new ShaderExpr("vec3(0.0)", GlslType.VEC3));
-    }
-
-    /** @param moving the velocity of what was hit, in simulation space */
-    static void respond(VFXBlock block, ShaderCompileContext ctx, VFXScope vfx, String distance, String normal, ShaderExpr moving) {
+    private static void respond(VFXBlock block, ShaderCompileContext ctx, VFXScope vfx, String distance, String normal, ShaderExpr moving) {
         var n = ctx.temp(GlslType.VEC3, normal);
         var push = ctx.temp(GlslType.FLOAT, "-" + distance);
         if (vfx.isWritten(VFXAttributes.VELOCITY)) {

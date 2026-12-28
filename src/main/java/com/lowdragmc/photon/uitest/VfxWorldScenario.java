@@ -1,8 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxSim.*;
-import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
-
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
@@ -10,12 +7,15 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.block.*;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.*;
-import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Random;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
@@ -36,6 +36,9 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+
+import static com.lowdragmc.photon.uitest.VfxSim.*;
+import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
 
 /** What particles know of the world around them, against what Minecraft itself says. */
 @LDLRegisterClient(name = "vfx_world", group = "photon", registry = UIScenario.REGISTRY,
@@ -61,6 +64,7 @@ public class VfxWorldScenario implements UIScenario {
                         && ctx.level().getBlockState(ORIGIN.get().offset(SIDE - 1, 0, SIDE - 1)).is(Blocks.STONE)
                         && ctx.level().getBrightness(LightLayer.BLOCK, ORIGIN.get().offset(13, 1, 21)) == 14)
                 .step("rays hit what Minecraft's do", VfxWorldScenario::rays)
+                .step("rays that go on and on", VfxWorldScenario::longRays)
                 .step("particles land, slide and stop", VfxWorldScenario::collisions)
                 .step("fluids", VfxWorldScenario::fluids)
                 // changes are looked for every few ticks
@@ -200,6 +204,48 @@ public class VfxWorldScenario implements UIScenario {
                 ctx.check(space + ": on the same side", turned <= compared / 200, "all", turned);
             }
         }
+    }
+
+    private static void longRays(TestContext ctx) {
+        var away = new ArrayList<List<Float>>();
+        for (float distance : new float[] {30, 1e5f}) {
+            try (var sim = sim(ctx, 1000, system -> {
+                VFXGraph.setOption(system.update, UpdateContext.MOVE, false);
+                long block = 0;
+                for (var each : system.initialize.getBlocks()) each.setUid(new UUID(7, block++));
+                system.startBetween(SetAttributeBlock.Position.class, at(0, 1, 0), at(12, 8, 12))
+                        .startBetween(SetAttributeBlock.Velocity.class, new Vector3f(-1), new Vector3f(1));
+                for (var each : system.initialize.getBlocks()) each.setUid(new UUID(7, block++));
+                store(system, ray(system, distance), "away", "size");
+            })) {
+                away.add(sim.run(0.1).particles().stream().sorted(Comparator.comparing(Particle::slot)).map(p -> p.get("size")).toList());
+            }
+        }
+        int hits = 0, wrong = 0;
+        for (int i = 0; i < away.getFirst().size(); i++) {
+            float near = away.getFirst().get(i), far = away.getLast().get(i);
+            if (near < 30) hits++;
+            // the longer the way, the fewer digits its share has
+            if (near < 30 ? Math.abs(near - far) > 0.05 : far < 29.9) wrong++;
+        }
+        ctx.check("many hit", hits > 300, "> 300", hits);
+        ctx.check("the same", wrong <= 2, 0, wrong);
+
+        try (var sim = sim(ctx, 100, system -> {
+            system.start(SetAttributeBlock.Position.class, new Vector3f(0, Float.NaN, 0)).start(SetAttributeBlock.Velocity.class, new Vector3f(1, 0, 0));
+            store(system, ray(system, 6), "away", "size");
+        })) {
+            near(ctx, "one from nowhere hits nothing", 6, VfxSim.min(sim.run(0.1).particles(), p -> p.get("size")), 0);
+        }
+    }
+
+    private static NodeModel ray(VfxGraphs system, float distance) {
+        var direction = system.graph.addNode(GetAttributeNode.class, -600, 0);
+        VFXGraph.setOption(direction, AttributeOption.ATTRIBUTE, "velocity");
+        var ray = system.graph.addNode(RaycastBlocksNode.class, -300, 0);
+        VFXGraph.setInput(ray, "distance", distance);
+        system.graph.connect(direction, GetAttributeNode.VALUE, ray, "direction");
+        return ray;
     }
 
     private static boolean solid(Level level, Vec3 point) {

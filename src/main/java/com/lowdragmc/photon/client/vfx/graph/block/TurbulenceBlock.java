@@ -15,7 +15,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 
-/** Swirls particles about with noise that has no sources or sinks, so they never bunch up. */
 @UseWithContext(UpdateContext.class)
 @NodeAttribute(name = "vfx_turbulence", group = "vfx_block/vfx_force", graphTypes = VFXGraph.class, priority = 7)
 public class TurbulenceBlock extends AbstractForceBlock {

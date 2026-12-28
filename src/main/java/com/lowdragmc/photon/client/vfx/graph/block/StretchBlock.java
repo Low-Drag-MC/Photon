@@ -9,7 +9,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 
-/** Makes a particle longer the faster it goes. Together with an orientation along the velocity, streaks. */
 @UseWithContext(OutputContext.class)
 @NodeAttribute(name = "vfx_stretch", group = "vfx_block/vfx_orientation", graphTypes = VFXGraph.class, priority = 9)
 public class StretchBlock extends VFXBlock {

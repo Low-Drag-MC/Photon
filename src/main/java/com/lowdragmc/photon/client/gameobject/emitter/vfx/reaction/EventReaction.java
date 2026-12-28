@@ -18,11 +18,9 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.util.RandomSource;
 import org.jetbrains.annotations.NotNull;
 
-/** A reaction, and which reports of the graph set it off. */
 @Getter
 @Setter
 public class EventReaction implements IConfigurable, IPersistedSerializable {
-    /** The name of the graph's Output Event. */
     @Configurable(name = "EventReaction.event", tips = "photon.vfx_reaction.event.tips")
     private String event = "";
     @Configurable(name = "EventReaction.chance", tips = "photon.vfx_reaction.chance.tips")

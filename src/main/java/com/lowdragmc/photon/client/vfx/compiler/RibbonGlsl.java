@@ -49,8 +49,6 @@ public final class RibbonGlsl {
             };
             """;
 
-    // ---- which comes where -------------------------------------------------------------------
-
     public static String orderProgram(CompiledVFX.ParticleSystem system, CompiledVFX.Ribbon ribbon) {
         var layout = system.layout();
         var sb = new StringBuilder("#version 430\nlayout(local_size_x = ").append(KernelInterface.GROUP_SIZE)
@@ -82,8 +80,6 @@ public final class RibbonGlsl {
                 """).toString();
     }
 
-    // ---- a point for each particle -----------------------------------------------------------
-
     static String pointDeclarations() {
         return """
                 layout(std430, binding = 3) writeonly buffer PV_Points { uint pv_points[]; };
@@ -108,8 +104,6 @@ public final class RibbonGlsl {
         }
         return "    vec3 pv_center = (pv_toCamera * vec4(p_position, 1.0)).xyz;\n" + words;
     }
-
-    // ---- a segment for each point ------------------------------------------------------------
 
     private static final Map<String, String> CHANNELS = Map.of(
             "random", "pv_unit(pv_hash(pv_strip(pv_n) ^ pv_hash(PV_SEED)))",

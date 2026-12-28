@@ -6,7 +6,7 @@ import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import org.joml.Vector3f;
 
-/** Where the thing a node works with is, how it is turned and how large it is. Its members are GLSL variables. */
+/** Its members are GLSL variables. */
 public record Placement(String center, String turn, String size) {
     private static final String SIZE = "size";
 

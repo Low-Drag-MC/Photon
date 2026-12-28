@@ -7,7 +7,6 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefi
 import com.lowdragmc.photon.client.vfx.compiler.VFXStage;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 
-/** Decides how many particles are born in a step. Runs once per step, not per particle. */
 @NodeAttribute(name = "vfx_spawn", group = "vfx_context", graphTypes = VFXGraph.class, priority = 100)
 public class SpawnContext extends VFXContext {
     public static final String DURATION = "duration";

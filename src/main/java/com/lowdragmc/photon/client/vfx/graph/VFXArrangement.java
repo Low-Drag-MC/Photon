@@ -11,20 +11,17 @@ import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.joml.Vector2f;
 
 /**
- * Places what a graph shows: its emitters in columns, those that others set off behind them, and for each module what
- * is computed for it on the left of the origin. How big something is drawn is worked out from what it has; the
- * {@code vfx_arrangement} scenario holds that against the real thing.
+ * Emitters go in columns, what is computed for a module on the left of the origin. Sizes are worked out rather than
+ * measured; the {@code vfx_arrangement} scenario holds them against the real thing.
  */
 public final class VFXArrangement {
     public static final float CARD_WIDTH = 170;
@@ -55,12 +52,9 @@ public final class VFXArrangement {
         }
     }
 
-    /** Only what is computed for {@code place}. */
     public static void apply(VFXOutline outline, AbstractNodeModel place) {
         placeFeeds(outline, place, place, 0, 0, new HashSet<>());
     }
-
-    // ---- emitters ----------------------------------------------------------------------------
 
     private static void cards(VFXOutline outline) {
         var heights = new LinkedHashMap<ContextNodeModel, Float>();
@@ -90,7 +84,6 @@ public final class VFXArrangement {
         }
     }
 
-    /** What sets off an emitter or an event for code. */
     private static Map<ContextNodeModel, Set<ContextNodeModel>> causes(VFXOutline outline) {
         var causes = new HashMap<ContextNodeModel, Set<ContextNodeModel>>();
         for (var emitter : outline.emitters()) {
@@ -114,9 +107,7 @@ public final class VFXArrangement {
         return height;
     }
 
-    // ---- computations ------------------------------------------------------------------------
-
-    /** Puts what feeds {@code target} on its left, one below the other. How far down that goes. */
+    /** @return how high what was placed is */
     private static float placeFeeds(VFXOutline outline, AbstractNodeModel place, AbstractNodeModel target, float left, float top,
                                     Set<AbstractNodeModel> placed) {
         float height = 0;
@@ -129,7 +120,6 @@ public final class VFXArrangement {
         return height;
     }
 
-    /** Where there is room for another node among those of {@code place}. */
     public static Vector2f room(VFXOutline outline, AbstractNodeModel place) {
         float left = -Float.MAX_VALUE, bottom = -Float.MAX_VALUE;
         for (var node : outline.nodesOf(place)) {

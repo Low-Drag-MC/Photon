@@ -1,5 +1,3 @@
-// What something small and round runs into on the straight way from one place to another.
-
 // contacts closer than this are touches, not overlaps: it keeps what lies on one block from catching on the next
 const float PD_SKIN = 1e-3;
 // what gets less deep than this in a step slides along
@@ -105,7 +103,6 @@ void pd_sweepCapsule(vec3 from, vec3 way, float reach, float radius, inout PD_Hi
     if (dot(way, normal) < -PD_SLIDE) pd_nearer(time, normal, 0.0, hit);
 }
 
-// everything below a height
 void pd_sweepGround(vec3 from, vec3 way, float height, inout PD_Hit hit) {
     float before = from.y - height;
     if (before < -PD_SKIN) {
@@ -114,8 +111,6 @@ void pd_sweepGround(vec3 from, vec3 way, float height, inout PD_Hit hit) {
         pd_nearer(max(before, 0.0) / -way.y, vec3(0.0, 1.0, 0.0), 0.0, hit);
     }
 }
-
-// ---- bodies: boxes, balls, capsules and planes that move ------------------------------------------------------
 
 struct PD_Body {
     vec3 center;

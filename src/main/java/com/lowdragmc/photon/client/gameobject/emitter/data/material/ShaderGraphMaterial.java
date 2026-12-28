@@ -6,7 +6,6 @@ import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.kilagraph.rendertype.compiler.SamplerDefault;
 import com.lowdragmc.kilagraph.rendertype.runtime.KGBuiltinUniforms;
 import com.lowdragmc.kilagraph.rendertype.runtime.KGMaterialValues;
-import com.lowdragmc.lowdraglib2.configurator.IConfigurable;
 import com.lowdragmc.lowdraglib2.configurator.ui.BooleanConfigurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
@@ -28,7 +27,6 @@ import com.lowdragmc.photon.client.shadergraph.GraphVariableOverrides;
 import com.lowdragmc.photon.client.shadergraph.PhotonShaderCompiler;
 import com.lowdragmc.photon.client.shadergraph.runtime.ShaderGraphRuntime;
 import com.lowdragmc.photon.gui.editor.resource.ShaderGraphResource;
-import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -378,10 +376,7 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
         return copied;
     }
 
-    /**
-     * Two materials with the same graph and the same values draw in one render pass. The overrides belong in the hash
-     * too: passes are ordered by it.
-     */
+    /** Two materials with the same graph and the same values draw in one render pass. */
     @Override
     public boolean equals(Object o) {
         return this == o || o instanceof ShaderGraphMaterial that && getGraphPath().equals(that.getGraphPath())

@@ -19,19 +19,15 @@ import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import java.util.List;
 import org.joml.Vector2f;
 
-/** Takes an attribute along a curve, or the colour along a gradient: with age, with speed, or anywhere at random. */
 @UseWithContext({InitializeContext.class, UpdateContext.class, OutputContext.class})
 @NodeAttribute(name = "vfx_attribute_over_life", group = "vfx_block/vfx_attribute", graphTypes = VFXGraph.class, priority = 9)
 public class AttributeOverLifeBlock extends VFXBlock {
     public static final String ATTRIBUTE = "attribute";
     public static final String BY = "by";
     public static final String AGE = "Age";
-    /** How fast it is, between the two speeds of {@link #SPEEDS}. */
     public static final String SPEED = "Speed";
-    /** One place on the curve for each particle. */
     public static final String RANDOM = "Random";
     public static final String SPEEDS = "speeds";
-    /** What the particle is sampled by instead: 0..1 at the {@code sample} input. */
     private static final String CUSTOM = "Custom";
     private static final String CURVE = "curve";
     private static final String GRADIENT = "gradient";

@@ -12,7 +12,6 @@ import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import java.util.List;
 import net.minecraft.util.Mth;
 
-/** Sets up new particles, and is what a particle system is known by: how many it holds and where it simulates. */
 @NodeAttribute(name = "vfx_initialize", group = "vfx_context", graphTypes = VFXGraph.class, priority = 90)
 public class InitializeContext extends VFXContext {
     /** What other systems of the graph call this one; see {@code OtherParticleNode}. */

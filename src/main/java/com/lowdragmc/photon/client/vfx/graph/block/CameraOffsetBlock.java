@@ -11,7 +11,6 @@ import com.lowdragmc.photon.client.vfx.data.CameraData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 
-/** Moves a particle towards the camera, to draw it in front of what it is stuck in. */
 @UseWithContext(OutputContext.class)
 @NodeAttribute(name = "vfx_camera_offset", group = "vfx_block/vfx_output", graphTypes = VFXGraph.class, priority = 8)
 public class CameraOffsetBlock extends VFXBlock {

@@ -12,7 +12,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import java.util.List;
 import net.minecraft.network.chat.Component;
 
-/** Where the spawner is: which of its loops, and how far into it. Only for what a Spawn context or its blocks take. */
 @NodeAttribute(name = "vfx_spawn_state", group = "vfx_operator/vfx_system", graphTypes = VFXGraph.class, priority = 8)
 public class SpawnStateNode extends VFXOperator {
     @Override

@@ -16,13 +16,8 @@ import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import java.util.List;
 import net.minecraft.network.chat.Component;
 
-/**
- * A particle of another system of the graph and what it has for an attribute. Which one is said by its number among the
- * living, which changes as others die, or by a handle this node gave out before, which stays with it.
- */
 @NodeAttribute(name = "vfx_other_particle", group = "vfx_operator/vfx_particle", graphTypes = VFXGraph.class, priority = 1)
 public class OtherParticleNode extends VFXOperator {
-    /** The name of the other system's Initialize. */
     public static final String SYSTEM = "system";
     public static final String BY = "by";
     public static final String INDEX = "Index";

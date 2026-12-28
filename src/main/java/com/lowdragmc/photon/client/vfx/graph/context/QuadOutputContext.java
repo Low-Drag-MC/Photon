@@ -6,10 +6,8 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDe
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 
-/** A quad per particle, facing the camera unless something in the system orients it. */
 @NodeAttribute(name = "vfx_output_quad", group = "vfx_context", graphTypes = VFXGraph.class, priority = 70)
 public class QuadOutputContext extends OutputContext {
-    /** The sprite sheet {@code texIndex} counts through. */
     public static final String COLUMNS = "columns";
     public static final String ROWS = "rows";
 

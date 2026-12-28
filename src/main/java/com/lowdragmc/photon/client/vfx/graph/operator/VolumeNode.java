@@ -15,7 +15,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import com.lowdragmc.photon.client.vfx.shape.Placement;
 
-/** What a volume has at a place: where the particle is when nothing is wired to it. */
 @NodeAttribute(name = "vfx_volume", group = "vfx_operator/vfx_shapes", graphTypes = VFXGraph.class, priority = 7)
 public class VolumeNode extends VFXOperator {
     public static final String REPEAT = "repeat";

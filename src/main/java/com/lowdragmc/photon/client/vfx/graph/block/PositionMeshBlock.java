@@ -19,15 +19,11 @@ import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.shape.Placement;
 
-/**
- * Places particles on a mesh, and leaves its normal there in {@code direction}. While updating it carries them along with
- * one that moves.
- */
+/** Leaves the normal there in {@code direction}. While updating it carries particles along with a mesh that moves. */
 @UseWithContext({InitializeContext.class, UpdateContext.class})
 @NodeAttribute(name = "vfx_position_mesh", group = "vfx_block/vfx_position", graphTypes = VFXGraph.class, priority = 9)
 public class PositionMeshBlock extends VFXBlock {
     public static final String PLACE = "place";
-    /** Whether they also take the colour the mesh has there. */
     public static final String COLOR = "takeColor";
 
     @Override

@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import net.minecraft.network.chat.Component;
@@ -32,7 +33,6 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class VFXProgram {
 
-    /** A kernel and how many programs run it. */
     private static final class Shared {
         final ComputePipeline pipeline;
         int users;
@@ -68,7 +68,19 @@ public final class VFXProgram {
         }
     }
 
-    /** One particle system's kernels. */
+    /** Asked for every frame, for which hashing all that an output is made of takes too long. */
+    private record Part(Object of, @Nullable OutputGlsl.Variant variant) {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Part other && of == other.of && Objects.equals(variant, other.variant);
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(of) * 31 + Objects.hashCode(variant);
+        }
+    }
+
     public final class SystemProgram {
         private final CompiledVFX.ParticleSystem system;
         final ComputePipeline reset;
@@ -94,12 +106,10 @@ public final class VFXProgram {
             return system;
         }
 
-        /** The kernel that writes {@code output}'s instances for the given materials, or null when it does not build. */
+        /** Null when it does not build. */
         @Nullable
         public ComputePipeline output(CompiledVFX.Output output, OutputGlsl.Variant variant) {
-            record Key(CompiledVFX.Output output, OutputGlsl.Variant variant) {
-            }
-            return drawing.computeIfAbsent(new Key(output, variant), key -> buildLater(output.kernel().name(),
+            return drawing.computeIfAbsent(new Part(output, variant), key -> buildLater(output.kernel().name(),
                     OutputGlsl.program(output, variant))).orElse(null);
         }
 
@@ -111,24 +121,21 @@ public final class VFXProgram {
                     OutputGlsl.orderProgram(system, sort, culls))).orElse(null);
         }
 
-        /** The one that sorts particles into ribbons first needs. */
         @Nullable
         public ComputePipeline ribbonOrder(CompiledVFX.Ribbon ribbon) {
-            return drawing.computeIfAbsent(ribbon, key -> buildLater("ribbon order", RibbonGlsl.orderProgram(system, ribbon))).orElse(null);
+            return drawing.computeIfAbsent(new Part(ribbon, null), key -> buildLater("ribbon order", RibbonGlsl.orderProgram(system, ribbon))).orElse(null);
         }
 
         @Nullable
         public ComputePipeline segments(CompiledVFX.Output output, OutputGlsl.Variant variant) {
-            record Key(CompiledVFX.Ribbon ribbon, OutputGlsl.Variant variant) {
-            }
-            return drawing.computeIfAbsent(new Key(output.ribbon(), variant), key -> buildLater("ribbon segments",
+            return drawing.computeIfAbsent(new Part(Objects.requireNonNull(output.ribbon()), variant), key -> buildLater("ribbon segments",
                     RibbonGlsl.segmentProgram(compiled.systems().indexOf(system), output, variant))).orElse(null);
         }
     }
 
     private final CompiledVFX compiled;
     private final List<SystemProgram> systems = new ArrayList<>();
-    /** By queue: puts in what code sends. */
+    /** By queue. */
     private final Map<Integer, ComputePipeline> senders = new HashMap<>();
     private final Kernels kernels = new Kernels();
     private final List<Problem> problems = new ArrayList<>();
@@ -208,7 +215,7 @@ public final class VFXProgram {
         return senders.get(queue);
     }
 
-    /** What keeps it from running, for the user to read; empty when all is well. */
+    /** For the user to read; empty when all is well. */
     public List<Problem> problems() {
         return problems;
     }

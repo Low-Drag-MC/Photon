@@ -9,7 +9,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 
-/** So many particles a second, evenly. */
 @UseWithContext(SpawnContext.class)
 @NodeAttribute(name = "vfx_spawn_rate", group = "vfx_block/vfx_spawning", graphTypes = VFXGraph.class, priority = 10)
 public class SpawnRateBlock extends VFXBlock {

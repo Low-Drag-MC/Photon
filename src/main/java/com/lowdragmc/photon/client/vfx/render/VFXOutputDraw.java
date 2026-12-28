@@ -78,6 +78,9 @@ public final class VFXOutputDraw implements IParticle, VFXScheduler.FrameWork, A
         }
     }
 
+    /** From the middle of a cube of size one to its corner. */
+    private static final float HALF_DIAGONAL = 0.87f;
+
     private final VFXInstance instance;
     private final int systemIndex;
     private final VFXProgram.SystemProgram system;
@@ -138,7 +141,6 @@ public final class VFXOutputDraw implements IParticle, VFXScheduler.FrameWork, A
         this.frame = frame;
     }
 
-    /** Builds the kernels its first frame will need. */
     public void preload() {
         settleVariant();
         system.output(output, variant);
@@ -160,6 +162,7 @@ public final class VFXOutputDraw implements IParticle, VFXScheduler.FrameWork, A
     @Override
     public void failed() {
         ready = false;
+        uploadedIndexCount = -1;
     }
 
     /** What the last frame drew, one after the other as {@link OutputGlsl} writes them. For tests. */
@@ -190,8 +193,6 @@ public final class VFXOutputDraw implements IParticle, VFXScheduler.FrameWork, A
             buffers.geometry.draw(shader, GlDevice.idOf(buffers.arguments), 0);
         }
     }
-
-    // ---- filling the instances ---------------------------------------------------------------
 
     @Override
     @Nullable
@@ -246,7 +247,7 @@ public final class VFXOutputDraw implements IParticle, VFXScheduler.FrameWork, A
             return;
         }
         if (output.ribbon() != null) {
-            recordPoints(dispatch, state);
+            recordPoints(commands, dispatch, state);
             return;
         }
         dispatch.uniform(VIEW_BINDING, view)
@@ -265,10 +266,10 @@ public final class VFXOutputDraw implements IParticle, VFXScheduler.FrameWork, A
         dispatch.dispatchIndirect(state.groups());
     }
 
-    private void recordPoints(CommandList.DispatchBuilder dispatch, VFXInstance.SystemState state) {
+    private void recordPoints(CommandList commands, CommandList.DispatchBuilder dispatch, VFXInstance.SystemState state) {
         long bytes = 4L * RibbonGlsl.pointWords(variant.custom()) * system.system().capacity();
         if (buffers.points == null || buffers.points.size() < bytes) {
-            if (buffers.points != null) buffers.points.close();
+            if (buffers.points != null) commands.closeAfter(buffers.points);
             buffers.points = device().createBuffer("vfx ribbon points", bytes);
         }
         dispatch.uniform(VIEW_BINDING, Objects.requireNonNull(view))
@@ -311,7 +312,6 @@ public final class VFXOutputDraw implements IParticle, VFXScheduler.FrameWork, A
         return output.shape() == CompiledVFX.Shape.MESH;
     }
 
-    /** What the materials want of a particle. */
     private boolean settleVariant() {
         boolean mesh = isMesh();
         var kind = OutputGlsl.kind(output);
@@ -334,7 +334,6 @@ public final class VFXOutputDraw implements IParticle, VFXScheduler.FrameWork, A
         return meshAttributes;
     }
 
-    /** Brings geometry and buffers up to what the materials want. */
     private boolean prepareGeometry() {
         boolean meshAttributes = settleVariant();
         boolean mesh = isMesh();
@@ -398,10 +397,17 @@ public final class VFXOutputDraw implements IParticle, VFXScheduler.FrameWork, A
         VIEW.putInts(buffer, base, "pv_objectLight", frame.light());
         VIEW.put(buffer, base, "pv_cameraPosition", (float) eye.x, (float) eye.y, (float) eye.z);
         VIEW.put(buffer, base, "pv_objectT", frame.t());
-        if (isMesh()) put(buffer, base, "pv_modelPivot", renderer.getModelPivot());
+        put(buffer, base, "pv_modelPivot", isMesh() ? renderer.getModelPivot() : new Vector3f());
+        VIEW.put(buffer, base, "pv_modelReach", isMesh() ? reach(renderer.getModelSource()) : HALF_DIAGONAL);
         VIEW.put(buffer, base, "pv_objectAge", frame.age());
         VIEW.put(buffer, base, "pv_objectPosition", (float) (origin.x + at.x), (float) (origin.y + at.y), (float) (origin.z + at.z));
         put(buffer, base, "pv_objectRotation", frame.rotation());
+    }
+
+    /** The farthest a vertex gets from the middle of the model; out of all bounds for one that moves by itself. */
+    private static float reach(IModelSource model) {
+        boolean moves = model.asDynamic() != null || model.vertexAnimation() != null;
+        return moves || model.asMultiMesh() != null ? 1e6f : model.getMesh().reach();
     }
 
     private static void put(ByteBuffer buffer, int base, String name, Matrix4f value) {
@@ -490,8 +496,6 @@ public final class VFXOutputDraw implements IParticle, VFXScheduler.FrameWork, A
         texels = null;
         wrappedIds = GpuParticleRenderer.Buffers.NONE;
     }
-
-    // ---- standing in for particles -----------------------------------------------------------
 
     @Override
     public PhotonFXRenderPass getRenderType() {

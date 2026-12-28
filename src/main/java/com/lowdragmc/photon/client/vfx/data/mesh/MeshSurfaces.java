@@ -32,7 +32,6 @@ final class MeshSurfaces {
     private MeshSurfaces() {
     }
 
-    /** The words {@link PhotonMesh#geometry} takes up, in bytes. */
     static GpuSlice geometry(GpuBuffer buffer, PhotonMesh mesh) {
         return buffer.slice(4L * (HEADER_WORDS + (parts(mesh) + 1) * PART_WORDS), 4L * mesh.geometry().length);
     }

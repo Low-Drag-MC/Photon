@@ -20,7 +20,7 @@ import java.util.List;
 import net.minecraft.network.chat.Component;
 import org.joml.Vector3f;
 
-/** A value node that reads the particle, its system or the world. It means nothing outside a VFX graph. */
+/** Means nothing outside a VFX graph. */
 public abstract class VFXOperator extends ShaderNode {
     public static final String SPACE = "space";
     private final Choices choices = new Choices();
@@ -53,7 +53,6 @@ public abstract class VFXOperator extends ShaderNode {
         choices.add(context, id, values);
     }
 
-    /** What the positions and directions the node takes and gives are relative to. */
     protected final void spaceOption(IOptionDefinitionContext context, String id) {
         choices.add(context, id, VFXSpace.IDS, VFXSpace::label);
     }
@@ -81,7 +80,7 @@ public abstract class VFXOperator extends ShaderNode {
         context.addInputPort(port, TypeHandles.FLOAT).withDefaultValue(value);
     }
 
-    /** An input for a place in the world; {@link #world} reads it. */
+    /** An input for a place in the world, for {@link #world} to read. */
     protected static void place(IPortDefinitionContext context, String port) {
         context.addInputPort(port, RenderTypeGraphTypes.VEC3).withoutConfigurator();
     }

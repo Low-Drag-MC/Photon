@@ -28,7 +28,6 @@ public class LightOutputContext extends OutputContext {
     /** Lights at once; with more particles than that every second, third... has one. */
     public static final String MOST = "most";
     public static final String SHADOWS = "shadows";
-    /** A cone along {@code direction}, or the way the particle flies, in place of light all around. */
     public static final String SPOT = "spot";
 
     @Override

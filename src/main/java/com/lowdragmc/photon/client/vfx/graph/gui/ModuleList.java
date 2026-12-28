@@ -2,7 +2,6 @@ package com.lowdragmc.photon.client.vfx.graph.gui;
 
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.BlockNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.BlockLibraryItem;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.ItemLibrary;
@@ -13,7 +12,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import net.minecraft.network.chat.Component;
 
-/** The modules a section takes, by what they are about. */
 final class ModuleList {
     private static final List<String> KINDS = List.of("vfx_spawning", "vfx_position", "vfx_velocity", "vfx_attribute", "vfx_force",
             "vfx_collision", "vfx_orientation", "vfx_output", "vfx_event");

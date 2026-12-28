@@ -32,6 +32,7 @@ import net.minecraft.client.renderer.GameRenderer;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL30;
@@ -1281,13 +1282,17 @@ public class RenderPassPipeline extends BufferBuilder {
         return portalContent ? new SceneSamplers(samplers.colorTexture(), PortalStencil.interiorDepth()) : samplers;
     }
 
-    /** What is there before anything of this build is, for effects that look at it from outside the drawing. */
+    /** The scene before anything of this build is drawn. */
     private VFXScene sceneSoFar() {
         if (irisTarget != null) {
-            return new VFXScene(irisTarget.sceneColorTexture(), irisTarget.sceneDepthTexture(), packLayer ? PackLayer.depthScale() : 1);
+            return new VFXScene(irisTarget.sceneColorTexture(), irisTarget.sceneDepthTexture(), VFXScene.ALL,
+                    packLayer ? PackLayer.plannedDepthScale() : 1);
         }
         var target = UISurface.currentTarget();
-        return new VFXScene(target.getColorTextureId(), target.getDepthTextureId(), 1);
+        float width = target.width, height = target.height;
+        var part = new Vector4f(GlStateManager.Viewport.x() / width, GlStateManager.Viewport.y() / height,
+                GlStateManager.Viewport.width() / width, GlStateManager.Viewport.height() / height);
+        return new VFXScene(target.getColorTextureId(), target.getDepthTextureId(), part, 1);
     }
 
     private SceneSamplers sceneSamplers() {

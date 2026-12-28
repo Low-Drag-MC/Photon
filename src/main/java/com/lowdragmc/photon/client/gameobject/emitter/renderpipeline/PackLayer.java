@@ -70,7 +70,7 @@ final class PackLayer {
             started = true;
             var plan = PackScene.planned();
             inside = plan != null;
-            depthScale = plan != null ? plan.depthScale() : IrisCompat.gbufferRenderScale();
+            depthScale = plannedDepthScale();
             GlStateManager._colorMask(true, true, true, true);
             GlStateManager._depthMask(true);
             GlStateManager._clearColor(0f, 0f, 0f, 0f);
@@ -117,9 +117,10 @@ final class PackLayer {
         return depthScale == 1;
     }
 
-    /** The part of the pack's depth textures it renders into. */
-    static float depthScale() {
-        return depthScale;
+    /** The part of the pack's depth textures it renders into, also before the layer is begun. */
+    static float plannedDepthScale() {
+        var plan = PackScene.planned();
+        return plan != null ? plan.depthScale() : IrisCompat.gbufferRenderScale();
     }
 
     /**

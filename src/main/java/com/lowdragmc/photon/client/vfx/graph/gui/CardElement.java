@@ -12,6 +12,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.NodeElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
+import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
@@ -22,7 +23,7 @@ import java.util.List;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
-/** An emitter: its sections one below the other with their modules. Or a context that belongs to none. */
+/** An emitter, or a context that belongs to none. */
 final class CardElement extends NodeElement {
     private final VFXGraphView view;
     @Nullable
@@ -82,9 +83,11 @@ final class CardElement extends NodeElement {
         Style.defaultPipeline(facts.getTextStyle(), style -> style.fontSize(7));
         title.addChildren(flowIn, name, facts);
         if (!view.isReadOnly()) {
-            title.addChild(emitter != null
-                    ? EditorParts.button(Icons.ADD, 9, "photon.vfx.editor.add_section", event -> EditorParts.open(this, view.sectionMenu(emitter), event.x, event.y))
-                    : EditorParts.button(Icons.LINK, 9, "photon.vfx.editor.attach", event -> EditorParts.open(this, view.attachMenu((ContextNodeModel) getModel()), event.x, event.y)));
+            if (emitter != null) {
+                title.addChild(EditorParts.button(Icons.ADD, 9, "photon.vfx.editor.add_section", event -> EditorParts.open(this, view.sectionMenu(emitter), event.x, event.y)));
+            } else if (VFXEdits.isSection((ContextNodeModel) getModel())) {
+                title.addChild(EditorParts.button(Icons.LINK, 9, "photon.vfx.editor.attach", event -> EditorParts.open(this, view.attachMenu((ContextNodeModel) getModel()), event.x, event.y)));
+            }
             title.addChild(EditorParts.eye(view, getModel()));
         }
         addChild(title);

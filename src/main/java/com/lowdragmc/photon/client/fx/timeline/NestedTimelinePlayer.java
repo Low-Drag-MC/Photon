@@ -5,6 +5,7 @@ import com.lowdragmc.photon.client.gameobject.FXInstanceObject;
 import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -111,6 +112,21 @@ public class NestedTimelinePlayer extends TimelinePlayer {
             }
         }
         return false;
+    }
+
+    /** What the instance placed; the effect around it has a timeline of its own. */
+    @Override
+    protected List<IFXObject> signalReceivers() {
+        var receivers = new ArrayList<IFXObject>();
+        collect(owner, receivers);
+        return receivers;
+    }
+
+    private static void collect(IFXObject object, List<IFXObject> into) {
+        into.add(object);
+        for (var child : object.transform().children()) {
+            if (child.sceneObject() instanceof IFXObject childObject) collect(childObject, into);
+        }
     }
 
     @Override

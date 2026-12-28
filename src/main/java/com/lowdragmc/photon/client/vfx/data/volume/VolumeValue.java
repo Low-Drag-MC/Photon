@@ -5,7 +5,6 @@ import com.mojang.serialization.Codec;
 import net.minecraft.nbt.CompoundTag;
 import org.jetbrains.annotations.Nullable;
 
-/** A volume as a value of a graph. */
 public final class VolumeValue extends SourceValue<IVolumeSource> {
     public static final Codec<VolumeValue> CODEC = codec(VolumeValue::new);
     @Nullable

@@ -14,7 +14,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import com.lowdragmc.photon.client.vfx.shape.Placement;
 
-/** A place on a mesh for three numbers in 0..1: each particle's own when nothing is wired to them, so it stays its place. */
 @NodeAttribute(name = "vfx_mesh_point", group = "vfx_operator/vfx_shapes", graphTypes = VFXGraph.class, priority = 8)
 public class MeshPointNode extends VFXOperator {
     public static final String PLACE = "place";

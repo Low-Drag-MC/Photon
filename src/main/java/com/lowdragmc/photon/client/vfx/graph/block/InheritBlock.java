@@ -9,7 +9,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 
-/** Takes an attribute over from the source: the particle whose trigger, or the event that, caused this birth. */
 @UseWithContext(InitializeContext.class)
 @NodeAttribute(name = "vfx_inherit", group = "vfx_block/vfx_attribute", graphTypes = VFXGraph.class, priority = 20)
 public class InheritBlock extends VFXBlock {

@@ -13,7 +13,6 @@ import java.util.List;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
-/** How a node takes a shape: an option for which one, its parameters as inputs, and where it is and how it is turned. */
 public final class ShapePorts {
     public static final String OPTION = "shape";
     public static final String CENTER = "center";
@@ -22,12 +21,10 @@ public final class ShapePorts {
     private ShapePorts() {
     }
 
-    /** @param among the ids to choose from */
     public static void option(IOptionDefinitionContext context, List<String> among) {
         Choices.option(context, OPTION, among, VFXShapes::label);
     }
 
-    /** Those with an inside. */
     public static List<String> enclosing() {
         return VFXShapes.ids().stream().filter(id -> VFXShapes.byId(id).encloses()).toList();
     }
@@ -44,7 +41,6 @@ public final class ShapePorts {
         context.addInputPort(ANGLES, RenderTypeGraphTypes.VEC3).withDefaultValue(new Vector3f());
     }
 
-    /** The shape's inputs, read once. */
     public static Placed read(ShaderCompileContext ctx, VFXScope vfx, VFXShape shape) {
         var functions = shape.functions(ctx, vfx);
         var center = ctx.temp(GlslType.VEC3, ctx.input(CENTER).code());
@@ -52,7 +48,7 @@ public final class ShapePorts {
         return new Placed(functions, center.code(), turn.code());
     }
 
-    /** A shape in place. Points and directions going in and out are in the space its inputs are in. */
+    /** Points and directions going in and out are in the space its inputs are in. */
     public record Placed(VFXShape.Functions shape, String center, String turn) {
 
         /** {@code point} in the shape's own frame. */
@@ -64,7 +60,6 @@ public final class ShapePorts {
             return "pv_rotate(" + turn + ", " + direction + ")";
         }
 
-        /** The distance from a point given in the shape's own frame. */
         public String distance(String local) {
             return shape.distance() + "(" + local + shape.arguments() + ")";
         }
@@ -86,7 +81,8 @@ public final class ShapePorts {
         /** A point for three numbers in 0..1, and the variable the direction away from the shape is left in. */
         public Sample point(ShaderCompileContext ctx, String numbers, String thickness) {
             var away = ctx.temp(GlslType.VEC3, "vec3(0.0)");
-            var local = ctx.temp(GlslType.VEC3, shape.point() + "(" + numbers + ", " + thickness + shape.arguments() + ", " + away + ")");
+            var local = ctx.temp(GlslType.VEC3, shape.point() + "(clamp(" + numbers + ", 0.0, 1.0), clamp(" + thickness + ", 0.0, 1.0)"
+                    + shape.arguments() + ", " + away + ")");
             return new Sample("(" + outside(local.code()) + " + " + center + ")", outside(away.code()));
         }
     }

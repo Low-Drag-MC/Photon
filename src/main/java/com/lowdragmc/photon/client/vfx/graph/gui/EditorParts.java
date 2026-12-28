@@ -28,7 +28,6 @@ import java.util.function.Consumer;
 import net.minecraft.network.chat.Component;
 import org.joml.Vector2f;
 
-/** What the cards, their rows and the parameters beside them are made of. */
 final class EditorParts {
     static final int TEXT = 0xFFE6E8EC;
     static final int FAINT = 0xFF7D838D;
@@ -37,7 +36,6 @@ final class EditorParts {
     private EditorParts() {
     }
 
-    /** The colour a kind of section is known by. */
     static int color(Object model) {
         return switch (VFXContext.of(model)) {
             case SpawnContext ignored -> 0xFFF0883E;
@@ -62,7 +60,6 @@ final class EditorParts {
         return row;
     }
 
-    /** One line that is as wide as its text. */
     static Label text(Component text, int color) {
         var label = new Label();
         label.setText(text);
@@ -72,7 +69,6 @@ final class EditorParts {
         return label;
     }
 
-    /** One line that takes the room there is. */
     static Label filling(Component text, int color, Horizontal align) {
         var label = new Label();
         label.setText(text);
@@ -99,7 +95,6 @@ final class EditorParts {
 
     private static final IGuiTexture HOVER = new ColorRectTexture(0x33FFFFFF);
 
-    /** Switches a section or module on and off. */
     static UIElement eye(VFXGraphView view, AbstractNodeModel node) {
         boolean on = isOn(node);
         var eye = button((on ? Icons.EYE : Icons.EYE_OFF).copy().setColor(on ? 0xFFB9BEC7 : 0xFF5C6068), 9,
@@ -120,7 +115,6 @@ final class EditorParts {
         root.addChild(opened);
     }
 
-    /** What a kind of context is called. */
     static Component nameOf(Class<? extends VFXContext> type) {
         try {
             return type.getDeclaredConstructor().newInstance().getDisplayName();

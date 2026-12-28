@@ -12,8 +12,6 @@ import org.joml.Vector3f;
 /**
  * Where and when a kernel runs.
  *
- * @param instance     the effect it is part of
- * @param system       the particles it works on
  * @param origin       the world position its world coordinates count from
  * @param localToWorld from the effect object to those coordinates
  * @param view         what the frame is seen from; the last one while an effect catches up unseen
@@ -34,7 +32,6 @@ public record VFXDataContext(VFXInstance instance, VFXInstance.SystemState syste
         return new Vector3d(origin).add(localToWorld.m30(), localToWorld.m31(), localToWorld.m32());
     }
 
-    /** What the effect is part of. */
     public VFXHost host() {
         return instance.host();
     }

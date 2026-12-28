@@ -18,11 +18,9 @@ import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.shape.Placement;
 import java.util.List;
 
-/** Pushes particles the way a volume says where they are. */
 @UseWithContext(UpdateContext.class)
 @NodeAttribute(name = "vfx_vector_field", group = "vfx_block/vfx_force", graphTypes = VFXGraph.class, priority = 3)
 public class VectorFieldBlock extends AbstractForceBlock {
-    /** What there is beyond the volume. */
     public static final String BEYOND = "beyond";
     public static final String NOTHING = "Nothing";
     public static final String EDGE = "Edge";

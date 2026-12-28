@@ -8,7 +8,7 @@ import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 
-/** The camera the frame is seen from. Its values are in world axes, positions from the effect's origin on. */
+/** Its values are in world axes, positions from the effect's origin on. */
 public enum CameraData implements VFXData {
     INSTANCE;
 

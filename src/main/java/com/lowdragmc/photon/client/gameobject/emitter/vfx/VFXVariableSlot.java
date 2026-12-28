@@ -13,17 +13,14 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
-/**
- * An exposed variable of a graph as a timeline drives it. Timelines deal in number functions and graphs in plain
- * values, so it is told and asked in the former and hands the latter to the effect.
- */
+/** Timelines deal in number functions and graphs in plain values: it is set in the former and hands on the latter. */
 public final class VFXVariableSlot extends RuntimeValue<Object> {
 
     VFXVariableSlot(ConfigValueType type, Supplier<Object> graphValue) {
         super(() -> fromGraph(type, graphValue.get()));
     }
 
-    /** How a timeline would animate a variable of that type, null when it cannot. */
+    /** Null when a timeline cannot animate a variable of that type. */
     @Nullable
     static ConfigValueType typeOf(TypeHandle type) {
         if (type.equals(TypeHandles.FLOAT)) return ConfigValueType.FLOAT;
@@ -44,7 +41,7 @@ public final class VFXVariableSlot extends RuntimeValue<Object> {
         };
     }
 
-    /** The value for the graph, null while no timeline sets one. */
+    /** Null while no timeline sets one. */
     @Nullable
     Object graphValue() {
         if (!isOverridden()) return null;

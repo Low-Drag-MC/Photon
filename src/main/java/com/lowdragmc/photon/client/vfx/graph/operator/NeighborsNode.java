@@ -18,7 +18,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import java.util.List;
 import net.minecraft.network.chat.Component;
 
-/** What other particles of the system there are around a place: the particle itself when nothing is wired to it. */
 @NodeAttribute(name = "vfx_neighbors", group = "vfx_operator/vfx_particle", graphTypes = VFXGraph.class, priority = 2)
 public class NeighborsNode extends VFXOperator {
     public static final String RADIUS = "radius";

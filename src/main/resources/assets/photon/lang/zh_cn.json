@@ -3933,5 +3933,21 @@
   "photon.vfx.editor.source.parameter": "公开变量",
   "photon.vfx.editor.source.new_parameter": "新建变量",
   "photon.vfx.editor.source.computed": "已有的计算",
-  "photon.vfx.editor.source.operator": "其他节点…"
+  "photon.vfx.editor.source.operator": "其他节点…",
+
+  "vfx.error.attribute_type": "属性 %s 在这里是 %s，在别处是 %s。请给其中一个换个名字",
+  "photon.vfx.editor.move_up": "上移",
+  "photon.vfx.editor.move_down": "下移",
+  "photon.vfx.preset.fountain": "喷泉",
+  "photon.vfx.preset.sparks": "火花",
+  "photon.vfx.preset.fire": "火焰",
+  "photon.vfx.preset.explosion": "爆炸",
+  "photon.vfx.preset.fireworks": "烟花",
+  "photon.vfx.preset.snow": "雪",
+  "photon.vfx.preset.rain": "雨",
+  "photon.vfx.preset.vortex": "漩涡",
+  "photon.vfx.preset.ribbons": "条带",
+  "photon.vfx.preset.flock": "鸟群",
+  "photon.vfx.preset.mesh_dust": "模型化尘",
+  "photon.vfx.preset.guardian": "守护者"
 }

@@ -14,10 +14,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import org.joml.Vector2f;
 import org.joml.Vector4f;
 
-/**
- * What the nodes on the canvas are for, and the shared computations they start from. Both have their place elsewhere:
- * here they stand where the view puts them.
- */
+/** The module or section a canvas is for, or a shared computation it starts from. It stands where the view puts it. */
 final class PlacedElement extends NodeElement {
     private final VFXGraphView view;
     private final boolean source;

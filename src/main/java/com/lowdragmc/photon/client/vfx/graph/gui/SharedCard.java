@@ -13,7 +13,7 @@ import dev.vfyjxf.taffy.style.TaffyPosition;
 import java.util.List;
 import net.minecraft.network.chat.Component;
 
-/** Computations that several emitters use, or nothing at all. It stands where the view puts it. */
+/** Computations that several emitters use, or nothing at all. */
 final class SharedCard extends ModelElement {
     private final VFXGraphView view;
     private final List<AbstractNodeModel> shared;

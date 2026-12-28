@@ -10,7 +10,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 
-/** Slows down what is faster than allowed, at once or a share of the excess each second. */
 @UseWithContext(UpdateContext.class)
 @NodeAttribute(name = "vfx_limit_speed", group = "vfx_block/vfx_velocity", graphTypes = VFXGraph.class, priority = 8)
 public class LimitSpeedBlock extends VFXBlock {

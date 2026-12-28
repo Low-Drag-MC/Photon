@@ -13,6 +13,7 @@ public enum SceneData implements VFXData {
     private static final Std140Layout BLOCK = new Std140Layout()
             .add("pd_sceneToClip", GlslType.MAT4)
             .add("pd_sceneFromClip", GlslType.MAT4)
+            .add("pd_scenePart", GlslType.VEC4)
             .add("pd_sceneEye", GlslType.VEC3)
             .add("pd_sceneScale", GlslType.FLOAT)
             .add("pd_sceneForward", GlslType.VEC3)
@@ -46,6 +47,8 @@ public enum SceneData implements VFXData {
             BLOCK.put(buffer, base, "pd_sceneFromClip", clip.invert(new Matrix4f()).get(new float[16]));
             var eye = view.from(context.origin());
             BLOCK.put(buffer, base, "pd_sceneEye", eye.x, eye.y, eye.z);
+            var part = scene == null ? VFXScene.ALL : scene.part();
+            BLOCK.put(buffer, base, "pd_scenePart", part.x, part.y, part.z, part.w);
             BLOCK.put(buffer, base, "pd_sceneScale", scene == null ? 1 : scene.depthScale());
             BLOCK.put(buffer, base, "pd_sceneForward", view.forward().x, view.forward().y, view.forward().z);
             BLOCK.putInts(buffer, base, "pd_sceneThere", scene == null ? 0 : 1);

@@ -16,7 +16,6 @@ import dev.vfyjxf.taffy.style.FlexDirection;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
-/** What a section of an emitter is, above its modules. */
 final class SectionRow extends OverviewRow<ContextNodeModel> {
     /** It only stands for its section, which is shown for itself elsewhere. */
     private final boolean standIn;

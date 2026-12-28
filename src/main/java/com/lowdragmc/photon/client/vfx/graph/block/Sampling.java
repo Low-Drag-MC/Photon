@@ -10,13 +10,10 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import java.util.List;
 
-/** How the particles of a block share out the places of something. */
 public final class Sampling {
     public static final String OPTION = "sampling";
     public static final String RANDOM = "Random";
-    /** Spread out as evenly as their number allows. */
     public static final String EVEN = "Even";
-    /** One after the other along its first direction. */
     public static final String SEQUENCE = "Sequence";
 
     private Sampling() {
@@ -40,7 +37,7 @@ public final class Sampling {
             case EVEN -> "pv_even(uint(" + vfx.read(VFXAttributes.PARTICLE_ID) + "))";
             case SEQUENCE -> {
                 var count = ctx.temp(GlslType.INT, "max(" + ctx.input("count") + ", 1)");
-                yield "vec3(float(" + vfx.read(VFXAttributes.PARTICLE_ID) + " % " + count + ") / float(" + count + "), 0.5, 1.0)";
+                yield "vec3(float(uint(" + vfx.read(VFXAttributes.PARTICLE_ID) + ") % uint(" + count + ")) / float(" + count + "), 0.5, 1.0)";
             }
             default -> "vec3(" + vfx.random(0) + ", " + vfx.random(1) + ", " + vfx.random(2) + ")";
         });

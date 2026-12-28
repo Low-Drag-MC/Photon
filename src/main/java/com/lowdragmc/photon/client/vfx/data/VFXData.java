@@ -39,6 +39,5 @@ public interface VFXData {
     /** Buffers, samplers and functions, declared once in every kernel that uses it. Its names start {@code pd_}. */
     String declare(Slots slots);
 
-    /** Binds what {@link #declare} declared for one dispatch. */
     void bind(VFXDataContext context, CommandList commands, CommandList.DispatchBuilder kernel, Slots slots);
 }

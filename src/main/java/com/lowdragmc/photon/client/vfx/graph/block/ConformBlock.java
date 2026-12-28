@@ -15,7 +15,6 @@ import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
 
-/** Draws particles to the surface of a shape and holds them there. */
 @UseWithContext(UpdateContext.class)
 @NodeAttribute(name = "vfx_conform", group = "vfx_block/vfx_force", graphTypes = VFXGraph.class, priority = 4)
 public class ConformBlock extends AbstractForceBlock {

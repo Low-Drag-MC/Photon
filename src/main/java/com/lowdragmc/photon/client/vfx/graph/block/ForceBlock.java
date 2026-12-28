@@ -10,7 +10,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 
-/** A push the same everywhere, or a wind that carries particles along. Heavier ones give in less. */
 @UseWithContext(UpdateContext.class)
 @NodeAttribute(name = "vfx_force", group = "vfx_block/vfx_force", graphTypes = VFXGraph.class, priority = 9)
 public class ForceBlock extends AbstractForceBlock {

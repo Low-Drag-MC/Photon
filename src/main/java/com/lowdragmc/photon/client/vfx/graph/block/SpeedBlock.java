@@ -15,12 +15,10 @@ import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import java.util.List;
 
-/** Gives a particle a velocity of a random speed one way, with some spread to it. */
 @UseWithContext({InitializeContext.class, UpdateContext.class})
 @NodeAttribute(name = "vfx_speed", group = "vfx_block/vfx_velocity", graphTypes = VFXGraph.class, priority = 10)
 public class SpeedBlock extends VFXBlock {
     public static final String MODE = "mode";
-    /** The particle's {@code direction}: away from the shape it was placed on. */
     public static final String DIRECTION = "Direction";
     public static final String VECTOR = "Vector";
     public static final String RANDOM = "Random";

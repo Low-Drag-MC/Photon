@@ -27,7 +27,6 @@ public record VolumeData(VFXInput volume, boolean repeats) implements VFXData {
         this(volume, false);
     }
 
-    /** What its GLSL names begin with, after {@code pd_}. */
     public String name() {
         return (repeats ? "tiled" : "volume") + Integer.toUnsignedString(volume.hashCode(), 36);
     }

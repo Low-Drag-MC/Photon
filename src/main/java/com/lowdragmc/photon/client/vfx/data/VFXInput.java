@@ -10,7 +10,6 @@ import org.jetbrains.annotations.Nullable;
  */
 public record VFXInput(@Nullable String variable, @Nullable Object fallback) {
 
-    /** The value for one effect; {@code otherwise} without any. */
     public <T> T of(VFXInstance instance, Class<T> type, T otherwise) {
         var own = variable == null ? null : instance.value(variable);
         return type.isInstance(own) ? type.cast(own) : type.isInstance(fallback) ? type.cast(fallback) : otherwise;

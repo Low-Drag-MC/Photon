@@ -36,12 +36,10 @@ public record VFXView(Vec3 position, Quaternionf rotation, Matrix4f clip, int wi
         return last;
     }
 
-    /** The camera, counted from {@code origin}. */
     public Vector3f from(Vector3d origin) {
         return new Vector3f((float) (position.x - origin.x), (float) (position.y - origin.y), (float) (position.z - origin.z));
     }
 
-    /** {@link #clip} for positions counted from {@code origin}. */
     public Matrix4f clipFrom(Vector3d origin) {
         return new Matrix4f(clip).translate(from(origin).negate());
     }

@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.vfx.data.mesh;
 
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.IDynamicMesh;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMesh;
 import com.lowdragmc.photon.client.gpu.CommandList;
@@ -24,10 +25,8 @@ public record MeshSurfaceData(VFXInput mesh) implements VFXData {
     public static final String SURFACE = "Surface";
     public static final String EDGE = "Edge";
     public static final String VERTEX = "Vertex";
-    /** The kinds of places a mesh has. */
     public static final List<String> PLACES = List.of(SURFACE, EDGE, VERTEX);
 
-    /** The GLSL call for a {@code PD_Surface}. */
     public String pick(String place, String numbers, String part) {
         return "pd_" + name() + place + "(" + numbers + ", " + part + ")";
     }
@@ -42,6 +41,9 @@ public record MeshSurfaceData(VFXInput mesh) implements VFXData {
         private PhotonMesh topology;
         @Nullable
         private PhotonMesh pose;
+        /** What the pose with that {@link #revision} came from. */
+        @Nullable
+        private IDynamicMesh posedBy;
         private long revision;
 
         private void update(IModelSource source, CommandList commands) {
@@ -61,15 +63,17 @@ public record MeshSurfaceData(VFXInput mesh) implements VFXData {
                 commands.copy(whole.all(), own.all());
                 topology = mesh.topology();
                 pose = null;
-                revision = 0;
+                posedBy = null;
             }
             if (there) {
-                if (revision != moving.revision()) {
+                if (posedBy != moving || revision != moving.revision()) {
                     var target = MeshSurfaces.geometry(own, mesh);
                     var given = ((GlDevice) Objects.requireNonNull(GpuDevice.get())).wrap("vfx given pose", moving.glBuffer(),
                             moving.glByteOffset() + target.size());
                     commands.copy(given.slice(moving.glByteOffset(), target.size()), target);
                     revision = moving.revision();
+                    posedBy = moving;
+                    pose = null;
                 }
             } else if (pose != mesh) {
                 var target = MeshSurfaces.geometry(own, mesh);
@@ -77,6 +81,7 @@ public record MeshSurfaceData(VFXInput mesh) implements VFXData {
                 data.asFloatBuffer().put(mesh.geometry());
                 commands.upload(target, data);
                 pose = mesh;
+                posedBy = null;
             }
             shown = own;
         }
@@ -88,7 +93,6 @@ public record MeshSurfaceData(VFXInput mesh) implements VFXData {
         }
     }
 
-    /** What its GLSL names begin with, after {@code pd_}. */
     public String name() {
         return "mesh" + Integer.toUnsignedString(mesh.hashCode(), 36);
     }
@@ -155,7 +159,7 @@ public record MeshSurfaceData(VFXInput mesh) implements VFXData {
                     uvec2 range = pd_@nameRange(part, 0u);
                     if (range.x >= range.y) return PD_NO_SURFACE;
                     uint at = pd_@nameFind(pd_@nameTrianglesAt, 4u, range, numbers.x);
-                    float far = sqrt(numbers.y);
+                    float far = sqrt(clamp(numbers.y, 0.0, 1.0));
                     return pd_@nameBlend(uvec3(pd_@name[at], pd_@name[at + 1u], pd_@name[at + 2u]),
                             vec3(1.0 - far, far * (1.0 - numbers.z), far * numbers.z));
                 }

@@ -13,7 +13,6 @@ import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 
-/** Ends particles that get into a shape, or out of it. */
 @UseWithContext({InitializeContext.class, UpdateContext.class})
 @NodeAttribute(name = "vfx_kill_shape", group = "vfx_block/vfx_collision", graphTypes = VFXGraph.class, priority = 5)
 public class KillShapeBlock extends VFXBlock {

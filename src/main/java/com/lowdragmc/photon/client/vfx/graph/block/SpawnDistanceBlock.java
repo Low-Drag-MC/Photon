@@ -9,7 +9,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 
-/** So many particles for each block the playing object moves. */
 @UseWithContext(SpawnContext.class)
 @NodeAttribute(name = "vfx_spawn_distance", group = "vfx_block/vfx_spawning", graphTypes = VFXGraph.class, priority = 8)
 public class SpawnDistanceBlock extends VFXBlock {

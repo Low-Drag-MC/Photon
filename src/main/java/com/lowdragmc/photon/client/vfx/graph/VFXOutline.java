@@ -29,10 +29,9 @@ import org.jetbrains.annotations.Nullable;
  * its own. Unlike what the compiler makes of a graph, whatever is switched off is in here too.
  */
 public final class VFXOutline {
-    /** One Initialize, with what leads to it and what follows. A context two emitters use is the first one's. */
+    /** A context two emitters use is the first one's; the other one has it as {@code borrowed}. */
     public record Emitter(ContextNodeModel initialize, List<ContextNodeModel> sources, List<ContextNodeModel> updates,
                           List<ContextNodeModel> outputs, List<ContextNodeModel> borrowed) {
-        /** All that are its own, from top to bottom. */
         public List<ContextNodeModel> sections() {
             var sections = new ArrayList<>(sources);
             sections.add(initialize);
@@ -108,8 +107,6 @@ public final class VFXOutline {
         return found;
     }
 
-    // ---- what is computed where ---------------------------------------------------------------
-
     private AbstractNodeModel place(AbstractNodeModel node) {
         if (node instanceof BlockNodeModel || node instanceof ContextNodeModel) return node;
         var known = places.get(node);
@@ -149,17 +146,17 @@ public final class VFXOutline {
         return emitters;
     }
 
-    /** The contexts no emitter has: events for code, and whatever is not joined to anything. */
+    /** Events for code, and contexts that are not joined to anything. */
     public List<ContextNodeModel> loose() {
         return loose;
     }
 
-    /** The module, section or shared computation that {@code node} is part of; itself for one of those. */
+    /** The module, section or shared computation that {@code node} is part of, or is. */
     public AbstractNodeModel placeOf(AbstractNodeModel node) {
         return places.getOrDefault(node, node);
     }
 
-    /** What is worked on at {@code place}, without {@code place}. */
+    /** Without {@code place} itself. */
     public List<AbstractNodeModel> nodesOf(AbstractNodeModel place) {
         var nodes = new ArrayList<AbstractNodeModel>();
         places.forEach((node, at) -> {
@@ -181,7 +178,6 @@ public final class VFXOutline {
         return shared;
     }
 
-    /** The nodes wired to the inputs of {@code node}. */
     public static Set<AbstractNodeModel> sources(AbstractNodeModel node) {
         var sources = new LinkedHashSet<AbstractNodeModel>();
         if (node instanceof WirePortalExitModel exit) {
@@ -198,7 +194,18 @@ public final class VFXOutline {
         return sources;
     }
 
-    /** The output a value input is wired to. */
+    /** {@code node} and everything that a value of it reaches. */
+    public static Set<AbstractNodeModel> fedBy(AbstractNodeModel node) {
+        var reached = new LinkedHashSet<AbstractNodeModel>(List.of(node));
+        var open = new ArrayList<>(reached);
+        for (int i = 0; i < open.size(); i++) {
+            for (var consumer : consumers(open.get(i))) {
+                if (reached.add(consumer)) open.add(consumer);
+            }
+        }
+        return reached;
+    }
+
     @Nullable
     public static PortModel sourceOf(PortModel input) {
         if (TypeHandles.EXECUTION_FLOW.equals(input.getDataTypeHandle())) return null;
@@ -208,7 +215,7 @@ public final class VFXOutline {
         return null;
     }
 
-    /** How many modules and sections use a shared computation, directly or through others. */
+    /** The modules and sections that use each shared computation, directly or through others. */
     public Map<AbstractNodeModel, Set<AbstractNodeModel>> users() {
         var users = new LinkedHashMap<AbstractNodeModel, Set<AbstractNodeModel>>();
         places.forEach((node, at) -> {
@@ -228,8 +235,6 @@ public final class VFXOutline {
     }
 
     /**
-     * The shared computations by where they are shown.
-     *
      * @param own    those of a single emitter
      * @param common those of several
      * @param unused what nothing takes a value from

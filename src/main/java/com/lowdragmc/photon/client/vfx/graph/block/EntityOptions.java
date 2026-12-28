@@ -7,7 +7,6 @@ import com.lowdragmc.photon.client.vfx.data.BodyData;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import java.util.List;
 
-/** Which entities a node is about. */
 public final class EntityOptions {
     public static final String WHO = "who";
     public static final String RANGE = "range";
@@ -16,7 +15,6 @@ public final class EntityOptions {
     public static final String LIVING = "Living";
     public static final String PLAYERS = "Players";
 
-    /** How the node offers a choice. */
     public interface Choice {
         void add(IOptionDefinitionContext context, String id, List<String> values);
     }

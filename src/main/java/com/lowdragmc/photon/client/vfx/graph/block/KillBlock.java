@@ -10,7 +10,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 
-/** Ends the particle when its condition holds. */
 @UseWithContext({InitializeContext.class, UpdateContext.class})
 @NodeAttribute(name = "vfx_kill", group = "vfx_block/vfx_collision", graphTypes = VFXGraph.class, priority = 4)
 public class KillBlock extends VFXBlock {

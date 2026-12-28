@@ -91,7 +91,6 @@ public final class VFXPresets {
 
     // ---- the graphs --------------------------------------------------------------------------
 
-    /** Bright streaks that fall and bounce off the blocks. */
     private static void sparks(VFXGraph graph) {
         var sparks = graph.system().capacity(4096).world();
         sparks.spawn(SpawnPeriodicBlock.class).input("count", 220f).input("period", 1.2f);
@@ -108,7 +107,6 @@ public final class VFXPresets {
         fade(streaks, 0xFFFFF4D8, 0xFFFFB347, 0xFFFF5A1E, 0x00C01800);
     }
 
-    /** Flames with smoke above them and embers in it, lighting what is around. */
     private static void fire(VFXGraph graph) {
         var flames = graph.system().named("flames").capacity(1024).world();
         flames.spawn(SpawnRateBlock.class).input("rate", 130f);
@@ -152,7 +150,6 @@ public final class VFXPresets {
                 0xFFFFD27A, 0xFFFF7A1E, 0xFFD03008, 0x00400800);
     }
 
-    /** A flash, a ball of fire, smoke, and pieces that fly off, trail smoke and come to rest on the ground. */
     private static void explosion(VFXGraph graph) {
         var pieces = graph.system().named("pieces").capacity(256).world();
         pieces.spawn(SpawnPeriodicBlock.class).input("count", 34f).input("period", 4f);
@@ -213,7 +210,6 @@ public final class VFXPresets {
         fade(clouds, 0x00302C28, 0xB0403A36, 0x70504C48, 0x00605C58);
     }
 
-    /** Shells that climb with a tail and burst into their own colour. */
     private static void fireworks(VFXGraph graph) {
         var shells = graph.system().named("shells").capacity(64).world();
         shells.spawn(SpawnPeriodicBlock.class).input("count", 1f).input("period", 0.9f);
@@ -252,7 +248,6 @@ public final class VFXPresets {
         fade(burst, 0xFFFFFFFF, 0xFFFFFFFF, 0xC0FFFFFF, 0x00FFFFFF);
     }
 
-    /** Falls around the object, drifts in the wind and stays out of the blocks. */
     private static void snow(VFXGraph graph) {
         var snow = graph.system().capacity(16384).world();
         snow.spawn(SpawnRateBlock.class).input("rate", 1300f);
@@ -271,7 +266,6 @@ public final class VFXPresets {
         fade(flakes, 0x00FFFFFF, 0xE6FFFFFF, 0xE6FFFFFF, 0xE6FFFFFF, 0xE6FFFFFF, 0x00FFFFFF);
     }
 
-    /** Streaks that end on the first block or water they meet, with a splash. */
     private static void rain(VFXGraph graph) {
         var drops = graph.system().named("drops").capacity(8192).world();
         drops.spawn(SpawnRateBlock.class).input("rate", 2600f);
@@ -299,7 +293,6 @@ public final class VFXPresets {
                 .option(OutputContext.CULL, true).material(circle(), BlendMode.Preset.ALPHA), 0xB0B8D0EC, 0x00B8D0EC);
     }
 
-    /** A hundred thousand particles drawn into a whirl. */
     private static void vortex(VFXGraph graph) {
         var vortex = graph.system().capacity(131072);
         vortex.spawn(SpawnRateBlock.class).input("rate", 24000f);
@@ -315,7 +308,7 @@ public final class VFXPresets {
                 0x001E3CFF, 0xFF2858FF, 0xFF7A3CFF, 0xFFFF5AA8, 0xFFFFE0B0);
     }
 
-    /** Bands behind wandering heads: a trigger leaves a point every so often, and what one head left is one ribbon. */
+    /** A trigger leaves points behind wandering heads; those of one head are one ribbon. */
     private static void ribbons(VFXGraph graph) {
         var heads = graph.system().named("heads").capacity(64).world();
         heads.spawn(SpawnRateBlock.class).input("rate", 7f);
@@ -339,7 +332,6 @@ public final class VFXPresets {
         overLife(bands, "alpha", 1f, 0f);
     }
 
-    /** Keep together and out of each other's way like birds do. */
     private static void flock(VFXGraph graph) {
         var birds = graph.system().capacity(1024);
         birds.spawn(SpawnBurstBlock.class).input("count", 700f);
@@ -358,7 +350,6 @@ public final class VFXPresets {
         shapes.block(StretchBlock.class).input("bySpeed", 0.5f).input("most", 4f);
     }
 
-    /** Comes off the surface of a mesh, which the object playing it can choose. */
     private static void meshDust(VFXGraph graph) {
         var dust = graph.system().capacity(65536);
         dust.spawn(SpawnRateBlock.class).input("rate", 14000f);
@@ -380,7 +371,7 @@ public final class VFXPresets {
         return new CustomShaderMaterial(Photon.id("circle"));
     }
 
-    /** Puffs of smoke, one of four for each particle. */
+    /** Each particle is one of the four puffs in the texture. */
     private static VFXSystemBuilder.Context puffs(VFXSystemBuilder system, BlendMode.Preset blend) {
         system.start(SetAttributeBlock.Any.class).option(AttributeOption.ATTRIBUTE, "texIndex").onTheWay(0f, 3.99f);
         return system.output(QuadOutputContext.class).option(QuadOutputContext.COLUMNS, 2).option(QuadOutputContext.ROWS, 2)
@@ -408,7 +399,7 @@ public final class VFXPresets {
                 .input("from", from).input("to", to);
     }
 
-    /** The same, but only from {@code start} on, as a share of the lifetime. */
+    /** @param start when it begins, as a share of the lifetime */
     private static void overLife(VFXSystemBuilder.Context output, String attribute, float from, float to, float start) {
         overLife(output, attribute, from, to).input("curve", new CurveValue(List.of(line(0, 0, start, 0), line(start, 0, 1, 1)), 0, 1));
     }

@@ -57,6 +57,8 @@ class VolumeFilesTest {
         assertThrows(IOException.class, () -> VolumeFiles.read(vf('F', 0, 1, 1)), "no size");
         assertThrows(IOException.class, () -> VolumeFiles.read(vf('F', 60000, 60000, 60000)), "more than fits");
         assertThrows(IOException.class, () -> VolumeFiles.read(fga("2,1,1,0,0,0,1,1,1,5")), "too few numbers");
+        assertThrows(IOException.class, () -> VolumeFiles.read(fga("1,1,1, 0,0,0, 0,1,1, 1,2,3")), "a box without a width");
+        assertThrows(IOException.class, () -> VolumeFiles.read(fga("1,1,1, 0,0,0, NaN,1,1, 1,2,3")), "a box without a place");
         assertThrows(IOException.class, () -> VolumeFiles.read(fga("hello")));
         assertThrows(IOException.class, () -> VolumeFiles.read(new byte[0]));
     }

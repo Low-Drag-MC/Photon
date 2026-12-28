@@ -41,7 +41,6 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/** What an object playing a VFX graph saves: which graph, what it feeds it, and how each output is drawn. */
 @Getter
 public class VFXConfig implements IConfigurable, IPersistedSerializable {
     // the pack exporter looks for this name
@@ -77,19 +76,17 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
     protected float stepRate = 0;
     @Configurable(name = "RendererSetting.cull", subConfigurable = true, tips = "photon.emitter.config.renderer.cull")
     protected final RendererSetting.Cull cull = new RendererSetting.Cull();
-    /** A looping effect stands still while its cull box is out of sight, and goes on from there. */
     @Setter
     @Configurable(name = "VFXConfig.pauseUnseen", tips = "photon.vfx.config.pauseUnseen")
     protected boolean pauseUnseen = false;
 
     private final GraphVariableOverrides variables = new GraphVariableOverrides();
-    /**
-     * What is not drawn the way the graph has it, by the output's node; one that is not in the graph right now is
-     * kept, it may come back.
-     */
+    /** By the output's node; one that is not in the graph right now is kept, it may come back. */
     private final Map<UUID, VFXOutputSetting> outputs = new LinkedHashMap<>();
-    /** What happens by itself when the graph reports something. */
     private final List<EventReaction> reactions = new ArrayList<>();
+    /** Counts how often all of it was read again, which leaves editors with what is no longer in it. */
+    @Getter(lombok.AccessLevel.NONE)
+    private int revision;
 
     public static IResourcePath defaultGraph() {
         return BuiltinResourceProvider.TYPE.createFullPath(VFXGraphResource.DEFAULT);
@@ -105,12 +102,12 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
         vfxGraph = graph == null ? defaultGraph() : graph;
     }
 
-    /** Settings of this object's own for the output, taken from the graph the first time. To be changed. */
+    /** This object's own settings, copied from the graph the first time; free to change. */
     public VFXOutputSetting output(CompiledVFX.Output output) {
         return outputs.computeIfAbsent(output.id(), key -> output.look().copy());
     }
 
-    /** How the output is drawn. Not to be changed: it may be the graph's. */
+    /** Not to be changed: it may be the graph's. */
     public VFXOutputSetting look(CompiledVFX.Output output) {
         var own = outputs.get(output.id());
         return own != null ? own : output.look().source();
@@ -135,6 +132,7 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
 
     @Override
     public void deserializeAdditionalNBT(Tag tag, HolderLookup.@NotNull Provider provider) {
+        revision++;
         variables.clear();
         outputs.clear();
         reactions.clear();
@@ -181,15 +179,22 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
         var drawn = new ConfiguratorGroup("photon.vfx.config.outputs", false);
         drawn.setTips("photon.vfx.config.outputs.tips");
         var reacting = new ConfiguratorGroup("", false).hideTitle();
-        reacting.addConfigurator(reactionList());
         father.addConfigurators(drawn, reacting);
 
         var shown = new VFXPrograms.Entry[1];
         var problemCount = new int[1];
+        var shownRevision = new int[] {-1};
         Runnable sync = () -> {
             var entry = VFXPrograms.get(getGraph());
             int count = entry == null ? 0 : entry.program().problems().size();
-            if (entry == shown[0] && count == problemCount[0] && entry != null) return;
+            if (shownRevision[0] != revision) {
+                select.setText(getGraph().getResourceName(), false);
+                reacting.removeAllConfigurators();
+                reacting.addConfigurator(reactionList());
+            } else if (entry == shown[0] && count == problemCount[0] && entry != null) {
+                return;
+            }
+            shownRevision[0] = revision;
             shown[0] = entry;
             problemCount[0] = count;
             showProblems(problems, entry);

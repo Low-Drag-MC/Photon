@@ -12,7 +12,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.data.world.LightData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 
-/** The block and sky light at a place, 0 to 15, and the brighter of the two as 0 to 1. */
 @NodeAttribute(name = "vfx_light_at", group = "vfx_operator/vfx_world", graphTypes = VFXGraph.class, priority = 4)
 public class LightAtNode extends VFXOperator {
     @Override

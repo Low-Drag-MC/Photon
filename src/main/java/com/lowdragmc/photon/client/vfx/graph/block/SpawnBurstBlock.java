@@ -9,7 +9,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 
-/** So many particles at once, some time into each loop. */
 @UseWithContext(SpawnContext.class)
 @NodeAttribute(name = "vfx_spawn_burst", group = "vfx_block/vfx_spawning", graphTypes = VFXGraph.class, priority = 9)
 public class SpawnBurstBlock extends VFXBlock {

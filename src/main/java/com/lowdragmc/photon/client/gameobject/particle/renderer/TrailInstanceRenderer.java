@@ -24,14 +24,13 @@ class TrailInstanceRenderer extends InstancedRenderBackend {
 
     private final Records records;
 
-    /** What each segment carries besides its geometry. */
     interface Records {
         int dataTexels();
 
         /** 0 without any. */
         int customTexels();
 
-        /** Floats after the built-in instance attributes, for shaders that declare channels of their own. */
+        /** Floats after the built-in instance attributes. */
         default int attribFloats() {
             return 0;
         }

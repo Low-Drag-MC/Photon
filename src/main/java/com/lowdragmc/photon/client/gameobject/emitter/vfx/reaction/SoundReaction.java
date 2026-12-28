@@ -25,7 +25,6 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import org.joml.Vector3d;
 
-/** Plays a sound where the particle was. */
 @Getter
 @Setter
 @LDLRegisterClient(name = "sound", registry = "photon:vfx_reaction")

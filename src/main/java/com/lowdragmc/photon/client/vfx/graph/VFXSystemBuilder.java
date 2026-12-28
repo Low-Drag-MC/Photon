@@ -50,7 +50,6 @@ public final class VFXSystemBuilder {
         last = initialize;
     }
 
-    /** A node being set up. */
     public static class Node {
         private final NodeModel model;
 
@@ -67,7 +66,6 @@ public final class VFXSystemBuilder {
             return this;
         }
 
-        /** Labels it in the editor. */
         public Node called(String name) {
             model.setName(name);
             return this;
@@ -89,7 +87,6 @@ public final class VFXSystemBuilder {
         }
     }
 
-    /** A context being set up. */
     public final class Context extends Node {
         private final ContextNodeModel context;
 
@@ -114,14 +111,14 @@ public final class VFXSystemBuilder {
             return this;
         }
 
-        /** For an output: how it is drawn. */
+        /** Only for outputs. */
         public Context look(Consumer<VFXOutputSetting> settings) {
             var setting = ((OutputContext) VFXContext.of(context)).look().copy();
             settings.accept(setting);
             return option(OutputContext.LOOK, new OutputLook(setting));
         }
 
-        /** For an output: the one material it is drawn with. */
+        /** Only for outputs. Takes the place of all their materials. */
         public Context material(IMaterial material, BlendMode.Preset blend) {
             return look(setting -> {
                 var slot = new MaterialSetting(material);
@@ -149,7 +146,6 @@ public final class VFXSystemBuilder {
         return this;
     }
 
-    /** The most particles it can have at once. */
     public VFXSystemBuilder capacity(int particles) {
         initialize.option(InitializeContext.CAPACITY, particles);
         return this;
@@ -161,7 +157,7 @@ public final class VFXSystemBuilder {
         return this;
     }
 
-    /** Where its particles come from; without a block here they only come from triggers and events. */
+    /** Without a block here particles only come from triggers and events. */
     public Context spawner() {
         if (spawner == null) {
             spawner = context(SpawnContext.class);
@@ -174,12 +170,12 @@ public final class VFXSystemBuilder {
         return spawner().block(block);
     }
 
-    /** Appends a block that every particle runs once, when it is born. */
+    /** Runs once for every particle, when it is born. */
     public Node start(Class<? extends BlockNode> block) {
         return initialize.block(block);
     }
 
-    /** Appends a block that every particle runs in each step, before any {@link #stage stages}. */
+    /** Runs in each step, before any {@link #stage stages}. */
     public Node update(Class<? extends BlockNode> block) {
         if (updater == null) {
             if (last != initialize) throw new IllegalStateException("The update comes before stages and outputs");
@@ -188,7 +184,7 @@ public final class VFXSystemBuilder {
         return updater.block(block);
     }
 
-    /** Another round over all particles in each step, after what there is so far. Add the outputs last. */
+    /** Another round over all particles in each step. Add the outputs last. */
     public Context stage(int iterations) {
         return next(SimulationStageContext.class).option(SimulationStageContext.ITERATIONS, iterations);
     }
@@ -200,7 +196,7 @@ public final class VFXSystemBuilder {
         return output;
     }
 
-    /** Has its particles set off births in {@code other}; the block, to say how many. */
+    /** @return the block, to say how many are born in {@code other} */
     public Node trigger(String when, VFXSystemBuilder other) {
         var block = update(TriggerBlock.class).option(TriggerBlock.WHEN, when);
         graph.connect(block.model(), TriggerBlock.EVENT, other.initialize.model(), VFXContext.FLOW_IN);

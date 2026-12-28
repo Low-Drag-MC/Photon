@@ -12,7 +12,6 @@ import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.chunk.DataLayer;
 import org.jetbrains.annotations.Nullable;
 
-/** Block and sky light of every block around. */
 public final class LightData extends SectionData {
     public static final LightData INSTANCE = new LightData();
     /** Ticks between two looks at whether the light has changed. */
@@ -75,8 +74,16 @@ public final class LightData extends SectionData {
 
         private static long stamp(Level level, LightLayer layer, SectionPos section) {
             var data = data(level, layer, section);
-            // where nothing is kept it comes from farther up
-            if (data == null) return (1L << 40) + level.getBrightness(layer, section.center());
+            // where nothing is kept it comes from farther up, for each column apart
+            if (data == null) {
+                long sum = 1;
+                var pos = new BlockPos.MutableBlockPos();
+                for (int i = 0; i < 16; i++) {
+                    sum = sum * 31 + level.getBrightness(layer, pos.set(section.minBlockX() + (i & 3) * 4 + 2,
+                            section.minBlockY() + 8, section.minBlockZ() + (i >> 2) * 4 + 2));
+                }
+                return sum;
+            }
             return data.isDefinitelyHomogenous() ? (1L << 41) + data.get(0, 0, 0) : Arrays.hashCode(data.getData()) & 0xFFFFFFFFL;
         }
 

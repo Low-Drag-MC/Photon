@@ -52,7 +52,7 @@ public record BodyData(Source source, float range, boolean mine) implements VFXD
         }
     }
 
-    /** What its GLSL names begin with, after {@code pd_}. Two of different settings can be in one kernel. */
+    /** Two of different settings can be in one kernel. */
     public String name() {
         return source == Source.COLLIDERS ? "colliders" : "entities" + Integer.toUnsignedString(hashCode(), 36);
     }
@@ -104,9 +104,9 @@ public record BodyData(Source source, float range, boolean mine) implements VFXD
 
     @Override
     public void prepare(int round, VFXDataContext context, CommandList commands) {
-        // between two ticks everything is on its way from where it was
+        // colliders move with the frames; entities are where the last tick put them, and shown on their way there
         float ahead = context.scene() == null ? 1 : Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
-        var bodies = source == Source.COLLIDERS ? colliders(context, ahead) : entities(context, ahead);
+        var bodies = source == Source.COLLIDERS ? colliders(context) : entities(context, ahead);
         var data = ByteBuffer.allocateDirect(HEADER + bodies.size() * BYTES).order(ByteOrder.nativeOrder());
         data.putInt(bodies.size()).position(HEADER);
         for (var body : bodies) {
@@ -127,17 +127,17 @@ public record BodyData(Source source, float range, boolean mine) implements VFXD
         kernel.storage(slots.storage(), of(context).buffer.all(), GpuAccess.READ);
     }
 
-    private static List<Body> colliders(VFXDataContext context, float ahead) {
+    private static List<Body> colliders(VFXDataContext context) {
         var bodies = new ArrayList<Body>();
         for (var object : context.host().objects()) {
             if (!(object instanceof ColliderObject collider) || !collider.isActive() || collider.isRemoved()) continue;
             var target = collider.target();
-            if (target != null && !target.trigger && bodies.size() < MOST) bodies.add(body(target, context.origin(), ahead));
+            if (target != null && !target.trigger && bodies.size() < MOST) bodies.add(body(target, context.origin()));
         }
         return bodies;
     }
 
-    private static Body body(ColliderTarget target, Vector3d origin, float ahead) {
+    private static Body body(ColliderTarget target, Vector3d origin) {
         var axes = target.axes;
         var up = new Vector3f((float) axes[3], (float) axes[4], (float) axes[5]);
         boolean box = target.shape == ColliderTarget.Shape.BOX;
@@ -149,7 +149,7 @@ public record BodyData(Source source, float range, boolean mine) implements VFXD
         } else {
             turn = up.lengthSquared() > 0 ? new Quaternionf().rotationTo(new Vector3f(0, 1, 0), up) : new Quaternionf();
         }
-        return new Body(between(target.cx, target.cy, target.cz, target.mx, target.my, target.mz, origin, ahead),
+        return new Body(new Vector3f((float) (target.cx - origin.x), (float) (target.cy - origin.y), (float) (target.cz - origin.z)),
                 box ? 0 : target.shape == ColliderTarget.Shape.PLANE ? 2 : 1, turn,
                 box ? new Vector3f((float) target.ex, (float) target.ey, (float) target.ez) : new Vector3f(0, (float) target.ex, 0),
                 (float) target.radius, new Vector3f((float) target.mx, (float) target.my, (float) target.mz).mul(20), 0);

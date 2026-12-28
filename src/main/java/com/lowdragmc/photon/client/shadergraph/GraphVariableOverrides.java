@@ -27,14 +27,13 @@ import org.joml.Vector2f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
-/**
- * The values something playing a graph gives its exposed variables, by name. A variable without one keeps following
- * the graph's default.
- */
+/** Values for a graph's exposed variables, by name. A variable without one keeps following the graph's default. */
 public final class GraphVariableOverrides {
     private final Map<String, Object> values = new LinkedHashMap<>();
     @Nullable
     private CompoundTag saved;
+    /** Of {@link #saved}, 0 while unknown. Render passes ask for it every frame. */
+    private int hash;
 
     public boolean isEmpty() {
         return values.isEmpty();
@@ -68,10 +67,7 @@ public final class GraphVariableOverrides {
         values.forEach(action);
     }
 
-    /**
-     * Drops the values whose variable has another type by now: they are kept by name, and one of the old type would
-     * break the new type's editor.
-     */
+    /** Drops values whose variable has another type by now: they would break the new type's editor. */
     public void reconcile(Graph graph) {
         if (values.isEmpty()) return;
         var expected = new HashMap<String, Class<?>>();
@@ -88,8 +84,6 @@ public final class GraphVariableOverrides {
         }
     }
 
-    // ---- saving ------------------------------------------------------------------------------
-
     /** The same tag until something changes. Values like gradients have no equals of their own, their tags do. */
     public CompoundTag save() {
         if (saved == null) {
@@ -99,6 +93,7 @@ public final class GraphVariableOverrides {
                 if (encoded != null) tag.put(name, encoded);
             });
             saved = tag;
+            hash = 0;
         }
         return saved;
     }
@@ -118,7 +113,9 @@ public final class GraphVariableOverrides {
 
     @Override
     public int hashCode() {
-        return save().hashCode();
+        var tag = save();
+        if (hash == 0) hash = tag.hashCode();
+        return hash;
     }
 
     /** Says its own type, so it can be read without the graph. */
@@ -193,12 +190,8 @@ public final class GraphVariableOverrides {
         return tag;
     }
 
-    // ---- editing -----------------------------------------------------------------------------
-
     /**
-     * Fills {@code group} with an editor for each exposed variable of {@code graph}.
-     *
-     * @param used    whether the compiled graph has a use for the variable of that name; the others are left out
+     * @param used    whether the compiled graph has a use for the variable; the others are left out
      * @param changed gets every value the user gives, and null once they take it back
      */
     public void buildConfigurators(ConfiguratorGroup group, Graph graph, Predicate<String> used,
@@ -234,7 +227,6 @@ public final class GraphVariableOverrides {
         };
     }
 
-    /** The editor comes from the variable's type, the same one the graph's blackboard shows. */
     private final class Row implements IFieldValueConfigurable {
         private final String name;
         private final TypeHandle type;

@@ -6,7 +6,6 @@ import com.lowdragmc.photon.client.vfx.data.SourceValue;
 import com.mojang.serialization.Codec;
 import net.minecraft.nbt.CompoundTag;
 
-/** A mesh as a value of a graph. */
 public final class MeshValue extends SourceValue<IModelSource> {
     public static final Codec<MeshValue> CODEC = codec(MeshValue::new);
     private static final MeshValue DEFAULT = new MeshValue(new JsonModelSource());

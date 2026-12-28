@@ -12,13 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** A stage whose statements are emitted, and what they turned out to need. The code around them comes later. */
+/** The emitted statements of a stage and what they turned out to need. The code around them comes later. */
 final class Emission {
-    /**
-     * @param name     what its variables end with
-     * @param targets  the contexts it reaches, as {@link VFXStructure#targets} finds them
-     * @param leftOver the share of an event kept for the next step, null for one that is not spread out
-     */
+    /** @param leftOver the share of an event kept for the next step, null for one that is not spread out */
     record Trigger(String name, Firing firing, List<VFXStructure.Step<?>> targets, VFXAttribute leftOver) {
         String amount() {
             return "pv_fire" + name;
@@ -38,7 +34,7 @@ final class Emission {
     final Set<VFXData> data = new LinkedHashSet<>();
     final Map<Integer, OtherParticles> others = new LinkedHashMap<>();
     final List<Trigger> triggers = new ArrayList<>();
-    /** The triggers with their queues, once those are known. */
+    /** Filled in once the queues are known. */
     final List<Call> calls = new ArrayList<>();
 
     Emission(VFXStage stage, ComputeGraphCompiler.Kernel kernel) {

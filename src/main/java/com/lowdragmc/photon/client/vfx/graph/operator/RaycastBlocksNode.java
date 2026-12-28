@@ -15,7 +15,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
 import java.util.List;
 
-/** What a ray, or a ball on its way along it, hits first among the blocks of the world. */
 @NodeAttribute(name = "vfx_raycast", group = "vfx_operator/vfx_world", graphTypes = VFXGraph.class, priority = 5)
 public class RaycastBlocksNode extends VFXOperator {
     @Override

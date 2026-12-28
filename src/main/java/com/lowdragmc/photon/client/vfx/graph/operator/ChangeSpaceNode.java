@@ -11,7 +11,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import java.util.List;
 
-/** The same place or direction seen from another space. */
 @NodeAttribute(name = "vfx_change_space", group = "vfx_operator/vfx_system", graphTypes = VFXGraph.class, priority = 8)
 public class ChangeSpaceNode extends VFXOperator {
     private static final String KIND = "kind";

@@ -14,7 +14,6 @@ import com.lowdragmc.photon.client.vfx.data.CameraData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import java.util.List;
 
-/** What the effect is seen from. */
 @NodeAttribute(name = "vfx_camera", group = "vfx_operator/vfx_world", graphTypes = VFXGraph.class, priority = 10)
 public class CameraNode extends VFXOperator {
     @Override

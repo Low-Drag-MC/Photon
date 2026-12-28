@@ -20,15 +20,10 @@ import java.util.function.BiConsumer;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
-/** The particle systems a graph's flow wires describe. A disabled context counts as not there. */
+/** A disabled context counts as not there. */
 record VFXStructure(List<Chain> chains, List<Step<OutputEventContext>> outputEvents) {
 
-    /**
-     * A particle system: one Initialize with what leads to it and what follows.
-     *
-     * @param updates   what goes over its particles in a step, in order
-     * @param triggered whether particles of some system ask for births here
-     */
+    /** @param triggered whether particles of some system ask for births here */
     record Chain(Step<InitializeContext> initialize, List<Step<SpawnContext>> spawners, List<Step<EventContext>> events,
                  boolean triggered, List<Step<UpdateContext>> updates, List<Step<OutputContext>> outputs) {
     }
@@ -57,7 +52,9 @@ record VFXStructure(List<Chain> chains, List<Step<OutputEventContext>> outputEve
             for (var at : line) {
                 var update = step(at, UpdateContext.class);
                 if (update != null) updates.add(update);
-                outputs.addAll(across(at.getOutputsById().get(VFXContext.FLOW_OUT), OutputContext.class));
+                for (var output : across(at.getOutputsById().get(VFXContext.FLOW_OUT), OutputContext.class)) {
+                    if (outputs.stream().noneMatch(known -> known.model == output.model)) outputs.add(output);
+                }
             }
             chains.add(new Chain(initialize, previous(initialize, SpawnContext.class), previous(initialize, EventContext.class),
                     isTriggered(initialize), List.copyOf(updates), List.copyOf(outputs)));
@@ -86,7 +83,6 @@ record VFXStructure(List<Chain> chains, List<Step<OutputEventContext>> outputEve
         }
     }
 
-    /** The contexts a trigger's events go to: {@link InitializeContext}s and {@link OutputEventContext}s. */
     static List<Step<VFXContext>> targets(NodeModel trigger) {
         return across(trigger.getOutputsById().get(TriggerBlock.EVENT), VFXContext.class);
     }

@@ -18,7 +18,9 @@ public record VFXAttribute(String name, GlslType type, String initial, Meaning m
         /** A point in simulation space: moves along when that space's origin does. */
         POSITION,
         /** A direction or an offset in simulation space. */
-        DIRECTION
+        DIRECTION,
+        /** A quaternion that turns something into simulation space. */
+        ROTATION
     }
 
     /** @param swizzle the components of {@code of} */
@@ -33,7 +35,7 @@ public record VFXAttribute(String name, GlslType type, String initial, Meaning m
         return new VFXAttribute(name, type, initial, Meaning.PLAIN, null);
     }
 
-    /** One a graph makes up. Its name lives apart from the built-in ones. */
+    /** Its name lives apart from the built-in ones. */
     public static VFXAttribute custom(String name, GlslType type) {
         var body = name.replaceAll("[^A-Za-z0-9]+", "_").replaceAll("^_+|_+$", "");
         // a name GLSL cannot spell still has to be its own
@@ -41,22 +43,18 @@ public record VFXAttribute(String name, GlslType type, String initial, Meaning m
         return new VFXAttribute("custom_" + body, type, zero(type), Meaning.PLAIN, null);
     }
 
-    /** The attribute that is stored: itself, or what it is an {@link #alias} of. */
     public VFXAttribute stored() {
         return alias == null ? this : alias.of;
     }
 
-    /** The local variable kernels keep it in. */
     public String variable() {
         return variable("p_");
     }
 
-    /** The same for another particle's value, whose variables start with {@code prefix}. */
     public String variable(String prefix) {
         return alias == null ? prefix + name : alias.of.variable(prefix) + "." + alias.swizzle;
     }
 
-    /** {@link #initial} as numbers, one per component. */
     public float[] initialValue() {
         var numbers = new float[words()];
         if (type == GlslType.BOOL) {

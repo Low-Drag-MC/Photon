@@ -17,7 +17,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
-/** A module, or a computation several modules use: what it is and what it is set to. */
+/** A module, or a computation several modules use. */
 final class ModuleRow extends OverviewRow<AbstractNodeModel> {
     private static final float TITLE_SIZE = 8;
     private static final float SUMMARY_SIZE = 7;

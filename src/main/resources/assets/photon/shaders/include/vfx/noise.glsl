@@ -70,6 +70,7 @@ float pv_cellNoise(vec3 p, out vec3 slope) {
 float pv_octaves(int kind, vec3 p, int octaves, float lacunarity, float roughness, out vec3 slope) {
     float sum = 0.0, weight = 1.0, all = 0.0, frequency = 1.0;
     slope = vec3(0.0);
+    roughness = max(roughness, 0.0);
     for (int n = 0; n < clamp(octaves, 1, 8); n++) {
         vec3 s;
         vec3 at = p * frequency + vec3(n) * vec3(17.13, 41.71, 29.37);

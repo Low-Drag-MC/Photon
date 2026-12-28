@@ -95,7 +95,6 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         return Component.translatable("photon.vfx.preview");
     }
 
-    /** Plays {@code entry} from the start, drawn and fed as {@code config} says. */
     public void show(@Nullable VFXPrograms.Entry entry, VFXConfig config) {
         shown = entry;
         this.config = config;

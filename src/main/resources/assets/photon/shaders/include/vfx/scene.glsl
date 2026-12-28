@@ -1,8 +1,22 @@
-// The picture drawn so far and how far away what it shows is: see SceneData. Positions count from the effect's origin.
+// The picture drawn so far and how far away what it shows is: see SceneData. Positions count from the effect's
+// origin, places in the picture from 0 to 1. The textures may show other things around it.
 
-// the depth buffer's value at a place on the screen, 1 where there is nothing
+vec2 pd_scenePixel() {
+    return 1.0 / (vec2(textureSize(pd_sceneDepthTexture, 0)) * pd_scenePart.zw * pd_sceneScale);
+}
+
+vec2 pd_sceneInside(vec2 uv) {
+    vec2 edge = 0.5 * pd_scenePixel();
+    return pd_scenePart.xy + clamp(uv, edge, 1.0 - edge) * pd_scenePart.zw;
+}
+
+// the depth buffer's value, 1 where there is nothing
 float pd_sceneRaw(vec2 uv) {
-    return pd_sceneThere == 0 ? 1.0 : textureLod(pd_sceneDepthTexture, uv * pd_sceneScale, 0.0).r;
+    return pd_sceneThere == 0 ? 1.0 : textureLod(pd_sceneDepthTexture, pd_sceneInside(uv) * pd_sceneScale, 0.0).r;
+}
+
+vec3 pd_sceneColor(vec2 uv) {
+    return pd_sceneThere == 0 ? vec3(0.0) : textureLod(pd_sceneColorTexture, pd_sceneInside(uv), 0.0).rgb;
 }
 
 vec3 pd_scenePoint(vec2 uv, float raw) {
@@ -23,7 +37,7 @@ float pd_sceneAway(vec3 world) {
 
 // from the two neighbours that are most likely on the same surface
 vec3 pd_sceneNormal(vec2 uv, vec3 point) {
-    vec2 pixel = 1.0 / (vec2(textureSize(pd_sceneDepthTexture, 0)) * pd_sceneScale);
+    vec2 pixel = pd_scenePixel();
     vec2 dx = vec2(pixel.x, 0.0);
     vec2 dy = vec2(0.0, pixel.y);
     vec3 right = pd_scenePoint(uv + dx, pd_sceneRaw(uv + dx)) - point;
@@ -35,7 +49,7 @@ vec3 pd_sceneNormal(vec2 uv, vec3 point) {
     return pv_direction(cross(x, y));
 }
 
-// Whether a ball gets into what is seen on its way, which is taken to be that thick.
+// What is seen is taken to be that thick.
 PD_Hit pd_sweepScene(vec3 from, vec3 to, float radius, float thickness) {
     PD_Hit hit = PD_MISS;
     vec2 uv;

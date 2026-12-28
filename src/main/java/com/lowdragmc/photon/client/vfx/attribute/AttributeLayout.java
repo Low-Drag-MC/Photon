@@ -6,9 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Where a record of attributes keeps each one, and the GLSL that moves it between a {@code uint[]} buffer and local
- * variables. Every kernel goes through {@link #load} and {@link #store}, so how the buffer is arranged is decided here
- * and nowhere else.
+ * Where a record of attributes keeps each one. Every kernel goes through {@link #load} and {@link #store}, so how the
+ * buffer is arranged is decided here and nowhere else.
  */
 public final class AttributeLayout {
     private final Map<VFXAttribute, Integer> offsets = new LinkedHashMap<>();
@@ -40,7 +39,7 @@ public final class AttributeLayout {
         return stride;
     }
 
-    /** The word an attribute starts at within a record. */
+    /** In words. */
     public int offset(VFXAttribute attribute) {
         return offsets.get(attribute.stored());
     }
@@ -50,7 +49,6 @@ public final class AttributeLayout {
         return "(" + index + ") * " + stride + "u";
     }
 
-    /** The attribute's value in the record starting at {@code address}. */
     public String load(String buffer, String address, VFXAttribute attribute) {
         var stored = attribute.stored();
         int offset = offsets.get(stored);

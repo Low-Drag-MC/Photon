@@ -3,7 +3,6 @@ package com.lowdragmc.photon.client.vfx.compiler;
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
 
-/** What every kernel of an effect knows about the effect itself. */
 public enum SystemValue {
     /** Seconds since the effect began, at the end of the step. */
     TIME("pv_time", GlslType.FLOAT),

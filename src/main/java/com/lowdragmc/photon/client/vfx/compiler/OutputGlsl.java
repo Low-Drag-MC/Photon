@@ -24,7 +24,7 @@ public final class OutputGlsl {
             ANGLE, ORIENTATION, PIVOT, TEX_INDEX, PARTICLE_ID, COLLISIONS, LIGHT, CUSTOM_DATA_0, CUSTOM_DATA_1,
             CUSTOM_DATA_2, CUSTOM_DATA_3);
 
-    /** What the two marks in a compiled output kernel are replaced with. */
+    /** Marks in a compiled output kernel that {@link #program} replaces. */
     static final String DECLARATIONS = "//@output declarations\n";
     static final String EXPANSION = "    //@output expansion\n";
 
@@ -33,10 +33,7 @@ public final class OutputGlsl {
     private static final int TICKS = 20;
 
     /**
-     * What decides how particles are written.
-     *
      * @param channels the {@link PhotonGpuChannels} the materials read
-     * @param custom   whether they read custom data
      * @param ordered  whether the particles come through the order buffer, sorted or culled
      */
     public record Variant(long channels, boolean custom, boolean ordered) {
@@ -69,7 +66,7 @@ public final class OutputGlsl {
                 : PhotonGpuChannels.usedSlotCount(kind(output), channels);
     }
 
-    /** The complete program of {@code output} for the given materials, but for its {@code #moj_import} lines. */
+    /** Complete but for its {@code #moj_import} lines. */
     public static String program(CompiledVFX.Output output, Variant variant) {
         var glsl = output.kernel().glsl();
         return switch (output.shape()) {
@@ -147,7 +144,7 @@ public final class OutputGlsl {
                     vec3 pv_origin = pv_center;
                     vec3 pv_extent = p_alive ? p_size * p_scale : vec3(0.0);
                 """);
-        String turn = written.contains(ORIENTATION) ? "pv_multiply(pv_spaceRotation, normalize(p_orientation))"
+        String turn = written.contains(ORIENTATION) ? "pv_multiply(pv_spaceRotation, pv_unitTurn(p_orientation))"
                 : mesh ? "pv_spaceRotation" : "pv_cameraRotation";
         String angle = written.contains(ANGLE) ? "pv_multiply(%s, pv_euler(p_angle))" : "%s";
         sb.append("    vec4 pv_rotation = ").append(angle.formatted(turn)).append(";\n");
@@ -208,7 +205,7 @@ public final class OutputGlsl {
         return mask;
     }
 
-    /** A channel of a particle's record. Photon's own clock counts ticks where a graph counts seconds. */
+    /** Photon's own clock counts ticks where a graph counts seconds. */
     private static final Map<String, String> CHANNELS = Map.ofEntries(
             Map.entry("random", "pv_random(0u)"),
             Map.entry("t", "clamp(p_age / max(p_lifetime, 1e-6), 0.0, 1.0)"),
@@ -253,7 +250,6 @@ public final class OutputGlsl {
         }
     }
 
-    /** Statements filling one record of a buffer of words. */
     static final class Words {
         private final StringBuilder code = new StringBuilder();
         private final String buffer;
@@ -283,8 +279,6 @@ public final class OutputGlsl {
         }
     }
 
-    // ---- ordering ----------------------------------------------------------------------------
-
     /**
      * The kernel that lists the particles an output draws, ahead of sorting them: a key that is smaller for what
      * comes first, and the particle's slot.
@@ -303,7 +297,7 @@ public final class OutputGlsl {
                     if (pv_n >= pv_alive) return;
                     uint pv_slot = pv_lists[PV_CAPACITY * (1u + pv_list) + pv_n];
                 """).append("    uint pv_at = ").append(layout.address("pv_slot")).append(";\n");
-        for (var attribute : List.of(POSITION, AGE, SIZE, SCALE)) {
+        for (var attribute : List.of(POSITION, AGE, SIZE, SCALE, PIVOT)) {
             sb.append("    ").append(attribute.type().glsl()).append(' ').append(attribute.variable()).append(" = ")
                     .append(layout.has(attribute) ? layout.load("pv_attributes", "pv_at", attribute) : attribute.initial())
                     .append(";\n");
@@ -312,7 +306,8 @@ public final class OutputGlsl {
         if (culls) {
             sb.append("""
                         vec3 pv_reach = abs(p_size * p_scale * pv_spaceScale);
-                        float pv_radius = 0.87 * max(pv_reach.x, max(pv_reach.y, pv_reach.z));
+                        float pv_radius = pv_modelReach * max(pv_reach.x, max(pv_reach.y, pv_reach.z))
+                                + length((pv_modelPivot - p_pivot) * pv_reach);
                         mat4 pv_rows = transpose(pv_clip);
                         vec4 pv_at4 = vec4(pv_center, 1.0);
                         for (int side = 0; side < 5; side++) {

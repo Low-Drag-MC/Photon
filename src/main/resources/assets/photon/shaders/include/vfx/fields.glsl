@@ -37,7 +37,7 @@ vec3 pd_applyFields(vec3 world, vec3 velocity, float size, float life, float dt,
                 : shape == 2 ? max(length(p.xz), abs(p.y)) : max(abs(p.x), max(abs(p.y), abs(p.z)));
         float end = range.z;
         float start = min(range.y, end);
-        if (end <= 0.0 || r > end) continue;
+        if (end <= 0.0 || pv_isNaN(r) || r > end) continue;
         float strength = (r <= start ? 1.0 : 1.0 - (r - start) / (end - start)) * multiplier;
         if (strength == 0.0) continue;
 

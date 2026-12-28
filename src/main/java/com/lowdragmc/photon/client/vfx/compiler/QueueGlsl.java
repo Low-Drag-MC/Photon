@@ -25,8 +25,6 @@ final class QueueGlsl {
     private QueueGlsl() {
     }
 
-    // ---- putting in --------------------------------------------------------------------------
-
     static List<QueueBinding> bindings(Emission emission, int firstStorage) {
         var slots = new LinkedHashMap<Integer, Integer>();
         for (var call : emission.calls) {
@@ -37,7 +35,7 @@ final class QueueGlsl {
         return bindings;
     }
 
-    /** The queues' buffers and functions; after the attribute variables. */
+    /** Goes after the attribute variables. */
     static String callers(Emission emission, List<QueueBinding> bindings, VFXSpace from) {
         var sb = new StringBuilder();
         for (var binding : bindings) {
@@ -87,10 +85,7 @@ final class QueueGlsl {
     }
 
     private static String between(VFXSpace from, VFXSpace to, String value, VFXAttribute attribute) {
-        if (from == to || attribute.meaning() == Meaning.PLAIN) return value;
-        var matrix = to == VFXSpace.WORLD ? "pv_object" : "pv_worldToLocal";
-        return attribute.meaning() == Meaning.POSITION ? "(" + matrix + " * vec4(" + value + ", 1.0)).xyz"
-                : "mat3(" + matrix + ") * " + value;
+        return from == to ? value : KernelInterface.transformed(to == VFXSpace.WORLD, value, attribute.meaning());
     }
 
     /**
@@ -120,8 +115,8 @@ final class QueueGlsl {
             var left = trigger.leftOver().variable();
             var by = trigger.firing() == Firing.ALONG_TIME ? "pv_dt"
                     : "distance(" + Emission.atStart(VFXAttributes.POSITION) + ", " + VFXAttributes.POSITION.variable() + ")";
-            sb.append("    ").append(amount).append(" = clamp(").append(amount).append(" * ").append(by).append(", 0.0, ")
-                    .append(MOST_SPREAD).append(".0);\n");
+            sb.append("    ").append(amount).append(" *= ").append(by).append(";\n    ").append(amount).append(" = ").append(amount)
+                    .append(" > 0.0 ? min(").append(amount).append(", ").append(MOST_SPREAD).append(".0) : 0.0;\n");
             sb.append("    for (float i = 1.0; i <= ").append(left).append(" + ").append(amount).append("; i += 1.0) {\n")
                     .append("        float t = clamp((i - ").append(left).append(") / max(").append(amount).append(", 1e-6), 0.0, 1.0);\n");
             for (var call : calls) {
@@ -132,8 +127,6 @@ final class QueueGlsl {
         }
         return sb.toString();
     }
-
-    // ---- taking out --------------------------------------------------------------------------
 
     static String declare() {
         return "layout(std430, binding = " + KernelInterface.QUEUE + ") buffer PV_Queue { uint pv_queue[]; };\n";

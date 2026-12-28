@@ -54,6 +54,7 @@ public abstract class SectionData implements VFXData {
                 layout(std430, binding = @window) buffer PD_@nameWindow { uint pd_@nameWanted[@wanted]; uvec2 pd_@nameGrid[@count]; };
                 layout(std430, binding = @pool) readonly buffer PD_@namePool { uint pd_@namePool[]; };
                 layout(std140, binding = @uniform) uniform PD_@name { vec3 pd_@nameOffset; };
+                const float pd_@nameWide = @side.0 * 16.0;
                 int pd_@nameMissing = -1;
                 bool pd_@nameKnown = false;
                 uint pd_@nameWord(ivec3 cell, uint word) {

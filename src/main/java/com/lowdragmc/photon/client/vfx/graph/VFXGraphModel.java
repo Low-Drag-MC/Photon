@@ -8,7 +8,6 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.photon.client.shadergraph.PhotonShaderFunctionGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 
-/** The graph model: value wires convert as in a shader graph, flow wires only join contexts that follow each other. */
 public class VFXGraphModel extends ShaderGraphModelBase {
     public VFXGraphModel(Graph graph) {
         super(graph);

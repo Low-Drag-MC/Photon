@@ -36,7 +36,6 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.shape.ShapeTextureCac
 import com.lowdragmc.photon.client.gameobject.emitter.data.ValueSpace;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
-import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
 import com.lowdragmc.photon.client.gameobject.forcefield.ForceFieldObject;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
@@ -909,7 +908,7 @@ public class ParticleEmitter extends Emitter {
     private int pruneSpawnedAt = 64;
 
     public void trackSpawnedRuntime(FXRuntime runtime) {
-        if (hasEnded() && loopsForever(runtime)) {
+        if (hasEnded() && runtime.loopsForever()) {
             runtime.destroy(false);
         }
         if (spawnedRuntimes.size() >= pruneSpawnedAt) {
@@ -930,18 +929,11 @@ public class ParticleEmitter extends Emitter {
         for (var spawned : spawnedRuntimes) {
             if (force) {
                 spawned.destroy(true);
-            } else if (spawned.isValid() && loopsForever(spawned)) {
+            } else if (spawned.isValid() && spawned.loopsForever()) {
                 spawned.destroy(false);
             }
         }
         spawnedRuntimes.clear();
-    }
-
-    private static boolean loopsForever(FXRuntime runtime) {
-        for (var object : runtime.objects.values()) {
-            if (object instanceof IParticleEmitter emitter && emitter.isLooping()) return true;
-        }
-        return false;
     }
 
     public void scheduleSubEmitterSpawn(Runnable spawn) {

@@ -24,7 +24,7 @@ public class MeshDataConfigurator extends ValueConfigurator<MeshData> {
     public final UIElement preview = new UIElement();
     @Setter
     protected Predicate<MeshData> filter = Predicates.alwaysTrue();
-    /** Edge of the preview; 0 = a share of the row's width. */
+    /** 0 = a share of the row's width. */
     private float previewSize;
 
     public MeshDataConfigurator(String name, Supplier<MeshData> supplier, Consumer<MeshData> onUpdate, MeshData defaultValue, boolean forceUpdate) {
@@ -89,7 +89,7 @@ public class MeshDataConfigurator extends ValueConfigurator<MeshData> {
         sizePreview();
     }
 
-    /** A preview of a fixed size, for a node: one as wide as its row is not counted in the node's height. */
+    /** For a node: a preview as wide as its row is not counted in the node's height. */
     public MeshDataConfigurator setPreviewSize(float size) {
         previewSize = size;
         sizePreview();

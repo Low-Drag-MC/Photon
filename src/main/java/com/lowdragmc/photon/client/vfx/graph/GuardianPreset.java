@@ -33,7 +33,6 @@ import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnPeriodicBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.SpeedBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TurbulenceBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
@@ -53,11 +52,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.joml.Vector3f;
 
-/**
- * A storm of dust that becomes a figure, grain by grain and from the feet up. Every grain knows its place on it: who
- * walks into it pushes them away, and they come back. Lightning leaps from it, to who is near if there is anyone. In the
- * end it falls to the ground, and the storm picks it up again.
- */
+/** A storm of dust that becomes a figure, strikes who is near with lightning and collapses, every 20 seconds. */
 final class GuardianPreset {
     private static final int GRAINS = 200_000;
     /** Where the ground is for an effect in the middle of a block. */
@@ -192,7 +187,6 @@ final class GuardianPreset {
         wire(luck, "value", look, "luck");
     }
 
-    /** Licks off the eyes, the heart and the blade while it stands. */
     private void flames(VFXSystemBuilder.Node hours) {
         var flames = graph.system().named("flames").capacity(8192);
         wire(hours, "flames", flames.spawn(SpawnRateBlock.class), "rate");
@@ -209,7 +203,6 @@ final class GuardianPreset {
                 .block(SetAttributeBlock.Color.class).input("value", new HDRColor(0.25f, 0.75f, 1, 1, 1));
     }
 
-    /** Bolts of 24 points each: from a grain of the dust to who is near, or to the ground. */
     private void lightning(VFXSystemBuilder.Node hours) {
         var bolts = graph.system().named("bolts").capacity(2048);
         wire(hours, "bolts", bolts.spawn(SpawnPeriodicBlock.class).input("period", 0.12f), "count");
@@ -254,7 +247,6 @@ final class GuardianPreset {
         overLife(bands, "alpha");
     }
 
-    /** Runs out over the ground once it is whole. */
     private void wave() {
         var wave = graph.system().named("wave").capacity(16384);
         wave.spawn(SpawnPeriodicBlock.class).input("count", 15000f).input("period", 20f).input("first", 7.4f);
@@ -276,7 +268,6 @@ final class GuardianPreset {
                 0xFFE8FFFF, 0xFF58D8FF, 0xC02060FF, 0x00081890);
     }
 
-    /** Is beaten out from under it when it comes down. */
     private void smoke() {
         var smoke = graph.system().named("smoke").capacity(512);
         smoke.spawn(SpawnPeriodicBlock.class).input("count", 170f).input("period", 20f).input("first", 16.3f);
@@ -293,8 +284,6 @@ final class GuardianPreset {
         clouds.block(AttributeOverLifeBlock.class).option(AttributeOverLifeBlock.ATTRIBUTE, "size").input("from", 0.7f).input("to", 2.2f);
         fade(clouds, 0x0038465C, 0x4038465C, 0x20303C50, 0x00283448);
     }
-
-    // ---- putting it together -----------------------------------------------------------------
 
     private void wire(VFXSystemBuilder.Node from, String output, VFXSystemBuilder.Node to, String input) {
         graph.connect(from.model(), output, to.model(), input);

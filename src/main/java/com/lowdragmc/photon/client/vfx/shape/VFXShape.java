@@ -23,7 +23,6 @@ public interface VFXShape {
     /** Reads its parameters and makes what it is to a kernel callable. */
     Functions functions(ShaderCompileContext ctx, VFXScope vfx);
 
-    /** An input of the blocks using the shape. */
     record Parameter(String port, TypeHandle type, Object initial) {
     }
 

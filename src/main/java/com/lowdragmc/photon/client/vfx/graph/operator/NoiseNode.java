@@ -13,7 +13,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import java.util.List;
 
-/** Noise in three dimensions, and the way it grows fastest. */
 @NodeAttribute(name = "vfx_noise", group = "vfx_operator/vfx_noise", graphTypes = VFXGraph.class, priority = 10)
 public class NoiseNode extends VFXOperator {
     private static final String KIND = "kind";

@@ -6,6 +6,7 @@ import com.lowdragmc.photon.client.fx.IEffectExecutor;
 import com.lowdragmc.photon.client.fx.IFXEffectExecutor;
 import com.lowdragmc.photon.client.fx.timeline.property.TransformPropertyType;
 import com.lowdragmc.photon.client.gameobject.FXObject;
+import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -173,6 +174,10 @@ public class TimelinePlayer {
      */
     public boolean isFinished() {
         return isEmpty() || stopped || clock.ended() || clock.time() > duration;
+    }
+
+    public boolean loopsForever() {
+        return !isFinished() && clock.loopsForever();
     }
 
     /** The content end (ticks) snapshotted for the current playback; see {@link Timeline#getDuration()}. */
@@ -503,6 +508,11 @@ public class TimelinePlayer {
         fireSignals(leaves, from, time, true);
     }
 
+    /** The objects that hear the signals of this timeline. */
+    protected List<IFXObject> signalReceivers() {
+        return List.copyOf(runtime.objects.values());
+    }
+
     private void fireSignals(List<Track> leaves, double from, double to, boolean inclusive) {
         if (!signalDispatch()) return;
         for (var track : leaves) {
@@ -511,7 +521,7 @@ public class TimelinePlayer {
             for (var signal : signalTrack.signals()) {
                 if (stopped) return;
                 if (signal.time() > from && (inclusive ? signal.time() <= to : signal.time() < to)) {
-                    for (var object : List.copyOf(runtime.objects.values())) {
+                    for (var object : signalReceivers()) {
                         object.onTimelineSignal(channel, signal.name(), signal.data());
                     }
                     if (effect != null) effect.onTimelineSignal(channel, signal.name(), signal.data(), signal.time());

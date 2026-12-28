@@ -83,6 +83,7 @@ public final class PhotonMesh {
     private final long geometryRevision;
     @Nullable
     private volatile Vector3f boundsSize;
+    private volatile float reach = -1f;
 
     private PhotonMesh(float[] geometry, float[] attributes, float[] spriteBounds, int[] indices,
                        boolean[] quadPaired, @Nullable float[] suppliedTangents,
@@ -263,6 +264,16 @@ public final class PhotonMesh {
         }
         boundsSize = cached;
         return cached;
+    }
+
+    /** The distance from the origin to the farthest vertex. */
+    public float reach() {
+        if (reach >= 0f) return reach;
+        float most = 0f;
+        for (int g = 0; g < geometry.length; g += FLOATS_PER_GEOMETRY) {
+            most = Math.max(most, Vector3f.lengthSquared(geometry[g], geometry[g + 1], geometry[g + 2]));
+        }
+        return reach = (float) Math.sqrt(most);
     }
 
     public int submeshCount() {

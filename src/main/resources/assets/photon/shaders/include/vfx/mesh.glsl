@@ -1,6 +1,5 @@
 #moj_import <photon:vfx/common.glsl>
 
-// A place on a mesh.
 struct PD_Surface {
     vec3 position;
     vec3 normal;

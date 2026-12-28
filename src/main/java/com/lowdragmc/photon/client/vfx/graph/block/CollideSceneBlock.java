@@ -11,7 +11,6 @@ import com.lowdragmc.photon.client.vfx.data.SceneData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 
-/** Lets particles bounce off what is seen on the screen: everything solid, but nothing that is hidden or behind the camera. */
 @UseWithContext(UpdateContext.class)
 @NodeAttribute(name = "vfx_collide_scene", group = "vfx_block/vfx_collision", graphTypes = VFXGraph.class, priority = 19)
 public class CollideSceneBlock extends VFXBlock {

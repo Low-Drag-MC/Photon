@@ -1,7 +1,7 @@
 #version 430
-// Sorts the first pv_count items of a buffer, SORT_WORDS uints each, by the first uint, then the next, ascending. A bitonic network in its flipped form, where every
-// comparison leaves the smaller item at the lower index: one past the end counts as larger than any, so it never has
-// to be there, and the count may be known to the GPU alone. Replaceable: only GpuSort knows it is a network.
+// Sorts the first pv_count items of a buffer, SORT_WORDS uints each, by the first uint, then the next, ascending.
+// A bitonic network in its flipped form, where every comparison leaves the smaller item at the lower index: one past
+// the end counts as larger than any, so it never has to be there, and the count may be known to the GPU alone.
 //
 // SORT_PREPARE, SORT_LOCAL, SORT_FLIP, SORT_DISPERSE or SORT_LOCAL_DISPERSE picks the kernel.
 

@@ -17,7 +17,6 @@ import com.lowdragmc.photon.client.gameobject.FXObjectType;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.RuntimeBinding;
 import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
-import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
 import com.lowdragmc.photon.client.light.DynamicLightManager;
 import com.lowdragmc.photon.client.light.LightProvider;
@@ -31,6 +30,7 @@ import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
+import com.google.common.collect.MapMaker;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -48,23 +48,22 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 /**
- * Plays a {@link com.lowdragmc.photon.client.vfx.graph.VFXGraph}: particles that live on the GPU alone.
- *
- * <p>The simulation follows the frames, not the ticks: a frame moves it on to exactly the moment it shows. Ticks only
- * leave notes of when and where they were, for the time no frame looked, and for seeking.</p>
+ * The simulation follows the frames, not the ticks: a frame moves it on to exactly the moment it shows. Ticks only
+ * leave notes of when and where they were, for the time no frame looked, and for seeking.
  */
 public class VFXEmitter extends Emitter {
     private static final String VARIABLE_PREFIX = "variables.";
-    /** Frames that leave it out, after which nobody seems to be looking. */
+    /** Frames without it, after which nobody seems to be looking. */
     private static final int UNSEEN = 3;
-    /** Ticks it waits for a frame at most, even if there are none at all. */
+    /** Ticks it waits for a frame at most. */
     private static final int LONGEST_WAIT = 40;
+    /** Those with an instance. By identity. */
+    private static final Set<VFXEmitter> PLAYING = Collections.newSetFromMap(new MapMaker().weakKeys().makeMap());
 
     @LDLRegisterClient(name = "vfx_emitter", registry = "photon:fx_object")
     public static final FXObjectType TYPE = new FXObjectType() {
@@ -129,7 +128,6 @@ public class VFXEmitter extends Emitter {
     private record Sent(String event, int count, @Nullable Vector3d position, Map<String, Object> values) {
     }
 
-    /** The effect at the end of a tick. */
     private record Moment(double time, VFXPose pose, boolean spawning, Map<String, Object> values) {
     }
 
@@ -215,7 +213,14 @@ public class VFXEmitter extends Emitter {
 
     // ---- the effect behind it ----------------------------------------------------------------
 
-    /** The simulation, null while there is none to run: a graph that is missing or broken, or an effect that is over. */
+    /** Frees what emitters hold that the particle engine dropped without a word, as it does when the level changes. */
+    public static void releaseDiscarded() {
+        for (var emitter : PLAYING) {
+            if (emitter.isDiscarded() && emitter.instance != null && !emitter.instance.systems().isEmpty()) emitter.release();
+        }
+    }
+
+    /** Null while there is nothing to run: the graph is missing or broken, or the effect is over. */
     @Nullable
     public VFXInstance instance() {
         return instance;
@@ -229,7 +234,7 @@ public class VFXEmitter extends Emitter {
         return lights;
     }
 
-    /** What it plays, null for nothing; another one starts it over. */
+    /** Null for nothing to play; another entry than before starts it over. */
     @Nullable
     protected VFXPrograms.Entry program() {
         return VFXPrograms.get(config.getGraph());
@@ -244,6 +249,7 @@ public class VFXEmitter extends Emitter {
             entry = current;
             if (current == null || current.program().systems().isEmpty()) return false;
             instance = new VFXInstance(current.program());
+            PLAYING.add(this);
             instance.setHost(new Host());
             for (var event : listeners.entrySet()) {
                 event.getValue().forEach(listener -> instance.listen(event.getKey(), listener));
@@ -311,6 +317,12 @@ public class VFXEmitter extends Emitter {
         moments.clear();
         if (instance != null) instance.close();
         instance = null;
+        PLAYING.remove(this);
+    }
+
+    /** Between a reset and the next tick the instance still has what was there before. */
+    private boolean hasBegun() {
+        return instance != null && !restart;
     }
 
     private double time(float age) {
@@ -386,7 +398,7 @@ public class VFXEmitter extends Emitter {
     @Override
     public void updateFrame(float partialTicks) {
         super.updateFrame(partialTicks);
-        if (!isActive() || instance == null || moments.isEmpty() && instance.latestPose() == null) return;
+        if (!isActive() || !hasBegun() || moments.isEmpty() && instance.latestPose() == null) return;
         seenAt = VFXScheduler.frames();
         shownPartialTicks = partialTicks;
         float tick = tickTotalDt;
@@ -406,6 +418,7 @@ public class VFXEmitter extends Emitter {
         if (instance == null) return;
         runtime.feed(instance, to.values);
         instance.setStepRate(config.getStepRate());
+        instance.setSilent(PhotonParticleManager.isFastSimulation());
         for (var reaction : config.getReactions()) {
             if (heard.add(reaction.getEvent())) instance.listen(reaction.getEvent(), reported::add);
         }
@@ -418,13 +431,14 @@ public class VFXEmitter extends Emitter {
 
     /**
      * Sends an event into the graph: {@code count} particles are born wherever it waits for one of that name. Nothing
-     * happens if it has none.
+     * happens if it has none, or while this object is not active.
      *
      * @param position in the world; null for where this object is
      * @param values   what the particles can take over, by attribute name, in the attribute's type or as numbers
      *                 and vectors; directions along the world's axes
      */
     public void send(String event, int count, @Nullable Vector3d position, Map<String, Object> values) {
+        if (removed || !isActive()) return;
         sent.add(new Sent(event, count, position == null ? null : new Vector3d(position), Map.copyOf(values)));
     }
 
@@ -448,7 +462,6 @@ public class VFXEmitter extends Emitter {
         for (var reaction : List.copyOf(config.getReactions())) reaction.react(this, events);
     }
 
-    /** Has an effect that was started for one of its particles end with it. */
     public void trackSpawned(FXRuntime effect) {
         spawned.removeIf(other -> !other.isValid());
         spawned.add(effect);
@@ -464,8 +477,7 @@ public class VFXEmitter extends Emitter {
         for (var effect : spawned) {
             if (force) {
                 effect.destroy(true);
-            } else if (effect.isValid() && effect.objects.values().stream()
-                    .anyMatch(object -> object instanceof IParticleEmitter emitter && emitter.isLooping())) {
+            } else if (effect.isValid() && effect.loopsForever()) {
                 effect.destroy(false);
             }
         }
@@ -478,7 +490,7 @@ public class VFXEmitter extends Emitter {
      */
     @Override
     public void onTimelineSignal(String channel, String name, CompoundTag data) {
-        if (entry == null && !resolve() || !entry.program().compiled().hears(name)) return;
+        if (removed || !isActive() || entry == null && !resolve() || !entry.program().compiled().hears(name)) return;
         var values = new HashMap<String, Object>();
         Vector3d position = null;
         for (var key : data.getAllKeys()) {
@@ -519,7 +531,7 @@ public class VFXEmitter extends Emitter {
     @Override
     public int getParticleAmount() {
         // the count is a few frames old, so it may say none of an effect that just began
-        return instance == null || isDone() ? 0 : Math.max(1, instance.alive());
+        return !hasBegun() || isDone() ? 0 : Math.max(1, instance.alive());
     }
 
     @Override
@@ -544,17 +556,11 @@ public class VFXEmitter extends Emitter {
     }
 
     @Override
-    public void windDown() {
-        super.windDown();
-        // particles without an end of their own would keep it for ever
-        if (entry != null && !entry.program().compiled().particlesDie()) release();
-    }
-
-    @Override
     public void remove(boolean force) {
         super.remove(force);
         releaseSpawned(force);
-        if (force) release();
+        // particles without an end of their own would keep it for ever
+        if (force || entry != null && !entry.program().compiled().particlesDie()) release();
     }
 
     // ---- drawing -----------------------------------------------------------------------------
@@ -566,7 +572,7 @@ public class VFXEmitter extends Emitter {
 
     @Override
     public void prepareRenderPass(RenderPassPipeline buffer) {
-        if (!isVisible() || instance == null || draws.isEmpty()) return;
+        if (!isVisible() || !hasBegun() || draws.isEmpty()) return;
         var position = getWorldPosition(new Vector3d());
         var frame = new ObjectFrame(pose(), new Quaternionf(transform().rotation()), new Vector3f(transform().scale()),
                 getLightColor(BlockPos.containing(position.x, position.y, position.z)), getT(shownPartialTicks), ageF + shownPartialTicks);
@@ -584,7 +590,7 @@ public class VFXEmitter extends Emitter {
     }
 
     private void submitLights(LightSink sink, float partialTicks) {
-        if (isVisible() && isActive()) lights.forEach(light -> light.submit(sink));
+        if (isVisible() && isActive() && hasBegun() && !isDiscarded()) lights.forEach(light -> light.submit(sink));
     }
 
     @Override

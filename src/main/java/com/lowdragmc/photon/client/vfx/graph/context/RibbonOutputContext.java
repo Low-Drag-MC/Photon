@@ -12,19 +12,15 @@ import java.util.List;
  */
 @NodeAttribute(name = "vfx_output_ribbon", group = "vfx_context", graphTypes = VFXGraph.class, priority = 68)
 public class RibbonOutputContext extends OutputContext {
-    /** What decides which particle comes next. */
     public static final String CONNECT = "connect";
     public static final String BY_BIRTH = "In Birth Order";
-    /** Their {@code stripPosition}. */
     public static final String BY_POSITION = "By Strip Position";
     private static final List<String> CONNECTS = List.of(BY_BIRTH, BY_POSITION);
 
-    /** The texture coordinate along it. */
     public static final String TEXTURE = "texture";
     public static final String STRETCH = "Stretch";
     public static final String PER_SEGMENT = "Per Segment";
     public static final String OVER_LIFE = "Over Life";
-    /** Their {@code stripCoordinate}. */
     public static final String BY_COORDINATE = "By Strip Coordinate";
     private static final List<String> TEXTURES = List.of(STRETCH, PER_SEGMENT, OVER_LIFE, BY_COORDINATE);
 

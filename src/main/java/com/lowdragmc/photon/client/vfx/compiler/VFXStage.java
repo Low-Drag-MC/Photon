@@ -1,6 +1,5 @@
 package com.lowdragmc.photon.client.vfx.compiler;
 
-/** When a context's blocks run. */
 public enum VFXStage {
     /** Once per step, before anything is born. There is no particle to read. */
     SPAWN,

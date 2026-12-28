@@ -18,14 +18,9 @@ import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import java.util.List;
 import org.jetbrains.annotations.Nullable;
 
-/**
- * Has a particle set something off: births in another system, or in its own, and events for code. Whoever is born of
- * it can read the particle's attributes as its source.
- */
 @UseWithContext(UpdateContext.class)
 @NodeAttribute(name = "vfx_trigger", group = "vfx_block/vfx_event", graphTypes = VFXGraph.class, priority = 10)
 public class TriggerBlock extends VFXBlock {
-    /** The output its events leave through. */
     public static final String EVENT = "event";
     public static final String WHEN = "when";
     public static final String DEATH = "On Death";

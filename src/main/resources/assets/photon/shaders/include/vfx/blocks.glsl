@@ -81,14 +81,32 @@ void pd_sweepCell(vec3 from, vec3 way, vec3 lo, vec3 hi, ivec3 cell, inout PD_Hi
     pd_sweepBox(from, way, lo, hi, inside ? pd_closedSides(cell) : 0u, hit);
 }
 
-// The first thing a ball touches on the way from one place to another. It is taken for a cube of the same width.
+// The ball is taken for a cube of the same width.
 PD_Hit pd_sweepBlocks(vec3 from, vec3 to, float radius, int what) {
     PD_Hit hit = PD_MISS;
     vec3 way = to - from;
     from += pd_blocksOffset;
+    float far = dot(abs(from) + abs(way), vec3(1.0));
+    if (pv_isNaN(far) || far > 1e9) return hit;
     radius = clamp(radius, 0.0, 1.0);
+    // only the stretch within the window can hit anything, however long the way is
+    float begin = 0.0;
+    float end = 1.0;
+    for (int a = 0; a < 3; a++) {
+        float low = -radius - from[a];
+        float high = pd_blocksWide + radius - from[a];
+        if (way[a] == 0.0) {
+            if (low > 0.0 || high < 0.0) return hit;
+            continue;
+        }
+        begin = max(begin, min(low / way[a], high / way[a]));
+        end = min(end, max(low / way[a], high / way[a]));
+    }
+    if (begin >= end) return hit;
+    from += way * begin;
+    way *= end - begin;
     vec3 reach = abs(way);
-    int parts = clamp(int(ceil(max(reach.x, max(reach.y, reach.z)))), 1, 32);
+    int parts = clamp(int(ceil(max(reach.x, max(reach.y, reach.z)))), 1, int(pd_blocksWide) + 2);
     for (int part = 0; part < parts; part++) {
         // a later stretch of the way has nothing that comes sooner
         if (hit.time <= float(part) / float(parts)) break;
@@ -111,5 +129,6 @@ PD_Hit pd_sweepBlocks(vec3 from, vec3 to, float radius, int what) {
             }
         }
     }
+    if (hit.time <= 1.0) hit.time = begin + hit.time * (end - begin);
     return hit;
 }

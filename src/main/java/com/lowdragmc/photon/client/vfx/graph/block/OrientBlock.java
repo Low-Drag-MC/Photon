@@ -16,17 +16,14 @@ import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import java.util.List;
 
-/** Turns particles: towards the camera, along their way, or to where they are told. {@code angle} still turns on top. */
+/** {@code angle} still turns on top. */
 @UseWithContext({InitializeContext.class, UpdateContext.class, OutputContext.class})
 @NodeAttribute(name = "vfx_orient", group = "vfx_block/vfx_orientation", graphTypes = VFXGraph.class, priority = 10)
 public class OrientBlock extends VFXBlock {
     public static final String MODE = "mode";
-    /** Flat to the screen: what a quad does on its own. */
     public static final String CAMERA_PLANE = "Camera Plane";
     public static final String CAMERA_POSITION = "Camera Position";
-    /** Standing along the velocity, turned about it to the camera. */
     public static final String VELOCITY = "Along Velocity";
-    /** The same about an axis of its own. */
     public static final String AXIS = "Around Axis";
     public static final String LOOK_AT = "Look At Point";
     public static final String AXES = "Forward And Up";

@@ -4,13 +4,9 @@ import java.util.function.IntSupplier;
 import net.minecraft.client.renderer.ShaderInstance;
 import org.jetbrains.annotations.Nullable;
 
-/**
- * The geometry and instance layout of particles, or of ribbons, that never were on the CPU: a kernel writes the
- * instance and record buffers, and the draw takes its count from the GPU.
- */
+/** Particles or ribbons that never were on the CPU: a kernel writes the buffers and the number of instances. */
 public final class GpuParticleRenderer {
     private final InstancedRenderBackend backend;
-    /** The same one, where it draws tiles. */
     @Nullable
     private final ParticleInstanceRenderer tiles;
 
@@ -28,7 +24,6 @@ public final class GpuParticleRenderer {
         return new GpuParticleRenderer(new ParticleInstanceRenderer(source, null));
     }
 
-    /** Segments of ribbons; each finds its points in the points buffer. */
     public static GpuParticleRenderer ribbons(IntSupplier dataTexels, IntSupplier customTexels) {
         return new GpuParticleRenderer(new TrailInstanceRenderer(new TrailInstanceRenderer.Records() {
             @Override
@@ -44,8 +39,7 @@ public final class GpuParticleRenderer {
     }
 
     /**
-     * Brings geometry and buffers up to date for {@code capacity} instances. The buffers stay the same objects until
-     * {@link #dispose}, their contents do not survive growing.
+     * The buffers stay the same objects until {@link #dispose}, their contents do not survive growing.
      *
      * @param points points per instance, for ribbons
      */
@@ -69,7 +63,6 @@ public final class GpuParticleRenderer {
                 Math.max(0, resource.customTbo), Math.max(0, resource.pointTbo));
     }
 
-    /** Indices of the base mesh, the first of the draw arguments. */
     public int indexCount() {
         return backend.modelEboSize;
     }

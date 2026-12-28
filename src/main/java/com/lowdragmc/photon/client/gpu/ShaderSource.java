@@ -11,7 +11,6 @@ import net.minecraft.resources.ResourceLocation;
 import org.apache.commons.io.IOUtils;
 import org.jetbrains.annotations.Nullable;
 
-/** Kernel source from resource packs. */
 public final class ShaderSource {
     private ShaderSource() {
     }

@@ -21,7 +21,6 @@ import java.util.List;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL;
 
-/** The OpenGL 4.3 backend. */
 public final class GlDevice implements GpuDevice {
     /** Everything a buffer written by a kernel can be used as next. */
     private static final int BARRIERS = GL_SHADER_STORAGE_BARRIER_BIT | GL_UNIFORM_BARRIER_BIT | GL_COMMAND_BARRIER_BIT
@@ -42,14 +41,18 @@ public final class GlDevice implements GpuDevice {
     private long dispatches;
 
     private GlDevice() {
-        limits = new GpuLimits(glGetInteger(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS),
-                glGetInteger(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT), glGetInteger(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT),
-                glGetIntegeri(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 0));
+        limits = new GpuLimits(glGetInteger(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT));
     }
 
     @Nullable
     public static GlDevice get() {
         if (!probed) probe();
+        return instance;
+    }
+
+    /** Null also as long as nobody has asked for it. */
+    @Nullable
+    public static GlDevice existing() {
         return instance;
     }
 
@@ -95,7 +98,7 @@ public final class GlDevice implements GpuDevice {
 
     @Override
     public GpuVolume createVolume(String label, int width, int height, int depth, int channels, FloatBuffer values) {
-        return new GlVolume(width, height, depth, channels, values);
+        return new GlVolume(label, width, height, depth, channels, values);
     }
 
     /** A buffer a drawing backend owns, for kernels to fill. Closing the result does not delete it. */
@@ -104,6 +107,7 @@ public final class GlDevice implements GpuDevice {
     }
 
     public static int idOf(GpuBuffer buffer) {
+        if (buffer.isClosed()) throw new IllegalStateException("Buffer " + buffer.label() + " is closed");
         return ((GlBuffer) buffer).id;
     }
 
@@ -117,7 +121,7 @@ public final class GlDevice implements GpuDevice {
         readbacks.poll();
     }
 
-    /** Barriers and dispatches issued since launch, for tests and the profiler. */
+    /** Since launch, for tests and the profiler. */
     public long barriers() {
         return barriers;
     }
@@ -141,6 +145,12 @@ public final class GlDevice implements GpuDevice {
         }
     }
 
+    /** Has debuggers show what is ours by name. */
+    static void label(int type, int id, String label) {
+        var caps = GL.getCapabilities();
+        if (caps.OpenGL43 || caps.GL_KHR_debug) glObjectLabel(type, id, "photon " + label);
+    }
+
     private static void closeQuietly(AutoCloseable resource) {
         try {
             resource.close();
@@ -149,7 +159,7 @@ public final class GlDevice implements GpuDevice {
         }
     }
 
-    /** What went wrong last, to say it once and not every frame. */
+    /** To say it once and not every frame. */
     @Nullable
     private String lastFailure;
 

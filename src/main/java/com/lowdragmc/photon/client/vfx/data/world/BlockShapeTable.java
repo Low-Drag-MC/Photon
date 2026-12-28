@@ -95,7 +95,6 @@ final class BlockShapeTable {
         return start;
     }
 
-    /** The shape at {@code word} and {@code more} in one. */
     int join(int word, double[] more) {
         if (word == FULL) return word;
         var before = boxes.get(word);

@@ -17,7 +17,6 @@ public class GetAttributeNode extends VFXOperator {
     public static final String VALUE = "value";
     public static final String FROM = "from";
     public static final String PARTICLE = "This Particle";
-    /** Whose trigger, or which event, caused the birth. */
     public static final String SOURCE = "Source";
 
     private VFXAttribute attribute() {

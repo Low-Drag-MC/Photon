@@ -10,7 +10,6 @@ import com.lowdragmc.photon.client.vfx.data.BodyData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 
-/** Lets particles bounce off things that move, which push them along. */
 @UseWithContext(UpdateContext.class)
 public abstract class CollideBodiesBlock extends VFXBlock {
     protected abstract BodyData bodies();
@@ -43,7 +42,6 @@ public abstract class CollideBodiesBlock extends VFXBlock {
         }
     }
 
-    /** Entities around the effect. */
     @UseWithContext(UpdateContext.class)
     @NodeAttribute(name = "vfx_collide_entities", group = "vfx_block/vfx_collision", graphTypes = VFXGraph.class, priority = 18)
     public static class Entities extends CollideBodiesBlock {

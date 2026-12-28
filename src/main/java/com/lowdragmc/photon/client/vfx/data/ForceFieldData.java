@@ -26,7 +26,6 @@ public enum ForceFieldData implements VFXData {
     private static final int SAMPLES = 16;
     private static final int HEADER = 16;
 
-    /** The fields as they were uploaded last. */
     private static final class Fields implements AutoCloseable {
         private final GpuBuffer buffer = Objects.requireNonNull(GpuDevice.get()).createBuffer("vfx force fields", HEADER + MOST * FLOATS * 4L);
         private float[] uploaded = new float[0];

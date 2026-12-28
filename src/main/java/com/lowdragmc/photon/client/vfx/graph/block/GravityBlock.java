@@ -13,7 +13,7 @@ import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import org.joml.Vector3f;
 
-/** Accelerates everything alike, whatever its mass. Down is the world's down. */
+/** Whatever the mass of a particle. Down is the world's down. */
 @UseWithContext(UpdateContext.class)
 @NodeAttribute(name = "vfx_gravity", group = "vfx_block/vfx_force", graphTypes = VFXGraph.class, priority = 10)
 public class GravityBlock extends VFXBlock {

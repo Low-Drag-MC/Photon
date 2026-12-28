@@ -26,11 +26,8 @@ import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
-import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
-import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
-import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import java.util.ArrayList;
 import java.util.List;
@@ -118,8 +115,6 @@ public class VFXGraph extends Graph {
         return other instanceof ShaderFunctionGraph;
     }
 
-    // ---- checking ----------------------------------------------------------------------------
-
     /** What the driver refused of the kernels last built from it, which compiling alone cannot tell. */
     private List<Problem> buildProblems = List.of();
 
@@ -148,14 +143,11 @@ public class VFXGraph extends Graph {
         }
     }
 
-    // ---- building in code: the default graph, presets, tests ----------------------------------
-
-    /** Adds a particle system. {@link #arrange()} once everything is there. */
+    /** Call {@link #arrange()} once everything is there. */
     public VFXSystemBuilder system() {
         return new VFXSystemBuilder(this);
     }
 
-    /** Adds a node to feed blocks with, through {@link #connect}. */
     public VFXSystemBuilder.Node node(Class<? extends Node> type) {
         return VFXSystemBuilder.node(addNode(type, 0, 0));
     }
@@ -169,7 +161,6 @@ public class VFXGraph extends Graph {
         return (NodeModel) CustomGraphModelImpl.createNodeFromData(data, type);
     }
 
-    /** Appends a block to {@code context}. */
     public NodeModel addBlock(ContextNodeModel context, Class<? extends BlockNode> type) {
         var block = new CustomBlockNodeModelImpl();
         block.setGraphModel(graphModel);
@@ -211,7 +202,6 @@ public class VFXGraph extends Graph {
         graphModel.createWire(target, source);
     }
 
-    /** An exposed variable, wired to {@code input}; what plays the graph can give it a value of its own. */
     public void expose(String name, TypeHandle type, Object initial, NodeModel to, String input) {
         var declaration = (VariableDeclarationModelBase) graphModel.createVariable(name, type, initial, VariableKind.LOCAL);
         declaration.setScope(VariableScope.EXPOSED);
@@ -219,12 +209,10 @@ public class VFXGraph extends Graph {
                 graphModel.createVariableNode(declaration, new Vector2f(), null, null).getOutputPort());
     }
 
-    /** Joins two contexts: {@code from} runs above {@code to}. */
     public void flow(ContextNodeModel from, ContextNodeModel to) {
         connect(from, VFXContext.FLOW_OUT, to, VFXContext.FLOW_IN);
     }
 
-    /** Gives every node a place, for a graph put together in code. */
     public void arrange() {
         VFXArrangement.apply(this);
     }
@@ -240,7 +228,7 @@ public class VFXGraph extends Graph {
         arrange();
     }
 
-    /** The outputs in the graph's order; a host keeps a material for each. */
+    /** In the graph's order: a host keeps a material for each. */
     public List<OutputContext> outputs() {
         var outputs = new ArrayList<OutputContext>();
         for (var node : graphModel.getNodeModels()) {

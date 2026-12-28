@@ -358,6 +358,21 @@ public class SectionClock {
         return ended;
     }
 
+    /** Whether it goes round from here on and never ends unless something moves it on. */
+    public boolean loopsForever() {
+        var seen = new boolean[names.length];
+        for (int at = Math.max(current, 0); at < names.length; ) {
+            if (seen[at] || repeats[at] == TimelineSection.FOREVER) return true;
+            seen[at] = true;
+            at = switch (thens[at]) {
+                case END -> names.length;
+                case GOTO -> targets[at] >= 0 ? targets[at] : at + 1;
+                case LINEAR -> at + 1;
+            };
+        }
+        return false;
+    }
+
     public boolean hasSections() {
         return names.length > 0;
     }

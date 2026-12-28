@@ -13,7 +13,6 @@ import java.util.List;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
-/** Turns a vector by an orientation, or puts one orientation on top of another. */
 @NodeAttribute(name = "vfx_rotate", group = "vfx_operator/vfx_rotation", graphTypes = VFXGraph.class, priority = 9)
 public class RotateNode extends VFXOperator {
     private static final String WHAT = "what";

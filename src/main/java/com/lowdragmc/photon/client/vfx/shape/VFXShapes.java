@@ -8,7 +8,6 @@ import java.util.Map;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
 
-/** The shapes there are. */
 public final class VFXShapes {
     private static final Map<String, VFXShape> BY_ID = new LinkedHashMap<>();
     private static final String LIBRARY = "photon:vfx/shapes.glsl";

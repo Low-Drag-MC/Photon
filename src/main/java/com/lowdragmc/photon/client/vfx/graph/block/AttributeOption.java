@@ -18,7 +18,6 @@ import org.joml.Vector2f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
-/** The options with which a node picks an attribute: one there is, or a name and a type for one of the graph's own. */
 public final class AttributeOption {
     public static final String ATTRIBUTE = "attribute";
     public static final String CUSTOM = "Custom";
@@ -61,7 +60,6 @@ public final class AttributeOption {
         return attribute != null ? attribute : VFXAttribute.custom(name, GlslType.FLOAT);
     }
 
-    /** The kind of port a value of {@code type} goes through. */
     public static TypeHandle portType(GlslType type) {
         return switch (type) {
             case FLOAT -> TypeHandles.FLOAT;
@@ -74,7 +72,6 @@ public final class AttributeOption {
         };
     }
 
-    /** A port default of {@code type} with {@code value} in every component. */
     public static Object all(GlslType type, float value) {
         return switch (type) {
             case INT -> (int) value;

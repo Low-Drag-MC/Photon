@@ -13,7 +13,6 @@ import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import java.util.List;
 
-/** Plays the sprite sheet of a quad output, by the second or over the particle's life. */
 @UseWithContext({UpdateContext.class, OutputContext.class})
 @NodeAttribute(name = "vfx_flipbook", group = "vfx_block/vfx_output", graphTypes = VFXGraph.class, priority = 10)
 public class FlipbookBlock extends VFXBlock {

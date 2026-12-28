@@ -47,19 +47,15 @@ final class ParticleKernels {
         this.followed = followed;
     }
 
-    /** What the last go over the particles does with a slot nobody lives in any more. */
     private String bury() {
         return "pv_lists[atomicAdd(pv_dead, 1u)] = pv_slot;" + (followed ? " pv_attributes[" + layout.address("pv_slot") + " + "
                 + layout.offset(VFXAttributes.PARTICLE_ID) + "u] = 0xFFFFFFFFu;" : "");
     }
 
-    // ---- variables ---------------------------------------------------------------------------
-
     String variables(Emission emission) {
         return variables(emission, List.of());
     }
 
-    /** Global variables for every attribute the kernel touches, holding what a new particle has. */
     String variables(Emission emission, Collection<VFXAttribute> also) {
         var attributes = new LinkedHashSet<>(layout.attributes());
         attributes.addAll(emission.read);
@@ -116,8 +112,6 @@ final class ParticleKernels {
         return "    pv_seed = pv_hash(uint(" + VFXAttributes.PARTICLE_ID.variable() + ") ^ pv_hash(PV_SEED));\n";
     }
 
-    // ---- spawn -------------------------------------------------------------------------------
-
     String spawnPrologue() {
         return """
                     uint pv_before = pv_alive;
@@ -129,14 +123,13 @@ final class ParticleKernels {
 
     String spawnEpilogue() {
         return """
-                    if (pv_spawning == 0) {
-                        pv_births = 0.0;
-                        pv_burstCount = 0.0;
-                    }
+                    // written so that what is not a number is none
+                    pv_births = pv_spawning != 0 && pv_births > 0.0 ? min(pv_births, float(PV_CAPACITY)) : 0.0;
+                    pv_burstCount = pv_spawning != 0 && pv_burstCount > 0.0 ? min(pv_burstCount, float(PV_CAPACITY)) : 0.0;
                     float pv_phase = pv_slots[0];
-                    float pv_due = pv_phase + max(pv_births, 0.0);
+                    float pv_due = pv_phase + pv_births;
                     uint pv_free = pv_dead;
-                    pv_bursts = min(uint(max(pv_burstCount, 0.0)), pv_free);
+                    pv_bursts = min(uint(pv_burstCount), pv_free);
                     uint pv_new = pv_bursts + min(uint(pv_due), pv_free - pv_bursts);
                     pv_slots[0] = fract(pv_due);
                     pv_birthPhase = pv_phase;
@@ -159,8 +152,6 @@ final class ParticleKernels {
                 """;
     }
 
-    // ---- initialize --------------------------------------------------------------------------
-
     String initializePrologue(Emission emission) {
         return """
                     uint pv_n = gl_GlobalInvocationID.x;
@@ -175,6 +166,8 @@ final class ParticleKernels {
                 """ + "    " + VFXAttributes.PARTICLE_ID.variable() + " = int(pv_firstId + pv_n);\n"
                 // born where the object is; zero would be the middle of the world
                 + (space == VFXSpace.WORLD ? "    " + VFXAttributes.POSITION.variable() + " = pv_object[3].xyz;\n" : "")
+                + (space == VFXSpace.WORLD && emission.readFromSource.contains(VFXAttributes.POSITION)
+                ? "    if (pv_n < pv_spawned) " + VFXAttributes.POSITION.variable(QueueGlsl.SOURCE) + " = pv_object[3].xyz;\n" : "")
                 + seed() + keepStart(emission);
     }
 
@@ -187,8 +180,6 @@ final class ParticleKernels {
                             pv_slot | (pv_code << 24u);
                 """.formatted(SHARES, DEAD);
     }
-
-    // ---- update ------------------------------------------------------------------------------
 
     /**
      * Every go over the particles in a step reads the same list. Only the last one writes the next: until then, one

@@ -22,7 +22,6 @@ public final class SectionCache {
     private static final int FIRST_SLOTS = 32;
     private static final int MOST_SLOTS = 4096;
 
-    /** A section some window shows. */
     static final class Section {
         final long key;
         /** One more than where in the pool it is; 0 when all of it is {@link #value}. */
@@ -103,7 +102,6 @@ public final class SectionCache {
         return revision;
     }
 
-    /** Sections in GPU memory right now. */
     public int resident() {
         return used - free.size();
     }
@@ -130,7 +128,6 @@ public final class SectionCache {
         section.users--;
     }
 
-    /** Copies again what has changed since the last time. */
     void refresh(Level level, CommandList commands) {
         long now = field.version(level);
         if (now == version) return;

@@ -17,16 +17,14 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import java.util.List;
 
-/** Puts new particles onto what is seen on the screen. Those that would be on the sky are never born. */
+/** Particles that would be on the sky are never born. */
 @UseWithContext(InitializeContext.class)
 @NodeAttribute(name = "vfx_position_scene", group = "vfx_block/vfx_position", graphTypes = VFXGraph.class, priority = 8)
 public class PositionSceneBlock extends VFXBlock {
     public static final String WHERE = "where";
     public static final String RANDOM = "Random";
-    /** One after the other, line by line from the lower left. */
     public static final String GRID = "Grid";
     public static final String CUSTOM = "Custom";
-    /** Whether they also take the colour that is there. */
     public static final String COLOR = "takeColor";
 
     @Override
@@ -56,7 +54,7 @@ public class PositionSceneBlock extends VFXBlock {
         var uv = ctx.temp(GlslType.VEC2, switch (option(WHERE, String.class, RANDOM)) {
             case GRID -> {
                 var cells = ctx.temp(GlslType.VEC2, "vec2(max(" + ctx.input("columns") + ", 1), max(" + ctx.input("rows") + ", 1))");
-                var id = ctx.temp(GlslType.FLOAT, "float(" + vfx.read(VFXAttributes.PARTICLE_ID) + " % int(" + cells + ".x * " + cells + ".y))");
+                var id = ctx.temp(GlslType.FLOAT, "float(uint(" + vfx.read(VFXAttributes.PARTICLE_ID) + ") % uint(" + cells + ".x * " + cells + ".y))");
                 yield "(vec2(mod(" + id + ", " + cells + ".x), floor(" + id + " / " + cells + ".x)) + 0.5) / " + cells;
             }
             case CUSTOM -> ctx.input("uv").code();
@@ -72,7 +70,7 @@ public class PositionSceneBlock extends VFXBlock {
                 new ShaderExpr("(" + point + " + " + normal + " * " + ctx.input("lift") + ")", GlslType.VEC3), Meaning.POSITION) + ";");
         ctx.line(vfx.write(VFXAttributes.DIRECTION) + " = pv_direction(" + vfx.worldToSimulation(normal, Meaning.DIRECTION) + ");");
         if (option(COLOR, Boolean.class, false)) {
-            ctx.line(vfx.write(VFXAttributes.COLOR) + ".rgb = textureLod(pd_sceneColorTexture, " + uv + ", 0.0).rgb;");
+            ctx.line(vfx.write(VFXAttributes.COLOR) + ".rgb = pd_sceneColor(" + uv + ");");
         }
     }
 }

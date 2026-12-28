@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.vfx.runtime;
 
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslFormat;
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
+import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.GpuAccess;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
@@ -37,7 +38,6 @@ final class EventBox implements AutoCloseable {
     private final List<GpuBuffer> queues = new ArrayList<>();
     private final Map<Integer, GpuBuffer> outgoing = new HashMap<>();
     private final List<Sent> sent = new ArrayList<>();
-    /** Whether particles may have reported something since the last {@link #collect}. */
     private boolean stepped;
 
     EventBox(CompiledVFX compiled) {
@@ -59,8 +59,6 @@ final class EventBox implements AutoCloseable {
             commands.fill(queue.slice(0, Queue.HEADER * 4L), 0);
         }
     }
-
-    // ---- in ----------------------------------------------------------------------------------
 
     boolean send(String name, int count, @Nullable Vector3d position, Map<String, Object> values) {
         if (count <= 0 || compiled.inputEvents().stream().noneMatch(event -> event.name().equals(name))) return false;
@@ -138,36 +136,42 @@ final class EventBox implements AutoCloseable {
         return new float[]{v.x, v.y, v.z};
     }
 
-    // ---- out ---------------------------------------------------------------------------------
-
     void stepped() {
         stepped = true;
     }
 
     /**
-     * Fetches what particles reported in the steps recorded since the last time. Without a listener it is only thrown
-     * away.
-     *
-     * @param pose      where these steps left the effect; they all counted from its origin
-     * @param listeners by event; not kept here, where they would hold on to a forgotten effect
+     * Fetches what the particles of {@code instance} reported in the steps recorded since the last time, which all
+     * counted from the same origin. Without a listener it is only thrown away.
      */
-    void collect(CommandList commands, VFXPose pose, Map<String, List<Consumer<VFXEvent>>> listeners) {
-        if (!stepped) return;
+    void collect(CommandList commands, VFXInstance instance) {
+        if (!stepped || instance.latest == null) return;
         stepped = false;
         for (var event : compiled.outputEvents()) {
             var buffer = queues.get(event.queue());
-            var to = listeners.get(event.name());
-            if (to != null) {
+            if (!instance.latest.silent() && instance.listeners.containsKey(event.name())) {
                 var queue = compiled.queues().get(event.queue());
-                var origin = new Vector3d(pose.origin());
+                var origin = new Vector3d(instance.latest.pose().origin());
+                int generation = instance.generation();
                 commands.readback(buffer.all(), data -> {
-                    var events = read(event.name(), queue, data, origin);
-                    for (var listener : List.copyOf(to)) {
-                        events.forEach(listener);
+                    for (var each : read(event.name(), queue, data, origin)) {
+                        // one of them may have ended it
+                        if (instance.closed || generation != instance.generation()) return;
+                        tell(instance.listeners.get(event.name()), each);
                     }
                 });
             }
             commands.fill(buffer.slice(0, Queue.HEADER * 4L), 0);
+        }
+    }
+
+    private static void tell(List<Consumer<VFXEvent>> listeners, VFXEvent event) {
+        for (var listener : List.copyOf(listeners)) {
+            try {
+                listener.accept(event);
+            } catch (RuntimeException e) {
+                Photon.LOGGER.error("A listener of the VFX event {} failed", event.name(), e);
+            }
         }
     }
 

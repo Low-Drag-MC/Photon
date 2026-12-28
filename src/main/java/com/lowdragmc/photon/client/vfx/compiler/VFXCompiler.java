@@ -34,10 +34,13 @@ import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import net.minecraft.network.chat.Component;
@@ -50,7 +53,6 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope {
 
-    /** A system whose stages are all emitted. */
     private static final class Draft {
         final Chain chain;
         final int index;
@@ -67,6 +69,9 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         /** What other systems read of its particles. */
         final Set<VFXAttribute> asked = new LinkedHashSet<>();
         boolean followed;
+        final Map<String, GlslType> types = new HashMap<>();
+        /** What an update took for not written. */
+        final Set<VFXAttribute> missed = new LinkedHashSet<>();
 
         Draft(Chain chain, int index) {
             this.chain = chain;
@@ -87,28 +92,36 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     }
 
     private final VFXGraph graph;
+    /** By system, what its updates write further down than something that asks for it: a step repeats, so it has been there. */
+    private final Map<Integer, Set<VFXAttribute>> writtenLater;
     private List<Chain> chains = List.of();
-    // the system and stage being emitted
     private int systemIndex;
+    private Draft draft;
     private VFXSpace space = VFXSpace.LOCAL;
     private Emission stage;
     private final Set<VFXAttribute> writtenBefore = new LinkedHashSet<>();
     private boolean particlesDie;
     private boolean moves;
     private final List<CompiledVFX.Queue> queues = new ArrayList<>();
-    /** Exposed variables that are meshes or volumes. */
     private final Set<String> objects = new LinkedHashSet<>();
 
-    private VFXCompiler(VFXGraph graph) {
+    private VFXCompiler(VFXGraph graph, Map<Integer, Set<VFXAttribute>> writtenLater) {
         super(graph);
         this.graph = graph;
+        this.writtenLater = writtenLater;
     }
 
     /** Never throws for what is wrong with the graph: see {@link CompiledVFX#errors}. */
     public static CompiledVFX compile(VFXGraph graph) {
-        return new VFXCompiler(graph).compile();
+        var writtenLater = new HashMap<Integer, Set<VFXAttribute>>();
+        while (true) {
+            var compiled = new VFXCompiler(graph, writtenLater).compile();
+            if (compiled != null) return compiled;
+        }
     }
 
+    /** Null when it learned something about {@link #writtenLater} and has to be run again. */
+    @Nullable
     private CompiledVFX compile() {
         var structure = VFXStructure.of(graph, this::reportError);
         chains = structure.chains();
@@ -116,6 +129,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         for (var chain : chains) {
             drafts.add(emit(chain, drafts.size()));
         }
+        if (hasMissed(drafts)) return null;
         var outputEvents = connect(drafts, structure.outputEvents());
         // the shared uniform blocks are only complete now
         var layouts = drafts.stream().map(VFXCompiler::layout).toList();
@@ -134,10 +148,20 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                 List.copyOf(stageErrors()));
     }
 
-    // ---- emitting ----------------------------------------------------------------------------
+    private boolean hasMissed(List<Draft> drafts) {
+        boolean any = false;
+        for (var draft : drafts) {
+            for (var update : draft.updates) {
+                draft.missed.stream().filter(update.written::contains)
+                        .forEach(writtenLater.computeIfAbsent(draft.index, key -> new LinkedHashSet<>())::add);
+            }
+            any |= !Collections.disjoint(draft.missed, writtenLater.getOrDefault(draft.index, Set.of()));
+        }
+        return any;
+    }
 
     private Draft emit(Chain chain, int index) {
-        var draft = new Draft(chain, index);
+        var draft = this.draft = new Draft(chain, index);
         systemIndex = index;
         space = draft.space();
         writtenBefore.clear();
@@ -147,7 +171,8 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         int slots = BIRTH_SLOT + 1;
         var spawn = draft.spawn = begin(VFXStage.SPAWN, prefix + "spawn");
         for (var spawner : chain.spawners()) {
-            int slot = slots++;
+            int slot = slots;
+            slots += 2;
             inKernel(spawn.kernel, () -> isolated(() -> emitSpawner(spawner, slot)));
         }
         draft.spawnSlots = slots;
@@ -191,8 +216,6 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         return draft;
     }
 
-    // ---- from system to system ---------------------------------------------------------------
-
     /** Gives every system that is asked for births a queue, and every trigger the queues it reaches. */
     private List<CompiledVFX.OutputEvent> connect(List<Draft> drafts, List<Step<OutputEventContext>> events) {
         var queueOf = new HashMap<ContextNodeModel, Integer>();
@@ -218,6 +241,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             draft.stages().forEach(stage -> stage.others.values().forEach(other -> {
                 var asked = drafts.get(other.system);
                 asked.asked.addAll(other.asked);
+                agree(asked, other.asked, draft.chain.initialize().model());
                 asked.followed |= other.followed;
                 other.late = stage.stage != VFXStage.OUTPUT && asked.level > draft.level;
             }));
@@ -230,6 +254,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                         boolean late = receiver != null && receiver.level <= draft.level;
                         if (late) receiver.looped = true;
                         var layout = queues.get(queue);
+                        agree(draft, layout.layout().attributes(), target.model());
                         update.calls.add(new Emission.Call(trigger, queue, layout, late));
                         update.read.addAll(layout.layout().attributes());
                         for (var attribute : Emission.FOLLOWED) {
@@ -240,6 +265,18 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             }
         }
         return List.copyOf(outputEvents);
+    }
+
+    /** @param asking who wants these attributes of the system's particles */
+    private void agree(Draft draft, Collection<VFXAttribute> attributes, NodeModel asking) {
+        for (var attribute : attributes) {
+            var type = draft.types.putIfAbsent(attribute.name(), attribute.type());
+            if (type != null && type != attribute.type()) reportError(asking, clash(attribute, type));
+        }
+    }
+
+    private static Component clash(VFXAttribute attribute, GlslType type) {
+        return Component.translatable("vfx.error.attribute_type", attribute.name().replaceFirst("^custom_", ""), attribute.type().glsl(), type.glsl());
     }
 
     /** One more than the highest of those that feed into it. A way back to a system being looked at does not count. */
@@ -258,7 +295,6 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         done.add(draft);
     }
 
-    /** What an output event says about a particle. */
     private static final List<VFXAttribute> TOLD_TO_CODE = List.of(VFXAttributes.POSITION, VFXAttributes.VELOCITY,
             VFXAttributes.DIRECTION, VFXAttributes.COLOR, VFXAttributes.SIZE, VFXAttributes.AGE, VFXAttributes.LIFETIME,
             VFXAttributes.PARTICLE_ID, VFXAttributes.CUSTOM_DATA_0);
@@ -332,6 +368,11 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     }
 
     private void emitSpawner(Step<SpawnContext> spawner, int slot) {
+        line("pv_t0 = pv_slots[" + slot + "];");
+        line("pv_loopsBefore = pv_slots[" + (slot + 1) + "];");
+        line("pv_t1 = pv_t0 + pv_stepTime;");
+        line("pv_delay = 0.0;");
+        line("pv_duration = -1.0;");
         compileNode(spawner.model(), ctx -> {
             line("pv_delay = max(" + ctx.input(SpawnContext.DELAY_BEFORE) + ", 0.0);");
             line("pv_duration = " + ctx.input(SpawnContext.DURATION) + ";");
@@ -339,8 +380,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             line("pv_cycle = max(pv_delay + max(pv_duration, 0.0) + max(" + ctx.input(SpawnContext.DELAY_AFTER)
                     + ", 0.0), 1e-5);");
         });
-        line("pv_t0 = pv_slots[" + slot + "];");
-        line("pv_t1 = pv_t0 + pv_stepTime;");
+        line("pv_loopsLeft = pv_loops > 0 ? max(float(pv_loops) - pv_loopsBefore, 0.0) : 1e9;");
         line("pv_lastMoment = 0.0;");
         line("pv_endless = false;");
         for (var block : spawner.blocks()) {
@@ -348,7 +388,13 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             isolated(() -> compileNode(block, ctx -> emitter.emit(ctx, this)));
         }
         line("pv_allDone = pv_allDone && pv_done();");
-        line("pv_slots[" + slot + "] = pv_duration >= 0.0 && pv_loops <= 0 ? mod(pv_t1, pv_cycle) : pv_t1;");
+        // counted apart: the time of a spawner that never ends would run out of digits
+        line("if (pv_duration >= 0.0) {");
+        line("float pv_over = floor(pv_t1 / pv_cycle);");
+        line("pv_t1 -= pv_over * pv_cycle;");
+        line("pv_slots[" + (slot + 1) + "] = pv_loopsBefore + pv_over;");
+        line("}");
+        line("pv_slots[" + slot + "] = pv_t1 > 0.0 ? pv_t1 : 0.0;");
     }
 
     private void emitUpdateOptions(UpdateContext context) {
@@ -364,7 +410,8 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         }
         if (context.does(UpdateContext.REAP) && isWritten(VFXAttributes.LIFETIME)) {
             particlesDie = true;
-            line("if (" + read(VFXAttributes.AGE) + " >= " + read(VFXAttributes.LIFETIME) + ") p_alive = false;");
+            var lifetime = read(VFXAttributes.LIFETIME);
+            line("if (" + read(VFXAttributes.AGE) + " >= " + lifetime + " || pv_isNaN(" + lifetime + ")) p_alive = false;");
         }
     }
 
@@ -373,8 +420,6 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         var from = read(value);
         line(write(value) + " = " + from + " + " + by + " * pv_dt;");
     }
-
-    // ---- putting the programs together -------------------------------------------------------
 
     private CompiledVFX.ParticleSystem finish(Draft draft, AttributeLayout layout) {
         var chain = draft.chain;
@@ -420,6 +465,9 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         var context = step.context();
         var all = written(draft);
         all.addAll(emission.written);
+        // whether a particle can be seen is looked at before the output's own blocks run
+        boolean culls = context.culls() && Collections.disjoint(emission.written,
+                List.of(VFXAttributes.POSITION, VFXAttributes.SIZE, VFXAttributes.SCALE, VFXAttributes.PIVOT));
         var quad = context instanceof QuadOutputContext sheet ? sheet : null;
         var ribbon = context instanceof RibbonOutputContext band ? new CompiledVFX.Ribbon(band.connect(), band.texture()) : null;
         var light = context instanceof LightOutputContext lights ? lights.settings() : null;
@@ -431,7 +479,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                         + OutputGlsl.DECLARATIONS,
                 OutputGlsl.prologue(glsl.loads()) + ParticleKernels.keepStart(emission), OutputGlsl.EXPANSION);
         return new CompiledVFX.Output(step.model().getUid(), context.name(), context.shape(), kernel, Set.copyOf(all), context.lighting(),
-                context.sort(), context.culls(), quad == null ? 1 : quad.columns(), quad == null ? 1 : quad.rows(),
+                context.sort(), culls, quad == null ? 1 : quad.columns(), quad == null ? 1 : quad.rows(),
                 ribbon, light, context.look());
     }
 
@@ -460,8 +508,6 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         return new CompiledVFX.Kernel(emission.kernel.name(), glsl, List.copyOf(bindings), queues);
     }
 
-    // ---- the scope ---------------------------------------------------------------------------
-
     @Override
     public VFXStage stage() {
         return stage.stage;
@@ -478,8 +524,14 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             fail(Component.translatable("vfx.error.no_particle"));
             return new ShaderExpr(attribute.initial(), attribute.type());
         }
+        settleType(attribute.stored());
         stage.read.add(attribute.stored());
         return new ShaderExpr(attribute.variable(), attribute.type());
+    }
+
+    private void settleType(VFXAttribute attribute) {
+        var type = draft.types.putIfAbsent(attribute.name(), attribute.type());
+        if (type != null && type != attribute.type()) fail(clash(attribute, type));
     }
 
     @Override
@@ -532,13 +584,19 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     public String write(VFXAttribute attribute) {
         // assigning one component keeps the others
         if (attribute.alias() != null) stage.read.add(attribute.stored());
+        settleType(attribute.stored());
         stage.written.add(attribute.stored());
         return attribute.variable();
     }
 
     @Override
     public boolean isWritten(VFXAttribute attribute) {
-        return stage.written.contains(attribute.stored()) || writtenBefore.contains(attribute.stored());
+        var stored = attribute.stored();
+        if (stage.written.contains(stored) || writtenBefore.contains(stored)) return true;
+        if (stage.stage != VFXStage.UPDATE) return false;
+        if (writtenLater.getOrDefault(systemIndex, Set.of()).contains(stored)) return true;
+        draft.missed.add(stored);
+        return false;
     }
 
     @Override
@@ -579,7 +637,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     public ShaderExpr toSimulation(ShaderExpr value, Meaning meaning, VFXSpace from) {
         if (meaning == Meaning.PLAIN || from == space && from == VFXSpace.LOCAL) return value;
         return switch (from) {
-            case LOCAL -> transformed("pv_object", value, meaning);
+            case LOCAL -> transformed(true, value, meaning);
             case WORLD -> worldToSimulation(meaning != Meaning.POSITION ? value
                     : new ShaderExpr("(" + value.code() + " - pv_worldOrigin)", GlslType.VEC3), meaning);
         };
@@ -589,7 +647,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     public ShaderExpr fromSimulation(ShaderExpr value, Meaning meaning, VFXSpace to) {
         if (meaning == Meaning.PLAIN || to == space && to == VFXSpace.LOCAL) return value;
         return switch (to) {
-            case LOCAL -> transformed("pv_worldToLocal", value, meaning);
+            case LOCAL -> transformed(false, value, meaning);
             case WORLD -> {
                 var world = simulationToWorld(value, meaning);
                 yield meaning != Meaning.POSITION ? world
@@ -600,12 +658,17 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
 
     @Override
     public ShaderExpr worldToSimulation(ShaderExpr value, Meaning meaning) {
-        return meaning == Meaning.PLAIN || space == VFXSpace.WORLD ? value : transformed("pv_worldToLocal", value, meaning);
+        return space == VFXSpace.WORLD ? value : transformed(false, value, meaning);
     }
 
     @Override
     public ShaderExpr simulationToWorld(ShaderExpr value, Meaning meaning) {
-        return meaning == Meaning.PLAIN || space == VFXSpace.WORLD ? value : transformed("pv_object", value, meaning);
+        return space == VFXSpace.WORLD ? value : transformed(true, value, meaning);
+    }
+
+    @Override
+    public String worldLength() {
+        return space == VFXSpace.WORLD ? "1.0" : "length(mat3(pv_object) * vec3(0.0, 1.0, 0.0))";
     }
 
     @Override
@@ -613,9 +676,8 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         return value.expression();
     }
 
-    private static ShaderExpr transformed(String matrix, ShaderExpr value, Meaning meaning) {
-        return new ShaderExpr(meaning == Meaning.POSITION ? "(" + matrix + " * vec4(" + value.code() + ", 1.0)).xyz"
-                : "(mat3(" + matrix + ") * " + value.code() + ")", GlslType.VEC3);
+    private static ShaderExpr transformed(boolean toWorld, ShaderExpr value, Meaning meaning) {
+        return new ShaderExpr(KernelInterface.transformed(toWorld, value.code(), meaning), value.type());
     }
 
     @Override

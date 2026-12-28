@@ -90,7 +90,6 @@ final class ValueText {
         return null;
     }
 
-    /** What an input is wired to: the node, and which of its outputs when that says more. */
     static Component source(PortModel output) {
         var node = (AbstractNodeModel) output.getNodeModel();
         var text = Component.literal("ƒ ").append(title(node));
@@ -98,7 +97,6 @@ final class ValueText {
         return named || node instanceof NodeModel model && model.getOutputsById().size() > 1 ? text.append(" · ").append(output.getDisplayName()) : text;
     }
 
-    /** What the user calls a node, or else what it is. */
     static Component title(AbstractNodeModel node) {
         if (!node.getName().isBlank()) return Component.literal(node.getName());
         var attribute = VFXContext.optionOf(node, AttributeOption.ATTRIBUTE, String.class, "");
@@ -107,7 +105,7 @@ final class ValueText {
         return subject(node, Component.translatable("vfx.attribute." + attribute));
     }
 
-    /** The same where there is room for both. */
+    /** What the user calls a node and what it is, where there is room for both. */
     static Component heading(AbstractNodeModel node) {
         return node.getName().isBlank() ? title(node) : Component.literal(node.getName() + " (").append(node.getTitle()).append(")");
     }

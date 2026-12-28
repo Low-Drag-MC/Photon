@@ -22,10 +22,15 @@ import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.ForceFieldsBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
+import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.runtime.VFXEvent;
 import com.lowdragmc.photon.gui.editor.FXEditor;
 import com.lowdragmc.photon.gui.editor.FXProject;
 import com.lowdragmc.photon.gui.editor.view.timeline.PhotonTrackTypes;
 import com.lowdragmc.photon.uitest.VfxSim.Particle;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import org.joml.Vector3f;
@@ -55,6 +60,10 @@ public class VfxSeekScenario implements UIScenario {
                                 .startBetween(SetAttributeBlock.Velocity.class, new Vector3f(-0.5f), new Vector3f(0.5f));
                         graph.expose("births", TypeHandles.FLOAT, 0f, graph.addBlock(system.spawn, SpawnRateBlock.class), "rate");
                         system.each(ForceFieldsBlock.class);
+                        var out = graph.addContext(OutputEventContext.class, 300, 0);
+                        var born = system.each(TriggerBlock.class);
+                        VFXGraph.setOption(born, TriggerBlock.WHEN, TriggerBlock.BIRTH);
+                        graph.connect(born, TriggerBlock.EVENT, out, VFXContext.FLOW_IN);
                         var moved = system.each(SetAttributeBlock.Any.class);
                         VFXGraph.setOption(moved, AttributeOption.ATTRIBUTE, "texIndex");
                         VFXGraph.setOption(moved, Composition.OPTION, Composition.ADD);
@@ -93,6 +102,8 @@ public class VfxSeekScenario implements UIScenario {
                     editor(ctx).sceneView.particleManager.pause();
                     editor(ctx).sceneView.simulateTo(0);
                     ctx.put("tick", 0);
+                    ctx.put("told", new ArrayList<VFXEvent>());
+                    vfx(ctx).listen("OnOutput", ctx.<List<VFXEvent>>get("told")::add);
                 })
                 .timeoutMs(30_000)
                 .waitUntil("with a frame each", ctx -> {
@@ -102,6 +113,8 @@ public class VfxSeekScenario implements UIScenario {
                     return tick > AT + 2;
                 })
                 .step("remember it", ctx -> {
+                    int told = ctx.<List<VFXEvent>>get("told").size();
+                    ctx.check("it reported what was born", told > 90, "> 90", told);
                     var particles = particles(ctx);
                     ctx.put("live", particles);
                     ctx.check("the timeline moves it", particles.size() > 90 && particles.size() < 250, "about 150", particles.size());
@@ -118,6 +131,15 @@ public class VfxSeekScenario implements UIScenario {
         there(s, "from what comes after", editor -> {
             editor.sceneView.simulateTo(200);
             editor.sceneView.simulateTo(AT);
+        });
+        s.step("a replay keeps to itself", ctx -> {
+            ctx.<List<VFXEvent>>get("told").clear();
+            editor(ctx).sceneView.simulateTo(10);
+            editor(ctx).sceneView.simulateTo(AT);
+        }).frames(8).step("nobody is told again", ctx -> {
+            int told = ctx.<List<VFXEvent>>get("told").size();
+            // the last two ticks of a replay are played as always
+            ctx.check("events", told <= 4, "<= 4", told);
         });
         s.teardown("close the editor", ctx -> {
             ctx.mc().setScreen(null);
@@ -144,13 +166,13 @@ public class VfxSeekScenario implements UIScenario {
         });
     }
 
+    private static VFXEmitter vfx(TestContext ctx) {
+        return (VFXEmitter) editor(ctx).runtime.objects.values().stream().filter(VFXEmitter.class::isInstance).findFirst().orElseThrow();
+    }
+
     private static List<Particle> particles(TestContext ctx) {
-        for (var object : editor(ctx).runtime.objects.values()) {
-            if (object instanceof VFXEmitter emitter && emitter.instance() != null) {
-                return VfxSim.particles(emitter.instance(), 0).stream().sorted(Comparator.comparing(p -> p.get("particleId"))).toList();
-            }
-        }
-        return List.of();
+        var instance = vfx(ctx).instance();
+        return instance == null ? List.of() : VfxSim.particles(instance, 0).stream().sorted(Comparator.comparing(p -> p.get("particleId"))).toList();
     }
 
     private static Vector3f vector(Particle p) {

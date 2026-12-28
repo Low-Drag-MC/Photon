@@ -8,7 +8,6 @@ import org.joml.Vector2f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
-/** The data of a timeline's signal as values for an event. */
 final class VFXSignal {
     private VFXSignal() {
     }

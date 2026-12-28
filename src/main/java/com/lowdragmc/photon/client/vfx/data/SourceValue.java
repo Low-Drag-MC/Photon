@@ -27,7 +27,6 @@ public abstract class SourceValue<S> {
         return source;
     }
 
-    /** One to change, for an editor. */
     public final S copy() {
         return read(tag.copy());
     }

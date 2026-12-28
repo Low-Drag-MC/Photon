@@ -14,7 +14,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import java.util.List;
 
-/** The object playing the effect. */
 @NodeAttribute(name = "vfx_object", group = "vfx_operator/vfx_system", graphTypes = VFXGraph.class, priority = 9)
 public class ObjectNode extends VFXOperator {
     @Override

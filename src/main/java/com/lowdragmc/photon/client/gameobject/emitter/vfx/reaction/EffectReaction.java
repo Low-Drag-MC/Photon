@@ -21,7 +21,6 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-/** Plays another effect where the particle was. */
 @Getter
 @Setter
 @LDLRegisterClient(name = "effect", registry = "photon:vfx_reaction")
@@ -32,7 +31,6 @@ public class EffectReaction implements IVFXReaction {
     /** Its up is where the particle was going. */
     @Configurable(name = "EffectReaction.alongVelocity", tips = "photon.vfx_reaction.effect.alongVelocity.tips")
     private boolean alongVelocity;
-    /** The particle's size is its scale. */
     @Configurable(name = "EffectReaction.scaled", tips = "photon.vfx_reaction.effect.scaled.tips")
     private boolean scaled;
 

@@ -13,7 +13,7 @@ import com.lowdragmc.photon.client.vfx.data.ForceFieldData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 
-/** What the force fields of the effect do to particles, as on a particle emitter whose External Forces are on. */
+/** As on a particle emitter whose External Forces are on. */
 @UseWithContext(UpdateContext.class)
 @NodeAttribute(name = "vfx_force_fields", group = "vfx_block/vfx_force", graphTypes = VFXGraph.class, priority = 2)
 public class ForceFieldsBlock extends VFXBlock {

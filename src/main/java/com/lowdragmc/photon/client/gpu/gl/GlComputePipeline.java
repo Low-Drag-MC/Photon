@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.gpu.gl;
 
 import static org.lwjgl.opengl.GL20C.*;
 import static org.lwjgl.opengl.GL43C.GL_COMPUTE_SHADER;
+import static org.lwjgl.opengl.GL43C.GL_PROGRAM;
 
 import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.gpu.ComputePipeline;
@@ -33,6 +34,7 @@ final class GlComputePipeline implements ComputePipeline {
             throw new ComputeCompileException(label, log, glsl);
         }
         this.program = program;
+        GlDevice.label(GL_PROGRAM, program, label);
     }
 
     @Override

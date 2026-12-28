@@ -12,7 +12,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 
-/** Drives particles around an axis, and in towards it or out. */
 @UseWithContext(UpdateContext.class)
 @NodeAttribute(name = "vfx_vortex", group = "vfx_block/vfx_force", graphTypes = VFXGraph.class, priority = 5)
 public class VortexBlock extends AbstractForceBlock {
@@ -42,6 +41,6 @@ public class VortexBlock extends AbstractForceBlock {
         var distance = ctx.temp(GlslType.FLOAT, "length(" + arm + ")");
         ctx.line(arm + " /= max(" + distance + ", 1e-4);");
         push(ctx, vfx, "(cross(" + axis + ", " + arm + ") * " + ctx.input("strength") + " - " + arm + " * " + ctx.input("pull")
-                + ") * " + falloff(ctx, distance.code()));
+                + ") * " + falloff(ctx, vfx, distance.code()));
     }
 }

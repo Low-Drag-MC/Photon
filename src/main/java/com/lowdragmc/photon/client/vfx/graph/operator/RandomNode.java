@@ -11,7 +11,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import java.util.List;
 
-/** A random number between two, one for each particle or a new one every step. Two of these nodes never agree. */
 @NodeAttribute(name = "vfx_random", group = "vfx_operator/vfx_particle", graphTypes = VFXGraph.class, priority = 8)
 public class RandomNode extends VFXOperator {
     public static final String CHANGES = "changes";

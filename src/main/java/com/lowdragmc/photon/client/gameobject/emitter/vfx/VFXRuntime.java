@@ -32,7 +32,6 @@ public class VFXRuntime {
         startDelay = new RuntimeValue<>(config::getStartDelay);
     }
 
-    /** The timeline's slot for an exposed variable. */
     public VFXVariableSlot variable(String name, ConfigValueType type) {
         return variables.computeIfAbsent(name + "|" + type, key -> new VFXVariableSlot(type, () -> authored(name)));
     }
@@ -53,7 +52,7 @@ public class VFXRuntime {
         return null;
     }
 
-    /** Sets a variable of this one object from code, in the graph's own type; null takes it back. */
+    /** In the graph's own type; null takes it back. */
     public void setVariable(String name, @Nullable Object value) {
         if (value == null) {
             values.remove(name);
@@ -72,14 +71,12 @@ public class VFXRuntime {
         return set.isEmpty() ? Map.of() : set;
     }
 
-    /** {@code set} over what was authored. */
     void feed(VFXInstance instance, Map<String, Object> set) {
         instance.clearValues();
         config.getVariables().forEach(instance::set);
         set.forEach(instance::set);
     }
 
-    /** How this one draws an output. */
     public VFXOutputSetting.Runtime output(CompiledVFX.Output of) {
         var setting = config.look(of);
         var output = outputs.get(of.id());

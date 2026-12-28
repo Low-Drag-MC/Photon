@@ -6,7 +6,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
-/** What an instance plays in, for the data its kernels read. */
 public interface VFXHost {
     VFXHost NOWHERE = of(null);
 
@@ -18,7 +17,6 @@ public interface VFXHost {
         return List.of();
     }
 
-    /** The entity the effect belongs to, if it does. */
     @Nullable
     default Entity owner() {
         return null;

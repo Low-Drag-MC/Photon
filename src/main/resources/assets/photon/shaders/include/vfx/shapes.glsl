@@ -59,6 +59,8 @@ float pv_coneDistance(vec3 p, float radius, float top, float height, float arc) 
 }
 
 vec3 pv_conePoint(vec3 u, float thickness, float radius, float top, float height, float arc, out vec3 away) {
+    radius = max(radius, 0.0);
+    top = max(top, 0.0);
     float t = radians(u.x * arc);
     float r, y;
     if (abs(top - radius) < 1e-5) {

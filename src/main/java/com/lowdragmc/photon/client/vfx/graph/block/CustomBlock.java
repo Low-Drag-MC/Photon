@@ -25,8 +25,8 @@ import java.util.List;
 import net.minecraft.network.chat.Component;
 
 /**
- * GLSL of the user's own. Its inputs are ports; its outputs are attributes by name, which the code finds with the
- * particle's value in them and may change. A name no built-in attribute has makes one of the graph's own.
+ * GLSL of the user's own. Its outputs are attributes by name, which the code finds with the particle's value in them.
+ * A name no built-in attribute has makes one of the graph's own.
  */
 @UseWithContext({InitializeContext.class, UpdateContext.class, OutputContext.class})
 @NodeAttribute(name = "vfx_custom", group = "vfx_block", graphTypes = VFXGraph.class, priority = 1)
@@ -59,12 +59,22 @@ public class CustomBlock extends VFXBlock {
         return name.matches("[A-Za-z][A-Za-z0-9_]*");
     }
 
+    /** Whether the code ends the braces and comments it begins, and none of those around it. */
+    static boolean isClosed(String code) {
+        code = code.replaceAll("(?s)/\\*.*?\\*/|//[^\n]*", " ");
+        int depth = 0;
+        for (int i = 0; i < code.length() && depth >= 0; i++) {
+            depth += code.charAt(i) == '{' ? 1 : code.charAt(i) == '}' ? -1 : 0;
+        }
+        return depth == 0 && !code.contains("/*");
+    }
+
     @Override
     public float extraHeight() {
         return listHeight(Math.max(spec().inputs().size(), spec().outputs().size()));
     }
 
-    /** What the lists of inputs and outputs and the code take, for as many as the longer one has. */
+    /** @param entries of the longer one of the two lists */
     public static float listHeight(int entries) {
         return 80 + 58 * entries;
     }
@@ -105,7 +115,7 @@ public class CustomBlock extends VFXBlock {
             arguments.add(value.code());
             after.add(vfx.write(attribute) + " = " + value + ";");
         }
-        if (spec().body().chars().filter(c -> c == '{').count() != spec().body().chars().filter(c -> c == '}').count()) {
+        if (!isClosed(spec().body())) {
             ctx.error(Component.translatable("vfx.error.braces"));
             return;
         }

@@ -2,7 +2,6 @@ package com.lowdragmc.photon.client.vfx.graph;
 
 import java.util.List;
 
-/** What a position or a direction is relative to. */
 public enum VFXSpace {
     /** The effect object: what is given in it moves, turns and scales along. */
     LOCAL("Local"),
