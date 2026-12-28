@@ -270,7 +270,10 @@ public class RenderPassPipeline extends BufferBuilder {
 
     @Override
     public @Nullable MeshData build() {
-        if (buckets.isEmpty()) return null;
+        if (buckets.isEmpty()) {
+            clearRenderingState();
+            return null;
+        }
         // The shadow pass re-runs world geometry into a different framebuffer, at a different
         // resolution, with a different projection. Nothing we resolve or draw would be valid there,
         // and writing into the pack's shadow map is actively harmful.
