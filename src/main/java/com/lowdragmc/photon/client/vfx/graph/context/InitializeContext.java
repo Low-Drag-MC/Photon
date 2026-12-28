@@ -9,7 +9,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXStage;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
-import java.util.List;
 import net.minecraft.util.Mth;
 
 @NodeAttribute(name = "vfx_initialize", group = "vfx_context", graphTypes = VFXGraph.class, priority = 90)
@@ -55,10 +54,5 @@ public class InitializeContext extends VFXContext {
 
     public VFXSpace space() {
         return VFXSpace.of(option(SPACE, String.class, ""));
-    }
-
-    @Override
-    public List<String> optionChoices(String optionId) {
-        return SPACE.equals(optionId) ? VFXSpace.IDS : List.of();
     }
 }

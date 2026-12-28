@@ -51,6 +51,8 @@ public final class VFXAttributes {
     public static final VFXAttribute STRIP_POSITION = plain("stripPosition", GlslType.FLOAT, "0.0");
     /** The texture coordinate along a ribbon, for one that takes it from its particles. */
     public static final VFXAttribute STRIP_COORDINATE = plain("stripCoordinate", GlslType.FLOAT, "0.0");
+    /** Which mesh it has where an output draws several. Left to luck when nothing sets it. */
+    public static final VFXAttribute MESH_INDEX = plain("meshIndex", GlslType.INT, "0");
     /** The length of the way it has come. Kept up by the system once anything reads it. */
     public static final VFXAttribute TRAVELLED = plain("travelled", GlslType.FLOAT, "0.0");
     public static final VFXAttribute CUSTOM_DATA_0 = plain("customData0", GlslType.VEC4, "vec4(0.0)");

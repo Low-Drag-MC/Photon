@@ -85,7 +85,13 @@ public final class KernelInterface {
             .add("pv_objectPosition", GlslType.VEC3)
             // the farthest a vertex of it is from its middle
             .add("pv_modelReach", GlslType.FLOAT)
-            .add("pv_objectRotation", GlslType.VEC4);
+            .add("pv_objectRotation", GlslType.VEC4)
+            // which of several meshes, and which particles have it: see MeshShare
+            .add("pv_meshes", GlslType.INT)
+            .add("pv_mesh", GlslType.INT)
+            .add("pv_meshFrom", GlslType.FLOAT)
+            .add("pv_meshTo", GlslType.FLOAT)
+            .add("pv_meshSeed", GlslType.INT);
 
     static final String COMMON = "photon:vfx/common.glsl";
 

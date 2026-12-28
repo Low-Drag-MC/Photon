@@ -453,7 +453,7 @@ class KilaLockstepTest {
         assertTrue(glsl.contains("#define PHOTON_RECORD_INDEX (gl_VertexID / max(PhotonVertsPerParticle, 1))"));
 
         for (var variant : List.of("PARTICLE_INSTANCE", "PARTICLE_MODEL_INSTANCE", "TRAIL_INSTANCE",
-                "ARA_TRAIL_INSTANCE", "ARA_TRAIL_TUBE_INSTANCE", "BEAM_INSTANCE")) {
+                "ARA_TRAIL_INSTANCE", "ARA_TRAIL_TUBE_INSTANCE", "RIBBON_SHAPE_INSTANCE", "BEAM_INSTANCE")) {
             int start = glsl.indexOf("defined(" + variant + ")") >= 0 && glsl.indexOf("#ifdef " + variant) == 0
                     ? 0 : glsl.indexOf("#elif defined(" + variant + ")");
             assertTrue(start >= 0, variant + " declaration block");
@@ -468,7 +468,7 @@ class KilaLockstepTest {
         int accessor = glsl.indexOf("vec4 photon_custom_data(int i) {");
         var guard = glsl.substring(glsl.lastIndexOf("#if ", accessor), accessor);
         for (var variant : List.of("PARTICLE_INSTANCE", "PARTICLE_MODEL_INSTANCE", "TRAIL_INSTANCE",
-                "ARA_TRAIL_INSTANCE", "ARA_TRAIL_TUBE_INSTANCE", "BEAM_INSTANCE", "PHOTON_CPU_DATA")) {
+                "ARA_TRAIL_INSTANCE", "ARA_TRAIL_TUBE_INSTANCE", "RIBBON_SHAPE_INSTANCE", "BEAM_INSTANCE", "PHOTON_CPU_DATA")) {
             assertTrue(guard.contains("defined(" + variant + ")"), "photon_custom_data() reads the buffer on " + variant);
         }
     }

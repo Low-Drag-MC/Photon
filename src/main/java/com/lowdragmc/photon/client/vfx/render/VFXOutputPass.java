@@ -8,6 +8,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialCont
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
+import com.lowdragmc.photon.client.gameobject.particle.renderer.RibbonSection;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -17,6 +18,8 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.IntStream;
 import net.minecraft.client.Camera;
 import org.jetbrains.annotations.Nullable;
 
@@ -27,11 +30,14 @@ import org.jetbrains.annotations.Nullable;
 public final class VFXOutputPass extends PhotonFXRenderPass {
     private final VFXOutputSetting.Runtime renderRuntime;
     private final CompiledVFX.Shape shape;
+    @Nullable
+    private final RibbonSection section;
 
-    public VFXOutputPass(VFXOutputSetting.Runtime renderRuntime, CompiledVFX.Shape shape) {
+    public VFXOutputPass(VFXOutputSetting.Runtime renderRuntime, CompiledVFX.Output output) {
         super(renderRuntime, VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK);
         this.renderRuntime = renderRuntime;
-        this.shape = shape;
+        this.shape = output.shape();
+        this.section = output.ribbon() == null ? null : output.ribbon().section();
     }
 
     @Override
@@ -53,7 +59,7 @@ public final class VFXOutputPass extends PhotonFXRenderPass {
 
     @Override
     protected MaterialContext instancedContext() {
-        if (shape == CompiledVFX.Shape.RIBBON) return MaterialContext.TRAIL_INSTANCE;
+        if (shape == CompiledVFX.Shape.RIBBON) return section == null ? MaterialContext.TRAIL_INSTANCE : MaterialContext.RIBBON_SHAPE_INSTANCE;
         if (shape != CompiledVFX.Shape.MESH) return MaterialContext.PARTICLE_INSTANCE;
         return modelContext(renderRuntime.isTangent(), renderRuntime.getModelSource().vertexAnimation() != null);
     }
@@ -70,11 +76,15 @@ public final class VFXOutputPass extends PhotonFXRenderPass {
     protected boolean drawInstanced(List<MaterialSetting> materials, RenderPassPipeline pipeline,
                                     Collection<IParticle> particles, Camera camera, float partialTicks) {
         boolean drew = false;
+        // a plane is there from behind, too
+        boolean flat = section != null && !section.tube();
         for (var materialSetting : materials) {
             for (int pass = 0, passes = materialSetting.passes(); pass < passes; pass++) {
                 materialSetting.pre(pass);
+                if (flat && passes == 1) RenderSystem.disableCull();
                 drew |= drawAll(materialSetting, particles);
                 materialSetting.post();
+                RenderSystem.enableCull();
             }
         }
         glBindVertexArray(0);
@@ -85,23 +95,35 @@ public final class VFXOutputPass extends PhotonFXRenderPass {
     private boolean drawAll(MaterialSetting materialSetting, Collection<IParticle> particles) {
         boolean drew = false;
         for (var particle : particles) {
-            if (!(particle instanceof VFXOutputDraw draw) || !draw.isReady()) continue;
-            var context = shape == CompiledVFX.Shape.MESH
-                    ? modelContext(renderRuntime.isTangent(), draw.usesVertexAnimation()) : instancedContext();
-            var material = materialSetting.getMaterial();
-            var shader = material.begin(context);
-            RenderSystem.setShader(() -> shader);
-            draw.draw(shader);
-            material.end(context);
-            drew = true;
+            if (!(particle instanceof VFXOutputDraw draw)) continue;
+            for (var part : draw.parts()) {
+                if (!part.isReady()) continue;
+                var context = shape == CompiledVFX.Shape.MESH
+                        ? modelContext(renderRuntime.isTangent(), part.usesVertexAnimation()) : instancedContext();
+                var material = materialSetting.getMaterial();
+                var shader = material.begin(context);
+                RenderSystem.setShader(() -> shader);
+                part.draw(shader);
+                material.end(context);
+                drew = true;
+            }
         }
         return drew;
     }
 
     @Override
     public void preload(PreloadContext context, boolean bothPaths, boolean writesMask) {
-        if (shape == CompiledVFX.Shape.MESH) renderRuntime.getModelSource().preload(context);
         super.preload(context, bothPaths, writesMask);
+        if (shape != CompiledVFX.Shape.MESH) return;
+        var model = renderRuntime.getModelSource();
+        model.preload(context);
+        var several = model.asMultiMesh();
+        if (several == null || model.vertexAnimation() != null) return;
+        context.onRenderThread(() -> {
+            // one that moves by itself needs a program of its own next to those that do not
+            if (IntStream.range(0, several.meshCount()).allMatch(i -> several.meshAt(i).vertexAnimation() == null)) return;
+            for (var setting : renderRuntime.getMaterials()) setting.getMaterial().preload(modelContext(renderRuntime.isTangent(), true), context);
+        });
     }
 
     /** The kernels sort. */
@@ -112,7 +134,7 @@ public final class VFXOutputPass extends PhotonFXRenderPass {
 
     @Override
     public boolean equals(@Nullable Object o) {
-        return o instanceof VFXOutputPass other && shape == other.shape && super.equals(o);
+        return o instanceof VFXOutputPass other && shape == other.shape && Objects.equals(section, other.section) && super.equals(o);
     }
 
     @Override

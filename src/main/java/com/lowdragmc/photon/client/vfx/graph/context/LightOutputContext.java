@@ -16,7 +16,6 @@ import com.lowdragmc.photon.client.vfx.compiler.LightGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
-import java.util.List;
 import net.minecraft.util.Mth;
 
 /**
@@ -76,11 +75,6 @@ public class LightOutputContext extends OutputContext {
     @Override
     public String sort() {
         return SORT_OFF;
-    }
-
-    @Override
-    public List<String> optionChoices(String optionId) {
-        return List.of();
     }
 
     @Override

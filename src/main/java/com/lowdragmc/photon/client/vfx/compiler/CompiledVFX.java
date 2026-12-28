@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.vfx.compiler;
 import com.lowdragmc.kilagraph.rendertype.compiler.ComputeGraphCompiler;
 import com.lowdragmc.kilagraph.rendertype.compiler.StageError;
 import com.lowdragmc.photon.client.gpu.ComputeCompileException;
+import com.lowdragmc.photon.client.gameobject.particle.renderer.RibbonSection;
 import com.lowdragmc.photon.client.vfx.attribute.AttributeLayout;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
@@ -116,7 +117,11 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
                          @Nullable LightGlsl.Settings light, OutputLook look) {
     }
 
-    /** The options of a {@link RibbonOutputContext}. */
-    public record Ribbon(String connect, String texture) {
+    /**
+     * The options of a {@link RibbonOutputContext}.
+     *
+     * @param section null for a band that faces the camera
+     */
+    public record Ribbon(String connect, String texture, @Nullable RibbonSection section) {
     }
 }

@@ -21,6 +21,8 @@ public class MaterialContext {
     public final static MaterialContext BEAM_INSTANCE = new MaterialContext().setShaderDefine("BEAM_INSTANCE");
     public final static MaterialContext ARA_TRAIL_INSTANCE = new MaterialContext().setShaderDefine("ARA_TRAIL_INSTANCE");
     public final static MaterialContext ARA_TRAIL_TUBE_INSTANCE = new MaterialContext().setShaderDefine("ARA_TRAIL_TUBE_INSTANCE");
+    /** Ribbons that are not a band facing the camera: planes that face elsewhere, tubes. */
+    public final static MaterialContext RIBBON_SHAPE_INSTANCE = new MaterialContext().setShaderDefine("RIBBON_SHAPE_INSTANCE");
     /**
      * Model instancing with the mesh tangent uploaded as vertex data — the emitter's {@code Tangent}
      * renderer setting. It belongs on the context rather than on each material because the VAO layout is

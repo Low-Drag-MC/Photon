@@ -137,9 +137,9 @@ public class VfxOutputsScenario implements UIScenario {
 
     private static List<Drawn> drawn(TestContext ctx) {
         var draw = emitter(ctx).draws().getFirst();
-        ctx.require("it was drawn", draw.instances() != null && draw.arguments() != null);
-        int count = VfxSim.read(draw.arguments()).getInt(4);
-        var data = VfxSim.read(draw.instances());
+        ctx.require("it was drawn", draw.instances(0) != null && draw.arguments(0) != null);
+        int count = VfxSim.read(draw.arguments(0)).getInt(4);
+        var data = VfxSim.read(draw.instances(0));
         var drawn = new ArrayList<Drawn>();
         for (int i = 0; i < count; i++) {
             int at = i * OutputGlsl.QUAD_WORDS * 4;

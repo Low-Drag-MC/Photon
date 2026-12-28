@@ -81,11 +81,6 @@ public abstract class OutputContext extends VFXContext {
         return comesFrom(source, InitializeContext.class) || comesFrom(source, UpdateContext.class);
     }
 
-    @Override
-    public List<String> optionChoices(String optionId) {
-        return LIGHTING.equals(optionId) ? LIGHTS : SORT.equals(optionId) ? SORTS : List.of();
-    }
-
     /** Empty when the user did not name it. */
     public String name() {
         return option(NAME, String.class, "").strip();

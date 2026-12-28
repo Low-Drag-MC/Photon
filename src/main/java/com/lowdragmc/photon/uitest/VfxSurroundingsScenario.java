@@ -276,7 +276,9 @@ public class VfxSurroundingsScenario implements UIScenario {
                 for (var name : List.of("the plane", "the box", "the ball", "the capsule")) {
                     // a corner of a box is one to a ball that is taken for a cube
                     double least = closest[k++];
-                    ctx.check(name + " at " + speed + ": none inside, all kinds touched", least > RADIUS - 0.005 && least < RADIUS + 0.05, RADIUS, least);
+                    // the fast ones are only seen some way before and after they touch
+                    double near = speed == 0 ? 0.05 : 0.2;
+                    ctx.check(name + " at " + speed + ": none inside, all kinds touched", least > RADIUS - 0.005 && least < RADIUS + near, RADIUS, least);
                 }
             }
         }

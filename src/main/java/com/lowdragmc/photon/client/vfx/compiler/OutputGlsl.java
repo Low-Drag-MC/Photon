@@ -22,7 +22,7 @@ public final class OutputGlsl {
     /** Kept for the whole life of a particle once anything sets them: which ones a material wants is not known yet. */
     static final List<VFXAttribute> READ_BY_RENDERERS = List.of(POSITION, VELOCITY, AGE, LIFETIME, COLOR, SIZE, SCALE,
             ANGLE, ORIENTATION, PIVOT, TEX_INDEX, PARTICLE_ID, COLLISIONS, LIGHT, CUSTOM_DATA_0, CUSTOM_DATA_1,
-            CUSTOM_DATA_2, CUSTOM_DATA_3);
+            CUSTOM_DATA_2, CUSTOM_DATA_3, MESH_INDEX);
 
     /** Marks in a compiled output kernel that {@link #program} replaces. */
     static final String DECLARATIONS = "//@output declarations\n";
@@ -55,7 +55,7 @@ public final class OutputGlsl {
         return switch (output.shape()) {
             case QUAD -> QUAD_WORDS;
             case MESH -> MESH_WORDS;
-            case RIBBON -> RibbonGlsl.SEGMENT_WORDS;
+            case RIBBON -> RibbonGlsl.segmentWords(Objects.requireNonNull(output.ribbon()));
             case LIGHT -> 0;
         };
     }
@@ -72,8 +72,8 @@ public final class OutputGlsl {
         return switch (output.shape()) {
             case LIGHT -> glsl.replace(DECLARATIONS, LightGlsl.declarations(Objects.requireNonNull(output.light())))
                     .replace(EXPANSION, LightGlsl.expansion());
-            case RIBBON -> glsl.replace(DECLARATIONS, RibbonGlsl.pointDeclarations())
-                    .replace(EXPANSION, RibbonGlsl.point(light(output), variant.custom));
+            case RIBBON -> glsl.replace(DECLARATIONS, RibbonGlsl.pointDeclarations(Objects.requireNonNull(output.ribbon())))
+                    .replace(EXPANSION, RibbonGlsl.point(output.ribbon(), light(output), variant.custom));
             case QUAD, MESH -> glsl.replace(DECLARATIONS, declarations(variant)).replace(EXPANSION, expansion(output, variant));
         };
     }
@@ -283,12 +283,14 @@ public final class OutputGlsl {
      * The kernel that lists the particles an output draws, ahead of sorting them: a key that is smaller for what
      * comes first, and the particle's slot.
      *
-     * @param sort one of {@link OutputContext}'s orders, resolved: never {@link OutputContext#SORT_AUTO}
+     * @param sort  one of {@link OutputContext}'s orders, resolved: never {@link OutputContext#SORT_AUTO}
+     * @param picks whether only the particles with one of several meshes are wanted
      */
-    public static String orderProgram(CompiledVFX.ParticleSystem system, String sort, boolean culls) {
+    public static String orderProgram(CompiledVFX.ParticleSystem system, String sort, boolean culls, boolean picks) {
         var layout = system.layout();
         var sb = new StringBuilder("#version 430\nlayout(local_size_x = ").append(KernelInterface.GROUP_SIZE)
-                .append(") in;\n").append(KernelInterface.capacity(system.capacity()))
+                .append(") in;\n").append(picks ? "#moj_import <" + KernelInterface.COMMON + ">\n" : "")
+                .append(KernelInterface.capacity(system.capacity()))
                 .append(KernelInterface.STATE_DECLARATION).append(KernelInterface.PARTICLE_BUFFERS)
                 .append(KernelInterface.VIEW.declare("PV_View", KernelInterface.VIEW_BINDING)).append(ORDER_BUFFER);
         sb.append("""
@@ -297,10 +299,20 @@ public final class OutputGlsl {
                     if (pv_n >= pv_alive) return;
                     uint pv_slot = pv_lists[PV_CAPACITY * (1u + pv_list) + pv_n];
                 """).append("    uint pv_at = ").append(layout.address("pv_slot")).append(";\n");
-        for (var attribute : List.of(POSITION, AGE, SIZE, SCALE, PIVOT)) {
+        for (var attribute : List.of(POSITION, AGE, SIZE, SCALE, PIVOT, PARTICLE_ID, MESH_INDEX)) {
             sb.append("    ").append(attribute.type().glsl()).append(' ').append(attribute.variable()).append(" = ")
                     .append(layout.has(attribute) ? layout.load("pv_attributes", "pv_at", attribute) : attribute.initial())
                     .append(";\n");
+        }
+        if (picks) {
+            // what % does below zero is up to the driver
+            sb.append(layout.has(MESH_INDEX) ? """
+                        int pv_wanted = p_meshIndex >= 0 ? p_meshIndex % pv_meshes : pv_meshes - 1 - (-1 - p_meshIndex) % pv_meshes;
+                        if (pv_wanted != pv_mesh) return;
+                    """ : """
+                        float pv_luck = pv_unit(pv_hash(uint(p_particleId) ^ pv_hash(uint(pv_meshSeed))));
+                        if (pv_luck < pv_meshFrom || pv_luck >= pv_meshTo) return;
+                    """);
         }
         sb.append("    vec3 pv_center = (pv_toCamera * vec4(p_position, 1.0)).xyz;\n");
         if (culls) {

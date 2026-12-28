@@ -142,6 +142,25 @@ uniform samplerBuffer PhotonData;
 uniform samplerBuffer PhotonCustomData;
 #define PHOTON_CUSTOM_TEXELS 4
 
+#elif defined(RIBBON_SHAPE_INSTANCE)
+
+// one instance per segment of a ribbon with a section of its own (RibbonShapeRenderer). aPos = (x: curr/next point,
+// y/z: place on the section, w: v there), aNormal = the way the section faces there. Every segment brings its own two
+// points in PhotonPoints, 5 texels each: pos+half width / side+reach / up+reach / color / u.
+layout(location = 0) in vec4 aPos;
+
+layout(location = 1) in ivec2 iSeg;  // (point index of curr, packed light)
+layout(location = 2) in vec2 aNormal;
+
+uniform samplerBuffer PhotonPoints;
+// Record = 4 texels — MIRRORED FROM PhotonGpuChannels.
+uniform samplerBuffer PhotonData;
+#define PHOTON_DATA_TEXELS 4
+
+// user custom data, one record per instance — stride MIRRORED FROM AdditionalGPUDataSetting.MAX_CUSTOM_DATA
+uniform samplerBuffer PhotonCustomData;
+#define PHOTON_CUSTOM_TEXELS 4
+
 #elif defined(BEAM_INSTANCE)
 
 // one instance per beam; aPos.x in {0,1} selects start/end, aPos.y in {-1,+1} the width side
@@ -497,6 +516,28 @@ ParticleData getParticleData() {
     data.UV = vec2(aPos.w, mix(t1C.w, t1N.w, aPos.x));
     data.LightUV = ivec2(240, 240);                       // LightTexture.FULL_BRIGHT
 
+#elif defined(RIBBON_SHAPE_INSTANCE)
+
+    int c = iSeg.x * 5;
+    vec4 pC = texelFetch(PhotonPoints, c);
+    vec4 pN = texelFetch(PhotonPoints, c + 5);
+    vec4 side = mix(texelFetch(PhotonPoints, c + 1), texelFetch(PhotonPoints, c + 6), aPos.x);
+    vec4 up = mix(texelFetch(PhotonPoints, c + 2), texelFetch(PhotonPoints, c + 7), aPos.x);
+    float uC = texelFetch(PhotonPoints, c + 4).x;
+    float uN = texelFetch(PhotonPoints, c + 9).x;
+    // below 1 on the inside of a turn too sharp for the width, so a flat section closes up there instead of folding
+    float reach = aPos.y > 0.0 ? side.w : up.w;
+    vec4 at = mix(pC, pN, aPos.x);
+    data.Position = at.xyz + (side.xyz * (aPos.y * reach) + up.xyz * aPos.z) * at.w;
+    vec3 face = side.xyz * aNormal.x + up.xyz * aNormal.y;
+    data.Normal = dot(face, face) > 1.0e-30 ? normalize(face) : vec3(0.0, 1.0, 0.0);
+    data.Color = mix(texelFetch(PhotonPoints, c + 3), texelFetch(PhotonPoints, c + 8), aPos.x);
+    data.UV = vec2(mix(uC, uN, aPos.x), mix(0.5, aPos.w, reach));
+    data.LightUV = ivec2(iSeg.y & 0xFFFF, (iSeg.y >> 16) & 0xFFFF);
+    vec3 tDir = photon_safe_tangent((pN.xyz - pC.xyz) * (uN - uC), data.Normal);
+    // v runs the way that is a quarter turn on from the normal, for the rim of a tube and for a plane alike
+    data.Tangent = vec4(tDir, photon_handedness(data.Normal, tDir, up.xyz * aNormal.x - side.xyz * aNormal.y));
+
 #elif defined(BEAM_INSTANCE)
 
     vec3 beamDir = iEnd - iStart.xyz;
@@ -613,7 +654,8 @@ mat4 photon_worldToObject() {
 // through a varying). Channels a variant doesn't support, and the plain CPU path, read 0.
 // ---------------------------------------------------------------------------
 #if defined(PARTICLE_INSTANCE) || defined(PARTICLE_MODEL_INSTANCE) || defined(TRAIL_INSTANCE) \
- || defined(ARA_TRAIL_INSTANCE) || defined(ARA_TRAIL_TUBE_INSTANCE) || defined(BEAM_INSTANCE) \
+ || defined(ARA_TRAIL_INSTANCE) || defined(ARA_TRAIL_TUBE_INSTANCE) || defined(RIBBON_SHAPE_INSTANCE) \
+ || defined(BEAM_INSTANCE) \
  || defined(PHOTON_CPU_DATA)
 #define PHOTON_DATA_SLOT(slot) texelFetch(PhotonData, PHOTON_RECORD_INDEX * PHOTON_DATA_TEXELS + (slot))
 #endif
@@ -644,7 +686,7 @@ vec4  photon_data_rotation()        { return PHOTON_DATA_SLOT(9); }
 vec4  photon_data_emitter_rotation(){ return PHOTON_DATA_SLOT(10); }
 vec3  photon_data_camera_relative_position() { return PHOTON_DATA_SLOT(11).xyz; }
 
-#elif defined(TRAIL_INSTANCE) || defined(ARA_TRAIL_INSTANCE) || defined(ARA_TRAIL_TUBE_INSTANCE)
+#elif defined(TRAIL_INSTANCE) || defined(ARA_TRAIL_INSTANCE) || defined(ARA_TRAIL_TUBE_INSTANCE) || defined(RIBBON_SHAPE_INSTANCE)
 
 float photon_data_random()          { return PHOTON_DATA_SLOT(0).x; }
 float photon_data_t()               { return PHOTON_DATA_SLOT(0).y; }
@@ -769,7 +811,8 @@ vec2 photon_next_uv() { return getParticleData().UV; }
 // a varying.)
 // ---------------------------------------------------------------------------
 #if defined(PARTICLE_INSTANCE) || defined(PARTICLE_MODEL_INSTANCE) || defined(TRAIL_INSTANCE) \
- || defined(ARA_TRAIL_INSTANCE) || defined(ARA_TRAIL_TUBE_INSTANCE) || defined(BEAM_INSTANCE) \
+ || defined(ARA_TRAIL_INSTANCE) || defined(ARA_TRAIL_TUBE_INSTANCE) || defined(RIBBON_SHAPE_INSTANCE) \
+ || defined(BEAM_INSTANCE) \
  || defined(PHOTON_CPU_DATA)
 vec4 photon_custom_data(int i) {
     return (i < 0 || i >= PHOTON_CUSTOM_TEXELS) ? vec4(0.0)

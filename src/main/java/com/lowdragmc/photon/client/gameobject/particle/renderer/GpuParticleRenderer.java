@@ -24,8 +24,9 @@ public final class GpuParticleRenderer {
         return new GpuParticleRenderer(new ParticleInstanceRenderer(source, null));
     }
 
-    public static GpuParticleRenderer ribbons(IntSupplier dataTexels, IntSupplier customTexels) {
-        return new GpuParticleRenderer(new TrailInstanceRenderer(new TrailInstanceRenderer.Records() {
+    /** @param section null for bands that face the camera */
+    public static GpuParticleRenderer ribbons(@Nullable RibbonSection section, IntSupplier dataTexels, IntSupplier customTexels) {
+        var records = new TrailInstanceRenderer.Records() {
             @Override
             public int dataTexels() {
                 return dataTexels.getAsInt();
@@ -35,7 +36,8 @@ public final class GpuParticleRenderer {
             public int customTexels() {
                 return customTexels.getAsInt();
             }
-        }));
+        };
+        return new GpuParticleRenderer(section == null ? new TrailInstanceRenderer(records) : new RibbonShapeRenderer(section, records));
     }
 
     /**

@@ -125,6 +125,9 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     private final List<CompiledVFX.Queue> queues = new ArrayList<>();
     private final Set<String> objects = new LinkedHashSet<>();
     /** The innermost one last. */
+    /** Decide what goes where before the blocks of an output run. */
+    private static final List<VFXAttribute> SETTLED_BEFORE_OUTPUT = List.of(VFXAttributes.STRIP_INDEX, VFXAttributes.STRIP_POSITION, VFXAttributes.MESH_INDEX);
+
     private final List<Use> uses = new ArrayList<>();
     private final Map<UUID, UUID> borrowed = new HashMap<>();
 
@@ -257,6 +260,11 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                 isolated(() -> compileNode(output.model(), ctx -> output.context().emit(ctx, this)));
             });
             if (output.context() instanceof RibbonOutputContext) emission.read.addAll(RibbonGlsl.READS);
+            for (var attribute : SETTLED_BEFORE_OUTPUT) {
+                if (emission.written.contains(attribute)) {
+                    reportError(output.model(), Component.translatable("vfx.error.before_output", Component.translatable("vfx.attribute." + attribute.name())));
+                }
+            }
             draft.outputs.add(emission);
         }
         draft.particlesDie = particlesDie;
@@ -593,7 +601,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         boolean culls = context.culls() && Collections.disjoint(emission.written,
                 List.of(VFXAttributes.POSITION, VFXAttributes.SIZE, VFXAttributes.SCALE, VFXAttributes.PIVOT));
         var quad = context instanceof QuadOutputContext sheet ? sheet : null;
-        var ribbon = context instanceof RibbonOutputContext band ? new CompiledVFX.Ribbon(band.connect(), band.texture()) : null;
+        var ribbon = context instanceof RibbonOutputContext band ? new CompiledVFX.Ribbon(band.connect(), band.texture(), band.section()) : null;
         var light = context instanceof LightOutputContext lights ? lights.settings() : null;
         if (context.lighting().equals(OutputContext.LIGHT_WORLD)) emission.data.add(LightData.INSTANCE);
         var world = simulationToWorld(new ShaderExpr(VFXAttributes.POSITION.variable(), GlslType.VEC3), Meaning.POSITION);
