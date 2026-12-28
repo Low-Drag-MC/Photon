@@ -7,8 +7,26 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImp
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.photon.client.shadergraph.PhotonShaderFunctionGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import lombok.Getter;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import org.jetbrains.annotations.NotNull;
+import org.joml.Vector2f;
 
 public class VFXGraphModel extends ShaderGraphModelBase {
+    private static final String CANVASES = "canvases";
+
+    /**
+     * For the canvases something was changed on: where the module or section itself is on its own, and what it shares
+     * with others. The position of a section is that of its card, a module has none, and a shared node is on several.
+     */
+    @Getter
+    private final Map<UUID, Map<UUID, Vector2f>> canvases = new HashMap<>();
+
     public VFXGraphModel(Graph graph) {
         super(graph);
     }
@@ -20,6 +38,46 @@ public class VFXGraphModel extends ShaderGraphModelBase {
         if (!flow) return super.canAssignTo(destination, source);
         var target = VFXContext.of(destination.getNodeModel());
         return target != null && target.acceptsFlow(source);
+    }
+
+    @Override
+    public Tag serializeAdditionalNBT(HolderLookup.@NotNull Provider provider) {
+        var tag = (CompoundTag) super.serializeAdditionalNBT(provider);
+        canvases.keySet().removeIf(place -> getModel(place) == null);
+        if (canvases.isEmpty()) return tag;
+        var saved = new CompoundTag();
+        canvases.forEach((place, nodes) -> {
+            var places = new CompoundTag();
+            nodes.forEach((node, at) -> places.putIntArray(node.toString(), new int[]{Float.floatToIntBits(at.x), Float.floatToIntBits(at.y)}));
+            saved.put(place.toString(), places);
+        });
+        tag.put(CANVASES, saved);
+        return tag;
+    }
+
+    @Override
+    public void deserializeAdditionalNBT(Tag tag, HolderLookup.@NotNull Provider provider) {
+        super.deserializeAdditionalNBT(tag, provider);
+        canvases.clear();
+        if (!(tag instanceof CompoundTag compound)) return;
+        var saved = compound.getCompound(CANVASES);
+        for (var place : saved.getAllKeys()) {
+            var nodes = new HashMap<UUID, Vector2f>();
+            var places = saved.getCompound(place);
+            for (var node : places.getAllKeys()) {
+                var at = places.getIntArray(node);
+                if (at.length == 2) nodes.put(UUID.fromString(node), new Vector2f(Float.intBitsToFloat(at[0]), Float.intBitsToFloat(at[1])));
+            }
+            canvases.put(UUID.fromString(place), nodes);
+        }
+    }
+
+    /** Leaves out of a saved graph where its nodes are. */
+    public static CompoundTag withoutPlaces(CompoundTag graph) {
+        var content = graph.getCompound("_additional");
+        for (var node : content.getList("nodes", Tag.TAG_COMPOUND)) ((CompoundTag) node).remove("position");
+        content.remove(CANVASES);
+        return graph;
     }
 
     @Override

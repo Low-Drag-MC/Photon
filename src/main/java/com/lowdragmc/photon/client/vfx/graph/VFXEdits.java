@@ -307,10 +307,11 @@ public final class VFXEdits {
      * @param triggers those from modules in it to emitters and events that are not
      * @param groups   the module groups of the graph that it uses, for one that does not have them
      */
-    public record Copy(Kind kind, CompoundTag own, CompoundTag whole, ListTag links, ListTag triggers, Map<UUID, Copy> groups) {
+    public record Copy(Kind kind, CompoundTag own, CompoundTag whole, ListTag links, ListTag triggers, Map<UUID, Copy> groups,
+                       Map<UUID, Map<UUID, Vector2f>> canvases) {
         /** Without anything in common with what it is a copy of. */
         public Copy alone() {
-            return new Copy(kind, whole, whole, new ListTag(), triggers, groups);
+            return new Copy(kind, whole, whole, new ListTag(), triggers, groups, canvases);
         }
     }
 
@@ -415,7 +416,12 @@ public final class VFXEdits {
                 triggers.add(link);
             }
         }
-        return new Copy(kind, tag(sections, own, only), tag(sections, all, only), links, triggers, groups);
+        var canvases = new HashMap<UUID, Map<UUID, Vector2f>>();
+        for (var place : places) {
+            var canvas = ((VFXGraphModel) model).getCanvases().get(place.getUid());
+            if (canvas != null) canvases.put(place.getUid(), Map.copyOf(canvas));
+        }
+        return new Copy(kind, tag(sections, own, only), tag(sections, all, only), links, triggers, groups, canvases);
     }
 
     private CompoundTag tag(List<ContextNodeModel> sections, Collection<AbstractNodeModel> nodes, @Nullable Set<BlockNodeModel> only) {
@@ -521,6 +527,12 @@ public final class VFXEdits {
             if (pasted.containsKey(id)) made.put(id, pasted.get(id));
         }
         pasted.forEach(made::putIfAbsent);
+        copy.canvases.forEach((place, canvas) -> {
+            if (!made.containsKey(place)) return;
+            var places = new HashMap<UUID, Vector2f>();
+            canvas.forEach((node, at) -> places.put(made.containsKey(node) ? made.get(node).getUid() : node, new Vector2f(at)));
+            ((VFXGraphModel) model).getCanvases().put(made.get(place).getUid(), places);
+        });
         for (var node : made.values()) {
             if (!(node instanceof ContextNodeModel section) || !(VFXContext.of(section) instanceof GroupContext group)) continue;
             var name = group.name();

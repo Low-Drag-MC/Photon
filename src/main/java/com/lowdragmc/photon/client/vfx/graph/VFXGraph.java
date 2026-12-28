@@ -230,7 +230,7 @@ public class VFXGraph extends Graph {
     }
 
     public void arrange() {
-        VFXArrangement.apply(this, card -> 0);
+        VFXArrangement.apply(this);
     }
 
     private void buildDefault() {

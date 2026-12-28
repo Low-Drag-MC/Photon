@@ -1,0 +1,141 @@
+package com.lowdragmc.photon.uitest;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.*;
+
+import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
+import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
+import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
+import com.lowdragmc.lowdraglib2.uitest.ElementBounds;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
+import com.lowdragmc.lowdraglib2.uitest.TestContext;
+import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
+import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.gui.VFXPreviewTool;
+import java.util.List;
+import org.joml.Vector3f;
+
+/** The preview can be taken to any moment, and what it plays in be chosen. */
+@LDLRegisterClient(name = "vfx_editor_preview", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
+public class VfxEditorPreviewScenario implements UIScenario {
+    @Override
+    public void configure(ScenarioOptions options) {
+        options.tags("photon", "editor").requiresWorld(true);
+    }
+
+    @Override
+    public void define(ScenarioBuilder s) {
+        VfxEditing.open(s, "fountain", VFXGraph::new, StylesheetManager.ORE_MERGED);
+        s.ticks(20)
+                .screenshot("playing")
+                .step("it plays", ctx -> ctx.check("for a while", preview(ctx).seconds() > 0.5f, "> 0.5", preview(ctx).seconds()))
+                .click("pause", ctx -> preview(ctx).getBar().getPauseButton(), 0)
+                .ticks(5);
+        sought(s, 3);
+        s.ticks(5)
+                .screenshot("at 3 s")
+                .step("how many there are", ctx -> {
+                    ctx.put("alive", alive(ctx));
+                    ctx.put("then", preview(ctx).seconds());
+                })
+                .step("there are some", ctx -> ctx.check("many", alive(ctx) > 30, "> 30", alive(ctx)));
+        sought(s, 0.5f);
+        s.ticks(5)
+                .screenshot("at 0.5 s")
+                .step("fewer so early", ctx -> ctx.check("fewer", alive(ctx) < ctx.<Integer>get("alive") / 2 && alive(ctx) > 0, "< half", alive(ctx)));
+        s.step("back to the first", ctx -> preview(ctx).seek(ctx.get("then")))
+                .ticks(8)
+                .step("many again", ctx -> {
+                    near(ctx, "about as many as while it played", ctx.<Integer>get("alive"), alive(ctx), 2);
+                    ctx.put("alive", alive(ctx));
+                    preview(ctx).seek(1);
+                })
+                .ticks(8)
+                .step("and once more", ctx -> preview(ctx).seek(ctx.get("then")))
+                .ticks(8)
+                .step("exactly as many", ctx -> equal(ctx, "alive", ctx.get("alive"), alive(ctx)))
+                .step("change it", ctx -> view(ctx).edit(() -> VFXGraph.setInput(emitters(ctx).getFirst().sources().getFirst().getBlocks().getFirst(), "rate", 64f)))
+                .waitUntil("twice as many at the same time", ctx -> preview(ctx).instance() != null && alive(ctx) > ctx.<Integer>get("alive") * 1.6f)
+                .step("still there", ctx -> near(ctx, "seconds", ctx.get("then"), preview(ctx).seconds(), 0.01f))
+                .click("one tick", ctx -> preview(ctx).getBar().getStepButton(), 0)
+                .ticks(5)
+                .step("a tick later", ctx -> near(ctx, "seconds", ctx.<Float>get("then") + 0.05f, preview(ctx).seconds(), 0.01f))
+                .click("go on", ctx -> preview(ctx).getBar().getPauseButton(), 0)
+                .ticks(20)
+                .step("it goes on from there", ctx -> near(ctx, "seconds", ctx.<Float>get("then") + 1.05f, preview(ctx).seconds(), 0.3f));
+
+        options(s, "photon.vfx.preview.speed", "× 0.25");
+        s.step("the time now", ctx -> ctx.put("seconds", preview(ctx).seconds()))
+                .ticks(40)
+                .step("a quarter as fast", ctx -> near(ctx, "seconds", 0.5f, preview(ctx).seconds() - ctx.<Float>get("seconds"), 0.1f));
+        options(s, "photon.vfx.preview.speed", "× 1");
+        options(s, "photon.vfx.preview.repeat", text("photon.vfx.preview.repeat.every").formatted("1"));
+        for (int i = 0; i < 6; i++) s.ticks(7).step("never over a second " + i, ctx -> ctx.check("early", preview(ctx).seconds() <= 1.05f, "<= 1.05", preview(ctx).seconds()));
+        s.step("nor is the line longer", ctx -> equal(ctx, "seconds", 1f, preview(ctx).getBar().getSlider().getMaxValue()));
+        options(s, "photon.vfx.preview.repeat", text("photon.vfx.preview.repeat.end"));
+
+        options(s, "photon.vfx.preview.motion", text("photon.vfx.preview.motion.circle"));
+        s.ticks(30)
+                .screenshot("in a circle")
+                .step("not in the middle", ctx -> {
+                    var at = preview(ctx).emitter().transform().position();
+                    near(ctx, "from the middle", 1.5f, new Vector3f(at).sub(0.5f, 1.5f, 0.5f).length(), 0.01f);
+                });
+        options(s, "photon.vfx.preview.motion", text("photon.vfx.preview.motion.still"));
+        options(s, "photon.vfx.preview.floor");
+        options(s, "photon.vfx.preview.bright");
+        s.ticks(20).screenshot("bright without a floor");
+        s.step("change it while it plays", ctx -> view(ctx).edit(() -> VFXGraph.setInput(emitters(ctx).getFirst().sources().getFirst().getBlocks().getFirst(), "rate", 32f)))
+                .ticks(12)
+                .step("it has started over", ctx -> ctx.check("early", preview(ctx).seconds() < 0.6f, "< 0.6", preview(ctx).seconds()));
+        s.teardown("close it", ctx -> ctx.mc().setScreen(null));
+
+        VfxEditing.open(s, "event", () -> {
+            var graph = new VFXGraph();
+            var event = graph.addContext(EventContext.class, 0, 0);
+            VFXGraph.setOption(event, EventContext.NAME, "Bang");
+            var initialize = VFXOutline.of(graph).emitters().getFirst().initialize();
+            graph.graphModel.deleteWires(List.copyOf(initialize.getInputsById().get(VFXContext.FLOW_IN).getConnectedWires()));
+            graph.connect(event, VFXContext.FLOW_OUT, initialize, VFXContext.FLOW_IN);
+            graph.arrange();
+            return graph;
+        }, StylesheetManager.ORE_MERGED);
+        s.ticks(10).step("it waits", ctx -> equal(ctx, "alive", 0, alive(ctx)));
+        options(s, text("photon.vfx.preview.send").formatted("Bang"));
+        s.ticks(8)
+                .screenshot("sent")
+                .step("it was heard", ctx -> ctx.check("some", alive(ctx) > 0, "> 0", alive(ctx)));
+        s.teardown("close that", ctx -> ctx.mc().setScreen(null));
+    }
+
+    private static void sought(ScenarioBuilder s, float seconds) {
+        s.drag("to " + seconds + " s", ctx -> preview(ctx).getBar().getSlider().handle, ctx -> {
+                    var line = ElementBounds.of(preview(ctx).getBar().getSlider().trackContainer);
+                    return new float[]{line.x() + line.width() * seconds / preview(ctx).getBar().getSlider().getMaxValue(), line.centerY()};
+                })
+                .waitUntil("it is at " + seconds, ctx -> !preview(ctx).getBar().getSlider().isDragging())
+                .ticks(5)
+                .step("it shows " + seconds, ctx -> near(ctx, "seconds", seconds, preview(ctx).seconds(), 0.2f));
+    }
+
+    private static void options(ScenarioBuilder s, String... path) {
+        s.click("options", ctx -> preview(ctx).getBar().getOptionsButton(), 0).frames(5);
+        for (int i = 0; i < path.length; i++) path[i] = text(path[i]);
+        menu(s, path);
+    }
+
+    private static void near(TestContext ctx, String what, float expected, float actual, float tolerance) {
+        ctx.check(what, Math.abs(expected - actual) <= tolerance, expected, actual);
+    }
+
+    private static int alive(TestContext ctx) {
+        return preview(ctx).instance().alive();
+    }
+
+    private static VFXPreviewTool preview(TestContext ctx) {
+        return view(ctx).getPreviewTool();
+    }
+}

@@ -131,7 +131,7 @@ public class VfxComputationsScenario implements UIScenario {
                 .key(GLFW.GLFW_KEY_DELETE)
                 .frames(3)
                 .step("so it is still there", ctx -> ctx.check("there", module(ctx, "dust", "Homeward") != null))
-                .click("back", ctx -> last(ctx, text("photon.vfx.editor.back")), 0)
+                .click("back", ctx -> inside(view(ctx).header, "__vfx-editor_back__"), 0)
                 .ticks(5)
                 .screenshot("back")
                 .step("with it selected", ctx -> {

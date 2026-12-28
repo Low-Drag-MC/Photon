@@ -62,7 +62,7 @@ public class VfxArrangementScenario implements UIScenario {
         for (var parent : Inheritance.parentsIn(VfxTest.save("arranged", VFXPresets.all().get("guardian").get()))) {
             new Inheritance(graph).inherit(parent, new Vector2f());
         }
-        VFXArrangement.apply(graph, card -> 0);
+        VFXArrangement.apply(graph);
         return graph;
     }
 

@@ -46,10 +46,11 @@ public final class VFXArrangement {
     private VFXArrangement() {
     }
 
-    /** @param more what a card takes beyond its lines */
-    public static void apply(VFXGraph graph, ToDoubleFunction<ContextNodeModel> more) {
+    /** The cards and the canvas of everything on them. */
+    public static void apply(VFXGraph graph) {
         var outline = VFXOutline.of(graph);
-        cards(outline, more);
+        applyToCards(outline, card -> 0);
+        ((VFXGraphModel) graph.graphModel).getCanvases().clear();
         var placed = new HashSet<AbstractNodeModel>();
         for (var node : graph.graphModel.getNodeModels()) {
             if (node == null) continue;
@@ -59,11 +60,14 @@ public final class VFXArrangement {
         }
     }
 
-    public static void apply(VFXOutline outline, AbstractNodeModel place) {
+    public static void apply(VFXGraph graph, AbstractNodeModel place) {
+        ((VFXGraphModel) graph.graphModel).getCanvases().remove(place.getUid());
+        var outline = VFXOutline.of(graph);
         placeFeeds(outline, place, place, 0, 0, new HashSet<>());
     }
 
-    private static void cards(VFXOutline outline, ToDoubleFunction<ContextNodeModel> more) {
+    /** @param more what a card takes beyond its lines */
+    public static void applyToCards(VFXOutline outline, ToDoubleFunction<ContextNodeModel> more) {
         var heights = new LinkedHashMap<ContextNodeModel, Float>();
         var shared = outline.shared();
         for (var emitter : outline.emitters()) heights.put(emitter.initialize(), height(emitter) + list(shared.of(emitter.initialize()).size()));

@@ -57,7 +57,7 @@ public class VfxEditorInheritScenario implements UIScenario {
             VFXGraph.setOption(system.initialize, InitializeContext.NAME, "smoke");
             VFXGraph.setInput(system.each(GravityBlock.class), "force", new Vector3f(0, -0.1f, 0));
             VFXGraph.setInput(system.each(DragBlock.class), "drag", 0.5f);
-            VFXArrangement.apply(graph, card -> 0);
+            VFXArrangement.apply(graph);
             SAVED.add(GraphLibrary.add(provider(), "uitest_smoke", VFXGraphResource.INSTANCE.serializeGraphResource(graph)));
         });
         open(s, "an editor", () -> new VFXGraph(false));

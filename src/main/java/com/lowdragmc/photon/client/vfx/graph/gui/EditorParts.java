@@ -119,6 +119,14 @@ final class EditorParts {
         return space;
     }
 
+    /** That of a stock button, with the class of the icons a theme gives the colour of its buttons' texts. */
+    static UIElement glyph(IGuiTexture icon, float size) {
+        var glyph = new UIElement().addClasses("__vfx-editor_icon__", "__white_icon__").setAllowHitTest(false);
+        Style.defaultPipeline(glyph.getLayout(), layout -> layout.width(size).height(size));
+        Style.defaultPipeline(glyph.getStyle(), style -> style.backgroundTexture(icon));
+        return glyph;
+    }
+
     static UIElement button(IGuiTexture icon, float size, String tooltip, Consumer<UIEvent> click) {
         var button = new UIElement().addClass("__vfx-editor_button__");
         Style.defaultPipeline(button.getLayout(), layout -> layout.width(size).height(size).flexShrink(0));

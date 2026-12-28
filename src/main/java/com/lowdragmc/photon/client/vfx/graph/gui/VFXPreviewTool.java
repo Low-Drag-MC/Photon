@@ -1,31 +1,42 @@
 package com.lowdragmc.photon.client.vfx.graph.gui;
 
+import com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Scene;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.IGraphTool;
 import com.lowdragmc.lowdraglib2.utils.virtuallevel.TrackedDummyWorld;
 import com.lowdragmc.photon.client.FXSceneOptions;
 import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.PhotonParticleManager;
+import com.lowdragmc.photon.client.collision.CollisionWorld;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.fx.FXRuntime;
+import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
+import com.lowdragmc.photon.client.light.DynamicLightManager;
+import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.FXProjectEffectExecutor;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
 import lombok.Getter;
+import lombok.Setter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.Blocks;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /** Plays the graph as it is being edited, on a small platform of its own, over and over. */
@@ -33,21 +44,67 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
     private static final int RANGE = 3;
     /** Ticks between the end of an effect and its next start. */
     private static final int PAUSE = 20;
+    /** Ticks a frame goes through at most on the way to another moment: the picture is to come along. */
+    private static final int REPLAYED = 100;
+    private static final Vector3f CENTER = new Vector3f(0.5f, 1.5f, 0.5f);
+
+    /** What the effect does meanwhile, for what comes of being moved. */
+    enum Motion {
+        STILL, CIRCLE, TO_AND_FRO, TURNING;
+
+        private void apply(IFXObject object, float seconds) {
+            var at = new Vector3f(CENTER);
+            float angle = seconds * Mth.TWO_PI / 3;
+            if (this == CIRCLE) at.add(1.5f * Mth.sin(angle), 0, 1.5f * Mth.cos(angle));
+            if (this == TO_AND_FRO) at.add(2 * Mth.sin(angle), 0, 0);
+            object.updatePos(at);
+            object.updateRotation(new Quaternionf().rotationY(this == TURNING || this == CIRCLE ? angle : 0));
+        }
+    }
 
     private final TrackedDummyWorld level = new TrackedDummyWorld();
-    private final PhotonParticleManager particles = new PhotonParticleManager(FXSceneOptions.DEFAULT);
+    private final PhotonParticleManager particles = new PhotonParticleManager(FXSceneOptions.DEFAULT) {
+        @Override
+        public void tickInternal() {
+            age += rate;
+            if (runtime != null) motion.apply(runtime.root, age / 20);
+            super.tickInternal();
+        }
+    };
     private final FXProjectEffectExecutor executor = new FXProjectEffectExecutor(level);
+    private final List<BlockPos> blocks = new ArrayList<>();
+    private final Scene scene = new Scene();
     private final Label count = new Label();
-    private final Button pause = new Button();
     @Getter
-    private final Button stepButton = new Button();
-    private boolean paused;
+    private final PreviewBar bar = new PreviewBar(this);
     private VFXConfig config = new VFXConfig();
     @Nullable
     private VFXPrograms.Entry shown;
     @Nullable
     private FXRuntime runtime;
+    /** Ticks since it began, and how many of them one tick of the game is. */
+    private float age, rate = 1;
     private int over;
+    /** The second it is on its way to; not a number while it plays or stands. */
+    private float sought = Float.NaN;
+
+    @Getter
+    private boolean paused;
+    @Getter
+    private float speed = 1;
+    /** Seconds after which it starts over; zero for when it ends. */
+    @Getter
+    private float repeat;
+    @Getter
+    private Motion motion = Motion.STILL;
+    @Getter
+    private boolean floor = true;
+    @Getter
+    private boolean bright;
+    /** Whether a change of the graph has it start over while it plays. */
+    @Getter
+    @Setter
+    private boolean startingOver = true;
 
     /** An emitter that plays what is shown rather than a graph of the library. */
     private final class Subject extends VFXEmitter {
@@ -65,6 +122,12 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         public VFXEmitter shallowCopy() {
             return new Subject(config);
         }
+
+        @Override
+        public void updateFrame(float partialTicks) {
+            if (runtime != null) motion.apply(runtime.root, Math.max(0, age - (1 - partialTicks) * rate) / 20);
+            super.updateFrame(partialTicks);
+        }
     }
 
     public VFXPreviewTool() {
@@ -73,61 +136,28 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         Style.defaultPipeline(getStyle(), style -> style.backgroundTexture(IGuiTexture.EMPTY));
         level.setParticleManager(particles);
         particles.setLevel(level);
-        var blocks = new ArrayList<BlockPos>();
         for (int x = -RANGE; x <= RANGE; x++) {
-            for (int z = -RANGE; z <= RANGE; z++) {
-                var pos = new BlockPos(x, 0, z);
-                blocks.add(pos);
-                level.setBlockAndUpdate(pos, ((x + z & 1) == 0 ? Blocks.GRAY_CONCRETE : Blocks.LIGHT_GRAY_CONCRETE).defaultBlockState());
-            }
+            for (int z = -RANGE; z <= RANGE; z++) blocks.add(new BlockPos(x, 0, z));
         }
-        var scene = new Scene();
         scene.createScene(level).setTickWorld(true).useCacheBuffer();
-        scene.setRenderedCore(blocks, null, false);
+        layFloor();
         scene.setCenter(new Vector3f(0.5f, 2f, 0.5f));
         scene.setZoom(6);
         scene.setCameraYawAndPitch(45, 20);
-        Style.defaultPipeline(scene.getLayout(), layout -> layout.widthPercent(100).heightPercent(100));
-
-        var restart = new Button();
-        restart.setText("photon.vfx.preview.restart");
-        restart.setOnClick(event -> play());
-        Style.defaultPipeline(restart.getLayout(), layout -> layout.height(12));
-        pause.noText().setOnClick(event -> setPaused(!isPaused()));
-        stepButton.noText().setOnClick(event -> step()).addChild(glyph(PhotonIcons.TRANSPORT_STEP_FORWARD));
-        stepButton.style(style -> style.tooltips("photon.vfx.preview.step"));
-        for (var button : List.of(pause, stepButton)) Style.defaultPipeline(button.getLayout(), layout -> layout.width(14).height(12));
-        setPaused(false);
-        var buttons = EditorParts.row(12);
-        Style.defaultPipeline(buttons.getLayout(), layout -> layout.positionType(TaffyPosition.ABSOLUTE).right(2).bottom(2).gapAll(1));
-        buttons.addChildren(pause, stepButton, restart);
+        Style.defaultPipeline(scene.getLayout(), layout -> layout.widthPercent(100).flex(1).minHeight(0));
         count.setText("photon.vfx.preview.nothing");
         Style.defaultPipeline(count.getLayout(), layout -> layout.positionType(TaffyPosition.ABSOLUTE).left(2).top(2).height(12));
-        addChildren(scene, count, buttons);
+        setPaused(false);
+        addChildren(scene, bar, count);
     }
 
-    private static UIElement glyph(IGuiTexture icon) {
-        return new UIElement().addClass("__vfx-editor_icon__").layout(layout -> layout.width(8).height(8)).style(style -> style.backgroundTexture(icon)).setAllowHitTest(false);
-    }
-
-    public boolean isPaused() {
-        return paused;
-    }
-
-    public void setPaused(boolean paused) {
-        this.paused = paused;
-        if (paused) particles.pause();
-        else particles.play();
-        pause.getChildren().stream().filter(child -> child != pause.text).toList().forEach(pause::removeChild);
-        pause.addChild(glyph(paused ? PhotonIcons.TRANSPORT_PLAY : PhotonIcons.TRANSPORT_PAUSE));
-        pause.style(style -> style.tooltips(paused ? "photon.vfx.preview.play" : "photon.vfx.preview.pause"));
-        stepButton.setDisplay(paused);
-    }
-
-    /** One tick on, and then it stands still again. */
-    public void step() {
-        setPaused(true);
-        particles.tickInternal();
+    private void layFloor() {
+        for (var pos : blocks) {
+            level.setBlockAndUpdate(pos, (!floor ? Blocks.AIR : (pos.getX() + pos.getZ() & 1) == 0 ? Blocks.GRAY_CONCRETE : Blocks.LIGHT_GRAY_CONCRETE).defaultBlockState());
+        }
+        scene.setRenderedCore(blocks, null, false);
+        DynamicLightManager.blocksReplaced(level);
+        CollisionWorld.blocksReplaced(level);
     }
 
     @Override
@@ -135,13 +165,20 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         return Component.translatable("photon.vfx.preview");
     }
 
+    // ---- what plays --------------------------------------------------------------------------
+
     public void show(@Nullable VFXPrograms.Entry entry, VFXConfig config) {
         shown = entry;
         this.config = config;
-        play();
+        playAnew(!paused && startingOver ? 0 : seconds());
     }
 
-    private void play() {
+    public void play() {
+        playAnew(0);
+    }
+
+    /** From the start, and at once on to {@code seconds} after it. */
+    private void playAnew(float seconds) {
         stop();
         if (shown == null) return;
         over = 0;
@@ -149,14 +186,18 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         fx.getFxData().objects().add(new Subject(config));
         executor.reset();
         runtime = fx.createRuntime();
-        runtime.root.updatePos(new Vector3f(0.5f, 1.5f, 0.5f));
+        motion.apply(runtime.root, 0);
+        runtime.setRate(rate);
         runtime.emit(executor);
+        if (seconds > 0) seek(seconds);
     }
 
     private void stop() {
         if (runtime != null) runtime.destroy(true);
         runtime = null;
-        count.setText("photon.vfx.preview.nothing");
+        age = 0;
+        setSought(Float.NaN);
+        if (shown == null) count.setText("photon.vfx.preview.nothing");
         particles.clear();
     }
 
@@ -175,13 +216,125 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         return emitter == null ? null : emitter.instance();
     }
 
+    // ---- time --------------------------------------------------------------------------------
+
+    /** How far into the effect it is. */
+    public float seconds() {
+        return Float.isNaN(sought) ? age / 20 : sought;
+    }
+
+    /**
+     * Shows it as it is {@code seconds} after its start, to the tick. What comes before is gone through again when that
+     * is over already.
+     */
+    public void seek(float seconds) {
+        seconds = Math.round(seconds * 20) / 20f;
+        if (runtime == null || seconds * 20 < age) playAnew(0);
+        if (runtime != null) setSought(seconds);
+    }
+
+    private void setSought(float seconds) {
+        sought = seconds;
+        settle();
+    }
+
+    /** It waits where it is while someone holds on to the time. */
+    private void settle() {
+        if (paused || !Float.isNaN(sought) || bar.getSlider().isDragging()) particles.pause();
+        else particles.play();
+    }
+
+    private void approach() {
+        if (Float.isNaN(sought)) return;
+        PhotonParticleManager.setFastSimulation(true);
+        try {
+            for (int i = 0; i < REPLAYED && runtime != null && sought * 20 - age > 1e-3; i++) {
+                rate = Math.min(1, sought * 20 - age);
+                runtime.setRate(rate);
+                particles.tickInternal();
+            }
+        } finally {
+            PhotonParticleManager.setFastSimulation(false);
+            setRate(speed);
+        }
+        if (sought * 20 - age <= 1e-3) setSought(Float.NaN);
+    }
+
+    private void setRate(float rate) {
+        this.rate = rate;
+        if (runtime != null) runtime.setRate(rate);
+    }
+
+    public void setPaused(boolean paused) {
+        this.paused = paused;
+        settle();
+        bar.refresh();
+    }
+
+    /** One tick on, and then it stands still again. */
+    public void step() {
+        setPaused(true);
+        setRate(1);
+        particles.tickInternal();
+        setRate(speed);
+    }
+
+    public void setSpeed(float speed) {
+        this.speed = speed;
+        setRate(speed);
+    }
+
+    public void setRepeat(float seconds) {
+        repeat = seconds;
+    }
+
+    // ---- around it ---------------------------------------------------------------------------
+
+    public void setMotion(Motion motion) {
+        this.motion = motion;
+        playAnew(paused ? seconds() : 0);
+    }
+
+    public void setFloor(boolean floor) {
+        this.floor = floor;
+        layFloor();
+    }
+
+    public void setBright(boolean bright) {
+        this.bright = bright;
+        Style.importantPipeline(scene.getStyle(), style -> style.backgroundTexture(bright ? new ColorRectTexture(0xFFB8C4D4) : IGuiTexture.EMPTY));
+    }
+
+    public void useAnotherSeed() {
+        executor.setSeed(ThreadLocalRandom.current().nextLong());
+        playAnew(paused ? seconds() : 0);
+    }
+
+    /** What the graph waits for, which nobody else sends here. */
+    List<String> events() {
+        return shown == null ? List.of() : shown.program().compiled().inputEvents().stream().map(CompiledVFX.InputEvent::name).distinct().toList();
+    }
+
+    public void send(String event) {
+        var emitter = emitter();
+        if (emitter != null) emitter.send(event, 1);
+    }
+
+    @Override
+    public void drawContents(@NotNull GUIContext context) {
+        approach();
+        super.drawContents(context);
+    }
+
     @Override
     public void screenTick() {
         super.screenTick();
+        settle();
         if (runtime == null) return;
-        if (!paused && !runtime.isAlive() && ++over > PAUSE) play();
+        boolean ended = repeat > 0 ? age / 20 >= repeat : !runtime.isAlive() && ++over > PAUSE;
+        if (ended && particles.isPlaying()) play();
         var instance = instance();
-        count.setText(Component.translatable("photon.vfx.preview.particles", instance == null ? 0 : instance.alive()));
+        if (instance != null) count.setText(Component.translatable("photon.vfx.preview.particles", instance.alive()));
     }
 
     @Override

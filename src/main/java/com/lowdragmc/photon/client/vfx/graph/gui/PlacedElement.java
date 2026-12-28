@@ -14,11 +14,11 @@ import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import org.joml.Vector2f;
 import org.joml.Vector4f;
 
-/** The module or section a canvas is for, or a shared computation it starts from. It stands where the view puts it. */
+/** The module or section a canvas is for, or a shared computation it starts from. The canvas knows where, not the node. */
 final class PlacedElement extends NodeElement {
     private final VFXGraphView view;
     private final boolean source;
-    private final Vector2f at;
+    private Vector2f at;
 
     /** @param source it only gives values here: what goes into it is not shown */
     PlacedElement(VFXGraphView view, NodeModel node, boolean source, Vector2f at) {
@@ -26,7 +26,6 @@ final class PlacedElement extends NodeElement {
         this.view = view;
         this.source = source;
         this.at = at;
-        addEventListener(UIEvents.MOUSE_DOWN, event -> view.pick(this, event));
         if (source) {
             addEventListener(UIEvents.DOUBLE_CLICK, event -> {
                 if (event.button == 0) view.open(getModel());
@@ -37,6 +36,19 @@ final class PlacedElement extends NodeElement {
     /** About how high one is that only gives values. */
     static float sourceHeight(NodeModel node) {
         return 24 + 15 * node.getOutputsById().size();
+    }
+
+    boolean isSource() {
+        return source;
+    }
+
+    Vector2f place() {
+        return at;
+    }
+
+    void place(Vector2f at) {
+        this.at = at;
+        Style.importantPipeline(getLayout(), layout -> layout.left(at.x).top(at.y));
     }
 
     Vector4f rect() {
@@ -56,17 +68,7 @@ final class PlacedElement extends NodeElement {
     @Override
     public void updateUIFromModel(ModelUpdateVisitor visitor) {
         super.updateUIFromModel(visitor);
-        Style.importantPipeline(getLayout(), layout -> layout.left(at.x).top(at.y));
-    }
-
-    @Override
-    public boolean wantsDefaultMouseWiring() {
-        return false;
-    }
-
-    @Override
-    public boolean canBeRegionSelected(Vector4f region) {
-        return false;
+        place(at);
     }
 
     @Override

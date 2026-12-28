@@ -177,7 +177,7 @@ public class VfxTableScenario implements UIScenario {
             return graph;
         });
         s.step("no table yet", ctx -> ctx.check("hidden", table(ctx).sample() == null));
-        KilaUiTestKit.clickOn(s, "the button for it", ctx -> ctx.query().withText(I18n.get("photon.vfx.table")).visible().list().getFirst().element());
+        KilaUiTestKit.clickOn(s, "the button for it", ctx -> ctx.query().withClass("__vfx-editor_table-button__").visible().list().getFirst().element());
         s.waitUntil("it has rows", ctx -> table(ctx).sample() != null && table(ctx).sample().rows().size() > 10)
                 .frames(3).screenshot("table")
                 .step("numbers in sight", ctx -> {
@@ -191,7 +191,7 @@ public class VfxTableScenario implements UIScenario {
                 .step("it stands still", ctx -> ctx.put("age", ages(ctx))).ticks(8)
                 .step("still", ctx -> ctx.check("the same ages", ages(ctx).equals(ctx.get("age")), ctx.get("age"), ages(ctx)))
                 .screenshot("paused");
-        KilaUiTestKit.clickOn(s, "one tick further", ctx -> view(ctx).getPreviewTool().getStepButton());
+        KilaUiTestKit.clickOn(s, "one tick further", ctx -> view(ctx).getPreviewTool().getBar().getStepButton());
         s.ticks(8).step("a tick older", ctx -> {
             var before = ctx.<Map<Float, Float>>get("age");
             // the others may have died
