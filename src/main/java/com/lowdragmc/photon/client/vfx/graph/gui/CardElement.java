@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.dependency.ModelUpdateVisit
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.NodeElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
+import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
@@ -71,22 +72,21 @@ final class CardElement extends NodeElement {
 
     @Override
     protected void buildUI() {
-        boolean on = EditorParts.isOn(getModel());
-        Style.importantPipeline(getLayout(), layout -> layout.positionType(TaffyPosition.ABSOLUTE));
-        Style.defaultPipeline(getLayout(), layout -> layout.width(VFXArrangement.CARD_WIDTH).paddingBottom(3));
-        Style.defaultPipeline(getStyle(), style -> style.background(new SDFRectTexture().setRadius(3).setStroke(0.75f)
-                .setColor(0xF01F2126).setBorderColor(on ? 0xFF4A4E57 : 0xFF33363C)));
+        EditorParts.card(this);
         var title = EditorParts.row(VFXArrangement.CARD_TITLE);
+        title.addClasses("__node-title-element__", "__vfx-editor_title__");
         Style.defaultPipeline(title.getLayout(), layout -> layout.paddingHorizontal(4));
-        name = EditorParts.text(called(), on ? 0xFFFFFFFF : EditorParts.FAINT);
-        facts = EditorParts.filling(facts(), EditorParts.FAINT, Horizontal.RIGHT);
-        Style.defaultPipeline(facts.getTextStyle(), style -> style.fontSize(7));
-        title.addChildren(flowIn, name, facts);
+        Style.defaultPipeline(title.getStyle(), style -> style.opacity(EditorParts.isOn(getModel()) ? 1 : 0.4f));
+        name = EditorParts.text(called(), 0xFFFFFFFF);
+        name.addClass("__vfx-editor_name__");
+        facts = EditorParts.shrinking(EditorParts.FAINT, 7, "__vfx-editor_faint__");
+        facts.setText(facts());
+        title.addChildren(flowIn, name, EditorParts.space(), facts);
         if (!view.isReadOnly()) {
             if (emitter != null) {
-                title.addChild(EditorParts.button(Icons.ADD, 9, "photon.vfx.editor.add_section", event -> EditorParts.open(this, view.sectionMenu(emitter), event.x, event.y)));
+                title.addChild(EditorParts.button(PhotonIcons.VFX_ADD, EditorParts.BUTTON, "photon.vfx.editor.add_section", event -> EditorParts.open(this, view.sectionMenu(emitter), event.x, event.y)));
             } else if (VFXEdits.isSection((ContextNodeModel) getModel())) {
-                title.addChild(EditorParts.button(Icons.LINK, 9, "photon.vfx.editor.attach", event -> EditorParts.open(this, view.attachMenu((ContextNodeModel) getModel()), event.x, event.y)));
+                title.addChild(EditorParts.button(Icons.LINK, EditorParts.BUTTON, "photon.vfx.editor.attach", event -> EditorParts.open(this, view.attachMenu((ContextNodeModel) getModel()), event.x, event.y)));
             }
             title.addChild(EditorParts.eye(view, getModel()));
         }
@@ -102,6 +102,15 @@ final class CardElement extends NodeElement {
         }
     }
 
+    /** What its settings take beyond its lines. */
+    float unfolded() {
+        float height = 0;
+        for (var part : parts) {
+            if (part instanceof OverviewRow<?> row) height += row.unfolded();
+        }
+        return height;
+    }
+
     private Component called() {
         if (emitter == null) return SectionRow.title((ContextNodeModel) getModel());
         return view.nameOf(emitter);
@@ -115,6 +124,9 @@ final class CardElement extends NodeElement {
     void refresh() {
         if (!called().equals(name.getText())) name.setText(called());
         if (!facts().equals(facts.getText())) facts.setText(facts());
+        // over the card it reaches down to
+        boolean open = parts.stream().anyMatch(part -> part instanceof OverviewRow<?> row && row.isOpen());
+        Style.defaultPipeline(getStyle(), style -> style.zIndex(open ? 1 : 0));
         for (var part : parts) {
             if (part instanceof OverviewRow<?> row) row.refresh();
         }

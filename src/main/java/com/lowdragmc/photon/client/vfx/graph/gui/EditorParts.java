@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.vfx.graph.gui;
 import com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
+import com.lowdragmc.lowdraglib2.gui.texture.SDFRectTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.data.Horizontal;
@@ -15,6 +16,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
+import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
@@ -24,6 +26,8 @@ import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
+import dev.vfyjxf.taffy.style.TaffyPosition;
+import java.util.Locale;
 import java.util.function.Consumer;
 import net.minecraft.network.chat.Component;
 import org.joml.Vector2f;
@@ -32,21 +36,37 @@ final class EditorParts {
     static final int TEXT = 0xFFE6E8EC;
     static final int FAINT = 0xFF7D838D;
     static final int COMPUTED = 0xFF9B6DD7;
+    static final float BUTTON = 9;
 
     private EditorParts() {
     }
 
-    static int color(Object model) {
-        return switch (VFXContext.of(model)) {
-            case SpawnContext ignored -> 0xFFF0883E;
-            case EventContext ignored -> 0xFFF0883E;
-            case OutputEventContext ignored -> 0xFFF0883E;
-            case InitializeContext ignored -> 0xFF56B870;
-            case SimulationStageContext ignored -> 0xFF4AB5C4;
-            case OutputContext ignored -> 0xFFD9566A;
-            case null -> COMPUTED;
-            default -> 0xFF4A90D9;
-        };
+    /** What a section is for. A theme can give each a look of its own. */
+    enum Kind {
+        SPAWN(0xFFF0883E), EVENT(0xFFF0883E), INITIALIZE(0xFF56B870), UPDATE(0xFF4A90D9), STAGE(0xFF4AB5C4), OUTPUT(0xFFD9566A), COMPUTATION(COMPUTED);
+
+        final int color;
+
+        Kind(int color) {
+            this.color = color;
+        }
+
+        static Kind of(Object section) {
+            return switch (VFXContext.of(section)) {
+                case SpawnContext ignored -> SPAWN;
+                case EventContext ignored -> EVENT;
+                case OutputEventContext ignored -> EVENT;
+                case InitializeContext ignored -> INITIALIZE;
+                case SimulationStageContext ignored -> STAGE;
+                case OutputContext ignored -> OUTPUT;
+                case null -> COMPUTATION;
+                default -> UPDATE;
+            };
+        }
+
+        String style() {
+            return "__vfx-editor_" + name().toLowerCase(Locale.ROOT) + "__";
+        }
     }
 
     static boolean isOn(AbstractNodeModel node) {
@@ -79,13 +99,32 @@ final class EditorParts {
         return label;
     }
 
-    /** Only its icon, which a theme with buttons of its own would cover. */
+    /** As wide as its text, while there is room for it. */
+    static Label shrinking(int color, float size, String type) {
+        var label = text(Component.empty(), color);
+        label.addClass(type);
+        Style.defaultPipeline(label.getTextStyle(), style -> style.fontSize(size).textWrap(TextWrap.HOVER_ROLL));
+        Style.defaultPipeline(label.getLayout(), layout -> layout.flexShrink(1).minWidth(0));
+        Style.defaultPipeline(label.getStyle(), style -> style.overflowVisible(false));
+        return label;
+    }
+
+    static UIElement space() {
+        var space = new UIElement();
+        Style.defaultPipeline(space.getLayout(), layout -> layout.flex(1));
+        return space;
+    }
+
     static UIElement button(IGuiTexture icon, float size, String tooltip, Consumer<UIEvent> click) {
-        var button = new UIElement();
+        var button = new UIElement().addClass("__vfx-editor_button__");
         Style.defaultPipeline(button.getLayout(), layout -> layout.width(size).height(size).flexShrink(0));
-        Style.defaultPipeline(button.getStyle(), style -> style.backgroundTexture(icon).tooltips(tooltip));
-        button.addEventListener(UIEvents.MOUSE_ENTER, event -> Style.importantPipeline(button.getStyle(), style -> style.overlayTexture(HOVER)), true);
-        button.addEventListener(UIEvents.MOUSE_LEAVE, event -> Style.importantPipeline(button.getStyle(), style -> style.overlayTexture(IGuiTexture.EMPTY)), true);
+        Style.defaultPipeline(button.getStyle(), style -> style.tooltips(tooltip));
+        var glyph = new UIElement().addClass("__vfx-editor_icon__").setAllowHitTest(false);
+        Style.defaultPipeline(glyph.getLayout(), layout -> layout.widthPercent(100).heightPercent(100));
+        Style.defaultPipeline(glyph.getStyle(), style -> style.backgroundTexture(icon));
+        button.addChild(glyph);
+        button.addEventListener(UIEvents.MOUSE_ENTER, event -> Style.defaultPipeline(button.getStyle(), style -> style.backgroundTexture(HOVER)), true);
+        button.addEventListener(UIEvents.MOUSE_LEAVE, event -> Style.defaultPipeline(button.getStyle(), style -> style.backgroundTexture(IGuiTexture.EMPTY)), true);
         button.addEventListener(UIEvents.MOUSE_DOWN, UIEvent::stopPropagation);
         button.addEventListener(UIEvents.CLICK, event -> {
             if (event.button == 0) click.accept(event);
@@ -93,14 +132,38 @@ final class EditorParts {
         return button;
     }
 
-    private static final IGuiTexture HOVER = new ColorRectTexture(0x33FFFFFF);
+    private static final IGuiTexture HOVER = new SDFRectTexture().setRadius(2).setColor(0x33FFFFFF);
 
     static UIElement eye(VFXGraphView view, AbstractNodeModel node) {
         boolean on = isOn(node);
-        var eye = button((on ? Icons.EYE : Icons.EYE_OFF).copy().setColor(on ? 0xFFB9BEC7 : 0xFF5C6068), 9,
-                on ? "photon.vfx.editor.switch_off" : "photon.vfx.editor.switch_on", event -> view.setOn(node, !on));
+        var eye = button(on ? Icons.EYE : Icons.EYE_OFF, BUTTON, on ? "photon.vfx.editor.switch_off" : "photon.vfx.editor.switch_on", event -> view.setOn(node, !on));
         eye.addClass("__vfx-editor_eye__");
         return eye;
+    }
+
+    static UIElement card(UIElement card) {
+        card.addClass("__vfx-editor_card__");
+        Style.importantPipeline(card.getLayout(), layout -> layout.positionType(TaffyPosition.ABSOLUTE));
+        Style.defaultPipeline(card.getLayout(), layout -> layout.width(VFXArrangement.CARD_WIDTH).paddingBottom(3));
+        Style.defaultPipeline(card.getStyle(), style -> style.background(new SDFRectTexture().setRadius(3).setStroke(0.75f)
+                .setColor(0xF01F2126).setBorderColor(0xFF4A4E57)));
+        return card;
+    }
+
+    /** Makes {@code line} the head of a section. */
+    static void head(UIElement line, Kind kind) {
+        line.addClasses("__vfx-editor_section__", kind.style());
+        Style.defaultPipeline(line.getLayout(), layout -> layout.height(VFXArrangement.CARD_SECTION).paddingHorizontal(3));
+        Style.defaultPipeline(line.getStyle(), style -> style.backgroundTexture(new ColorRectTexture(kind.color & 0xFFFFFF | 0x38000000)));
+        var stripe = new UIElement().addClass("__vfx-editor_stripe__");
+        Style.defaultPipeline(stripe.getLayout(), layout -> layout.width(2).height(8).flexShrink(0));
+        Style.defaultPipeline(stripe.getStyle(), style -> style.backgroundTexture(new ColorRectTexture(kind.color)));
+        line.addChild(stripe);
+    }
+
+    static void setStyle(UIElement element, String type, boolean on) {
+        if (on) element.addClass(type);
+        else element.removeClass(type);
     }
 
     static void open(UIElement around, TreeBuilder.Menu menu, float x, float y) {

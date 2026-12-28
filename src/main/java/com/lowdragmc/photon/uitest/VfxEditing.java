@@ -17,32 +17,35 @@ import com.lowdragmc.lowdraglib2.uitest.ElementBounds;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
-import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.gui.VFXGraphView;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Function;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 
 /** The hands and eyes of the scenarios that use the editor of a VFX graph. */
 final class VfxEditing {
-    static final String EYE = "__vfx-editor_eye__", SOURCE = "__vfx-editor_source__";
+    static final String EYE = "__vfx-editor_eye__", SOURCE = "__vfx-editor_source__", NODES = "__vfx-editor_nodes__";
+    static final String BUTTON = "__vfx-editor_button__", VALUE = "__vfx-editor_value__", NAME = "__vfx-editor_name__";
     static final String UNDO = "__node-graph-view_header-undo__", REDO = "__node-graph-view_header-redo__";
 
     private VfxEditing() {
     }
 
-    static void open(ScenarioBuilder s, String preset) {
+    static void open(ScenarioBuilder s, String preset, ResourceLocation... themes) {
         s.openModularUI(preset, ctx -> {
                     var view = new GraphEditorView(VFXGraphResource.INSTANCE.getGraphViewFactory());
                     view.layout(layout -> layout.widthPercent(100).heightPercent(100));
                     view.loadGraph(VFXPresets.all().get(preset).get(), tag -> { });
                     ctx.put("view", view);
-                    return new ModularUI(UI.of(view)).shouldCloseOnEsc(false);
+                    return new ModularUI(UI.of(view, themes)).shouldCloseOnEsc(false);
                 })
                 .awaitScreen(ModularUIScreen.class)
                 .awaitModularUI()
@@ -118,7 +121,12 @@ final class VfxEditing {
     }
 
     static List<UIElement> texts(UIElement around, String text) {
-        return around.getChildren().stream().filter(child -> child instanceof TextElement label && label.getText().getString().equals(text)).toList();
+        var found = new ArrayList<UIElement>();
+        for (var child : around.getChildren()) {
+            if (child instanceof TextElement label && label.getText().getString().equals(text)) found.add(child);
+            found.addAll(texts(child, text));
+        }
+        return found;
     }
 
     static UIElement inside(UIElement around, String style) {
@@ -145,6 +153,18 @@ final class VfxEditing {
     static TextField field(TestContext ctx, String label) {
         var row = configurator(ctx, label);
         return (TextField) ctx.query().type(TextField.class).where(field -> row.isAncestorOf(field)).list().getFirst().element();
+    }
+
+    /** What {@code row} of a card shows below it for one of its settings. */
+    static Configurator setting(TestContext ctx, UIElement row, String label) {
+        var found = ctx.query().type(Configurator.class).visible().where(element -> row.isAncestorOf(element)
+                && ((Configurator) element).label.getText().getString().startsWith(text(label))).list();
+        ctx.require(text(label) + " in the card", !found.isEmpty());
+        return (Configurator) found.getFirst().element();
+    }
+
+    static UIElement typing(TestContext ctx, UIElement around) {
+        return ctx.query().type(TextField.class).where(around::isAncestorOf).list().getFirst().element();
     }
 
     static float[] above(UIElement row) {

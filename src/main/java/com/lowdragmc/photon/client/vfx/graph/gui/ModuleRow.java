@@ -1,33 +1,25 @@
 package com.lowdragmc.photon.client.vfx.graph.gui;
 
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
-import com.lowdragmc.lowdraglib2.gui.ui.data.Horizontal;
-import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.dependency.ModelUpdateVisitor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
-import dev.vfyjxf.taffy.style.AlignItems;
-import dev.vfyjxf.taffy.style.FlexDirection;
-import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 /** A module, or a computation several modules use. */
 final class ModuleRow extends OverviewRow<AbstractNodeModel> {
-    private static final float TITLE_SIZE = 8;
-    private static final float SUMMARY_SIZE = 7;
-    /** What the paddings, the gaps and the button take of a row. */
-    private static final float AROUND = 28;
+    static final String NODES = "__vfx-editor_nodes__";
 
     @Nullable
     private FlowPort event;
-    private Label title;
-    private Label summary;
+    private UIElement nodes;
 
     ModuleRow(VFXGraphView view, AbstractNodeModel model) {
         super(view, model);
@@ -40,48 +32,37 @@ final class ModuleRow extends OverviewRow<AbstractNodeModel> {
     }
 
     @Override
-    protected void buildUI() {
-        Style.defaultPipeline(getLayout(), layout -> layout.flexDirection(FlexDirection.ROW).alignItems(AlignItems.CENTER)
-                .height(VFXArrangement.CARD_ROW).gapAll(3).paddingLeft(8).paddingRight(3));
-        title = EditorParts.text(Component.empty(), EditorParts.TEXT);
-        Style.defaultPipeline(title.getTextStyle(), style -> style.fontSize(TITLE_SIZE));
-        summary = EditorParts.filling(Component.empty(), ValueText.VALUE, Horizontal.RIGHT);
-        Style.defaultPipeline(summary.getTextStyle(), style -> style.fontSize(SUMMARY_SIZE));
-        addChildren(title, summary, event);
-        if (getModel() instanceof BlockNodeModel && !view.isReadOnly()) addChild(EditorParts.eye(view, getModel()));
-        refresh();
+    protected Component title() {
+        return ValueText.title(getModel());
     }
 
     @Override
-    public void updateUIFromModel(ModelUpdateVisitor visitor) {
-        refresh();
+    protected void dress(UIElement line) {
+        line.addClass("__vfx-editor_module__");
+        Style.defaultPipeline(line.getLayout(), layout -> layout.height(VFXArrangement.CARD_ROW).paddingLeft(5).paddingRight(3));
+    }
+
+    @Override
+    protected void addTools(UIElement line) {
+        nodes = EditorParts.button(PhotonIcons.VFX_NODES, EditorParts.BUTTON, "photon.vfx.editor.nodes", event -> view.open(getModel()));
+        nodes.addClass(NODES);
+        line.addChild(nodes);
+        if (getModel() instanceof BlockNodeModel && !view.isReadOnly()) line.addChild(EditorParts.eye(view, getModel()));
+        line.addChild(event);
     }
 
     @Override
     void refresh() {
-        var set = getModel() instanceof NodeModel node ? ValueText.of(node) : ValueText.Summary.NONE;
-        var name = ValueText.title(getModel());
-        if (!name.equals(title.getText())) title.setText(name);
-        var font = Minecraft.getInstance().font;
-        float room = VFXArrangement.CARD_WIDTH - AROUND - font.width(name) * TITLE_SIZE / font.lineHeight;
-        var text = shortened(set.text(), (int) (room * font.lineHeight / SUMMARY_SIZE));
-        if (!text.equals(summary.getText())) summary.setText(text);
-        boolean on = isInUse();
-        int bright = on ? EditorParts.TEXT : EditorParts.FAINT, faint = on ? set.color() : EditorParts.FAINT;
-        Style.importantPipeline(title.getTextStyle(), style -> style.textColor(bright));
-        Style.importantPipeline(summary.getTextStyle(), style -> style.textColor(faint));
+        super.refresh();
+        boolean used = !view.outline().nodesOf(getModel()).isEmpty();
+        EditorParts.setStyle(nodes, "__vfx-editor_used__", used);
+        Style.defaultPipeline(nodes.getChildren().getFirst().getStyle(), style -> style.color(used ? ValueText.COMPUTED : -1));
     }
 
-    private static Component shortened(Component text, int width) {
-        var font = Minecraft.getInstance().font;
-        if (font.width(text) <= width) return text;
-        return Component.literal(font.plainSubstrByWidth(text.getString(), Math.max(0, width - font.width("…"))) + "…");
-    }
-
-    private boolean isInUse() {
-        if (!EditorParts.isOn(getModel())) return false;
+    @Override
+    protected boolean isInUse() {
         var section = section();
-        return section == null || EditorParts.isOn(section);
+        return super.isInUse() && (section == null || EditorParts.isOn(section));
     }
 
     @Override

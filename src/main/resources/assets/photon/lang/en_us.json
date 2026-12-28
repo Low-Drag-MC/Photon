@@ -3949,5 +3949,11 @@
   "photon.vfx.preset.ribbons": "Ribbons",
   "photon.vfx.preset.flock": "Flock",
   "photon.vfx.preset.mesh_dust": "Mesh Dissolve",
-  "photon.vfx.preset.guardian": "Guardian"
+  "photon.vfx.preset.guardian": "Guardian",
+
+  "photon.vfx.editor.nodes": "Edit as nodes (or double-click)",
+  "photon.vfx.editor.unfold": "Show or hide the values",
+  "photon.vfx.editor.hint.emitters": "Click a value to change it here  ·  the node button (or a double-click) opens the wires of a module  ·  + adds modules",
+  "photon.vfx.editor.hint.nodes": "Right-click to add nodes  ·  drag from a port to connect  ·  \"Emitters\" at the top left goes back",
+  "photon.vfx.editor.hint.library": "Read-only: make a copy in the resource panel to change it"
 }

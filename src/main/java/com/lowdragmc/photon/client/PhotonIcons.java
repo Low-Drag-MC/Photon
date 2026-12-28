@@ -12,6 +12,10 @@ public final class PhotonIcons {
     public static final SpriteTexture FULL_SCREEN_GRAPH = Icons.icon(Photon.MOD_ID, "fullscreengraph");
     public static final SpriteTexture VFX_GRAPH = Icons.icon(Photon.MOD_ID, "vfx_graph");
     public static final SpriteTexture SHADER_GRAPH_FUNCTION = Icons.icon(Photon.MOD_ID, "shadergraph_function");
+    public static final SpriteTexture VFX_ADD = Icons.icon(Photon.MOD_ID, "vfx_add");
+    public static final SpriteTexture VFX_NODES = Icons.icon(Photon.MOD_ID, "vfx_nodes");
+    public static final SpriteTexture VFX_FOLDED = Icons.icon(Photon.MOD_ID, "vfx_folded");
+    public static final SpriteTexture VFX_UNFOLDED = Icons.icon(Photon.MOD_ID, "vfx_unfolded");
     public static final IGuiTexture SHAPE_OUTLINE = Icons.icon(Photon.MOD_ID, "shape_outline");
     public static final IGuiTexture CULL_BOX = Icons.icon(Photon.MOD_ID, "cull_box");
     public static final IGuiTexture DRAW_SHADED = Icons.icon(Photon.MOD_ID, "draw_shaded");

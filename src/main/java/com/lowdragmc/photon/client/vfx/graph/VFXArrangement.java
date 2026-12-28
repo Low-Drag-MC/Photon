@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.ToDoubleFunction;
 import org.joml.Vector2f;
 
 /**
@@ -24,11 +25,11 @@ import org.joml.Vector2f;
  * measured; the {@code vfx_arrangement} scenario holds them against the real thing.
  */
 public final class VFXArrangement {
-    public static final float CARD_WIDTH = 170;
+    public static final float CARD_WIDTH = 196;
     public static final float CARD_GAP = 30;
-    public static final float CARD_TITLE = 18;
-    public static final float CARD_SECTION = 13;
-    public static final float CARD_ROW = 11;
+    public static final float CARD_TITLE = 19;
+    public static final float CARD_SECTION = 14;
+    public static final float CARD_ROW = 12;
     public static final float NODE_WIDTH = 210;
     public static final float NODE_GAP = 40;
     private static final float ROW = 16;
@@ -40,9 +41,10 @@ public final class VFXArrangement {
     private VFXArrangement() {
     }
 
-    static void apply(VFXGraph graph) {
+    /** @param more what a card takes beyond its lines */
+    public static void apply(VFXGraph graph, ToDoubleFunction<ContextNodeModel> more) {
         var outline = VFXOutline.of(graph);
-        cards(outline);
+        cards(outline, more);
         var placed = new HashSet<AbstractNodeModel>();
         for (var node : graph.graphModel.getNodeModels()) {
             if (node == null) continue;
@@ -56,12 +58,13 @@ public final class VFXArrangement {
         placeFeeds(outline, place, place, 0, 0, new HashSet<>());
     }
 
-    private static void cards(VFXOutline outline) {
+    private static void cards(VFXOutline outline, ToDoubleFunction<ContextNodeModel> more) {
         var heights = new LinkedHashMap<ContextNodeModel, Float>();
         var shared = outline.shared();
         for (var emitter : outline.emitters()) heights.put(emitter.initialize(), height(emitter, shared.of(emitter).size()));
         for (var context : outline.loose()) heights.put(context, CARD_TITLE + CARD_SECTION + CARD_ROW * context.getBlockCount());
         if (heights.isEmpty()) return;
+        heights.replaceAll((card, height) -> height + (float) more.applyAsDouble(card));
         var causes = causes(outline);
         double total = heights.values().stream().mapToDouble(height -> height + CARD_GAP).sum();
         int count = (int) Math.clamp(Math.round(Math.sqrt(SHAPE * total / (CARD_WIDTH + CARD_GAP))), 1, heights.size());

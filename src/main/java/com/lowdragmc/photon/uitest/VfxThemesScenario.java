@@ -1,0 +1,75 @@
+package com.lowdragmc.photon.uitest;
+
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
+import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
+import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
+import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
+import com.lowdragmc.lowdraglib2.uitest.TestContext;
+import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import net.minecraft.resources.ResourceLocation;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.*;
+
+/** The cards under every theme an editor can have. */
+@LDLRegisterClient(name = "vfx_themes", group = "photon", registry = UIScenario.REGISTRY,
+        environment = RegistrationEnvironment.DEV_ONLY)
+public class VfxThemesScenario implements UIScenario {
+    private static final Map<String, ResourceLocation> THEMES = new LinkedHashMap<>();
+
+    static {
+        THEMES.put("ore", StylesheetManager.ORE_MERGED);
+        THEMES.put("modern", StylesheetManager.MODERN_MERGED);
+        THEMES.put("mc", StylesheetManager.MC_MERGED);
+        THEMES.put("dusk", StylesheetManager.DUSK_MERGED);
+        THEMES.put("paper", StylesheetManager.PAPER_MERGED);
+        THEMES.put("latte", StylesheetManager.LATTE_MERGED);
+    }
+
+    @Override
+    public void configure(ScenarioOptions options) {
+        options.tags("photon", "editor").requiresWorld(true).scenarioTimeoutMs(120_000);
+    }
+
+    @Override
+    public void define(ScenarioBuilder s) {
+        THEMES.forEach((name, theme) -> {
+            VfxEditing.open(s, "guardian", theme);
+            s.step("unfold a module in " + name, ctx -> {
+                        view(ctx).setUnfolded(module(ctx, "dust", "Gusts"), true);
+                        view(ctx).rebuildGraphUI();
+                        view(ctx).reveal(module(ctx, "dust", "Whirl"));
+                    })
+                    .frames(10)
+                    .screenshot(name + "_cards")
+                    .step("everything is inside its card", ctx -> {
+                        for (var emitter : emitters(ctx)) {
+                            var card = view(ctx).getModelElement(emitter.initialize());
+                            for (var section : emitter.sections()) {
+                                for (var block : section.getBlocks()) within(ctx, card, view(ctx).getModelElement(block));
+                            }
+                        }
+                    })
+                    .step("open the module", ctx -> view(ctx).open(module(ctx, "dust", "Homeward")))
+                    .frames(10)
+                    .screenshot(name + "_nodes");
+        });
+        s.teardown("close it", ctx -> ctx.mc().setScreen(null));
+    }
+
+    private static void within(TestContext ctx, UIElement card, UIElement row) {
+        var tools = inside(row, NODES);
+        var title = inside(row, NAME);
+        var value = inside(row, VALUE);
+        float end = row.getPositionX() + row.getSizeWidth();
+        boolean fits = end <= card.getPositionX() + card.getSizeWidth() + 0.1f && tools.getPositionX() + tools.getSizeWidth() < end
+                && title.getPositionX() + title.getSizeWidth() <= value.getPositionX() && value.getPositionX() + value.getSizeWidth() <= tools.getPositionX();
+        if (!fits) ctx.check(((TextElement) title).getText().getString(), false, "in its place", title.getSizeWidth() + " " + value.getSizeWidth());
+        ctx.check("rows of a card", tools.getSizeHeight() <= VFXArrangement.CARD_ROW);
+    }
+}

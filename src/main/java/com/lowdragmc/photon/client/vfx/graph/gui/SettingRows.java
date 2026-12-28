@@ -1,0 +1,126 @@
+package com.lowdragmc.photon.client.vfx.graph.gui;
+
+import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
+import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.gui.ui.Style;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.data.Horizontal;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
+
+/** The settings of a node as rows. An input that is wired has the inputs of what feeds it below it. */
+final class SettingRows {
+    private static final int DEEPEST = 6;
+
+    private final VFXGraphView view;
+    private final Map<Object, Boolean> folded;
+
+    /** @param folded which of the rows are, to outlive them */
+    SettingRows(VFXGraphView view, Map<Object, Boolean> folded) {
+        this.view = view;
+        this.folded = folded;
+    }
+
+    static boolean any(NodeModel node) {
+        return !node.getNodeOptions().isEmpty()
+                || node.getInputsByDisplayOrder().stream().anyMatch(input -> !TypeHandles.EXECUTION_FLOW.equals(input.getDataTypeHandle()));
+    }
+
+    /** What decides which rows there are; values change in the rows themselves. */
+    static void shape(AbstractNodeModel node, List<Object> shape) {
+        shape(node, shape, 0);
+    }
+
+    private static void shape(AbstractNodeModel node, List<Object> shape, int depth) {
+        shape.add(node.getUid());
+        shape.add(EditorParts.isOn(node));
+        if (!(node instanceof NodeModel model) || depth > DEEPEST) return;
+        for (var option : model.getNodeOptions()) {
+            shape.add(option.id);
+            shape.add(option.portModel.getDataTypeHandle());
+        }
+        for (var input : model.getInputsByDisplayOrder()) {
+            shape.add(input.getUniqueName());
+            shape.add(input.getDataTypeHandle());
+            var source = VFXOutline.sourceOf(input);
+            if (source == null) continue;
+            shape.add(source.getUniqueName());
+            shape((AbstractNodeModel) source.getNodeModel(), shape, depth + 1);
+        }
+    }
+
+    FoldGroup fold(Component title, AbstractNodeModel node, String part, boolean open, Consumer<ConfiguratorGroup> rows) {
+        return new FoldGroup(title, List.of(node.getUid(), part), open, folded, rows);
+    }
+
+    void add(ConfiguratorGroup group, NodeModel node) {
+        add(group, node, 0);
+    }
+
+    private void add(ConfiguratorGroup group, NodeModel node, int depth) {
+        for (var option : node.getNodeOptions()) constant(group, option.getPortModel(), null);
+        for (var input : node.getInputsByDisplayOrder()) {
+            if (TypeHandles.EXECUTION_FLOW.equals(input.getDataTypeHandle())) continue;
+            var source = VFXOutline.sourceOf(input);
+            if (source == null) constant(group, input, source(input));
+            else fed(group, input, source, depth);
+        }
+    }
+
+    /** @param extra goes at the end of the line */
+    private void constant(ConfiguratorGroup group, PortModel port, @Nullable UIElement extra) {
+        var made = new ConfiguratorGroup();
+        port.buildConfigurator(made);
+        if (made.getConfigurators().isEmpty() && extra != null) made.addConfigurator(new Configurator());
+        boolean first = true;
+        for (var row : List.copyOf(made.getConfigurators())) {
+            row.setLabel(port.getDisplayName());
+            row.setActive(!view.isReadOnly());
+            if (first && extra != null) row.lineContainer.addChild(extra);
+            first = false;
+            group.addConfigurator(row);
+        }
+    }
+
+    private void fed(ConfiguratorGroup group, PortModel input, PortModel source, int depth) {
+        var node = (AbstractNodeModel) source.getNodeModel();
+        boolean shared = view.isShared(node);
+        var label = Component.empty().append(input.getDisplayName()).append("  ")
+                .append(ValueText.source(source).copy().withColor(ValueText.COMPUTED));
+        Configurator row;
+        if (!shared && depth < DEEPEST && node instanceof NodeModel model && any(model)) {
+            row = fold(label, node, "source of " + input.getUid(), depth == 0, inner -> add(inner, model, depth + 1));
+        } else {
+            row = new Configurator();
+            row.setLabel(input.getDisplayName());
+            var text = EditorParts.filling(ValueText.source(source), ValueText.COMPUTED, Horizontal.LEFT);
+            text.addClasses("__vfx-editor_value__", "__vfx-editor_computed__");
+            Style.defaultPipeline(text.getLayout(), layout -> layout.height(14));
+            if (shared) {
+                text.addEventListener(UIEvents.DOUBLE_CLICK, event -> view.open(node));
+                Style.defaultPipeline(text.getStyle(), style -> style.tooltips("photon.vfx.editor.shared.tips"));
+            }
+            row.addInlineChild(text);
+        }
+        row.lineContainer.addChild(source(input));
+        group.addConfigurator(row);
+    }
+
+    @Nullable
+    private UIElement source(PortModel input) {
+        if (view.isReadOnly()) return null;
+        var button = EditorParts.button(input.getConnectorUI().getIcon(input.isConnected()).copy().setColor(input.getDataTypeHandle().getTypeColor()), 11,
+                "photon.vfx.editor.source", event -> EditorParts.open(view, new ValueSources(view, input).menu(event.x, event.y), event.x, event.y));
+        button.addClass("__vfx-editor_source__");
+        return button;
+    }
+}

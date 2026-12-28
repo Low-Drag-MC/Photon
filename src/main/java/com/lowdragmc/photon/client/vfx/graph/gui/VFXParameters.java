@@ -28,7 +28,7 @@ import org.jetbrains.annotations.Nullable;
 /** What is selected as rows in the inspector. An input that is wired has the inputs of what feeds it below it. */
 final class VFXParameters {
     private final VFXGraphView view;
-    private final Map<Object, Boolean> folded = new HashMap<>();
+    private final SettingRows settings;
     @Nullable
     private UUID shown;
     @Nullable
@@ -37,6 +37,7 @@ final class VFXParameters {
 
     VFXParameters(VFXGraphView view) {
         this.view = view;
+        settings = new SettingRows(view, new HashMap<>());
     }
 
     void show(AbstractNodeModel node) {
@@ -67,22 +68,22 @@ final class VFXParameters {
         shape = shape(node);
         var emitter = view.emitterOf(node);
         if (emitter != null && emitter.initialize() == node) {
-            settings(rows, (NodeModel) node);
+            settings.add(rows, (NodeModel) node);
             for (var section : emitter.sections()) {
-                rows.addConfigurator(fold(SectionRow.title(section), section, "section", true, group -> {
-                    if (section != node) settings(group, section);
+                rows.addConfigurator(settings.fold(SectionRow.title(section), section, "section", true, group -> {
+                    if (section != node) settings.add(group, section);
                     modules(group, section);
                 }));
             }
         } else if (node instanceof ContextNodeModel section) {
             rows.addConfigurator(new HeaderConfigurator(SectionRow.title(section), 0));
-            settings(rows, section);
+            settings.add(rows, section);
             modules(rows, section);
         } else {
             rows.addConfigurator(new HeaderConfigurator(node instanceof BlockNodeModel block && block.getContextNodeModel() != null
                     ? Component.empty().append(SectionRow.title(block.getContextNodeModel())).append(" ▸ ").append(node.getTitle()) : node.getTitle(), 0));
             rows.addConfigurator(name(node));
-            if (node instanceof NodeModel model) settings(rows, model);
+            if (node instanceof NodeModel model) settings.add(rows, model);
         }
     }
 
@@ -92,41 +93,17 @@ final class VFXParameters {
         var emitter = view.emitterOf(node);
         var sections = emitter != null && emitter.initialize() == node ? emitter.sections()
                 : node instanceof ContextNodeModel section ? List.of(section) : List.<ContextNodeModel>of();
-        if (sections.isEmpty()) shape(node, shape, 0);
+        if (sections.isEmpty()) SettingRows.shape(node, shape);
         for (var section : sections) {
-            shape(section, shape, 0);
-            for (var block : section.getBlocks()) shape(block, shape, 0);
+            SettingRows.shape(section, shape);
+            for (var block : section.getBlocks()) SettingRows.shape(block, shape);
         }
         return shape;
     }
 
-    private void shape(AbstractNodeModel node, List<Object> shape, int depth) {
-        shape.add(node.getUid());
-        shape.add(EditorParts.isOn(node));
-        if (!(node instanceof NodeModel model) || depth > DEEPEST) return;
-        for (var option : model.getNodeOptions()) {
-            shape.add(option.id);
-            shape.add(option.portModel.getDataTypeHandle());
-        }
-        for (var input : model.getInputsByDisplayOrder()) {
-            shape.add(input.getUniqueName());
-            shape.add(input.getDataTypeHandle());
-            var source = VFXOutline.sourceOf(input);
-            if (source == null) continue;
-            shape.add(source.getUniqueName());
-            shape((AbstractNodeModel) source.getNodeModel(), shape, depth + 1);
-        }
-    }
-
-    private static final int DEEPEST = 6;
-
-    private FoldGroup fold(Component title, AbstractNodeModel node, String part, boolean open, java.util.function.Consumer<ConfiguratorGroup> rows) {
-        return new FoldGroup(title, List.of(node.getUid(), part), open, folded, rows);
-    }
-
     private void modules(ConfiguratorGroup group, ContextNodeModel section) {
         for (var module : section.getBlocks()) {
-            var row = fold(ValueText.title(module), module, "module", false, inner -> settings(inner, module));
+            var row = settings.fold(ValueText.title(module), module, "module", false, inner -> settings.add(inner, module));
             if (!EditorParts.isOn(module)) row.label.textStyle(style -> style.textColor(EditorParts.FAINT));
             row.lineContainer.addChild(EditorParts.eye(view, module));
             group.addConfigurator(row);
@@ -144,70 +121,5 @@ final class VFXParameters {
         row.setTips("photon.vfx.editor.name.tips");
         row.setActive(!view.isReadOnly());
         return row;
-    }
-
-    private void settings(ConfiguratorGroup group, NodeModel node) {
-        settings(group, node, 0);
-    }
-
-    private void settings(ConfiguratorGroup group, NodeModel node, int depth) {
-        for (var option : node.getNodeOptions()) constant(group, option.getPortModel(), null);
-        for (var input : node.getInputsByDisplayOrder()) {
-            if (TypeHandles.EXECUTION_FLOW.equals(input.getDataTypeHandle())) continue;
-            var source = VFXOutline.sourceOf(input);
-            if (source == null) constant(group, input, source(input));
-            else fed(group, input, source, depth);
-        }
-    }
-
-    /** @param extra goes at the end of the line */
-    private void constant(ConfiguratorGroup group, PortModel port, @Nullable UIElement extra) {
-        var made = new ConfiguratorGroup();
-        port.buildConfigurator(made);
-        if (made.getConfigurators().isEmpty() && extra != null) made.addConfigurator(new Configurator());
-        boolean first = true;
-        for (var row : List.copyOf(made.getConfigurators())) {
-            row.setLabel(port.getDisplayName());
-            row.setActive(!view.isReadOnly());
-            if (first && extra != null) row.lineContainer.addChild(extra);
-            first = false;
-            group.addConfigurator(row);
-        }
-    }
-
-    private void fed(ConfiguratorGroup group, PortModel input, PortModel source, int depth) {
-        var node = (AbstractNodeModel) source.getNodeModel();
-        boolean shared = view.isShared(node);
-        var label = Component.empty().append(input.getDisplayName()).append("  ")
-                .append(ValueText.source(source).copy().withColor(ValueText.COMPUTED));
-        Configurator row;
-        if (!shared && depth < DEEPEST && node instanceof NodeModel model && hasSettings(model)) {
-            row = fold(label, node, "source of " + input.getUid(), depth == 0, inner -> settings(inner, model, depth + 1));
-        } else {
-            row = new Configurator();
-            row.setLabel(input.getDisplayName());
-            var text = EditorParts.filling(ValueText.source(source), ValueText.COMPUTED, Horizontal.LEFT);
-            Style.defaultPipeline(text.getLayout(), layout -> layout.height(14));
-            if (shared) {
-                text.addEventListener(UIEvents.DOUBLE_CLICK, event -> view.open(node));
-                Style.defaultPipeline(text.getStyle(), style -> style.tooltips("photon.vfx.editor.shared.tips"));
-            }
-            row.addInlineChild(text);
-        }
-        row.lineContainer.addChild(source(input));
-        group.addConfigurator(row);
-    }
-
-    private static boolean hasSettings(NodeModel node) {
-        return !node.getNodeOptions().isEmpty() || VFXOutline.computes(node);
-    }
-
-    @Nullable
-    private UIElement source(PortModel input) {
-        if (view.isReadOnly()) return null;
-        var button = EditorParts.button(input.getConnectorUI().getIcon(input.isConnected()).copy().setColor(input.getDataTypeHandle().getTypeColor()), 11,
-                "photon.vfx.editor.source", event -> EditorParts.open(view, new ValueSources(view, input).menu(event.x, event.y), event.x, event.y));
-        button.addClass("__vfx-editor_source__");
-        return button;
     }
 }

@@ -39,7 +39,7 @@ import org.joml.Vector4f;
 /** What a module is set to, in a few words. */
 final class ValueText {
     static final int VALUE = 0xFF9A9FA8;
-    static final int COMPUTED = 0xFFC792EA;
+    static final int COMPUTED = 0xFFB88AEC;
     /** Options that say how rather than what. */
     private static final Set<String> SECONDARY = Set.of(VFXBlock.SPACE, Composition.OPTION, SetAttributeBlock.RANDOM,
             AbstractForceBlock.FLOW, Sampling.OPTION);
@@ -75,6 +75,12 @@ final class ValueText {
         }
         if (choice != null) return new Summary(values.size() == 1 ? choice.append(" ").append(value(values.getFirst())) : choice, false);
         return values.isEmpty() ? Summary.NONE : new Summary(value(values.getFirst()), false);
+    }
+
+    /** Of a section only what kind it is: its numbers say nothing by themselves. */
+    static Summary kind(NodeModel section) {
+        var choice = choice(section);
+        return choice == null ? Summary.NONE : new Summary(choice, false);
     }
 
     @Nullable

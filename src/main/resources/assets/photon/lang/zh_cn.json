@@ -3949,5 +3949,11 @@
   "photon.vfx.preset.ribbons": "条带",
   "photon.vfx.preset.flock": "鸟群",
   "photon.vfx.preset.mesh_dust": "模型化尘",
-  "photon.vfx.preset.guardian": "守护者"
+  "photon.vfx.preset.guardian": "守护者",
+
+  "photon.vfx.editor.nodes": "在节点图中编辑（也可以双击）",
+  "photon.vfx.editor.unfold": "展开或收起数值",
+  "photon.vfx.editor.hint.emitters": "点数值可直接在卡片上修改  ·  点节点按钮（或双击模块）进入连线画布  ·  点 + 添加模块",
+  "photon.vfx.editor.hint.nodes": "右键添加节点  ·  从端口拖线连接  ·  左上角「返回发射器」回到总览",
+  "photon.vfx.editor.hint.library": "只读：在资源面板里复制一份即可修改"
 }

@@ -1,18 +1,13 @@
 package com.lowdragmc.photon.client.vfx.graph.gui;
 
-import com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture;
-import com.lowdragmc.lowdraglib2.gui.texture.Icons;
-import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
-import com.lowdragmc.lowdraglib2.gui.ui.data.Horizontal;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
-import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
+import com.lowdragmc.photon.client.PhotonIcons;
+import com.lowdragmc.photon.client.vfx.graph.gui.EditorParts.Kind;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
-import dev.vfyjxf.taffy.style.AlignItems;
-import dev.vfyjxf.taffy.style.FlexDirection;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
@@ -41,22 +36,37 @@ final class SectionRow extends OverviewRow<ContextNodeModel> {
     }
 
     @Override
-    protected void buildUI() {
-        boolean on = EditorParts.isOn(getModel());
-        int color = EditorParts.color(getModel());
-        Style.defaultPipeline(getLayout(), layout -> layout.flexDirection(FlexDirection.ROW).alignItems(AlignItems.CENTER)
-                .height(VFXArrangement.CARD_SECTION).gapAll(3).paddingHorizontal(3));
-        Style.defaultPipeline(getStyle(), style -> style.backgroundTexture(new ColorRectTexture(color & 0xFFFFFF | 0x2E000000)));
-        var line = new UIElement();
-        Style.defaultPipeline(line.getLayout(), layout -> layout.width(2).height(7).flexShrink(0));
-        Style.defaultPipeline(line.getStyle(), style -> style.backgroundTexture(new ColorRectTexture(on ? color : EditorParts.FAINT)));
-        var title = owner == null ? title(getModel()) : Component.translatable("photon.vfx.editor.borrowed", title(getModel()), owner);
-        addChildren(line, EditorParts.filling(title, on && owner == null ? EditorParts.TEXT : EditorParts.FAINT, Horizontal.LEFT));
+    protected Component title() {
+        return owner == null ? title(getModel()) : Component.translatable("photon.vfx.editor.borrowed", title(getModel()), owner);
+    }
+
+    @Override
+    protected void dress(UIElement line) {
+        EditorParts.head(line, Kind.of(getModel()));
+    }
+
+    @Override
+    protected void addTools(UIElement line) {
         if (owner != null || view.isReadOnly()) return;
         if (!getModel().getSupportBlockClasses().isEmpty()) {
-            addChild(EditorParts.button(Icons.ADD, 9, "photon.vfx.editor.add_module", event -> view.addModule(getModel(), -1, event.x, event.y)));
+            line.addChild(EditorParts.button(PhotonIcons.VFX_ADD, EditorParts.BUTTON, "photon.vfx.editor.add_module", event -> view.addModule(getModel(), -1, event.x, event.y)));
         }
-        if (!standIn) addChild(EditorParts.eye(view, getModel()));
+        if (!standIn) line.addChild(EditorParts.eye(view, getModel()));
+    }
+
+    @Override
+    protected ValueText.Summary summary() {
+        return ValueText.kind(getModel());
+    }
+
+    @Override
+    protected boolean isInUse() {
+        return owner == null && super.isInUse();
+    }
+
+    @Override
+    protected boolean canUnfold() {
+        return owner == null && super.canUnfold();
     }
 
     @Override

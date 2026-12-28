@@ -1,0 +1,34 @@
+// the cards of a VFX graph
+.__vfx-editor_title__.__node-title-element__ {
+  padding-vertical: 2;
+}
+
+.__vfx-editor_section__ > .__vfx-editor_name__,
+.__vfx-editor_module__ > .__vfx-editor_name__ {
+  text-color: #303030;
+}
+
+.__vfx-editor_value__ {
+  text-color: #5a5a5a;
+}
+
+.__vfx-editor_value__.__vfx-editor_computed__ {
+  text-color: #6a3fb0;
+}
+
+.__configurator-group_container__ .__vfx-editor_value__.__vfx-editor_computed__ {
+  text-color: #c9a8f0;
+}
+
+.__vfx-editor_section__ .__vfx-editor_icon__,
+.__vfx-editor_module__ .__vfx-editor_icon__ {
+  color: #404040;
+}
+
+.__vfx-editor_module__ .__vfx-editor_used__ > .__vfx-editor_icon__ {
+  color: #6a3fb0;
+}
+
+.__vfx-editor_faint__ {
+  text-color: #d0d0d0;
+}

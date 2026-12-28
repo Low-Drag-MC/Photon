@@ -3,14 +3,16 @@ package com.lowdragmc.photon.client.vfx.graph.gui;
 import com.lowdragmc.kilagraph.graph.util.KGGraphView;
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.configurator.EditAction;
+import com.lowdragmc.lowdraglib2.editor.ClipboardManager;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
+import com.lowdragmc.lowdraglib2.gui.texture.SDFRectTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.HistoryStack;
-import com.lowdragmc.lowdraglib2.editor.ClipboardManager;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphLogger;
@@ -21,11 +23,11 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphChangeset;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphPanel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphView;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.NodeElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.ModelElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.GraphCommands;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.IGraphCommand;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.BlockLibraryItem;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.NodeElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ChangeHintList;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ContextualMenuHelpers;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.GraphElementModel;
@@ -43,8 +45,8 @@ import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
-import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
@@ -60,6 +62,7 @@ import com.lowdragmc.photon.gui.editor.FXEditor;
 import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.TaffyDisplay;
+import dev.vfyjxf.taffy.style.TaffyPosition;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -100,6 +103,10 @@ public class VFXGraphView extends KGGraphView {
     private final GraphPanel previewPanel;
     final VFXParameters parameters = new VFXParameters(this);
     private final UIElement tools = EditorParts.row(14);
+    private final Label hint = EditorParts.text(Component.empty(), EditorParts.FAINT);
+    /** The rows whose settings are shown in their cards. */
+    private final Set<UUID> unfolded = new HashSet<>();
+    final SettingRows cardSettings = new SettingRows(this, new HashMap<>());
 
     @Nullable
     private VFXOutline outline;
@@ -162,6 +169,11 @@ public class VFXGraphView extends KGGraphView {
         tools.addClass("__vfx-editor_tools__");
         Style.defaultPipeline(tools.getLayout(), layout -> layout.flexDirection(FlexDirection.ROW).alignItems(AlignItems.CENTER).gapAll(2));
         header.getChildren().getFirst().addChild(tools);
+        hint.addClasses("__vfx-editor_hint__", "__vfx-editor_faint__").setAllowHitTest(false);
+        Style.defaultPipeline(hint.getLayout(), layout -> layout.positionType(TaffyPosition.ABSOLUTE).left(4).height(12).paddingHorizontal(4));
+        Style.defaultPipeline(hint.getStyle(), style -> style.background(new SDFRectTexture().setRadius(2).setColor(0xD0141519)));
+        Style.defaultPipeline(hint.getTextStyle(), style -> style.fontSize(8));
+        canvas.addChildAt(hint, 1);
         graphView.addEventListener(UIEvents.LAYOUT_CHANGED, event -> arrangePanels());
         // a shader function was opened in place of it, or is saved somewhere else
         SubgraphRegistry.Listener functions = path -> playAnew();
@@ -271,6 +283,8 @@ public class VFXGraphView extends KGGraphView {
     @Override
     public void refreshGraphLogger() {
         super.refreshGraphLogger();
+        boolean covered = canvas.getChildren().stream().anyMatch(child -> child.hasClass("__node-graph-view_log-footer__") && child.isDisplayed());
+        Style.defaultPipeline(hint.getLayout(), layout -> layout.bottom(covered ? 27 : 3));
         problems.clear();
         if (vfx() == null) return;
         building = SETTLED;
@@ -327,8 +341,7 @@ public class VFXGraphView extends KGGraphView {
                 x = Math.min(x, node.getPosition().x);
                 y = Math.min(y, node.getPosition().y);
             }
-            float left = x == Float.MAX_VALUE ? 0 : x, top = (y == Float.MAX_VALUE ? 0 : y) - card.height() - VFXArrangement.CARD_GAP;
-            Style.importantPipeline(card.getLayout(), layout -> layout.left(left).top(top));
+            card.place(x == Float.MAX_VALUE ? 0 : x, (y == Float.MAX_VALUE ? 0 : y) - VFXArrangement.CARD_GAP);
         }
         for (var note : model.getStickyNoteModels()) createAndAddModelElement(note);
         for (var wire : model.getWireModels()) {
@@ -860,7 +873,7 @@ public class VFXGraphView extends KGGraphView {
     public void arrange() {
         var at = getPlace();
         edit("photon.vfx.editor.arrange", () -> {
-            if (at == null) vfx().arrange();
+            if (at == null) VFXArrangement.apply(vfx(), card -> getModelElement(card) instanceof CardElement element ? element.unfolded() : 0);
             else VFXArrangement.apply(VFXOutline.of(vfx()), at);
         });
         rebuildGraphUI();
@@ -1068,10 +1081,21 @@ public class VFXGraphView extends KGGraphView {
         return menu.leaf("photon.vfx.editor.arrange", this::arrange);
     }
 
+    boolean isUnfolded(AbstractNodeModel node) {
+        return unfolded.contains(node.getUid());
+    }
+
+    public void setUnfolded(AbstractNodeModel node, boolean open) {
+        if (open) unfolded.add(node.getUid());
+        else unfolded.remove(node.getUid());
+    }
+
     private void showTools() {
         tools.clearAllChildren();
+        var at = vfx() == null ? null : getPlace();
+        hint.setText(vfx() == null ? Component.empty() : Component.translatable(isReadOnly() ? "photon.vfx.editor.hint.library"
+                : at == null ? "photon.vfx.editor.hint.emitters" : "photon.vfx.editor.hint.nodes"));
         if (vfx() == null) return;
-        var at = getPlace();
         if (at != null) {
             tools.addChild(tool("photon.vfx.editor.back", event -> close()));
             var emitter = emitterOf(at);

@@ -1,0 +1,67 @@
+// the cards of a VFX graph
+.__vfx-editor_title__.__node-title-element__ {
+  padding-horizontal: 5;
+  padding-bottom: 3;
+}
+
+.__vfx-editor_stripe__ {
+  display: none;
+}
+
+.__vfx-editor_section__ {
+  background: built-in(ui-ore:BTN_DEFAULT_SMALL);
+  padding-horizontal: 4;
+}
+
+.__vfx-editor_spawn__, .__vfx-editor_event__ {
+  background: built-in(ui-ore:BTN_DEFAULT_SMALL) color(#ffb27a);
+}
+
+.__vfx-editor_initialize__ {
+  background: built-in(ui-ore:BTN_DEFAULT_SMALL) color(#8fdc9c);
+}
+
+.__vfx-editor_update__ {
+  background: built-in(ui-ore:BTN_DEFAULT_SMALL) color(#8fc0f0);
+}
+
+.__vfx-editor_stage__ {
+  background: built-in(ui-ore:BTN_DEFAULT_SMALL) color(#86d8e2);
+}
+
+.__vfx-editor_output__ {
+  background: built-in(ui-ore:BTN_DEFAULT_SMALL) color(#f29aa6);
+}
+
+.__vfx-editor_computation__ {
+  background: built-in(ui-ore:BTN_DEFAULT_SMALL) color(#c9a8f0);
+}
+
+.__vfx-editor_section__ > .__vfx-editor_name__,
+.__vfx-editor_section__ > .__vfx-editor_value__ {
+  text-color: #222222;
+}
+
+.__vfx-editor_section__ .__vfx-editor_icon__ {
+  color: #222222;
+}
+
+.__vfx-editor_module__ .__vfx-editor_icon__ {
+  color: #a8a8a8;
+}
+
+.__vfx-editor_module__ .__vfx-editor_used__ > .__vfx-editor_icon__ {
+  color: #c9a8f0;
+}
+
+.__vfx-editor_module__ > .__vfx-editor_value__ {
+  text-color: #b8b8b8;
+}
+
+.__vfx-editor_value__.__vfx-editor_computed__ {
+  text-color: #c9a8f0;
+}
+
+.__vfx-editor_faint__ {
+  text-color: #a8a8a8;
+}

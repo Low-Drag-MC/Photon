@@ -1,0 +1,12 @@
+// the cards of a VFX graph
+.__vfx-editor_title__.__node-title-element__ {
+  padding-bottom: 0;
+}
+
+.__vfx-editor_value__, .__vfx-editor_faint__ {
+  text-color: #9a9a9a;
+}
+
+.__vfx-editor_value__.__vfx-editor_computed__ {
+  text-color: #b88aec;
+}

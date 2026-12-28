@@ -8,6 +8,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.data.Horizontal;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.ModelElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.NodeElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
+import com.lowdragmc.photon.client.vfx.graph.gui.EditorParts.Kind;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 import java.util.List;
@@ -18,6 +19,7 @@ final class SharedCard extends ModelElement {
     private final VFXGraphView view;
     private final List<AbstractNodeModel> shared;
     private final List<AbstractNodeModel> unused;
+    private float bottom;
 
     SharedCard(VFXGraphView view, List<AbstractNodeModel> shared, List<AbstractNodeModel> unused) {
         this.view = view;
@@ -25,18 +27,28 @@ final class SharedCard extends ModelElement {
         this.unused = unused;
     }
 
-    float height() {
+    private float height() {
         return VFXArrangement.CARD_ROW * (shared.size() + unused.size()) + VFXArrangement.CARD_SECTION * 2 + 3;
     }
 
     static UIElement heading(String text) {
-        var row = EditorParts.row(VFXArrangement.CARD_SECTION);
-        Style.defaultPipeline(row.getLayout(), layout -> layout.paddingHorizontal(3));
-        Style.defaultPipeline(row.getStyle(), style -> style.backgroundTexture(new ColorRectTexture(EditorParts.COMPUTED & 0xFFFFFF | 0x2E000000)));
-        var line = new UIElement();
-        Style.defaultPipeline(line.getLayout(), layout -> layout.width(2).height(7).flexShrink(0));
-        Style.defaultPipeline(line.getStyle(), style -> style.backgroundTexture(new ColorRectTexture(EditorParts.COMPUTED)));
-        return row.addChildren(line, EditorParts.filling(Component.translatable(text), EditorParts.TEXT, Horizontal.LEFT));
+        var line = EditorParts.row(VFXArrangement.CARD_SECTION);
+        EditorParts.head(line, Kind.COMPUTATION);
+        var title = EditorParts.filling(Component.translatable(text), EditorParts.TEXT, Horizontal.LEFT);
+        title.addClass("__vfx-editor_name__");
+        return line.addChild(title);
+    }
+
+    /** It stands on {@code bottom}, however high it is. */
+    void place(float left, float bottom) {
+        this.bottom = bottom;
+        Style.importantPipeline(getLayout(), layout -> layout.left(left).top(bottom - height()));
+    }
+
+    @Override
+    protected void onLayoutChanged() {
+        super.onLayoutChanged();
+        Style.importantPipeline(getLayout(), layout -> layout.top(bottom - getSizeHeight()));
     }
 
     @Override
@@ -52,10 +64,8 @@ final class SharedCard extends ModelElement {
 
     @Override
     protected void buildUI() {
-        Style.importantPipeline(getLayout(), layout -> layout.positionType(TaffyPosition.ABSOLUTE));
-        Style.defaultPipeline(getLayout(), layout -> layout.width(VFXArrangement.CARD_WIDTH).paddingBottom(3));
-        Style.defaultPipeline(getStyle(), style -> style.background(new SDFRectTexture().setRadius(3).setStroke(0.75f)
-                .setColor(0xF01F2126).setBorderColor(0xFF4A4E57)));
+        addClass("__node-element__");
+        EditorParts.card(this);
         for (int i = 0; i < parts.size(); i++) {
             if (i == 0 && !shared.isEmpty()) addChild(heading("photon.vfx.editor.shared"));
             if (i == shared.size()) addChild(heading("photon.vfx.editor.unused"));

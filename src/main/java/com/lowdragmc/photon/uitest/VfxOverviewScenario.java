@@ -1,5 +1,7 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.ItemLibrary;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.Model;
@@ -11,6 +13,7 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import java.util.List;
@@ -35,6 +38,7 @@ public class VfxOverviewScenario implements UIScenario {
         shown(s);
         values(s);
         rows(s);
+        unfolded(s);
         cards(s);
         several(s);
         s.teardown("close it", ctx -> ctx.mc().setScreen(null));
@@ -142,6 +146,71 @@ public class VfxOverviewScenario implements UIScenario {
                     ctx.check("selected", view(ctx).isSelected(section.getBlocks().getLast()));
                 });
         click(s, UNDO);
+    }
+
+    /** The values of a module right in its card. */
+    private static void unfolded(ScenarioBuilder s) {
+        s.click("the value of a module", ctx -> inside(dragRow(ctx), VALUE), 0)
+                .frames(5)
+                .screenshot("unfolded")
+                .click("what is below it", ctx -> typing(ctx, setting(ctx, dragRow(ctx), "vfx.port.drag")), 0)
+                .key(GLFW.GLFW_KEY_A, GLFW.GLFW_MOD_CONTROL)
+                .type("2.25")
+                .key(GLFW.GLFW_KEY_ENTER)
+                .frames(3)
+                .step("is in the graph and on the line", ctx -> {
+                    equal(ctx, "drag", 2.25f, value(drag(ctx), "drag"));
+                    ctx.check("shown", !texts(dragRow(ctx), "2.25").isEmpty());
+                });
+        click(s, UNDO);
+        s.step("goes back and stays open", ctx -> {
+                    equal(ctx, "drag", 1.1f, value(drag(ctx), "drag"));
+                    setting(ctx, dragRow(ctx), "vfx.port.drag");
+                })
+                .click("where it is from", ctx -> inside(setting(ctx, dragRow(ctx), "vfx.port.drag"), SOURCE), 0)
+                .frames(5);
+        menu(s, text("photon.vfx.editor.source.random"));
+        s.step("what feeds it is there in its place", ctx -> {
+                    ctx.check("wired", VFXOutline.sourceOf(drag(ctx).getInputsById().get("drag")) != null);
+                    ctx.check("marked", inside(dragRow(ctx), "__vfx-editor_computed__") != null && inside(dragRow(ctx), "__vfx-editor_used__") != null);
+                })
+                .screenshot("fed in a card");
+        click(s, UNDO);
+        s.click("fold it", ctx -> inside(dragRow(ctx), BUTTON), 0)
+                .frames(3)
+                .step("only its line is left", ctx -> {
+                    ctx.check("nothing below", ctx.query().type(Configurator.class).where(dragRow(ctx)::isAncestorOf).list().isEmpty());
+                    ctx.check("as high as one", dragRow(ctx).getSizeHeight() <= VFXArrangement.CARD_ROW + 0.1f);
+                });
+        s.step("a tall card", ctx -> {
+                    for (var name : List.of("Gusts", "Whirl", "Homeward")) view(ctx).setUnfolded(module(ctx, "dust", name), true);
+                    for (var block : emitter(ctx, "flames").initialize().getBlocks()) view(ctx).setUnfolded(block, true);
+                    view(ctx).rebuildGraphUI();
+                })
+                .frames(5)
+                .step("tidied up", ctx -> view(ctx).arrange())
+                .frames(5)
+                .screenshot("tidied up")
+                .step("covers no other", VfxEditing::apart);
+        click(s, UNDO);
+        s.step("folded again", ctx -> {
+                    for (var emitter : emitters(ctx)) {
+                        for (var section : emitter.sections()) section.getBlocks().forEach(block -> view(ctx).setUnfolded(block, false));
+                    }
+                    view(ctx).rebuildGraphUI();
+                })
+                .frames(3)
+                .click("the nodes of a module", ctx -> inside(row(ctx, "dust", "Homeward"), NODES), 0)
+                .frames(5)
+                .step("are on the canvas", ctx -> {
+                    ctx.check("of that one", view(ctx).getPlace() == module(ctx, "dust", "Homeward"));
+                    view(ctx).close();
+                })
+                .frames(3);
+    }
+
+    private static UIElement dragRow(TestContext ctx) {
+        return view(ctx).getModelElement(drag(ctx));
     }
 
     private static void cards(ScenarioBuilder s) {
