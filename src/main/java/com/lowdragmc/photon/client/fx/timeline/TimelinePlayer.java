@@ -511,6 +511,9 @@ public class TimelinePlayer {
             for (var signal : signalTrack.signals()) {
                 if (stopped) return;
                 if (signal.time() > from && (inclusive ? signal.time() <= to : signal.time() < to)) {
+                    for (var object : List.copyOf(runtime.objects.values())) {
+                        object.onTimelineSignal(channel, signal.name(), signal.data());
+                    }
                     if (effect != null) effect.onTimelineSignal(channel, signal.name(), signal.data(), signal.time());
                     PhotonSignals.fire(effect, channel, signal.name(), signal.data(), signal.time());
                 }

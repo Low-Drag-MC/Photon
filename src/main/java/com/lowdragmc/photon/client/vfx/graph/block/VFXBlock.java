@@ -1,0 +1,108 @@
+package com.lowdragmc.photon.client.vfx.graph.block;
+
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
+import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
+import com.lowdragmc.kilagraph.rendertype.compiler.ShaderBlockNode;
+import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
+import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
+import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
+import com.lowdragmc.photon.client.vfx.graph.Choices;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
+import java.util.List;
+import net.minecraft.network.chat.Component;
+import org.joml.Vector3f;
+
+/**
+ * One thing done to a particle, or by a spawner. {@code @UseWithContext} says where it can go: one of the contexts, or
+ * a base like {@link OutputContext}.
+ */
+public abstract class VFXBlock extends ShaderBlockNode {
+    public static final String SPACE = "space";
+
+    private final Choices choices = new Choices();
+
+    /** Emits the statements. Inputs are read with {@code ctx.input}, the particle and the system through {@code vfx}. */
+    public abstract void emit(ShaderCompileContext ctx, VFXScope vfx);
+
+    /**
+     * Whether it is about how a particle ends. It then comes after everything else in the step, wherever it stands:
+     * what comes later could still kill the particle.
+     */
+    public boolean isLast() {
+        return false;
+    }
+
+    /** How much more room its editors take than a row per option and port, for {@link VFXGraph#arrange}. */
+    public float extraHeight() {
+        return 0;
+    }
+
+    /** An option's value, also while ports are defined. */
+    protected final <T> T option(String id, Class<T> type, T fallback) {
+        return VFXContext.optionOf(getNodeModel(), id, type, fallback);
+    }
+
+    protected final void choice(IOptionDefinitionContext context, String id, List<String> values) {
+        choices.add(context, id, values);
+    }
+
+    protected final void flag(IOptionDefinitionContext context, String id, boolean value) {
+        context.addOption(id, TypeHandles.BOOL).withDefaultValue(value).build();
+    }
+
+    /** Lets the user say what the block's positions and directions are relative to; {@link #space()} reads it. */
+    protected final void spaceOption(IOptionDefinitionContext context) {
+        choices.add(context, SPACE, VFXSpace.IDS, VFXSpace::label);
+    }
+
+    protected final VFXSpace space() {
+        return VFXSpace.of(option(SPACE, String.class, VFXSpace.LOCAL.id()));
+    }
+
+    /** What takes a length in the {@link #space()} of the block to one in the simulation's; empty when they are the same. */
+    protected final String scale(VFXScope vfx) {
+        return space() == vfx.space() ? "" : " * length(" + vfx.toSimulation(
+                new ShaderExpr("vec3(0.0, 1.0, 0.0)", GlslType.VEC3), VFXAttribute.Meaning.DIRECTION, space()) + ")";
+    }
+
+    @Override
+    public Component getFieldDisplayName(String id) {
+        return Choices.field(id);
+    }
+
+    @Override
+    public List<String> optionChoices(String optionId) {
+        return choices.of(optionId);
+    }
+
+    @Override
+    public Component optionChoiceLabel(String optionId, String choice) {
+        return choices.shown(optionId, choice);
+    }
+
+    protected static void number(IPortDefinitionContext context, String port, float value) {
+        context.addInputPort(port, TypeHandles.FLOAT).withDefaultValue(value);
+    }
+
+    protected static void vector(IPortDefinitionContext context, String port, float x, float y, float z) {
+        context.addInputPort(port, RenderTypeGraphTypes.VEC3).withDefaultValue(new Vector3f(x, y, z));
+    }
+
+    /** The kind of port an attribute is edited with. */
+    protected static TypeHandle portType(VFXAttribute attribute) {
+        if (attribute == VFXAttributes.COLOR) return TypeHandles.HDR_COLOR;
+        return portType(attribute.type());
+    }
+
+    protected static TypeHandle portType(GlslType type) {
+        return AttributeOption.portType(type);
+    }
+}

@@ -1,0 +1,595 @@
+package com.lowdragmc.photon.client.gameobject.emitter.vfx;
+
+import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
+import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
+import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
+import com.lowdragmc.photon.client.PhotonIcons;
+import com.lowdragmc.photon.client.PhotonParticleManager;
+import com.lowdragmc.photon.client.fx.FXRuntime;
+import com.lowdragmc.photon.client.fx.PreloadContext;
+import com.lowdragmc.photon.client.fx.timeline.AnimatedPropertyType;
+import com.lowdragmc.photon.client.fx.timeline.property.ColorPropertyType;
+import com.lowdragmc.photon.client.fx.timeline.property.ConfigPropertyType;
+import com.lowdragmc.photon.client.fx.timeline.property.ConfigValueType;
+import com.lowdragmc.photon.client.gameobject.FXObject;
+import com.lowdragmc.photon.client.gameobject.FXObjectType;
+import com.lowdragmc.photon.client.gameobject.IFXObject;
+import com.lowdragmc.photon.client.gameobject.RuntimeBinding;
+import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
+import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
+import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
+import com.lowdragmc.photon.client.light.DynamicLightManager;
+import com.lowdragmc.photon.client.light.LightProvider;
+import com.lowdragmc.photon.client.light.LightSink;
+import com.lowdragmc.photon.client.vfx.render.ObjectFrame;
+import com.lowdragmc.photon.client.vfx.render.VFXOutputDraw;
+import com.lowdragmc.photon.client.vfx.render.VFXOutputLights;
+import com.lowdragmc.photon.client.vfx.runtime.VFXEvent;
+import com.lowdragmc.photon.client.vfx.runtime.VFXHost;
+import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
+import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
+import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
+import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+import lombok.Getter;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3d;
+import org.joml.Vector3f;
+
+/**
+ * Plays a {@link com.lowdragmc.photon.client.vfx.graph.VFXGraph}: particles that live on the GPU alone.
+ *
+ * <p>The simulation follows the frames, not the ticks: a frame moves it on to exactly the moment it shows. Ticks only
+ * leave notes of when and where they were, for the time no frame looked, and for seeking.</p>
+ */
+public class VFXEmitter extends Emitter {
+    private static final String VARIABLE_PREFIX = "variables.";
+    /** Frames that leave it out, after which nobody seems to be looking. */
+    private static final int UNSEEN = 3;
+    /** Ticks it waits for a frame at most, even if there are none at all. */
+    private static final int LONGEST_WAIT = 40;
+
+    @LDLRegisterClient(name = "vfx_emitter", registry = "photon:fx_object")
+    public static final FXObjectType TYPE = new FXObjectType() {
+        @Override
+        public IFXObject create() {
+            return new VFXEmitter();
+        }
+
+        @Override
+        public IGuiTexture icon() {
+            return PhotonIcons.VFX_GRAPH;
+        }
+
+        @Override
+        public List<RuntimeBinding> runtimeBindings() {
+            return RUNTIME_BINDINGS;
+        }
+
+        @Override
+        public List<AnimatedPropertyType> animatableProperties(FXObject target) {
+            var entry = target instanceof VFXEmitter emitter ? VFXPrograms.get(emitter.config.getGraph()) : null;
+            if (entry == null) return animatableProperties();
+            var properties = new ArrayList<>(animatableProperties());
+            for (var declaration : entry.graph().graphModel.getGraphVariableModels()) {
+                var type = declaration == null ? null : VFXVariableSlot.typeOf(declaration.getDataTypeHandle());
+                if (type == null) continue;
+                var binding = variableBinding(declaration.getName(), type);
+                properties.add(type == ConfigValueType.COLOR ? ColorPropertyType.fromBinding(binding)
+                        : ConfigPropertyType.fromBinding(binding));
+            }
+            return properties;
+        }
+
+        @Override
+        @Nullable
+        public RuntimeBinding resolveRuntimeBinding(FXObject target, String path) {
+            if (!path.startsWith(VARIABLE_PREFIX)) return super.resolveRuntimeBinding(target, path);
+            var entry = target instanceof VFXEmitter emitter ? VFXPrograms.get(emitter.config.getGraph()) : null;
+            if (entry == null) return null;
+            var name = path.substring(VARIABLE_PREFIX.length());
+            for (var declaration : entry.graph().graphModel.getGraphVariableModels()) {
+                if (declaration == null || !declaration.getName().equals(name)) continue;
+                var type = VFXVariableSlot.typeOf(declaration.getDataTypeHandle());
+                return type == null ? null : variableBinding(name, type);
+            }
+            return null;
+        }
+    };
+
+    public static final List<RuntimeBinding> RUNTIME_BINDINGS = List.of(
+            new RuntimeBinding("duration", "ParticleConfig.duration", ConfigValueType.INT,
+                    o -> ((VFXEmitter) o).runtime.duration),
+            new RuntimeBinding("looping", "ParticleConfig.looping", ConfigValueType.BOOL,
+                    o -> ((VFXEmitter) o).runtime.looping),
+            new RuntimeBinding("startDelay", "ParticleConfig.startDelay", ConfigValueType.INT,
+                    o -> ((VFXEmitter) o).runtime.startDelay));
+
+    private static RuntimeBinding variableBinding(String name, ConfigValueType type) {
+        return new RuntimeBinding(VARIABLE_PREFIX + name, name, type, o -> ((VFXEmitter) o).runtime.variable(name, type));
+    }
+
+    private record Sent(String event, int count, @Nullable Vector3d position, Map<String, Object> values) {
+    }
+
+    /** The effect at the end of a tick. */
+    private record Moment(double time, VFXPose pose, boolean spawning, Map<String, Object> values) {
+    }
+
+    @Getter
+    @Persisted(subPersisted = true)
+    protected final VFXConfig config;
+    @Getter
+    private final VFXRuntime runtime;
+
+    @Nullable
+    private VFXPrograms.Entry entry;
+    @Nullable
+    private VFXInstance instance;
+    /** What its poses count from. */
+    @Nullable
+    private Vector3d origin;
+    private final List<VFXOutputDraw> draws = new ArrayList<>();
+    private final List<VFXOutputLights> lights = new ArrayList<>();
+    // one instance: the manager holds it weakly and removes it by identity
+    private final LightProvider lightProvider = this::submitLights;
+    @Nullable
+    private Level lightLevel;
+    private boolean restart = true;
+    /** The age the current instance began at: a graph saved while it plays starts over. */
+    private float startedAt;
+    /** Seconds it stood still because nobody looked. */
+    private double paused;
+    private float delayed;
+    private final ArrayDeque<Moment> moments = new ArrayDeque<>();
+    private int seenAt = VFXScheduler.frames();
+    private float shownPartialTicks;
+    /** Waiting for the next step: there may be no instance yet. */
+    private final List<Sent> sent = new ArrayList<>();
+    private final Map<String, List<Consumer<VFXEvent>>> listeners = new HashMap<>();
+    /** Events the config's reactions are told of. They come during a frame and wait for the next tick. */
+    private final Set<String> heard = new HashSet<>();
+    private final List<VFXEvent> reported = new ArrayList<>();
+    /** Effects its reactions started, which must not outlive it for ever. */
+    private final List<FXRuntime> spawned = new ArrayList<>();
+
+    public VFXEmitter() {
+        this(new VFXConfig());
+    }
+
+    public VFXEmitter(VFXConfig config) {
+        this.config = config;
+        this.runtime = new VFXRuntime(config);
+    }
+
+    @Override
+    public IGuiTexture getIcon() {
+        return PhotonIcons.VFX_GRAPH;
+    }
+
+    @Override
+    public FXObjectType getFXObjectType() {
+        return TYPE;
+    }
+
+    @Override
+    public VFXEmitter shallowCopy() {
+        return new VFXEmitter(config);
+    }
+
+    @Override
+    public void buildConfigurator(ConfiguratorGroup father) {
+        super.buildConfigurator(father);
+        config.buildConfigurator(father);
+    }
+
+    @Override
+    public void preload(PreloadContext context) {
+        context.onRenderThread(() -> {
+            if (!resolve()) return;
+            for (var draw : draws) {
+                draw.pass().preload(context, false, false);
+                context.onRenderThread(draw::preload);
+            }
+            for (var light : lights) context.onRenderThread(light::preload);
+        });
+        for (var reaction : config.getReactions()) reaction.getAction().preload(context);
+    }
+
+    // ---- the effect behind it ----------------------------------------------------------------
+
+    /** The simulation, null while there is none to run: a graph that is missing or broken, or an effect that is over. */
+    @Nullable
+    public VFXInstance instance() {
+        return instance;
+    }
+
+    public List<VFXOutputDraw> draws() {
+        return draws;
+    }
+
+    public List<VFXOutputLights> lights() {
+        return lights;
+    }
+
+    /** What it plays, null for nothing; another one starts it over. */
+    @Nullable
+    protected VFXPrograms.Entry program() {
+        return VFXPrograms.get(config.getGraph());
+    }
+
+    /** Brings {@link #instance} in line with the graph as it is saved now. */
+    private boolean resolve() {
+        var current = program();
+        if (current != entry || instance == null) {
+            boolean replaced = entry != null && current != entry;
+            release();
+            entry = current;
+            if (current == null || current.program().systems().isEmpty()) return false;
+            instance = new VFXInstance(current.program());
+            instance.setHost(new Host());
+            for (var event : listeners.entrySet()) {
+                event.getValue().forEach(listener -> instance.listen(event.getKey(), listener));
+            }
+            var systems = current.program().systems();
+            for (int i = 0; i < systems.size(); i++) {
+                for (var output : systems.get(i).system().outputs()) {
+                    if (!output.shape().isDrawn()) lights.add(new VFXOutputLights(instance, i, output));
+                }
+            }
+            createDraws();
+            restart = true;
+            startedAt = replaced ? ageF : 0;
+        } else if (draws.stream().anyMatch(draw -> draw.renderer() != runtime.output(draw.output()))) {
+            createDraws();
+        }
+        if (restart) {
+            restart = false;
+            paused = 0;
+            instance.reset(config.isAutoRandomSeed() ? getRandomSource().nextInt() : (int) config.getRandomSeed());
+        }
+        return true;
+    }
+
+    private void createDraws() {
+        draws.forEach(VFXOutputDraw::close);
+        draws.clear();
+        var systems = entry.program().systems();
+        for (int i = 0; i < systems.size(); i++) {
+            for (var output : systems.get(i).system().outputs()) {
+                if (output.shape().isDrawn()) draws.add(new VFXOutputDraw(instance, i, output, runtime.output(output), this));
+            }
+        }
+        // opaque first, they hide what is behind them
+        draws.sort((a, b) -> Boolean.compare(a.renderer().drawsTranslucent(), b.renderer().drawsTranslucent()));
+    }
+
+    private final class Host implements VFXHost {
+        @Override
+        @Nullable
+        public Level level() {
+            return getLevel();
+        }
+
+        @Override
+        public Iterable<? extends IFXObject> objects() {
+            return getScene() instanceof FXRuntime effect ? effect.reachableObjects() : List.of();
+        }
+
+        @Override
+        @Nullable
+        public Entity owner() {
+            var executor = getEffectExecutor();
+            return executor == null ? null : executor.owner();
+        }
+    }
+
+    private void release() {
+        draws.forEach(VFXOutputDraw::close);
+        draws.clear();
+        lights.forEach(VFXOutputLights::close);
+        lights.clear();
+        registerLights(null);
+        heard.clear();
+        moments.clear();
+        if (instance != null) instance.close();
+        instance = null;
+    }
+
+    private double time(float age) {
+        return Math.max(0, age - startedAt + config.getPrewarm()) / 20.0 - paused;
+    }
+
+    private VFXPose pose() {
+        // the origin of an effect can be thousands of blocks away
+        var pose = VFXPose.near(fxLocalToWorld(), getFxOrigin(new Vector3d()), origin);
+        origin = pose.origin();
+        return pose;
+    }
+
+    private boolean isSpawning() {
+        return !removed;
+    }
+
+    // ---- time --------------------------------------------------------------------------------
+
+    @Override
+    protected void onTickBegin() {
+        super.onTickBegin();
+        react();
+        // the last tick it gets: what is over is no longer alive, and is not updated again
+        if (removed && instance != null && isDone()) release();
+        if (instance == null) return;
+        boolean unseen = VFXScheduler.frames() - seenAt > UNSEEN;
+        if (unseen && config.isPauseUnseen() && isLooping() && !removed && instance.clock() > 0) {
+            standStill();
+        } else if (unseen || moments.size() >= LONGEST_WAIT) {
+            // nobody looks any more: the simulation has to come along without a frame to lead it. Many ticks alone are
+            // only a slow frame, which will want to do them itself, with the picture there for what looks at it
+            catchUp();
+        }
+    }
+
+    /** Lets the time since its last step go by without it, and what was sent meanwhile get lost. */
+    private void standStill() {
+        moments.clear();
+        sent.clear();
+        paused += Math.max(0, time(ageF) - instance.clock());
+        instance.relocate(pose());
+    }
+
+    private void catchUp() {
+        for (Moment moment; (moment = moments.poll()) != null; ) {
+            advance(moment);
+        }
+    }
+
+    @Override
+    protected void update(float dt) {
+        if (delayed < runtime.startDelay.get()) {
+            delayed += dt;
+            return;
+        }
+        super.update(dt);
+        // a removed one that has nothing left has let go of its buffers already
+        if (removed && instance == null || !resolve()) {
+            remove();
+            return;
+        }
+        registerLights(lights.isEmpty() ? null : getLevel());
+        moments.add(new Moment(time(ageF), pose(), isSpawning(), runtime.set()));
+        // a replay gives no frames, and what else moves in it has to be met where it was
+        if (PhotonParticleManager.isFastSimulation()) catchUp();
+        if (isDone()) {
+            remove(false);
+            release();
+        }
+    }
+
+    @Override
+    public void updateFrame(float partialTicks) {
+        super.updateFrame(partialTicks);
+        if (!isActive() || instance == null || moments.isEmpty() && instance.latestPose() == null) return;
+        seenAt = VFXScheduler.frames();
+        shownPartialTicks = partialTicks;
+        float tick = tickTotalDt;
+        double now = time(Math.max(startedAt, ageF - (1 - partialTicks) * tick));
+        var values = runtime.set();
+        for (Moment moment; (moment = moments.peek()) != null && moment.time <= now; moments.poll()) {
+            // at a normal frame rate the way is short enough to go straight
+            if (now - instance.clock() > tick * 1.05 / 20) advance(moment);
+            // a frame right at the end of a tick does not know yet what the next one sets
+            if (moment.time > now - 1e-6) values = moment.values;
+        }
+        advance(new Moment(now, pose(), isSpawning(), values));
+        lights.forEach(VFXOutputLights::request);
+    }
+
+    private void advance(Moment to) {
+        if (instance == null) return;
+        runtime.feed(instance, to.values);
+        instance.setStepRate(config.getStepRate());
+        for (var reaction : config.getReactions()) {
+            if (heard.add(reaction.getEvent())) instance.listen(reaction.getEvent(), reported::add);
+        }
+        for (var event : sent) instance.send(event.event, event.count, event.position, event.values);
+        sent.clear();
+        instance.advance(to.time, to.pose, to.spawning);
+    }
+
+    // ---- events ------------------------------------------------------------------------------
+
+    /**
+     * Sends an event into the graph: {@code count} particles are born wherever it waits for one of that name. Nothing
+     * happens if it has none.
+     *
+     * @param position in the world; null for where this object is
+     * @param values   what the particles can take over, by attribute name, in the attribute's type or as numbers
+     *                 and vectors; directions along the world's axes
+     */
+    public void send(String event, int count, @Nullable Vector3d position, Map<String, Object> values) {
+        sent.add(new Sent(event, count, position == null ? null : new Vector3d(position), Map.copyOf(values)));
+    }
+
+    public void send(String event, int count) {
+        send(event, count, null, Map.of());
+    }
+
+    /**
+     * Has {@code listener} told what the graph's Output Events of that name report, on the render thread and a few
+     * frames late. It stays through restarts and changes of the graph.
+     */
+    public void listen(String event, Consumer<VFXEvent> listener) {
+        listeners.computeIfAbsent(event, name -> new ArrayList<>()).add(listener);
+        if (instance != null) instance.listen(event, listener);
+    }
+
+    private void react() {
+        if (reported.isEmpty()) return;
+        var events = List.copyOf(reported);
+        reported.clear();
+        for (var reaction : List.copyOf(config.getReactions())) reaction.react(this, events);
+    }
+
+    /** Has an effect that was started for one of its particles end with it. */
+    public void trackSpawned(FXRuntime effect) {
+        spawned.removeIf(other -> !other.isValid());
+        spawned.add(effect);
+        if (removed) releaseSpawned(false);
+    }
+
+    public List<FXRuntime> getSpawned() {
+        return Collections.unmodifiableList(spawned);
+    }
+
+    /** @param force also those that would come to an end by themselves */
+    private void releaseSpawned(boolean force) {
+        for (var effect : spawned) {
+            if (force) {
+                effect.destroy(true);
+            } else if (effect.isValid() && effect.objects.values().stream()
+                    .anyMatch(object -> object instanceof IParticleEmitter emitter && emitter.isLooping())) {
+                effect.destroy(false);
+            }
+        }
+        spawned.clear();
+    }
+
+    /**
+     * A signal is an event of its name. Its data may have a {@code count}, a {@code position} from this object, and
+     * numbers or lists of numbers for the attributes.
+     */
+    @Override
+    public void onTimelineSignal(String channel, String name, CompoundTag data) {
+        if (entry == null && !resolve() || !entry.program().compiled().hears(name)) return;
+        var values = new HashMap<String, Object>();
+        Vector3d position = null;
+        for (var key : data.getAllKeys()) {
+            var value = VFXSignal.value(data.get(key));
+            if (key.equals("position") && value instanceof Vector3f at) {
+                var pose = pose();
+                position = new Vector3d(pose.localToWorld().transformPosition(at)).add(pose.origin());
+            } else if (value != null && !key.equals("count")) {
+                values.put(key, value);
+            }
+        }
+        send(name, data.contains("count", Tag.TAG_ANY_NUMERIC) ? data.getInt("count") : 1, position, values);
+    }
+
+    /** Whether it has nothing left to do: particles, births, or an event that may still come. */
+    private boolean isDone() {
+        if (instance == null || !instance.isOver() || !sent.isEmpty()) return false;
+        boolean listening = !entry.program().compiled().inputEvents().isEmpty() && !removed;
+        return !listening || !isLooping() && ageF >= getLifetime();
+    }
+
+    @Override
+    public void reset() {
+        super.reset();
+        runtime.clear();
+        moments.clear();
+        sent.clear();
+        reported.clear();
+        releaseSpawned(true);
+        restart = true;
+        startedAt = 0;
+        delayed = 0;
+        seenAt = VFXScheduler.frames();
+    }
+
+    // ---- living and dying --------------------------------------------------------------------
+
+    @Override
+    public int getParticleAmount() {
+        // the count is a few frames old, so it may say none of an effect that just began
+        return instance == null || isDone() ? 0 : Math.max(1, instance.alive());
+    }
+
+    @Override
+    public int getLifetime() {
+        return runtime.duration.get();
+    }
+
+    @Override
+    public int getStartDelay() {
+        return runtime.startDelay.get();
+    }
+
+    @Override
+    public boolean isLooping() {
+        return runtime.looping.get();
+    }
+
+    @Override
+    protected void updateOrigin() {
+        super.updateOrigin();
+        setLifetime(getLifetime());
+    }
+
+    @Override
+    public void windDown() {
+        super.windDown();
+        // particles without an end of their own would keep it for ever
+        if (entry != null && !entry.program().compiled().particlesDie()) release();
+    }
+
+    @Override
+    public void remove(boolean force) {
+        super.remove(force);
+        releaseSpawned(force);
+        if (force) release();
+    }
+
+    // ---- drawing -----------------------------------------------------------------------------
+
+    @Override
+    public boolean useTranslucentPipeline() {
+        return draws.isEmpty() || draws.stream().anyMatch(draw -> draw.renderer().drawsTranslucent());
+    }
+
+    @Override
+    public void prepareRenderPass(RenderPassPipeline buffer) {
+        if (!isVisible() || instance == null || draws.isEmpty()) return;
+        var position = getWorldPosition(new Vector3d());
+        var frame = new ObjectFrame(pose(), new Quaternionf(transform().rotation()), new Vector3f(transform().scale()),
+                getLightColor(BlockPos.containing(position.x, position.y, position.z)), getT(shownPartialTicks), ageF + shownPartialTicks);
+        for (var draw : draws) {
+            draw.frame(frame);
+            buffer.pipeQueue(draw.pass(), Collections.singleton(draw), this);
+        }
+    }
+
+    private void registerLights(@Nullable Level level) {
+        if (level == lightLevel) return;
+        if (lightLevel != null) DynamicLightManager.removeProvider(lightLevel, lightProvider);
+        if (level != null) DynamicLightManager.addProvider(level, lightProvider);
+        lightLevel = level;
+    }
+
+    private void submitLights(LightSink sink, float partialTicks) {
+        if (isVisible() && isActive()) lights.forEach(light -> light.submit(sink));
+    }
+
+    @Override
+    @Nullable
+    public AABB getCullBox(float partialTicks) {
+        return config.getCull().isEnable() ? config.getCull().getCullAABB(this, partialTicks) : null;
+    }
+}

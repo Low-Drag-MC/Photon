@@ -10,6 +10,9 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.IShape;
+import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
+import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
+import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import net.minecraft.network.codec.ByteBufCodecs;
 
 
@@ -44,6 +47,21 @@ public class PhotonLDLibPlugin implements ILDLibPlugin {
                     .codec(IModelSource.CODEC)
                     .streamCodec(ByteBufCodecs.fromCodec(IModelSource.CODEC))
                     .codecMark()
+                    .build());
+            AccessorRegistries.registerAccessor(CustomDirectAccessor.builder(MeshValue.class)
+                    .codec(MeshValue.CODEC)
+                    .streamCodec(ByteBufCodecs.fromCodec(MeshValue.CODEC))
+                    .copyMark(value -> value)
+                    .build());
+            AccessorRegistries.registerAccessor(CustomDirectAccessor.builder(VolumeValue.class)
+                    .codec(VolumeValue.CODEC)
+                    .streamCodec(ByteBufCodecs.fromCodec(VolumeValue.CODEC))
+                    .copyMark(value -> value)
+                    .build());
+            AccessorRegistries.registerAccessor(CustomDirectAccessor.builder(OutputLook.class)
+                    .codec(OutputLook.CODEC)
+                    .streamCodec(ByteBufCodecs.fromCodec(OutputLook.CODEC))
+                    .copyMark(value -> value)
                     .build());
             AccessorRegistries.registerAccessor(CustomDirectAccessor.builder(IMaterial.class)
                     .codec(IMaterial.CODEC)

@@ -18,6 +18,7 @@ import com.lowdragmc.photon.gui.editor.resource.MaterialResource;
 import com.lowdragmc.photon.gui.editor.resource.MeshResource;
 import com.lowdragmc.photon.gui.editor.resource.ShaderGraphResource;
 import com.lowdragmc.photon.gui.editor.resource.TextureResource;
+import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.nbt.ListTag;
@@ -62,6 +63,7 @@ public class FXProject implements IProject {
                 PhotonShaderFunctionGraphResource.INSTANCE,
                 FullscreenShaderGraphResource.INSTANCE,
                 RenderGraphResource.INSTANCE,
+                VFXGraphResource.INSTANCE,
                 ColorsResource.INSTANCE,
                 CurveResource.INSTANCE,
                 GradientResource.INSTANCE,

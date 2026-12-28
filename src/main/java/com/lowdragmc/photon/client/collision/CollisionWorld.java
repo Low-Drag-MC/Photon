@@ -185,7 +185,7 @@ public final class CollisionWorld implements BlockBoxSource {
 
     /** Null when the section is missing and cannot be built on this thread. */
     @Nullable
-    SectionSnapshot section(int sx, int sy, int sz) {
+    public SectionSnapshot section(int sx, int sy, int sz) {
         if (sy < minSection || sy >= maxSection) return SectionSnapshot.EMPTY;
         long key = SectionPos.asLong(sx, sy, sz);
         var snapshot = sections.get(key);

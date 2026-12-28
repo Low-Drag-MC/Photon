@@ -1,0 +1,251 @@
+package com.lowdragmc.photon.client.vfx.graph;
+
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
+import com.lowdragmc.kilagraph.rendertype.ShaderFunctionGraph;
+import com.lowdragmc.kilagraph.rendertype.compiler.ShaderNode;
+import com.lowdragmc.kilagraph.rendertype.compiler.ShaderStage;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphLogger;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphNodeRegistry;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.BlockNode;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.Node;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImpl;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.GraphNodeCreationData;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.SpawnFlags;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.CustomBlockNodeModelImpl;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModelBase;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.variable.VariableKind;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableScope;
+import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.vfx.compiler.Problem;
+import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
+import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
+import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.network.chat.Component;
+import org.joml.Vector2f;
+import org.joml.Vector3f;
+
+/**
+ * A GPU effect: one or more particle systems, each a chain of {@link VFXContext contexts} joined top to bottom, whose
+ * blocks run in order over every particle. What feeds a block is an ordinary shader graph, so nearly every value node
+ * of one works here too.
+ */
+public class VFXGraph extends Graph {
+    public static final GraphNodeRegistry NODE_REGISTRY = GraphNodeRegistry.create(Photon.id("vfx_graph"), VFXGraph.class);
+
+    /** Shader nodes that only mean something for a mesh being drawn, by package. */
+    private static final List<String> DRAWING_ONLY = List.of(
+            "com.lowdragmc.kilagraph.rendertype.nodes.fog", "com.lowdragmc.kilagraph.rendertype.nodes.lighting",
+            "com.lowdragmc.kilagraph.rendertype.nodes.scene.S", "com.lowdragmc.kilagraph.rendertype.nodes.scene.Globals",
+            "com.lowdragmc.kilagraph.rendertype.nodes.math.derivative",
+            "com.lowdragmc.kilagraph.rendertype.nodes.texture.LightMap",
+            "com.lowdragmc.kilagraph.rendertype.nodes.texture.Overlay",
+            "com.lowdragmc.kilagraph.rendertype.nodes.transform.",
+            // its spaces are the drawn mesh's; ChangeSpaceNode has the ones a particle knows
+            "com.lowdragmc.kilagraph.rendertype.nodes.math.vector.TransformNode");
+    private static final Map<Class<?>, Boolean> RUNS_IN_KERNELS = new ConcurrentHashMap<>();
+
+    public VFXGraph() {
+        this(true);
+    }
+
+    /** @param initialize start with a small working system, rather than empty for a load to fill */
+    public VFXGraph(boolean initialize) {
+        if (initialize) buildDefault();
+    }
+
+    @Override
+    protected CustomGraphModelImpl createGraphModel() {
+        return new VFXGraphModel(this);
+    }
+
+    @Override
+    public List<Class<? extends Node>> getSupportNodes() {
+        var nodes = new ArrayList<Class<? extends Node>>(NODE_REGISTRY.getNodeClasses());
+        for (var node : ShaderFunctionGraph.NODE_REGISTRY.getNodeClasses()) {
+            if (RUNS_IN_KERNELS.computeIfAbsent(node, VFXGraph::runsInKernels)) nodes.add(node);
+        }
+        return nodes;
+    }
+
+    private static boolean runsInKernels(Class<?> node) {
+        if (BlockNode.class.isAssignableFrom(node) || !ShaderNode.class.isAssignableFrom(node)) return false;
+        var name = node.getName();
+        for (var prefix : DRAWING_ONLY) {
+            if (name.startsWith(prefix)) return false;
+        }
+        // the mesh inputs sit right in the package, the plain vectors in one below it
+        if (name.matches("com\\.lowdragmc\\.kilagraph\\.rendertype\\.nodes\\.input\\.(\\w+|fragment\\..*|vertex\\..*)")) return false;
+        try {
+            return ((ShaderNode) node.getDeclaredConstructor().newInstance()).stageAffinity().allows(ShaderStage.COMPUTE);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    @Override
+    public List<TypeHandle> getSupportTypes() {
+        return VFXTypes.ALL;
+    }
+
+    @Override
+    public List<TypeHandle> getVariableSupportTypes() {
+        return VFXTypes.VARIABLES;
+    }
+
+    @Override
+    public List<TypeHandle> getLibrarySupportTypes() {
+        return RenderTypeGraphTypes.CONSTANT_SUPPORT_TYPES;
+    }
+
+    @Override
+    public boolean acceptsSubgraphGraph(Graph other) {
+        return other instanceof ShaderFunctionGraph;
+    }
+
+    // ---- checking ----------------------------------------------------------------------------
+
+    /** What the driver refused of the kernels last built from it, which compiling alone cannot tell. */
+    private List<Problem> buildProblems = List.of();
+
+    public void setBuildProblems(List<Problem> problems) {
+        buildProblems = problems;
+    }
+
+    @Override
+    public void onGraphChanged(GraphLogger logger) {
+        super.onGraphChanged(logger);
+        var compiled = VFXCompiler.compile(this);
+        for (var error : compiled.errors()) {
+            var node = graphModel.getModel(error.nodeUid());
+            logger.error(node != null && error.reason() != null ? error.reason() : Component.literal(error.message()), node);
+        }
+        for (var problem : buildProblems) {
+            logger.error(problem.text(), problem.node() == null ? null : graphModel.getModel(problem.node()));
+        }
+        if (compiled.systems().isEmpty()) logger.warning(Component.translatable("vfx.warn.no_system"));
+        for (var node : graphModel.getNodeModels()) {
+            var context = VFXContext.of(node);
+            var port = node instanceof NodeModel model ? model.getInputsById().get(VFXContext.FLOW_IN) : null;
+            if (context != null && port != null && !port.isConnected()) {
+                logger.warning(Component.translatable("vfx.warn.not_reached", context.getDisplayName()), node);
+            }
+        }
+    }
+
+    // ---- building in code: the default graph, presets, tests ----------------------------------
+
+    /** Adds a particle system. {@link #arrange()} once everything is there. */
+    public VFXSystemBuilder system() {
+        return new VFXSystemBuilder(this);
+    }
+
+    /** Adds a node to feed blocks with, through {@link #connect}. */
+    public VFXSystemBuilder.Node node(Class<? extends Node> type) {
+        return VFXSystemBuilder.node(addNode(type, 0, 0));
+    }
+
+    public <T extends VFXContext> ContextNodeModel addContext(Class<T> type, float x, float y) {
+        return (ContextNodeModel) addNode(type, x, y);
+    }
+
+    public NodeModel addNode(Class<? extends Node> type, float x, float y) {
+        var data = new GraphNodeCreationData(graphModel, new Vector2f(x, y), SpawnFlags.DEFAULT, null);
+        return (NodeModel) CustomGraphModelImpl.createNodeFromData(data, type);
+    }
+
+    /** Appends a block to {@code context}. */
+    public NodeModel addBlock(ContextNodeModel context, Class<? extends BlockNode> type) {
+        var block = new CustomBlockNodeModelImpl();
+        block.setGraphModel(graphModel);
+        try {
+            block.initCustomNode(type.getDeclaredConstructor().newInstance());
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalArgumentException("Block " + type.getName() + " has no public default constructor", e);
+        }
+        context.insertBlock(block, context.getBlockCount());
+        block.defineNode();
+        return block;
+    }
+
+    public static void setOption(NodeModel node, String id, Object value) {
+        for (var option : node.getNodeOptions()) {
+            if (!option.id.equals(id)) continue;
+            var constant = node.getInputConstantsById().get(option.portModel.getUniqueName());
+            if (constant == null) break;
+            constant.setValue(value);
+            node.defineNode();
+            return;
+        }
+        throw new IllegalArgumentException("No option '" + id + "' on " + node);
+    }
+
+    public static void setInput(NodeModel node, String port, Object value) {
+        var model = node.getInputsById().get(port);
+        var constant = model == null ? null : model.getEmbeddedValue();
+        if (constant == null) throw new IllegalArgumentException("No input '" + port + "' on " + node);
+        constant.setValue(value);
+    }
+
+    public void connect(NodeModel from, String output, NodeModel to, String input) {
+        var source = from.getOutputsById().get(output);
+        var target = to.getInputsById().get(input);
+        if (source == null || target == null) {
+            throw new IllegalArgumentException("No wire from '" + output + "' to '" + input + "'");
+        }
+        graphModel.createWire(target, source);
+    }
+
+    /** An exposed variable, wired to {@code input}; what plays the graph can give it a value of its own. */
+    public void expose(String name, TypeHandle type, Object initial, NodeModel to, String input) {
+        var declaration = (VariableDeclarationModelBase) graphModel.createVariable(name, type, initial, VariableKind.LOCAL);
+        declaration.setScope(VariableScope.EXPOSED);
+        graphModel.createWire(to.getInputsById().get(input),
+                graphModel.createVariableNode(declaration, new Vector2f(), null, null).getOutputPort());
+    }
+
+    /** Joins two contexts: {@code from} runs above {@code to}. */
+    public void flow(ContextNodeModel from, ContextNodeModel to) {
+        connect(from, VFXContext.FLOW_OUT, to, VFXContext.FLOW_IN);
+    }
+
+    /** Gives every node a place, for a graph put together in code. */
+    public void arrange() {
+        VFXArrangement.apply(this);
+    }
+
+    private void buildDefault() {
+        var fountain = system();
+        fountain.spawn(SpawnRateBlock.class).input("rate", 32f);
+        fountain.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.6f, 1.6f, -0.6f), new Vector3f(0.6f, 2.6f, 0.6f));
+        fountain.start(SetAttributeBlock.Lifetime.class).onTheWay(1f, 2f);
+        fountain.update(GravityBlock.class).input("force", new Vector3f(0, -1.5f, 0));
+        fountain.output(QuadOutputContext.class).block(AttributeOverLifeBlock.class)
+                .option(AttributeOverLifeBlock.ATTRIBUTE, "alpha");
+        arrange();
+    }
+
+    /** The outputs in the graph's order; a host keeps a material for each. */
+    public List<OutputContext> outputs() {
+        var outputs = new ArrayList<OutputContext>();
+        for (var node : graphModel.getNodeModels()) {
+            if (VFXContext.of(node) instanceof OutputContext output) outputs.add(output);
+        }
+        return outputs;
+    }
+}

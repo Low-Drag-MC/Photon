@@ -16,17 +16,15 @@ import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.gui.texture.DynamicTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.TextTexture;
-import com.lowdragmc.lowdraglib2.gui.ui.data.Tooltips;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.api.IFieldValueConfigurable;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 import com.lowdragmc.photon.client.PhotonShaders;
 import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
+import com.lowdragmc.photon.client.shadergraph.GraphVariableOverrides;
 import com.lowdragmc.photon.client.shadergraph.PhotonShaderCompiler;
 import com.lowdragmc.photon.client.shadergraph.runtime.ShaderGraphRuntime;
 import com.lowdragmc.photon.gui.editor.resource.ShaderGraphResource;
@@ -37,12 +35,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import dev.vfyjxf.taffy.style.AlignItems;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.nbt.ByteTag;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.FloatTag;
-import net.minecraft.nbt.IntTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -54,9 +47,8 @@ import org.joml.Vector4f;
 
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -82,7 +74,7 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
     private IResourcePath graphPath = new BuiltinPath("");
 
     /** Exposed-variable overrides by display name; only variables the user actually touched. */
-    private final Map<String, Object> overrides = new LinkedHashMap<>();
+    private final GraphVariableOverrides overrides = new GraphVariableOverrides();
 
     /** Blend, cull and depth the material asks its slot for. */
     public record RenderState(BlendMode.Preset blend, boolean doubleSided, boolean backFacesFirst, boolean depthTest,
@@ -157,7 +149,6 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
     public void setRenderState(@Nullable RenderState renderState) {
         this.renderState = renderState;
         this.preferredState = null;
-        invalidateOverridesCache();
     }
 
     @Override
@@ -184,37 +175,14 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
             entry = current;
             var compiled = current == null ? null : current.getCompiled();
             values = compiled == null ? null : new KGMaterialValues(compiled);
-            if (current != null) {
-                reconcileOverrides(current);
+            if (current != null && current.getGraph() != null) {
+                overrides.reconcile(current.getGraph());
             }
             if (values != null) {
                 overrides.forEach(this::applyOverride);
             }
         }
         return current;
-    }
-
-    /**
-     * Drop overrides whose stored value type no longer matches the graph variable's current type.
-     * Overrides are keyed by name and persisted self-describing, so changing a variable's type in the
-     * graph (same name) leaves a stale value of the old type behind — feeding it to the new type's
-     * configurator would throw (e.g. a GradientValue into a Color editor's int cast), and it would
-     * never apply anyway. Reconciled against the graph's declared default type for each name.
-     */
-    private void reconcileOverrides(ShaderGraphRuntime.Entry entry) {
-        if (overrides.isEmpty() || entry.getGraph() == null) return;
-        var expected = new HashMap<String, Class<?>>();
-        for (var declaration : entry.getGraph().graphModel.getGraphVariableModels()) {
-            if (declaration == null) continue;
-            var def = declaration.tryGetDefaultValue(declaration.getDataType()).result().orElse(null);
-            if (def != null) expected.put(declaration.getName(), def.getClass());
-        }
-        if (overrides.entrySet().removeIf(e -> {
-            var cls = expected.get(e.getKey());
-            return cls != null && !cls.isInstance(e.getValue());
-        })) {
-            invalidateOverridesCache();
-        }
     }
 
     /** {@code PhotonGpuChannels} bits of the additional-data channels the compiled graph reads
@@ -385,12 +353,7 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
     @Override
     public Tag serializeAdditionalNBT(HolderLookup.@NotNull Provider provider) {
         var tag = new CompoundTag();
-        var overridesTag = new CompoundTag();
-        overrides.forEach((name, value) -> {
-            var encoded = encodeValue(value);
-            if (encoded != null) overridesTag.put(name, encoded);
-        });
-        tag.put("overrides", overridesTag);
+        tag.put("overrides", overrides.save().copy());
         if (renderState != null) tag.put("render_state", renderState.save());
         return tag;
     }
@@ -398,87 +361,13 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
     @Override
     public void deserializeAdditionalNBT(Tag tag, HolderLookup.@NotNull Provider provider) {
         overrides.clear();
-        invalidateOverridesCache();
         entry = null; // force value-store rebuild (defaults + overrides) on next use
         values = null;
         renderState = null;
         preferredState = null;
         if (!(tag instanceof CompoundTag compound)) return;
         if (compound.contains("render_state")) renderState = RenderState.load(compound.getCompound("render_state"));
-        var overridesTag = compound.getCompound("overrides");
-        for (var name : overridesTag.getAllKeys()) {
-            var value = decodeValue(overridesTag.get(name));
-            if (value != null) overrides.put(name, value);
-        }
-    }
-
-    /** Self-describing value tag (types survive without the graph being loaded). */
-    @Nullable
-    private static Tag encodeValue(Object value) {
-        return switch (value) {
-            case Float f -> FloatTag.valueOf(f);
-            case Integer i -> IntTag.valueOf(i);
-            case Boolean b -> ByteTag.valueOf(b);
-            case Vector2f v -> floatList(v.x, v.y);
-            case Vector3f v -> floatList(v.x, v.y, v.z);
-            case Vector4f v -> floatList(v.x, v.y, v.z, v.w);
-            case RenderTypeGraphTypes.Sampler2DValue sampler ->
-                    typed("sampler", RenderTypeGraphTypes.SAMPLER2D_CODEC.encodeStart(NbtOps.INSTANCE, sampler)
-                            .result().orElse(null));
-            case RenderTypeGraphTypes.GradientValue gradient ->
-                    typed("gradient", RenderTypeGraphTypes.GRADIENT_CODEC.encodeStart(NbtOps.INSTANCE, gradient)
-                            .result().orElse(null));
-            case RenderTypeGraphTypes.CurveValue curve ->
-                    typed("curve", RenderTypeGraphTypes.CURVE_CODEC.encodeStart(NbtOps.INSTANCE, curve)
-                            .result().orElse(null));
-            // must be a typed compound, not a raw float list: decodeValue's ListTag branch only knows
-            // sizes 2/3/4 and would silently drop this
-            case HDRColor hdr ->
-                    typed("hdr_color", HDRColor.CODEC.encodeStart(NbtOps.INSTANCE, hdr).result().orElse(null));
-            default -> null;
-        };
-    }
-
-    @Nullable
-    private static Object decodeValue(@Nullable Tag tag) {
-        return switch (tag) {
-            case FloatTag f -> f.getAsFloat();
-            case IntTag i -> i.getAsInt();
-            case ByteTag b -> b.getAsByte() != 0;
-            case ListTag list -> switch (list.size()) {
-                case 2 -> new Vector2f(list.getFloat(0), list.getFloat(1));
-                case 3 -> new Vector3f(list.getFloat(0), list.getFloat(1), list.getFloat(2));
-                case 4 -> new Vector4f(list.getFloat(0), list.getFloat(1), list.getFloat(2), list.getFloat(3));
-                default -> null;
-            };
-            case CompoundTag compound -> switch (compound.getString("type")) {
-                case "sampler" -> RenderTypeGraphTypes.SAMPLER2D_CODEC.parse(NbtOps.INSTANCE, compound.get("data"))
-                        .result().orElse(null);
-                case "gradient" -> RenderTypeGraphTypes.GRADIENT_CODEC.parse(NbtOps.INSTANCE, compound.get("data"))
-                        .result().orElse(null);
-                case "curve" -> RenderTypeGraphTypes.CURVE_CODEC.parse(NbtOps.INSTANCE, compound.get("data"))
-                        .result().orElse(null);
-                case "hdr_color" -> HDRColor.CODEC.parse(NbtOps.INSTANCE, compound.get("data"))
-                        .result().orElse(null);
-                default -> null;
-            };
-            case null, default -> null;
-        };
-    }
-
-    private static ListTag floatList(float... components) {
-        var list = new ListTag();
-        for (var component : components) list.add(FloatTag.valueOf(component));
-        return list;
-    }
-
-    @Nullable
-    private static Tag typed(String type, @Nullable Tag data) {
-        if (data == null) return null;
-        var tag = new CompoundTag();
-        tag.putString("type", type);
-        tag.put("data", data);
-        return tag;
+        overrides.load(compound.getCompound("overrides"));
     }
 
     @Override
@@ -490,49 +379,18 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
     }
 
     /**
-     * Serialized-overrides cache backing {@link #equals}/{@link #hashCode} — the render-pass batching
-     * TreeMap runs them every frame, and serializing per comparison would allocate NBT trees each
-     * time. Invalidated ({@link #invalidateOverridesCache()}) on every {@code overrides} mutation.
-     */
-    @Nullable
-    private CompoundTag cachedOverridesTag;
-    private int cachedOverridesHash;
-
-    private CompoundTag overridesTag() {
-        if (cachedOverridesTag == null) {
-            cachedOverridesTag = (CompoundTag) serializeAdditionalNBT(com.lowdragmc.lowdraglib2.Platform.getFrozenRegistry());
-            cachedOverridesHash = cachedOverridesTag.hashCode();
-        }
-        return cachedOverridesTag;
-    }
-
-    private void invalidateOverridesCache() {
-        cachedOverridesTag = null;
-    }
-
-    /**
-     * Value equality by (graph path, serialized overrides) so two separately-deserialized materials
-     * referencing the same graph with the same values merge into ONE render pass (cross-FX batching).
-     * The override comparison uses cached serialized tags: override values (GradientValue, vectors,
-     * ...) don't implement equals reliably, while CompoundTag.equals is deep.
+     * Two materials with the same graph and the same values draw in one render pass. The overrides belong in the hash
+     * too: passes are ordered by it.
      */
     @Override
     public boolean equals(Object o) {
-        if (this == o) return true;
-        if (!(o instanceof ShaderGraphMaterial that)) return false;
-        if (!getGraphPath().equals(that.getGraphPath())) return false;
-        return overridesTag().equals(that.overridesTag());
+        return this == o || o instanceof ShaderGraphMaterial that && getGraphPath().equals(that.getGraphPath())
+                && Objects.equals(renderState, that.renderState) && overrides.equals(that.overrides);
     }
 
-    /**
-     * MUST include the overrides: the render-pass TreeMap comparator tie-breaks unequal passes by
-     * {@code Integer.compare(hashCode, hashCode)} — a graph-path-only hash made two same-graph
-     * passes with different overrides compare as 0 and merge, rendering one with the other's values.
-     */
     @Override
     public int hashCode() {
-        overridesTag(); // ensure cachedOverridesHash is computed
-        return getGraphPath().hashCode() * 31 + cachedOverridesHash;
+        return Objects.hash(getGraphPath(), renderState, overrides);
     }
 
     // ---- inspector -------------------------------------------------------------------------------
@@ -655,133 +513,15 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
             return;
         }
         var compiled = entry.getCompiled();
-        for (var declaration : entry.getGraph().graphModel.getGraphVariableModels()) {
-            if (declaration == null) continue;
-            var name = declaration.getName();
-            // Only variables that actually became a uniform/sampler in the compiled shader.
-            if (!compiled.uniformFields().containsKey(name) && !compiled.variableSamplers().containsKey(name)) {
-                continue;
-            }
-            var type = declaration.getDataTypeHandle();
-            Object defaultValue = declaration.tryGetDefaultValue(declaration.getDataType()).result().orElse(null);
-            var row = new VariableRow(name, type, defaultValue);
-            var sub = new ConfiguratorGroup(name);
-            sub.setCollapse(false);
-            row.buildConfigurator(sub);
-            attachOverrideReset(sub, group, name);
-            group.addConfigurators(sub);
-        }
-    }
-
-    /** Property#createConfigurator-style reset on a variable group header: a small REPLAY square,
-     *  shown while the variable is overridden (orange title); clicking drops the override and
-     *  rebuilds the live value store from the graph defaults. */
-    private void attachOverrideReset(ConfiguratorGroup sub, ConfiguratorGroup variablesGroup, String name) {
-        var reset = new com.lowdragmc.lowdraglib2.gui.ui.elements.Button().noText().setOnClick(event -> {
-            if (overrides.remove(name) == null) return;
-            invalidateOverridesCache();
-            entry = null; // force a value-store rebuild (defaults + remaining overrides) on next use
-            values = null;
-            reloadVariableConfigurators(variablesGroup);
-        });
-        reset.layout(layout -> {
-            layout.height(14);
-            layout.width(14);
-        }).addChild(new com.lowdragmc.lowdraglib2.gui.ui.UIElement()
-                .layout(layout -> {
-                    layout.height(10);
-                    layout.width(10);
-                })
-                .style(style -> style.backgroundTexture(com.lowdragmc.lowdraglib2.gui.texture.Icons.REPLAY)
-                        .tooltips("photon.shader_graph.variable_reset")));
-        sub.lineContainer.addChildAt(reset, sub.tip.getSiblingIndex());
-        var mark = new java.util.concurrent.atomic.AtomicBoolean(false);
-        Runnable sync = () -> {
-            boolean overridden = overrides.containsKey(name);
-            if (overridden == mark.get()) return;
-            mark.set(overridden);
-            reset.setDisplay(overridden);
-            sub.label.setText(sub.label.getText().copy().withStyle(style -> style.withColor(
-                    overridden ? com.lowdragmc.lowdraglib2.gui.ColorPattern.ORANGE.color : -1)));
-        };
-        mark.set(!overrides.containsKey(name)); // force the initial apply
-        sync.run();
-        sub.addEventListener(UIEvents.TICK, event -> sync.run());
-    }
-
-    /** Deep-copy mutable values so editors never alias the graph's default instances. */
-    @Nullable
-    private static Object copyValue(@Nullable Object value) {
-        return switch (value) {
-            case RenderTypeGraphTypes.GradientValue gradient -> gradient.copy();
-            case RenderTypeGraphTypes.CurveValue curve -> curve.copy();
-            case Vector2f v -> new Vector2f(v);
-            case Vector3f v -> new Vector3f(v);
-            case Vector4f v -> new Vector4f(v);
-            case null, default -> value;
-        };
-    }
-
-    /**
-     * The type-driven editor adapter for one exposed variable: reads the override (else the graph
-     * default), writes overrides + the live value store. The editor UI itself comes from the variable's
-     * {@link TypeHandle} (the same resolution the graph Blackboard uses — so CURVE/GRADIENT/SAMPLER2D get
-     * their full custom editors, vectors/colors the built-in ones).
-     */
-    private class VariableRow implements IFieldValueConfigurable {
-        private final String name;
-        private final TypeHandle type;
-        @Nullable
-        private final Object defaultValue;
-
-        private VariableRow(String name, TypeHandle type, @Nullable Object defaultValue) {
-            this.name = name;
-            this.type = type;
-            this.defaultValue = defaultValue;
-        }
-
-        @Override
-        public void setValue(Object value) {
-            if (value == null) return;
-            overrides.put(name, value);
-            invalidateOverridesCache();
-            applyOverride(name, value);
-        }
-
-        @SuppressWarnings("unchecked")
-        @Override
-        public <T> T getValue() {
-            var override = overrides.get(name);
-            // defensive: a stale override of the wrong type (variable type changed) would crash this
-            // row's typed configurator — fall back to the graph default (refreshEntry also prunes these)
-            if (override != null && defaultValue != null && !defaultValue.getClass().isInstance(override)) {
-                override = null;
-            }
-            return (T) (override != null ? override : copyValue(defaultValue));
-        }
-
-        @SuppressWarnings("unchecked")
-        @Override
-        public <T> T getDefaultValue() {
-            return (T) copyValue(defaultValue);
-        }
-
-        @Override
-        public Tooltips getTooltips() {
-            return Tooltips.of(new String[0]);
-        }
-
-        @Override
-        public void buildConfigurator(ConfiguratorGroup father) {
-            var resolved = type.resolveConfigurable();
-            if (resolved == null) return;
-            var configurable = resolved.createConfigurable(this, type);
-            if (configurable == null) return;
-            var staging = new ConfiguratorGroup();
-            configurable.buildConfigurator(staging);
-            for (var configurator : staging.getConfigurators()) {
-                father.addConfigurator(configurator);
-            }
-        }
+        overrides.buildConfigurators(group, entry.getGraph(),
+                name -> compiled.uniformFields().containsKey(name) || compiled.variableSamplers().containsKey(name),
+                (name, value) -> {
+                    if (value != null) {
+                        applyOverride(name, value);
+                    } else {
+                        this.entry = null; // rebuilds the value store: defaults plus the overrides left
+                        values = null;
+                    }
+                });
     }
 }

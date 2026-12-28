@@ -1,0 +1,40 @@
+package com.lowdragmc.photon.client.vfx.graph;
+
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandleHelpers;
+import com.lowdragmc.photon.client.vfx.data.VFXData;
+import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
+import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
+import com.lowdragmc.photon.client.vfx.graph.gui.SourceValueConfigurators;
+import com.lowdragmc.photon.client.vfx.render.OutputLook;
+import java.util.List;
+import java.util.stream.Stream;
+
+/** The kinds of values only a VFX graph has. A kernel has no copy of them, only ways to ask ({@link VFXData}). */
+public final class VFXTypes {
+    public static final TypeHandle MESH = TypeHandleHelpers.customType(MeshValue.class, "PHOTON_MESH", "Mesh");
+    public static final TypeHandle VOLUME = TypeHandleHelpers.customType(VolumeValue.class, "PHOTON_VOLUME", "Volume");
+
+    /** Only an option of outputs: neither wired nor a variable. */
+    public static final TypeHandle LOOK = TypeHandleHelpers.customType(OutputLook.class, "PHOTON_OUTPUT_LOOK", "Look");
+
+    static {
+        TypeHandleHelpers.setCustomDefaultValue(MESH, MeshValue::defaultValue);
+        TypeHandleHelpers.setCustomColor(MESH, 0xFF7FC97F);
+        TypeHandleHelpers.setCustomConfigurable(MESH, (value, type) -> SourceValueConfigurators.mesh(value));
+        TypeHandleHelpers.setCustomDefaultValue(VOLUME, VolumeValue::defaultValue);
+        TypeHandleHelpers.setCustomColor(VOLUME, 0xFF8DA0CB);
+        TypeHandleHelpers.setCustomConfigurable(VOLUME, (value, type) -> SourceValueConfigurators.volume(value));
+        TypeHandleHelpers.setCustomDefaultValue(LOOK, OutputLook::defaultValue);
+    }
+
+    /** What exposed variables can be. */
+    public static final List<TypeHandle> VARIABLES = Stream.concat(RenderTypeGraphTypes.VARIABLE_SUPPORT_TYPES.stream(),
+            Stream.of(MESH, VOLUME)).toList();
+    public static final List<TypeHandle> ALL = Stream.concat(RenderTypeGraphTypes.SUPPORT_TYPES.stream(),
+            Stream.of(MESH, VOLUME)).toList();
+
+    private VFXTypes() {
+    }
+}

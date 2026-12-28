@@ -1359,7 +1359,7 @@ public class CollisionFeaturesScenario implements UIScenario {
 
 
     /** One FX scene built in code and ticked by hand, dropping what the particle engine would drop. */
-    private static final class Rig {
+    static final class Rig {
         final FXRuntime runtime;
         final List<FXObject> objects = new ArrayList<>();
         /** As in the engine: an object not alive after its tick leaves it (a collider does, after its first). */

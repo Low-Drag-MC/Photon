@@ -6,7 +6,10 @@ import com.lowdragmc.photon.client.fx.FXHelper;
 import com.lowdragmc.photon.client.fx.FXPreloader;
 import com.lowdragmc.photon.client.fx.fxpack.FXPacks;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMeshCache;
+import com.lowdragmc.photon.client.vfx.data.volume.VolumeCache;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.ShapeTextureCache;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.resource.MeshResource;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.model.ModelResourceLocation;
@@ -47,12 +50,14 @@ public class PhotonClientProxy extends PhotonCommonProxy {
     @SubscribeEvent
     public void registerReloadListeners(RegisterClientReloadListenersEvent event) {
         event.registerReloadListener(PhotonMeshCache.INSTANCE);
+        event.registerReloadListener(VolumeCache.INSTANCE);
         // both the loaded effects and the list of loadable ones are answers about the packs, so a reload
         // (a pack toggled, an .fxpack mounted, F3+T) is exactly when they stop being true
         event.registerReloadListener((ResourceManagerReloadListener) manager -> {
             FXHelper.clearCache();
             FXPreloader.onResourcesReloaded();
             ShapeTextureCache.clear();
+            VFXPrograms.reload();
         });
     }
 
@@ -63,6 +68,7 @@ public class PhotonClientProxy extends PhotonCommonProxy {
         // bound to ShaderGraph self-register (mirrors KilaGraph's own registry bootstrap).
         Photon.LOGGER.info("Photon shader graph nodes loaded: {}",
                 com.lowdragmc.photon.client.shadergraph.ShaderGraph.NODE_REGISTRY.getNodeClasses().size());
+        Photon.LOGGER.info("Photon VFX graph nodes loaded: {}", VFXGraph.NODE_REGISTRY.getNodeClasses().size());
     }
 
     @SubscribeEvent

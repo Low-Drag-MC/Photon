@@ -27,6 +27,8 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMeshCache;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.CameraMotion;
+import com.lowdragmc.photon.client.vfx.data.world.SectionCache;
+import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
@@ -52,6 +54,7 @@ public class PhotonClientListeners {
 
     @SubscribeEvent
     public static void onRenderFrameStart(RenderFrameEvent.Pre event) {
+        VFXScheduler.frameBegins();
         FXPreloader.onFrameStart();
         CameraMotion.beginFrame();
     }
@@ -95,6 +98,7 @@ public class PhotonClientListeners {
             DynamicLightRenderer.release(level);
             PhotonLights.onLevelUnload(level);
             CollisionWorld.levelUnloaded(level);
+            SectionCache.levelUnloaded(level);
             StackedDistortion.release();
             RenderPassPipeline.releasePackLayer();
         }
@@ -105,6 +109,8 @@ public class PhotonClientListeners {
         PhotonLights.tick();
         DynamicLightRenderer.tick();
         PhotonMeshCache.INSTANCE.tick();
+        // the steps of effects no frame showed; the others went ahead of their frame
+        VFXScheduler.flush();
     }
 
     /**

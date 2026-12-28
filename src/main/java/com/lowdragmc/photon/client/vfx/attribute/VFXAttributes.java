@@ -1,0 +1,90 @@
+package com.lowdragmc.photon.client.vfx.attribute;
+
+import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * The attributes stages and renderers understand. Lengths are blocks, times seconds, angles degrees. A mod adds its
+ * own with {@link #register}.
+ */
+public final class VFXAttributes {
+    private static final Map<String, VFXAttribute> BY_NAME = new LinkedHashMap<>();
+
+    public static final VFXAttribute POSITION = spatial("position", Meaning.POSITION);
+    public static final VFXAttribute VELOCITY = spatial("velocity", Meaning.DIRECTION);
+    /** Where it was before this step. */
+    public static final VFXAttribute PREVIOUS_POSITION = spatial("previousPosition", Meaning.POSITION);
+    /** What a shape block found out besides the position; forces and velocity blocks read it. */
+    public static final VFXAttribute DIRECTION = spatial("direction", Meaning.DIRECTION);
+    public static final VFXAttribute TARGET_POSITION = spatial("targetPosition", Meaning.POSITION);
+    public static final VFXAttribute AGE = plain("age", GlslType.FLOAT, "0.0");
+    public static final VFXAttribute LIFETIME = plain("lifetime", GlslType.FLOAT, "1.0");
+    public static final VFXAttribute COLOR = plain("color", GlslType.VEC4, "vec4(1.0)");
+    public static final VFXAttribute ALPHA = register(new VFXAttribute("alpha", GlslType.FLOAT, "1.0", Meaning.PLAIN,
+            new VFXAttribute.Alias(COLOR, "w")));
+    /** The full edge length. */
+    public static final VFXAttribute SIZE = plain("size", GlslType.FLOAT, "0.1");
+    public static final VFXAttribute SCALE = plain("scale", GlslType.VEC3, "vec3(1.0)");
+    /** Turns about the particle's own axes, on top of {@link #ORIENTATION}. */
+    public static final VFXAttribute ANGLE = plain("angle", GlslType.VEC3, "vec3(0.0)");
+    public static final VFXAttribute ANGULAR_VELOCITY = plain("angularVelocity", GlslType.VEC3, "vec3(0.0)");
+    /** A unit quaternion in simulation space. */
+    public static final VFXAttribute ORIENTATION = plain("orientation", GlslType.VEC4, "vec4(0.0, 0.0, 0.0, 1.0)");
+    public static final VFXAttribute PIVOT = plain("pivot", GlslType.VEC3, "vec3(0.0)");
+    public static final VFXAttribute MASS = plain("mass", GlslType.FLOAT, "1.0");
+    /** The frame of a sprite sheet, with the way to the next one as its fraction. */
+    public static final VFXAttribute TEX_INDEX = plain("texIndex", GlslType.FLOAT, "0.0");
+    /** Counts up over the life of the system; what all of a particle's random numbers come from. */
+    public static final VFXAttribute PARTICLE_ID = plain("particleId", GlslType.INT, "0");
+    /** Whether it touched something in this step. */
+    public static final VFXAttribute COLLIDED = plain("collided", GlslType.BOOL, "false");
+    /** Contacts since it was born. */
+    public static final VFXAttribute COLLISIONS = plain("collisions", GlslType.INT, "0");
+    /** Block and sky light, 0..15, for an output that lights particles one by one. */
+    public static final VFXAttribute LIGHT = plain("light", GlslType.VEC2, "vec2(15.0)");
+    /** Which ribbon it is a point of. */
+    public static final VFXAttribute STRIP_INDEX = plain("stripIndex", GlslType.INT, "0");
+    /** Where along its ribbon, for one that does not simply join particles in the order they were born. */
+    public static final VFXAttribute STRIP_POSITION = plain("stripPosition", GlslType.FLOAT, "0.0");
+    /** The texture coordinate along a ribbon, for one that takes it from its particles. */
+    public static final VFXAttribute STRIP_COORDINATE = plain("stripCoordinate", GlslType.FLOAT, "0.0");
+    /** The length of the way it has come. Kept up by the system once anything reads it. */
+    public static final VFXAttribute TRAVELLED = plain("travelled", GlslType.FLOAT, "0.0");
+    public static final VFXAttribute CUSTOM_DATA_0 = plain("customData0", GlslType.VEC4, "vec4(0.0)");
+    public static final VFXAttribute CUSTOM_DATA_1 = plain("customData1", GlslType.VEC4, "vec4(0.0)");
+    public static final VFXAttribute CUSTOM_DATA_2 = plain("customData2", GlslType.VEC4, "vec4(0.0)");
+    public static final VFXAttribute CUSTOM_DATA_3 = plain("customData3", GlslType.VEC4, "vec4(0.0)");
+
+    private VFXAttributes() {
+    }
+
+    private static VFXAttribute plain(String name, GlslType type, String initial) {
+        return register(VFXAttribute.of(name, type, initial));
+    }
+
+    private static VFXAttribute spatial(String name, Meaning meaning) {
+        return register(new VFXAttribute(name, GlslType.VEC3, "vec3(0.0)", meaning, null));
+    }
+
+    /** Makes an attribute available to every graph's Set and Get nodes under its name. */
+    public static VFXAttribute register(VFXAttribute attribute) {
+        if (BY_NAME.putIfAbsent(attribute.name(), attribute) != null) {
+            throw new IllegalArgumentException("Attribute " + attribute.name() + " is already there");
+        }
+        return attribute;
+    }
+
+    @Nullable
+    public static VFXAttribute byName(String name) {
+        return BY_NAME.get(name);
+    }
+
+    public static Collection<VFXAttribute> all() {
+        return Collections.unmodifiableCollection(BY_NAME.values());
+    }
+}

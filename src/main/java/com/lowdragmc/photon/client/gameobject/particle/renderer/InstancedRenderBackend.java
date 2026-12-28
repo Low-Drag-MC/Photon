@@ -4,11 +4,13 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.AutoCloseCleaner;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL40;
 
 import javax.annotation.Nullable;
 import java.lang.ref.Cleaner;
@@ -349,7 +351,13 @@ abstract class InstancedRenderBackend {
         // create instance data + grow capacity if needed
         createOrResizeInstanceData(instanceCapacity);
 
+        unbindVertexArray();
+    }
+
+    /** Vanilla draws without binding what it believes to be bound still. */
+    private static void unbindVertexArray() {
         glBindVertexArray(0);
+        BufferUploader.invalidate();
     }
 
     private void createOrResizeInstanceData(int requestedMaxSize) {
@@ -418,7 +426,7 @@ abstract class InstancedRenderBackend {
         resource.closeStatic();
         createStaticGeometry(resource);
         resource.staticCreated = true;
-        glBindVertexArray(0);
+        unbindVertexArray();
     }
 
     /**
@@ -505,8 +513,15 @@ abstract class InstancedRenderBackend {
      */
     @Nullable
     FloatBuffer beginCustomUpload(int instanceCapacity) {
+        if (!reserveCustom(instanceCapacity)) return null;
+        var buffer = getCustomDataBuffer(instanceCapacity * customTexelsPerInstance() * 4);
+        buffer.clear();
+        return buffer;
+    }
+
+    private boolean reserveCustom(int instanceCapacity) {
         var texels = customTexelsPerInstance();
-        if (resource == null || texels <= 0) return null;
+        if (resource == null || texels <= 0) return false;
 
         var newTbo = resource.customTbo == -1;
         if (newTbo) {
@@ -524,10 +539,7 @@ abstract class InstancedRenderBackend {
             glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, resource.customTbo);
             glBindTexture(GL_TEXTURE_BUFFER, 0);
         }
-
-        var buffer = getCustomDataBuffer(instanceCapacity * texels * 4);
-        buffer.clear();
-        return buffer;
+        return true;
     }
 
     /** Flip and upload the filled custom-data staging buffer into the TBO. */
@@ -546,8 +558,15 @@ abstract class InstancedRenderBackend {
      */
     @Nullable
     FloatBuffer beginDataUpload(int instanceCapacity) {
+        if (!reserveData(instanceCapacity)) return null;
+        var buffer = getRecordDataBuffer(instanceCapacity * dataTexels * 4);
+        buffer.clear();
+        return buffer;
+    }
+
+    private boolean reserveData(int instanceCapacity) {
         var texels = dataTexelsPerInstance();
-        if (resource == null || texels <= 0) return null;
+        if (resource == null || texels <= 0) return false;
 
         var newTbo = resource.dataTbo == -1;
         if (newTbo) {
@@ -567,10 +586,7 @@ abstract class InstancedRenderBackend {
             glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, resource.dataTbo);
             glBindTexture(GL_TEXTURE_BUFFER, 0);
         }
-
-        var buffer = getRecordDataBuffer(instanceCapacity * texels * 4);
-        buffer.clear();
-        return buffer;
+        return true;
     }
 
     /** Flip and upload the filled additional-data staging buffer into the TBO. */
@@ -590,8 +606,15 @@ abstract class InstancedRenderBackend {
      */
     @Nullable
     FloatBuffer beginPointUpload(int pointCapacity) {
+        if (!reservePoints(pointCapacity)) return null;
+        var buffer = getPointDataBuffer(pointCapacity * pointTexelsPerPoint() * 4);
+        buffer.clear();
+        return buffer;
+    }
+
+    private boolean reservePoints(int pointCapacity) {
         var texels = pointTexelsPerPoint();
-        if (resource == null || texels <= 0) return null;
+        if (resource == null || texels <= 0) return false;
 
         var newTbo = resource.pointTbo == -1;
         if (newTbo) {
@@ -611,10 +634,7 @@ abstract class InstancedRenderBackend {
             glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, resource.pointTbo);
             glBindTexture(GL_TEXTURE_BUFFER, 0);
         }
-
-        var buffer = getPointDataBuffer(pointCapacity * texels * 4);
-        buffer.clear();
-        return buffer;
+        return true;
     }
 
     /** Flip and upload the filled point staging buffer into the TBO. */
@@ -664,8 +684,28 @@ abstract class InstancedRenderBackend {
         }
     }
 
+    /** Room for {@code instances} and {@code points} with nothing uploaded: a compute kernel fills the buffers. */
+    void reserve(int instances, int points) {
+        init();
+        if (resource == null) return;
+        if (instances > maxInstancesSize) resize(instances);
+        reserveData(instances);
+        reserveCustom(instances);
+        reservePoints(points);
+    }
+
     public void drawWithShader(ShaderInstance shader) {
         drawRange(shader, 0, instanceCount);
+    }
+
+    /** Draws as many instances as five uints at {@code offset} in {@code arguments}, a buffer object, say. */
+    void drawIndirect(ShaderInstance shader, int arguments, long offset) {
+        if (resource == null) return;
+        prepareDraw(shader, 0);
+        glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, arguments);
+        GL40.glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, offset);
+        glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, 0);
+        drawCalls++;
     }
 
     public int instanceCount() {
@@ -679,9 +719,16 @@ abstract class InstancedRenderBackend {
      */
     public void drawRange(ShaderInstance shader, int first, int count) {
         if (count <= 0) return;
+        if (!prepareDraw(shader, first)) return;
+        glDrawElementsInstanced(GL_TRIANGLES, modelEboSize, GL_UNSIGNED_INT, 0, count);
+        drawCalls++;
+    }
+
+    /** Binds everything a draw starting at instance {@code first} reads. False when this backend cannot start there. */
+    private boolean prepareDraw(ShaderInstance shader, int first) {
         if (resource != null) glBindVertexArray(resource.vao);
         if (first != pointedBase && resource != null) {
-            if (!supportsRangeDraw()) return;
+            if (!supportsRangeDraw()) return false;
             glBindBuffer(GL_ARRAY_BUFFER, resource.instanceVbo);
             redefineInstanceAttributes(instanceDataSize * Float.BYTES, first * instanceDataSize * Float.BYTES);
             glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -710,9 +757,7 @@ abstract class InstancedRenderBackend {
         memoUniforms(shader);
         if (dataTexelsLocation >= 0) glUniform1i(dataTexelsLocation, Math.max(1, dataTexels));
         if (instanceBaseLocation >= 0) glUniform1i(instanceBaseLocation, first);
-
-        glDrawElementsInstanced(GL_TRIANGLES, modelEboSize, GL_UNSIGNED_INT, 0, count);
-        drawCalls++;
+        return true;
     }
 
     /** Diagnostic: instanced draw calls issued since start-up. */

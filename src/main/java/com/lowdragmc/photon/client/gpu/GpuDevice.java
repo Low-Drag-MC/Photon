@@ -1,0 +1,62 @@
+package com.lowdragmc.photon.client.gpu;
+
+import com.lowdragmc.photon.client.gpu.gl.GlDevice;
+import com.mojang.blaze3d.systems.RenderSystem;
+import java.nio.FloatBuffer;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * The compute side of the GPU, and the only thing the simulation knows about it. Everything runs on the render thread.
+ *
+ * <p>The rule that keeps this portable: callers describe what a dispatch reads and writes, the backend decides on
+ * barriers, descriptor writes and state. Nothing above this package names a GL object, except where a drawing backend
+ * hands its own vertex buffers in ({@link GlDevice#wrap}).</p>
+ */
+public interface GpuDevice {
+
+    /**
+     * The {@code binding} a kernel's first texture has. Buffers count from 0, each kind for itself; textures start
+     * above the units Minecraft, Iris and Photon's materials leave their own bound to.
+     */
+    int FIRST_TEXTURE_SLOT = 48;
+
+    /** The device, or null where the driver has no compute shaders ({@link #unsupportedReason()} says what is missing). */
+    @Nullable
+    static GpuDevice get() {
+        RenderSystem.assertOnRenderThread();
+        return GlDevice.get();
+    }
+
+    static boolean isSupported() {
+        return get() != null;
+    }
+
+    /** What the driver lacks, or null when {@link #isSupported()}. */
+    @Nullable
+    static String unsupportedReason() {
+        RenderSystem.assertOnRenderThread();
+        return GlDevice.unsupportedReason();
+    }
+
+    GpuLimits limits();
+
+    /** A buffer with undefined contents. */
+    GpuBuffer createBuffer(String label, long size);
+
+    /**
+     * A texture of {@code width * height * depth} texels, x running fastest, with 1, 2 or 4 floats each. One float is kept as
+     * it is, more of them at half precision.
+     */
+    GpuVolume createVolume(String label, int width, int height, int depth, int channels, FloatBuffer values);
+
+    ComputePipeline createPipeline(String label, String glsl) throws ComputeCompileException;
+
+    /**
+     * Runs the recorded commands in order and leaves the GPU state as it found it. Results are visible to whatever is
+     * drawn next. The list must not be used again.
+     */
+    void submit(CommandList commands);
+
+    /** Delivers the {@link CommandList#readback} results that have arrived since. Never waits. */
+    void pollReadbacks();
+}

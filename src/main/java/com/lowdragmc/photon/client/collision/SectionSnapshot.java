@@ -11,19 +11,19 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 
 /** An immutable copy of one 16³ section: a palette of states with their shapes and an index per cell. */
-final class SectionSnapshot {
-    static final SectionSnapshot EMPTY = new SectionSnapshot(new BlockState[0], new BlockShape[0], null, null,
+public final class SectionSnapshot {
+    public static final SectionSnapshot EMPTY = new SectionSnapshot(new BlockState[0], new BlockShape[0], null, null,
             false, false);
 
-    final BlockState[] palette;
-    final BlockShape[] shapes;
+    public final BlockState[] palette;
+    public final BlockShape[] shapes;
     /** Null when the whole section is one state. */
     @Nullable
     final short[] cells;
     @Nullable
     private final Int2ObjectOpenHashMap<double[]> dynamicBoxes;
-    final boolean anyLarge;
-    final boolean anyFluid;
+    public final boolean anyLarge;
+    public final boolean anyFluid;
     volatile long lastUse;
 
     private SectionSnapshot(BlockState[] palette, BlockShape[] shapes, @Nullable short[] cells,
@@ -36,15 +36,16 @@ final class SectionSnapshot {
         this.anyFluid = anyFluid;
     }
 
-    static int cell(int x, int y, int z) {
+    public static int cell(int x, int y, int z) {
         return (y & 15) << 8 | (z & 15) << 4 | (x & 15);
     }
 
-    int paletteIndex(int cell) {
+    public int paletteIndex(int cell) {
         return cells == null ? 0 : cells[cell];
     }
 
-    double[] dynamicBoxes(int cell) {
+    /** The boxes of a cell whose shape is {@link BlockShape#dynamic}. */
+    public double[] dynamicBoxes(int cell) {
         if (dynamicBoxes == null) return BlockShape.EMPTY.boxes;
         var boxes = dynamicBoxes.get(cell);
         return boxes == null ? BlockShape.EMPTY.boxes : boxes;

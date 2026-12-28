@@ -1,0 +1,85 @@
+package com.lowdragmc.photon.gui.editor.resource;
+
+import com.lowdragmc.lowdraglib2.Platform;
+import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
+import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
+import com.lowdragmc.lowdraglib2.editor.resource.IResourceProvider;
+import com.lowdragmc.lowdraglib2.editor.ui.resource.ResourceProviderContainer;
+import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResource;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResourceProviderContainer;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.IGraphReferenceResolver;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphView;
+import com.lowdragmc.photon.client.PhotonIcons;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
+import com.lowdragmc.photon.client.vfx.graph.gui.VFXGraphView;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import net.minecraft.nbt.CompoundTag;
+import org.jetbrains.annotations.Nullable;
+
+/** The library of {@link VFXGraph}s, one resource per GPU effect. */
+public class VFXGraphResource extends GraphResource<VFXGraph> {
+    public static final VFXGraphResource INSTANCE = new VFXGraphResource();
+    /** The built-in graph a new object plays. */
+    public static final String DEFAULT = "fountain";
+
+    @Nullable
+    private Consumer<IResourcePath> pathSelectListener;
+
+    protected VFXGraphResource() {
+    }
+
+    /** Told the path of every graph clicked until the next call: a selector dialog only reports the graph itself. */
+    public void setPathSelectListener(@Nullable Consumer<IResourcePath> listener) {
+        pathSelectListener = listener;
+    }
+
+    @Override
+    public void buildBuiltin(BuiltinResourceProvider<CompoundTag> provider) {
+        VFXPresets.all().forEach((name, graph) -> provider.addResource(name, serializeGraphResource(graph.get())));
+    }
+
+    @Override
+    public VFXGraph createGraph() {
+        return new VFXGraph();
+    }
+
+    @Override
+    public VFXGraph deserializeGraphResource(CompoundTag tag, @Nullable IGraphReferenceResolver resolver) {
+        var graph = new VFXGraph(false);
+        graph.graphModel.setReferenceResolver(resolver);
+        graph.graphModel.deserializeNBT(Platform.getFrozenRegistry(), tag);
+        graph.graphModel.setReferenceResolver(resolver);
+        return graph;
+    }
+
+    @Override
+    public Supplier<? extends GraphView> getGraphViewFactory() {
+        return VFXGraphView::new;
+    }
+
+    @Override
+    public ResourceProviderContainer<CompoundTag> createResourceProviderContainer(IResourceProvider<CompoundTag> provider) {
+        return new GraphResourceProviderContainer<>(this, provider) {
+            @Override
+            public void selectResource(IResourcePath resourcePath) {
+                super.selectResource(resourcePath);
+                if (pathSelectListener != null && resourcePath != null && provider.hasResource(resourcePath)) {
+                    pathSelectListener.accept(resourcePath);
+                }
+            }
+        };
+    }
+
+    @Override
+    public IGuiTexture getIcon() {
+        return PhotonIcons.VFX_GRAPH;
+    }
+
+    @Override
+    public String getName() {
+        return "vfx_graph";
+    }
+}

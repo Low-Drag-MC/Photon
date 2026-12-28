@@ -1,0 +1,429 @@
+package com.lowdragmc.photon.client.vfx.runtime;
+
+import com.lowdragmc.kilagraph.rendertype.compiler.GlslFormat;
+import com.lowdragmc.kilagraph.rendertype.compiler.SamplerDefault;
+import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
+import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.AutoCloseCleaner;
+import com.lowdragmc.photon.client.gpu.GpuBuffer;
+import com.lowdragmc.photon.client.gpu.GpuDevice;
+import com.lowdragmc.photon.client.gpu.GpuSlice;
+import com.lowdragmc.photon.client.vfx.compiler.KernelInterface;
+import java.nio.ByteBuffer;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import net.minecraft.util.Mth;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3d;
+import org.joml.Vector3f;
+
+/**
+ * One effect playing a {@link VFXProgram}: its particles, its clock and the values it gives the exposed variables.
+ * Moving it on only queues steps; {@link VFXScheduler} runs those of every effect together.
+ */
+public final class VFXInstance implements AutoCloseable {
+    /** A longer stretch of time is cut into steps of this many seconds: one game tick. */
+    public static final double LONGEST_STEP = 0.05;
+    /**
+     * What an effect makes up at once. The rest is skipped after a pause of the game; for a prewarm, or wherever else it
+     * is to begin, it follows with the next calls.
+     */
+    private static final int MOST_STEPS_AT_ONCE = 200;
+
+    /** The buffers of one particle system. */
+    public static final class SystemState implements AutoCloseable {
+        private final VFXProgram.SystemProgram program;
+        final GpuBuffer attributes;
+        final GpuBuffer lists;
+        final GpuBuffer state;
+        // as of the last readback
+        private int alive;
+        private boolean finished;
+        private int stepsSeen;
+        private int born;
+        private boolean bornSince;
+        private final Map<Object, AutoCloseable> extras = new HashMap<>();
+
+        private SystemState(GpuDevice device, VFXProgram.SystemProgram program) {
+            this.program = program;
+            var system = program.system();
+            long capacity = system.capacity();
+            attributes = device.createBuffer("vfx attributes", capacity * Math.max(1, system.layout().stride()) * 4);
+            lists = device.createBuffer("vfx lists", capacity * 3 * 4);
+            state = device.createBuffer("vfx state", KernelInterface.STATE_HEADER + system.slots() * 4L);
+        }
+
+        public VFXProgram.SystemProgram program() {
+            return program;
+        }
+
+        public GpuBuffer attributes() {
+            return attributes;
+        }
+
+        public GpuBuffer lists() {
+            return lists;
+        }
+
+        public GpuBuffer state() {
+            return state;
+        }
+
+        /** Group counts that cover every living particle, with at least one. */
+        public GpuSlice groups() {
+            return state.slice(KernelInterface.UPDATE_GROUPS, 12);
+        }
+
+        void receive(ByteBuffer header) {
+            alive = header.getInt(KernelInterface.ALIVE);
+            finished = header.getInt(KernelInterface.FINISHED) != 0;
+            stepsSeen = header.getInt(KernelInterface.STEPS);
+            int next = header.getInt(KernelInterface.NEXT_ID);
+            bornSince = next != born;
+            born = next;
+        }
+
+        private void forget() {
+            alive = 0;
+            finished = false;
+            stepsSeen = 0;
+            born = 0;
+            bornSince = false;
+        }
+
+        /** Something a data interface keeps for this system, made on first use and closed with it. */
+        @SuppressWarnings("unchecked")
+        public <T extends AutoCloseable> T extra(Object key, Supplier<T> create) {
+            return (T) extras.computeIfAbsent(key, any -> create.get());
+        }
+
+        @Override
+        public void close() {
+            attributes.close();
+            lists.close();
+            state.close();
+            for (var extra : extras.values()) {
+                try {
+                    extra.close();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        }
+    }
+
+    /**
+     * @param index  counts from the last reset
+     * @param values what the variables were set to for it
+     */
+    record Step(float duration, float time, VFXPose pose, VFXPose previous, Vector3f shift, Vector3f velocity,
+                boolean spawning, int index, Map<String, Object> values) {
+    }
+
+    private final VFXProgram program;
+    private final Map<String, Object> values = new HashMap<>();
+    /** {@link #values} as the last step took them along. */
+    private Map<String, Object> taken = Map.of();
+    final ArrayDeque<Step> steps = new ArrayDeque<>();
+    final Map<String, List<Consumer<VFXEvent>>> listeners = new HashMap<>();
+    private final Systems systems;
+    private VFXHost host = VFXHost.NOWHERE;
+    private int seed;
+    boolean resetPending = true;
+    /** Seconds since the last reset that steps are queued for. */
+    private double clock;
+    /** How far it was told to go to begin with: up to there nothing is skipped. */
+    private double beginning;
+    private int stepCount;
+    @Nullable
+    private VFXPose pose;
+    /** The step uniforms of the latest step, for outputs to read along. */
+    @Nullable
+    Step latest;
+    /** Seconds every step takes, 0 to have them follow whoever asks for time to pass. */
+    private double fixedStep;
+    private int stoppedAfter = -1;
+    /** The step in which what code sent last is born. */
+    private int busyUntil;
+    /** The number of the reset a readback has to belong to. */
+    private int generation;
+    /** The step from which on the GPU is asked again how many particles are left. */
+    private int nextLook;
+    private boolean broken;
+    boolean closed;
+
+    /** The buffers, apart so that they can outlive a forgotten instance by one cleaning. */
+    private static final class Systems implements AutoCloseable {
+        private final List<SystemState> all = new ArrayList<>();
+        private final EventBox events;
+
+        private Systems(EventBox events) {
+            this.events = events;
+        }
+
+        @Override
+        public void close() {
+            all.forEach(SystemState::close);
+            all.clear();
+            events.close();
+        }
+    }
+
+    public VFXInstance(VFXProgram program) {
+        this.program = program;
+        this.systems = new Systems(new EventBox(program.compiled()));
+        AutoCloseCleaner.registerRenderThread(this, systems);
+    }
+
+    public VFXProgram program() {
+        return program;
+    }
+
+    public void setHost(VFXHost host) {
+        this.host = host;
+    }
+
+    public VFXHost host() {
+        return host;
+    }
+
+    public int seed() {
+        return seed;
+    }
+
+    /** The buffers, in the order of {@link VFXProgram#systems}; empty before anything ran. */
+    public List<SystemState> systems() {
+        return systems.all;
+    }
+
+    /** Back to an empty system at time zero. */
+    public void reset(int seed) {
+        this.seed = seed;
+        steps.clear();
+        resetPending = true;
+        clock = 0;
+        stepCount = 0;
+        pose = null;
+        latest = null;
+        stoppedAfter = -1;
+        busyUntil = 0;
+        nextLook = 0;
+        broken = false;
+        generation++;
+        systems.events.clear();
+        systems.all.forEach(SystemState::forget);
+    }
+
+    public double clock() {
+        return clock;
+    }
+
+    /**
+     * Has it take steps of one length whatever the frame rate, so that it always comes out the same; it is then up to a
+     * step behind.
+     *
+     * @param perSecond 0 for as many as there are frames
+     */
+    public void setStepRate(double perSecond) {
+        fixedStep = perSecond > 0 ? 1 / perSecond : 0;
+    }
+
+    /**
+     * Moves the effect on to {@code time} seconds after its reset, where it will be at {@code pose}. In between it is
+     * on the straight way there from where it was. A time already reached changes nothing.
+     */
+    public void advance(double time, VFXPose pose, boolean spawning) {
+        if (closed || broken || program.systems().isEmpty()) return;
+        if (this.pose == null) this.pose = pose;
+        double total = time - clock;
+        if (total <= 1e-7) return;
+        if (stepCount == 0) beginning = time;
+        int count;
+        double duration, end = time;
+        if (fixedStep > 0) {
+            duration = fixedStep;
+            int due = (int) Math.min(total / duration + 1e-4, Integer.MAX_VALUE);
+            end = Math.min(time, clock + due * duration);
+            count = Math.min(due, MOST_STEPS_AT_ONCE);
+        } else {
+            count = Mth.clamp((int) Math.ceil(total / LONGEST_STEP - 1e-4), 1, MOST_STEPS_AT_ONCE);
+            duration = Math.min(total, count * LONGEST_STEP) / count;
+        }
+        if (clock < beginning) end = Math.min(end, clock + count * duration);
+        if (count > 0) step(pose, count, duration, end, (end - clock) / total, spawning);
+        if (spawning) {
+            stoppedAfter = -1;
+        } else if (stoppedAfter < 0) {
+            stoppedAfter = stepCount;
+        }
+    }
+
+    /** Has the next step begin at {@code pose}, for an effect that was moved while it stood still. */
+    public void relocate(VFXPose pose) {
+        // the particles still count from the old origin
+        if (this.pose != null) this.pose = pose.from(this.pose.origin());
+    }
+
+    /** @param share how much of the way to {@code pose} the steps go */
+    private void step(VFXPose pose, int count, double duration, double end, double share, boolean spawning) {
+        double start = end - duration * count;
+        var shift = VFXPose.offset(this.pose.origin(), pose.origin());
+        var from = this.pose.from(pose.origin());
+        var before = from;
+        for (int i = 1; i <= count; i++) {
+            var after = i == count && share >= 1 ? pose : from.towards(pose, (float) (share * i / count));
+            var velocity = after.localToWorld().getTranslation(new Vector3f())
+                    .sub(before.localToWorld().getTranslation(new Vector3f())).div((float) duration);
+            steps.add(new Step((float) duration, (float) (start + duration * i), after, before,
+                    i == 1 ? shift : new Vector3f(), velocity, spawning, stepCount++, values()));
+            before = after;
+        }
+        this.pose = before;
+        clock = end;
+        VFXScheduler.enqueue(this);
+    }
+
+    /** Where the last step that ran left the effect; world-space positions count from its origin. */
+    @Nullable
+    public VFXPose latestPose() {
+        return latest == null ? null : latest.pose();
+    }
+
+    /** Particles alive in all its systems, a few frames ago. */
+    public int alive() {
+        int alive = 0;
+        for (var system : systems.all) {
+            alive += system.alive;
+        }
+        return alive;
+    }
+
+    /** No particle is left and none will come, going by what the GPU has reported. */
+    public boolean isOver() {
+        if (broken || program.systems().isEmpty()) return true;
+        if (systems.all.isEmpty() || resetPending || systems.events.hasMail()) return false;
+        for (var system : systems.all) {
+            boolean stopped = stoppedAfter >= 0 && system.stepsSeen >= stoppedAfter;
+            if (system.alive > 0 || system.stepsSeen <= busyUntil || !(system.finished || stopped)) return false;
+            // its last particles may have asked for births that only come with the next step
+            if (system.program.system().looped() && system.bornSince) return false;
+        }
+        return true;
+    }
+
+    int generation() {
+        return generation;
+    }
+
+    /** Whether it is time to look how many particles are left, once every so many steps. */
+    boolean looksNow(int interval) {
+        if (latest == null || latest.index < nextLook) return false;
+        nextLook = latest.index + interval;
+        return true;
+    }
+
+    boolean isBroken() {
+        return broken;
+    }
+
+    /** Something about it does not work. It is over then, until it is reset. */
+    void fail(RuntimeException why) {
+        if (broken) return;
+        broken = true;
+        steps.clear();
+        Photon.LOGGER.error("A GPU effect had to stop", why);
+    }
+
+    void allocate(GpuDevice device) {
+        if (!systems.all.isEmpty()) return;
+        for (var system : program.systems()) {
+            systems.all.add(new SystemState(device, system));
+        }
+        systems.events.allocate(device);
+    }
+
+    EventBox events() {
+        return systems.events;
+    }
+
+    // ---- events ------------------------------------------------------------------------------
+
+    /**
+     * Has {@code count} particles born where the graph waits for an event of that name, with the next step.
+     *
+     * @param position in the world; null for where the effect is
+     * @param values   what they can read as their source, by attribute name; directions along the world's axes
+     * @return whether the graph has such an event
+     */
+    public boolean send(String event, int count, @Nullable Vector3d position, Map<String, Object> values) {
+        if (closed || !systems.events.send(event, count, position, values)) return false;
+        busyUntil = stepCount + 1;
+        return true;
+    }
+
+    /** Has {@code listener} told about the graph's output events of that name, on the render thread. */
+    public void listen(String event, Consumer<VFXEvent> listener) {
+        listeners.computeIfAbsent(event, name -> new ArrayList<>()).add(listener);
+    }
+
+    // ---- exposed variables -------------------------------------------------------------------
+
+    /** Gives an exposed variable a value of its own; null goes back to the graph's. */
+    public void set(String variable, @Nullable Object value) {
+        if (value == null) {
+            values.remove(variable);
+        } else {
+            values.put(variable, value);
+        }
+    }
+
+    /** What it was given for a variable; null while it goes by the graph. */
+    @Nullable
+    public Object value(String variable) {
+        return values.get(variable);
+    }
+
+    public void clearValues() {
+        values.clear();
+    }
+
+    /** What the variables are set to now. The same map as before as long as nothing changed. */
+    Map<String, Object> values() {
+        if (!taken.equals(values)) taken = Map.copyOf(values);
+        return taken;
+    }
+
+    void writeVariables(Std140Layout block, ByteBuffer target, int base, Map<String, Object> values) {
+        var inputs = program.compiled().inputs();
+        inputs.variableDefaults().forEach((name, components) -> block.put(target, base, name, components));
+        values.forEach((variable, value) -> {
+            var field = inputs.variableFields().get(variable);
+            if (field != null) block.put(target, base, field.name(), GlslFormat.components(value, field.type()));
+        });
+    }
+
+    /** What to bind for a sampler of the program. */
+    SamplerDefault texture(String sampler) {
+        var inputs = program.compiled().inputs();
+        for (var entry : inputs.variableSamplers().entrySet()) {
+            if (!entry.getValue().equals(sampler)) continue;
+            var own = SamplerDefault.of(values.get(entry.getKey()));
+            if (own != null) return own;
+        }
+        return Objects.requireNonNullElseGet(inputs.samplerDefaults().get(sampler), SamplerDefault::missing);
+    }
+
+    @Override
+    public void close() {
+        if (closed) return;
+        closed = true;
+        steps.clear();
+        systems.close();
+    }
+}

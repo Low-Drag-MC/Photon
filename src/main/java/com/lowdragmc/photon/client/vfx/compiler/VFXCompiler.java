@@ -1,0 +1,693 @@
+package com.lowdragmc.photon.client.vfx.compiler;
+
+import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
+
+import com.lowdragmc.kilagraph.graph.exec.EvaluationEnvironment;
+import com.lowdragmc.kilagraph.rendertype.compiler.ComputeGraphCompiler;
+import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
+import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.IConstantNode;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.IVariableNode;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModelBase;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableScope;
+import com.lowdragmc.photon.client.gpu.GpuDevice;
+import com.lowdragmc.photon.client.vfx.attribute.AttributeLayout;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
+import com.lowdragmc.photon.client.vfx.compiler.VFXStructure.Chain;
+import com.lowdragmc.photon.client.vfx.compiler.VFXStructure.Step;
+import com.lowdragmc.photon.client.vfx.data.VFXData;
+import com.lowdragmc.photon.client.vfx.data.VFXInput;
+import com.lowdragmc.photon.client.vfx.data.world.LightData;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
+import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
+import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
+import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Turns a {@link VFXGraph} into kernels. Each stage of a system is emitted first, which is how it becomes known what
+ * it reads and writes; only then is it decided what a particle has to keep between stages, and the code that loads
+ * and stores it goes around the emitted statements.
+ */
+public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope {
+
+    /** A system whose stages are all emitted. */
+    private static final class Draft {
+        final Chain chain;
+        final int index;
+        final List<Emission> updates = new ArrayList<>();
+        final List<Emission> outputs = new ArrayList<>();
+        Emission spawn, initialize;
+        int spawnSlots;
+        boolean particlesDie;
+        int queue = -1;
+        int level;
+        boolean looped;
+        /** Whether a particle's end sets something off while it can come in more than one go over them. */
+        boolean mourned;
+        /** What other systems read of its particles. */
+        final Set<VFXAttribute> asked = new LinkedHashSet<>();
+        boolean followed;
+
+        Draft(Chain chain, int index) {
+            this.chain = chain;
+            this.index = index;
+        }
+
+        VFXSpace space() {
+            return chain.initialize().context().space();
+        }
+
+        boolean reads(VFXAttribute attribute) {
+            return asked.contains(attribute) || stages().anyMatch(stage -> stage.read.contains(attribute));
+        }
+
+        Stream<Emission> stages() {
+            return Stream.of(Stream.of(spawn, initialize), updates.stream(), outputs.stream()).flatMap(stages -> stages);
+        }
+    }
+
+    private final VFXGraph graph;
+    private List<Chain> chains = List.of();
+    // the system and stage being emitted
+    private int systemIndex;
+    private VFXSpace space = VFXSpace.LOCAL;
+    private Emission stage;
+    private final Set<VFXAttribute> writtenBefore = new LinkedHashSet<>();
+    private boolean particlesDie;
+    private boolean moves;
+    private final List<CompiledVFX.Queue> queues = new ArrayList<>();
+    /** Exposed variables that are meshes or volumes. */
+    private final Set<String> objects = new LinkedHashSet<>();
+
+    private VFXCompiler(VFXGraph graph) {
+        super(graph);
+        this.graph = graph;
+    }
+
+    /** Never throws for what is wrong with the graph: see {@link CompiledVFX#errors}. */
+    public static CompiledVFX compile(VFXGraph graph) {
+        return new VFXCompiler(graph).compile();
+    }
+
+    private CompiledVFX compile() {
+        var structure = VFXStructure.of(graph, this::reportError);
+        chains = structure.chains();
+        var drafts = new ArrayList<Draft>();
+        for (var chain : chains) {
+            drafts.add(emit(chain, drafts.size()));
+        }
+        var outputEvents = connect(drafts, structure.outputEvents());
+        // the shared uniform blocks are only complete now
+        var layouts = drafts.stream().map(VFXCompiler::layout).toList();
+        for (var draft : drafts) {
+            draft.stages().flatMap(stage -> stage.others.values().stream()).forEach(other -> other.layout = layouts.get(other.system));
+        }
+        var systems = new ArrayList<CompiledVFX.ParticleSystem>();
+        var inputEvents = new ArrayList<CompiledVFX.InputEvent>();
+        for (var draft : drafts) {
+            systems.add(finish(draft, layouts.get(draft.index)));
+            for (var event : draft.chain.events()) {
+                inputEvents.add(new CompiledVFX.InputEvent(event.context().name(), draft.queue));
+            }
+        }
+        return new CompiledVFX(inputs(), Set.copyOf(objects), List.copyOf(systems), List.copyOf(queues), List.copyOf(inputEvents), outputEvents,
+                List.copyOf(stageErrors()));
+    }
+
+    // ---- emitting ----------------------------------------------------------------------------
+
+    private Draft emit(Chain chain, int index) {
+        var draft = new Draft(chain, index);
+        systemIndex = index;
+        space = draft.space();
+        writtenBefore.clear();
+        particlesDie = false;
+        var prefix = "system" + index + ".";
+
+        int slots = BIRTH_SLOT + 1;
+        var spawn = draft.spawn = begin(VFXStage.SPAWN, prefix + "spawn");
+        for (var spawner : chain.spawners()) {
+            int slot = slots++;
+            inKernel(spawn.kernel, () -> isolated(() -> emitSpawner(spawner, slot)));
+        }
+        draft.spawnSlots = slots;
+
+        var initialize = draft.initialize = begin(VFXStage.INITIALIZE, prefix + "initialize");
+        initialize.written.add(VFXAttributes.PARTICLE_ID);
+        inKernel(initialize.kernel, () -> emitBlocks(chain.initialize().blocks()));
+        writtenBefore.addAll(initialize.written);
+
+        var endings = chain.updates().stream().flatMap(step -> step.blocks().stream()).filter(VFXCompiler::isLast).toList();
+        draft.mourned = !endings.isEmpty() && chain.updates().stream().mapToInt(step -> step.context().iterations()).sum() > 1;
+        for (var step : chain.updates()) {
+            boolean last = draft.updates.size() == chain.updates().size() - 1;
+            var update = begin(VFXStage.UPDATE, prefix + "update" + draft.updates.size());
+            moves = step.context().does(UpdateContext.MOVE);
+            boolean guarded = last && draft.mourned;
+            inKernel(update.kernel, () -> {
+                if (guarded) line("if (p_alive) {");
+                emitBlocks(step.blocks().stream().filter(block -> !isLast(block)).toList());
+                emitUpdateOptions(step.context());
+                if (guarded) line("}");
+                if (last) emitBlocks(endings);
+            });
+            writtenBefore.addAll(update.written);
+            draft.updates.add(update);
+        }
+        moves = false;
+        // the lists have to be brought forward even where nothing happens to the particles
+        if (draft.updates.isEmpty()) draft.updates.add(begin(VFXStage.UPDATE, prefix + "update"));
+
+        for (var output : chain.outputs()) {
+            var emission = begin(VFXStage.OUTPUT, prefix + "output" + draft.outputs.size());
+            inKernel(emission.kernel, () -> {
+                emitBlocks(output.blocks());
+                isolated(() -> compileNode(output.model(), ctx -> output.context().emit(ctx, this)));
+            });
+            if (output.context() instanceof RibbonOutputContext) emission.read.addAll(RibbonGlsl.READS);
+            draft.outputs.add(emission);
+        }
+        draft.particlesDie = particlesDie;
+        return draft;
+    }
+
+    // ---- from system to system ---------------------------------------------------------------
+
+    /** Gives every system that is asked for births a queue, and every trigger the queues it reaches. */
+    private List<CompiledVFX.OutputEvent> connect(List<Draft> drafts, List<Step<OutputEventContext>> events) {
+        var queueOf = new HashMap<ContextNodeModel, Integer>();
+        for (var draft : drafts) {
+            if (!draft.chain.triggered() && draft.chain.events().isEmpty()) continue;
+            draft.queue = queues.size();
+            queueOf.put(draft.chain.initialize().model(), draft.queue);
+            queues.add(new CompiledVFX.Queue(draft.chain.initialize().context().capacity(), draft.space(),
+                    new AttributeLayout(draft.initialize.readFromSource)));
+        }
+        var outputEvents = new ArrayList<CompiledVFX.OutputEvent>();
+        for (var event : events) {
+            queueOf.put(event.model(), queues.size());
+            outputEvents.add(new CompiledVFX.OutputEvent(event.context().name(), queues.size()));
+            queues.add(new CompiledVFX.Queue(event.context().capacity(), VFXSpace.WORLD, new AttributeLayout(TOLD_TO_CODE)));
+        }
+
+        var seen = new HashSet<Draft>();
+        for (var draft : drafts) {
+            settleLevel(draft, drafts, seen, new HashSet<>());
+        }
+        for (var draft : drafts) {
+            draft.stages().forEach(stage -> stage.others.values().forEach(other -> {
+                var asked = drafts.get(other.system);
+                asked.asked.addAll(other.asked);
+                asked.followed |= other.followed;
+                other.late = stage.stage != VFXStage.OUTPUT && asked.level > draft.level;
+            }));
+            for (var update : draft.updates) {
+                for (var trigger : update.triggers) {
+                    for (var target : trigger.targets()) {
+                        var queue = queueOf.get(target.model());
+                        if (queue == null) continue;
+                        var receiver = drafts.stream().filter(each -> each.queue == queue).findFirst().orElse(null);
+                        boolean late = receiver != null && receiver.level <= draft.level;
+                        if (late) receiver.looped = true;
+                        var layout = queues.get(queue);
+                        update.calls.add(new Emission.Call(trigger, queue, layout, late));
+                        update.read.addAll(layout.layout().attributes());
+                        for (var attribute : Emission.FOLLOWED) {
+                            if (layout.layout().has(attribute)) update.readAtStart.add(attribute);
+                        }
+                    }
+                }
+            }
+        }
+        return List.copyOf(outputEvents);
+    }
+
+    /** One more than the highest of those that feed into it. A way back to a system being looked at does not count. */
+    private static void settleLevel(Draft draft, List<Draft> drafts, Set<Draft> done, Set<Draft> path) {
+        if (done.contains(draft) || !path.add(draft)) return;
+        for (var other : drafts) {
+            boolean feeds = other.updates.stream().flatMap(update -> update.triggers.stream())
+                    .flatMap(trigger -> trigger.targets().stream())
+                    .anyMatch(target -> target.model() == draft.chain.initialize().model())
+                    || draft.stages().anyMatch(stage -> stage.others.containsKey(other.index));
+            if (!feeds || path.contains(other)) continue;
+            settleLevel(other, drafts, done, path);
+            draft.level = Math.max(draft.level, other.level + 1);
+        }
+        path.remove(draft);
+        done.add(draft);
+    }
+
+    /** What an output event says about a particle. */
+    private static final List<VFXAttribute> TOLD_TO_CODE = List.of(VFXAttributes.POSITION, VFXAttributes.VELOCITY,
+            VFXAttributes.DIRECTION, VFXAttributes.COLOR, VFXAttributes.SIZE, VFXAttributes.AGE, VFXAttributes.LIFETIME,
+            VFXAttributes.PARTICLE_ID, VFXAttributes.CUSTOM_DATA_0);
+
+    private static AttributeLayout layout(Draft draft) {
+        var initialize = draft.initialize;
+        var first = draft.updates.getFirst();
+        if (draft.reads(VFXAttributes.TRAVELLED)) {
+            var last = draft.updates.getLast();
+            last.written.add(VFXAttributes.TRAVELLED);
+            last.read.add(VFXAttributes.TRAVELLED);
+            last.read.add(VFXAttributes.PREVIOUS_POSITION);
+        }
+        if (draft.reads(VFXAttributes.PREVIOUS_POSITION)) {
+            initialize.written.add(VFXAttributes.PREVIOUS_POSITION);
+            first.written.add(VFXAttributes.PREVIOUS_POSITION);
+            first.read.add(VFXAttributes.POSITION);
+        }
+        // where it is born is always written: see initializePrologue
+        if (draft.space() == VFXSpace.WORLD) initialize.written.add(VFXAttributes.POSITION);
+        var layout = new AttributeLayout(kept(draft));
+        if (draft.space() == VFXSpace.WORLD) {
+            // moving the origin rewrites them
+            for (var attribute : layout.attributes()) {
+                if (attribute.meaning() == Meaning.POSITION) first.written.add(attribute);
+            }
+        }
+        if (layout.has(VFXAttributes.COLLIDED)) first.written.add(VFXAttributes.COLLIDED);
+        return layout;
+    }
+
+    /** What some stage sets and a later one needs. A renderer may ask for any attribute it knows. */
+    private static Set<VFXAttribute> kept(Draft draft) {
+        var written = written(draft);
+        var kept = new LinkedHashSet<VFXAttribute>();
+        for (var attribute : OutputGlsl.READ_BY_RENDERERS) {
+            if (written.contains(attribute)) kept.add(attribute);
+        }
+        for (var attribute : written) {
+            if (draft.asked.contains(attribute) || Stream.concat(draft.updates.stream(), draft.outputs.stream()).anyMatch(stage -> stage.read.contains(attribute))) {
+                kept.add(attribute);
+            }
+        }
+        return kept;
+    }
+
+    private static Set<VFXAttribute> written(Draft draft) {
+        var written = new LinkedHashSet<>(draft.initialize.written);
+        for (var update : draft.updates) {
+            written.addAll(update.written);
+        }
+        return written;
+    }
+
+    private Emission begin(VFXStage type, String name) {
+        stage = new Emission(type, newKernel(name));
+        inKernel(stage.kernel, () -> addInclude(COMMON));
+        return stage;
+    }
+
+    private void emitBlocks(List<NodeModel> blocks) {
+        for (var block : blocks) {
+            if (!(nodeOf(block) instanceof VFXBlock emitter)) continue;
+            line("// " + emitter.getClass().getSimpleName());
+            isolated(() -> compileNode(block, ctx -> emitter.emit(ctx, this)));
+        }
+    }
+
+    private static boolean isLast(NodeModel block) {
+        return nodeOf(block) instanceof VFXBlock emitter && emitter.isLast();
+    }
+
+    private void emitSpawner(Step<SpawnContext> spawner, int slot) {
+        compileNode(spawner.model(), ctx -> {
+            line("pv_delay = max(" + ctx.input(SpawnContext.DELAY_BEFORE) + ", 0.0);");
+            line("pv_duration = " + ctx.input(SpawnContext.DURATION) + ";");
+            line("pv_loops = " + ctx.input(SpawnContext.LOOPS) + ";");
+            line("pv_cycle = max(pv_delay + max(pv_duration, 0.0) + max(" + ctx.input(SpawnContext.DELAY_AFTER)
+                    + ", 0.0), 1e-5);");
+        });
+        line("pv_t0 = pv_slots[" + slot + "];");
+        line("pv_t1 = pv_t0 + pv_stepTime;");
+        line("pv_lastMoment = 0.0;");
+        line("pv_endless = false;");
+        for (var block : spawner.blocks()) {
+            if (!(nodeOf(block) instanceof VFXBlock emitter)) continue;
+            isolated(() -> compileNode(block, ctx -> emitter.emit(ctx, this)));
+        }
+        line("pv_allDone = pv_allDone && pv_done();");
+        line("pv_slots[" + slot + "] = pv_duration >= 0.0 && pv_loops <= 0 ? mod(pv_t1, pv_cycle) : pv_t1;");
+    }
+
+    private void emitUpdateOptions(UpdateContext context) {
+        if (context.does(UpdateContext.MOVE) && isWritten(VFXAttributes.VELOCITY)) {
+            integrate(VFXAttributes.POSITION, VFXAttributes.VELOCITY);
+        }
+        if (context.does(UpdateContext.TURN) && isWritten(VFXAttributes.ANGULAR_VELOCITY)) {
+            integrate(VFXAttributes.ANGLE, VFXAttributes.ANGULAR_VELOCITY);
+        }
+        if (context.does(UpdateContext.AGE)) {
+            var age = read(VFXAttributes.AGE);
+            line(write(VFXAttributes.AGE) + " = " + age + " + pv_dt;");
+        }
+        if (context.does(UpdateContext.REAP) && isWritten(VFXAttributes.LIFETIME)) {
+            particlesDie = true;
+            line("if (" + read(VFXAttributes.AGE) + " >= " + read(VFXAttributes.LIFETIME) + ") p_alive = false;");
+        }
+    }
+
+    private void integrate(VFXAttribute value, VFXAttribute rate) {
+        var by = read(rate);
+        var from = read(value);
+        line(write(value) + " = " + from + " + " + by + " * pv_dt;");
+    }
+
+    // ---- putting the programs together -------------------------------------------------------
+
+    private CompiledVFX.ParticleSystem finish(Draft draft, AttributeLayout layout) {
+        var chain = draft.chain;
+        int capacity = chain.initialize().context().capacity();
+        var queue = draft.queue < 0 ? null : queues.get(draft.queue);
+        var glsl = new ParticleKernels(draft.space(), layout, queue, draft.followed);
+        var system = capacity(capacity) + systemSeed(draft.index) + STEP.declare("PV_Step", STEP_BINDING) + STATE_DECLARATION + MATH;
+        var calls = queue == null ? "" : QueueGlsl.declare();
+
+        var spawn = kernel(draft.spawn, 1, system + calls + SPAWNER, glsl.spawnPrologue(), glsl.spawnEpilogue());
+        var initialize = kernel(draft.initialize, GROUP_SIZE, system + calls + PARTICLE_BUFFERS + glsl.variables(draft.initialize),
+                glsl.initializePrologue(draft.initialize), glsl.initializeEpilogue());
+
+        var passes = new ArrayList<CompiledVFX.Pass>();
+        for (int i = 0; i < draft.updates.size(); i++) {
+            var update = draft.updates.get(i);
+            var queues = QueueGlsl.bindings(update, FIRST_DATA_STORAGE);
+            var declarations = system + PARTICLE_BUFFERS + glsl.variables(update) + QueueGlsl.callers(update, queues, draft.space());
+            boolean last = i == draft.updates.size() - 1;
+            int times = chain.updates().isEmpty() ? 1 : chain.updates().get(i).context().iterations();
+            // the first and the last of its iterations can have more to do than those between them
+            boolean apart = last || !update.calls.isEmpty();
+            for (int done = 0; done < times; ) {
+                var round = new ParticleKernels.Round(i == 0 && done == 0, done == times - 1, last && done == times - 1, draft.mourned);
+                int count = round.first() || round.ends() ? 1 : times - done - (apart ? 1 : 0);
+                passes.add(new CompiledVFX.Pass(kernel(update, GROUP_SIZE, declarations, glsl.updatePrologue(update, round),
+                        glsl.updateEpilogue(update, round), queues), count));
+                done += count;
+            }
+        }
+
+        var outputs = new ArrayList<CompiledVFX.Output>();
+        for (int i = 0; i < draft.outputs.size(); i++) {
+            outputs.add(output(draft, glsl, layout, draft.outputs.get(i), chain.outputs().get(i), system));
+        }
+        return new CompiledVFX.ParticleSystem(chain.initialize().model().getUid(), capacity, draft.space(), layout, draft.spawnSlots,
+                draft.particlesDie, draft.level, draft.queue, draft.looped, spawn, initialize, List.copyOf(passes),
+                List.copyOf(outputs));
+    }
+
+    private CompiledVFX.Output output(Draft draft, ParticleKernels glsl, AttributeLayout layout, Emission emission,
+                                      Step<OutputContext> step, String system) {
+        var context = step.context();
+        var all = written(draft);
+        all.addAll(emission.written);
+        var quad = context instanceof QuadOutputContext sheet ? sheet : null;
+        var ribbon = context instanceof RibbonOutputContext band ? new CompiledVFX.Ribbon(band.connect(), band.texture()) : null;
+        var light = context instanceof LightOutputContext lights ? lights.settings() : null;
+        if (context.lighting().equals(OutputContext.LIGHT_WORLD)) emission.data.add(LightData.INSTANCE);
+        var world = simulationToWorld(new ShaderExpr(VFXAttributes.POSITION.variable(), GlslType.VEC3), Meaning.POSITION);
+        var kernel = kernel(emission, GROUP_SIZE,
+                system + PARTICLE_BUFFERS + VIEW.declare("PV_View", VIEW_BINDING) + "#define PV_WORLD_POSITION " + world + "\n"
+                        + PACK_LIGHT + "#define PV_STRIDE " + layout.stride() + "u\n" + glsl.variables(emission, OutputGlsl.READ_BY_RENDERERS)
+                        + OutputGlsl.DECLARATIONS,
+                OutputGlsl.prologue(glsl.loads()) + ParticleKernels.keepStart(emission), OutputGlsl.EXPANSION);
+        return new CompiledVFX.Output(step.model().getUid(), context.name(), context.shape(), kernel, Set.copyOf(all), context.lighting(),
+                context.sort(), context.culls(), quad == null ? 1 : quad.columns(), quad == null ? 1 : quad.rows(),
+                ribbon, light, context.look());
+    }
+
+    private CompiledVFX.Kernel kernel(Emission emission, int groupSize, String declarations, String prologue, String epilogue) {
+        return kernel(emission, groupSize, declarations, prologue, epilogue, List.of());
+    }
+
+    private CompiledVFX.Kernel kernel(Emission emission, int groupSize, String declarations, String prologue,
+                                      String epilogue, List<CompiledVFX.QueueBinding> queues) {
+        int storage = FIRST_DATA_STORAGE + queues.size();
+        int uniform = FIRST_DATA_UNIFORM;
+        int texture = GpuDevice.FIRST_TEXTURE_SLOT + inputs().samplers().size();
+        var bindings = new ArrayList<CompiledVFX.Binding>();
+        var sb = new StringBuilder(declarations);
+        for (var data : emission.data) {
+            var slots = new VFXData.Slots(storage, uniform, texture);
+            storage += data.storages();
+            uniform += data.uniforms();
+            texture += data.textures();
+            bindings.add(new CompiledVFX.Binding(data, slots));
+            sb.append(data.declare(slots));
+        }
+        var glsl = source(emission.kernel, groupSize,
+                new Bindings(VARIABLES_BINDING, ENVIRONMENT_BINDING, GpuDevice.FIRST_TEXTURE_SLOT), sb.toString(), prologue,
+                epilogue);
+        return new CompiledVFX.Kernel(emission.kernel.name(), glsl, List.copyOf(bindings), queues);
+    }
+
+    // ---- the scope ---------------------------------------------------------------------------
+
+    @Override
+    public VFXStage stage() {
+        return stage.stage;
+    }
+
+    @Override
+    public VFXSpace space() {
+        return space;
+    }
+
+    @Override
+    public ShaderExpr read(VFXAttribute attribute) {
+        if (stage.stage == VFXStage.SPAWN) {
+            fail(Component.translatable("vfx.error.no_particle"));
+            return new ShaderExpr(attribute.initial(), attribute.type());
+        }
+        stage.read.add(attribute.stored());
+        return new ShaderExpr(attribute.variable(), attribute.type());
+    }
+
+    @Override
+    public ShaderExpr readStart(VFXAttribute attribute) {
+        var value = read(attribute);
+        if (stage.stage == VFXStage.SPAWN) return value;
+        stage.readAtStart.add(attribute.stored());
+        return new ShaderExpr(Emission.atStart(attribute.stored()), attribute.stored().type());
+    }
+
+    @Override
+    public String writeStart(VFXAttribute attribute) {
+        return readStart(attribute).code();
+    }
+
+    @Override
+    public ShaderExpr readSource(VFXAttribute attribute) {
+        if (stage.stage != VFXStage.INITIALIZE) {
+            fail(Component.translatable("vfx.error.no_source"));
+            return new ShaderExpr(attribute.initial(), attribute.type());
+        }
+        stage.readFromSource.add(attribute.stored());
+        return new ShaderExpr(attribute.variable(QueueGlsl.SOURCE), attribute.type());
+    }
+
+    @Override
+    public void fire(Firing firing, String amount) {
+        var name = stage.kernel.name().replaceAll("\\W+", "_") + "_" + stage.triggers.size();
+        boolean spread = firing == Firing.ALONG_TIME || firing == Firing.ALONG_PATH;
+        var trigger = new Emission.Trigger(name, firing, List.copyOf(VFXStructure.targets(compilingNode())),
+                spread ? QueueGlsl.leftOver(name) : null);
+        if (spread) {
+            stage.read.add(trigger.leftOver());
+            stage.written.add(trigger.leftOver());
+        }
+        if (firing == Firing.ALONG_PATH) {
+            stage.read.add(VFXAttributes.POSITION);
+            stage.readAtStart.add(VFXAttributes.POSITION);
+        }
+        stage.triggers.add(trigger);
+        line(trigger.amount() + " = " + amount + ";");
+    }
+
+    @Override
+    public ShaderExpr isNewborn() {
+        return new ShaderExpr("pv_newborn", GlslType.BOOL);
+    }
+
+    @Override
+    public String write(VFXAttribute attribute) {
+        // assigning one component keeps the others
+        if (attribute.alias() != null) stage.read.add(attribute.stored());
+        stage.written.add(attribute.stored());
+        return attribute.variable();
+    }
+
+    @Override
+    public boolean isWritten(VFXAttribute attribute) {
+        return stage.written.contains(attribute.stored()) || writtenBefore.contains(attribute.stored());
+    }
+
+    @Override
+    public boolean moves() {
+        return moves;
+    }
+
+    @Override
+    public void kill() {
+        particlesDie = true;
+        line("p_alive = false;");
+    }
+
+    @Override
+    public ShaderExpr deltaTime() {
+        return new ShaderExpr("pv_dt", GlslType.FLOAT);
+    }
+
+    @Override
+    public ShaderExpr random(int index) {
+        if (stage.stage != VFXStage.SPAWN) stage.read.add(VFXAttributes.PARTICLE_ID);
+        return new ShaderExpr("pv_random(" + salt(index) + "u)", GlslType.FLOAT);
+    }
+
+    @Override
+    public ShaderExpr randomEachStep(int index) {
+        if (stage.stage != VFXStage.SPAWN) stage.read.add(VFXAttributes.PARTICLE_ID);
+        return new ShaderExpr("pv_random(pv_hash(" + salt(index) + "u ^ uint(pv_stepIndex)))", GlslType.FLOAT);
+    }
+
+    private String salt(int index) {
+        var node = compilingNode();
+        int hash = (node == null ? 0 : node.getUid().hashCode()) * 31 + index * 0x9E3779B9;
+        return Integer.toUnsignedString(hash);
+    }
+
+    @Override
+    public ShaderExpr toSimulation(ShaderExpr value, Meaning meaning, VFXSpace from) {
+        if (meaning == Meaning.PLAIN || from == space && from == VFXSpace.LOCAL) return value;
+        return switch (from) {
+            case LOCAL -> transformed("pv_object", value, meaning);
+            case WORLD -> worldToSimulation(meaning != Meaning.POSITION ? value
+                    : new ShaderExpr("(" + value.code() + " - pv_worldOrigin)", GlslType.VEC3), meaning);
+        };
+    }
+
+    @Override
+    public ShaderExpr fromSimulation(ShaderExpr value, Meaning meaning, VFXSpace to) {
+        if (meaning == Meaning.PLAIN || to == space && to == VFXSpace.LOCAL) return value;
+        return switch (to) {
+            case LOCAL -> transformed("pv_worldToLocal", value, meaning);
+            case WORLD -> {
+                var world = simulationToWorld(value, meaning);
+                yield meaning != Meaning.POSITION ? world
+                        : new ShaderExpr("(" + world.code() + " + pv_worldOrigin)", GlslType.VEC3);
+            }
+        };
+    }
+
+    @Override
+    public ShaderExpr worldToSimulation(ShaderExpr value, Meaning meaning) {
+        return meaning == Meaning.PLAIN || space == VFXSpace.WORLD ? value : transformed("pv_worldToLocal", value, meaning);
+    }
+
+    @Override
+    public ShaderExpr simulationToWorld(ShaderExpr value, Meaning meaning) {
+        return meaning == Meaning.PLAIN || space == VFXSpace.WORLD ? value : transformed("pv_object", value, meaning);
+    }
+
+    @Override
+    public ShaderExpr system(SystemValue value) {
+        return value.expression();
+    }
+
+    private static ShaderExpr transformed(String matrix, ShaderExpr value, Meaning meaning) {
+        return new ShaderExpr(meaning == Meaning.POSITION ? "(" + matrix + " * vec4(" + value.code() + ", 1.0)).xyz"
+                : "(mat3(" + matrix + ") * " + value.code() + ")", GlslType.VEC3);
+    }
+
+    @Override
+    public VFXInput object(String port) {
+        var input = compilingNode() == null ? null : compilingNode().getInputsById().get(port);
+        if (input == null) return new VFXInput(null, null);
+        if (!input.isConnected()) {
+            var constant = input.getEmbeddedValue();
+            return new VFXInput(null, constant == null ? null : constant.getValue());
+        }
+        var from = input.getFirstConnectedPort() instanceof PortModel source ? source.getNodeModel() : null;
+        if (from instanceof IConstantNode constant) {
+            return new VFXInput(null, constant.tryGetValue(constant.getDataType()).result().orElse(null));
+        }
+        if (!(from instanceof IVariableNode node) || node.getVariable() == null) return new VFXInput(null, null);
+        var variable = node.getVariable();
+        var fallback = EvaluationEnvironment.defaultValueOf(variable);
+        if (!(variable instanceof VariableDeclarationModelBase declared) || declared.getScope() != VariableScope.EXPOSED) {
+            return new VFXInput(null, fallback);
+        }
+        objects.add(variable.getName());
+        return new VFXInput(variable.getName(), fallback);
+    }
+
+    @Override
+    @Nullable
+    public OtherParticles other(String name) {
+        for (int i = 0; i < chains.size(); i++) {
+            var context = chains.get(i).initialize().context();
+            if (i == systemIndex || name.isEmpty() || !context.name().equals(name)) continue;
+            int index = i;
+            var other = stage.others.computeIfAbsent(index, key -> new OtherParticles(this, index, context.space(), context.capacity()));
+            stage.data.add(other);
+            return other;
+        }
+        return null;
+    }
+
+    @Override
+    public void use(VFXData data) {
+        stage.data.add(data);
+    }
+
+    @Override
+    public void include(String library) {
+        addInclude(library);
+    }
+
+    @Override
+    public void spawnRate(String amount) {
+        line("pv_endless = true;");
+        line("pv_births += max(" + amount + ", 0.0) * pv_active();");
+    }
+
+    @Override
+    public void spawnAmount(String amount) {
+        line("pv_endless = true;");
+        line("pv_births += max(" + amount + ", 0.0) * (pv_active() / max(pv_stepTime, 1e-6));");
+    }
+
+    @Override
+    public void spawnBurst(String count, String time) {
+        line("pv_burstCount += floor(max(" + count + ", 0.0)) * pv_passes(max(" + time + ", 0.0));");
+    }
+
+    @Override
+    public void spawnBursts(String count, String first, String period) {
+        line("pv_burstCount += floor(max(" + count + ", 0.0)) * pv_repeats(max(" + first + ", 0.0), max(" + period + ", 1e-3));");
+    }
+
+    private void fail(Component reason) {
+        var node = compilingNode();
+        if (node != null) reportError(node, reason);
+    }
+}

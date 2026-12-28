@@ -117,6 +117,11 @@ final class PackLayer {
         return depthScale == 1;
     }
 
+    /** The part of the pack's depth textures it renders into. */
+    static float depthScale() {
+        return depthScale;
+    }
+
     /**
      * Something to draw into the layer once there is a lit scene for it to read, which it gets as a texture in display
      * colours. Everything that comes after it has to be held as well, since it lies over it.

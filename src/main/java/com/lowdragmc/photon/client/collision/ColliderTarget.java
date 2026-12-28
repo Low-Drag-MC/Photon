@@ -25,9 +25,9 @@ public final class ColliderTarget {
     public final Object source;
     public final double cx, cy, cz;
     /** Three unit axes, x then y then z. */
-    final double[] axes;
-    final double ex, ey, ez;
-    final double radius;
+    public final double[] axes;
+    public final double ex, ey, ez;
+    public final double radius;
     /** How far it moved during the tick that ends here. */
     public final double mx, my, mz;
     /** Its local x, y and z axes as they reach the world, scale included; null: none, for what is stuck to it. */

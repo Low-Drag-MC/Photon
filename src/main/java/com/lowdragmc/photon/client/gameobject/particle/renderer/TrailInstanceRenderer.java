@@ -22,10 +22,51 @@ class TrailInstanceRenderer extends InstancedRenderBackend {
     /** texels per point: T0 = (pos.xyz, width), T1 = (color rgba, premultiplied), T2 = (u, 0, 0, 0) */
     static final int POINT_TEXELS = 3;
 
-    private final TrailConfig config;
+    private final Records records;
 
-    public TrailInstanceRenderer(TrailConfig config) {
-        this.config = config;
+    /** What each segment carries besides its geometry. */
+    interface Records {
+        int dataTexels();
+
+        /** 0 without any. */
+        int customTexels();
+
+        /** Floats after the built-in instance attributes, for shaders that declare channels of their own. */
+        default int attribFloats() {
+            return 0;
+        }
+
+        default void layoutAttribs(int offset, int stride) {
+        }
+
+        static Records of(TrailConfig config) {
+            return new Records() {
+                @Override
+                public int dataTexels() {
+                    return config.additionalGPUDataSetting.dataTexels();
+                }
+
+                @Override
+                public int customTexels() {
+                    return config.additionalGPUDataSetting.hasCustomRecord()
+                            ? config.additionalGPUDataSetting.customDataTexels() : 0;
+                }
+
+                @Override
+                public int attribFloats() {
+                    return config.additionalGPUDataSetting.attribFloats();
+                }
+
+                @Override
+                public void layoutAttribs(int offset, int stride) {
+                    config.additionalGPUDataSetting.layoutAttribs(offset, stride);
+                }
+            };
+        }
+    }
+
+    TrailInstanceRenderer(Records records) {
+        this.records = records;
     }
 
     @Override
@@ -66,18 +107,17 @@ class TrailInstanceRenderer extends InstancedRenderBackend {
 
     @Override
     protected int instanceFloats() {
-        return BASE_FLOATS + config.additionalGPUDataSetting.attribFloats();
+        return BASE_FLOATS + records.attribFloats();
     }
 
     @Override
     protected int dataTexelsPerInstance() {
-        return config.additionalGPUDataSetting.dataTexels();
+        return records.dataTexels();
     }
 
     @Override
     protected int customTexelsPerInstance() {
-        return config.additionalGPUDataSetting.hasCustomRecord()
-                ? config.additionalGPUDataSetting.customDataTexels() : 0;
+        return records.customTexels();
     }
 
     @Override
@@ -86,6 +126,6 @@ class TrailInstanceRenderer extends InstancedRenderBackend {
         offset = intInstanceAttrib(1, 2, stride, offset);   // iSeg ivec2 (point index, light)
         offset = floatInstanceAttrib(2, 2, stride, offset); // iSegV vec2 (v0, v1)
 
-        config.additionalGPUDataSetting.layoutAttribs(offset, stride);
+        records.layoutAttribs(offset, stride);
     }
 }

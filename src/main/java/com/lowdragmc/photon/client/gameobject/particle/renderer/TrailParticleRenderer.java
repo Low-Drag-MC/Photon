@@ -59,7 +59,7 @@ public class TrailParticleRenderer {
 
     public TrailParticleRenderer(TrailConfig config) {
         this.config = config;
-        this.instanceBackend = new TrailInstanceRenderer(config);
+        this.instanceBackend = new TrailInstanceRenderer(TrailInstanceRenderer.Records.of(config));
     }
 
     // ---------------------------------------------------------------------

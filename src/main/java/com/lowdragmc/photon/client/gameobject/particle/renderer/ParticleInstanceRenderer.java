@@ -26,10 +26,7 @@ import static org.lwjgl.opengl.GL31.*;
  */
 class ParticleInstanceRenderer extends InstancedRenderBackend {
 
-    private final ParticleConfig config;
-    /** Effective renderer runtime (slot-or-config per field); drives render-mode-dependent geometry +
-     *  layout. Custom GPU data still comes from the config. */
-    private final ParticleRendererSetting.Runtime renderer;
+    private final ParticleInstanceSource source;
     /** One sub-mesh of a multi-mesh source, or null for the renderer's own model. */
     @Nullable
     private final Supplier<IModelSource> sourceOverride;
@@ -73,13 +70,16 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
 
     public ParticleInstanceRenderer(ParticleConfig config, ParticleRendererSetting.Runtime renderer,
                                     @Nullable Supplier<IModelSource> sourceOverride) {
-        this.config = config;
-        this.renderer = renderer;
+        this(ParticleInstanceSource.of(config, renderer), sourceOverride);
+    }
+
+    ParticleInstanceRenderer(ParticleInstanceSource source, @Nullable Supplier<IModelSource> sourceOverride) {
+        this.source = source;
         this.sourceOverride = sourceOverride;
     }
 
     IModelSource modelSource() {
-        return sourceOverride != null ? sourceOverride.get() : renderer.getModelSource();
+        return sourceOverride != null ? sourceOverride.get() : source.modelSource();
     }
 
     boolean wasBuiltForModel() {
@@ -95,8 +95,7 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
     /** The baked pose table the shader samples, or null when the model is posed on this side. */
     @Nullable
     VertexAnimation vertexAnimation() {
-        return renderer.getRenderMode() == ParticleRendererSetting.Mode.Model
-                ? modelSource().vertexAnimation() : null;
+        return source.isModel() ? modelSource().vertexAnimation() : null;
     }
 
     /**
@@ -140,7 +139,7 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
     }
 
     boolean staticGeometryStale() {
-        if (renderer.getRenderMode() != ParticleRendererSetting.Mode.Model) {
+        if (!source.isModel()) {
             return false;
         }
         // mesh attributes only ever get added: the mask and wireframe sub-passes draw the same buffers
@@ -148,8 +147,8 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
         if (builtTopology != modelSource().getMesh().topology()
                 || builtWithTangent != wantsTangent
                 || (wantsMeshAttr && !builtWithMeshAttr)
-                || builtShade != renderer.isShade()
-                || builtUseBlockUV != renderer.isUseBlockUV()) {
+                || builtShade != source.isShade()
+                || builtUseBlockUV != source.isUseBlockUV()) {
             return true;
         }
         var dynamic = dynamic();
@@ -199,17 +198,17 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
 
     @Override
     protected int initialInstanceCapacity() {
-        return config.getMaxParticles();
+        return source.initialCapacity();
     }
 
     @Override
     protected void createStaticGeometry(InstanceResource resource) {
         staticBuilds++;
-        this.builtModelMode = renderer.getRenderMode() == ParticleRendererSetting.Mode.Model;
+        this.builtModelMode = source.isModel();
         this.builtWithTangent = wantsTangent;
         this.builtWithMeshAttr = wantsMeshAttr;
-        this.builtShade = renderer.isShade();
-        this.builtUseBlockUV = renderer.isUseBlockUV();
+        this.builtShade = source.isShade();
+        this.builtUseBlockUV = source.isUseBlockUV();
         if (builtModelMode) {
             createModelGeometry(resource);
         } else {
@@ -227,9 +226,9 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
      * mesh — which is what lets a provider replace the geometry one.</p>
      */
     private void createModelGeometry(InstanceResource resource) {
-        var source = modelSource();
-        var mesh = source.getMesh();
-        var remapUV = source.hasAtlasUV() && !builtUseBlockUV && mesh.spriteBounds().length > 0;
+        var model = modelSource();
+        var mesh = model.getMesh();
+        var remapUV = model.hasAtlasUV() && !builtUseBlockUV && mesh.spriteBounds().length > 0;
         int vertexCount = mesh.vertexCount();
 
         // ---- geometry: position 3 + normal 3 ----------------------------------------------------
@@ -354,21 +353,19 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
 
     @Override
     protected int instanceFloats() {
-        var custom = config.additionalGPUDataSetting.attribFloats();
-        return custom + (renderer.getRenderMode() == ParticleRendererSetting.Mode.Model
+        return source.attribFloats() + (source.isModel()
                 ? 3 + 3 + 4 + 4 + 1        // pos scale rotation color light
                 : 3 + 2 + 3 + 4 + 4 + 4 + 1); // pos size scale rotation color uv light
     }
 
     @Override
     protected int dataTexelsPerInstance() {
-        return config.additionalGPUDataSetting.dataTexels();
+        return source.dataTexels();
     }
 
     @Override
     protected int customTexelsPerInstance() {
-        return config.additionalGPUDataSetting.hasCustomRecord()
-                ? config.additionalGPUDataSetting.customDataTexels() : 0;
+        return source.customTexels();
     }
 
     @Override
@@ -380,7 +377,7 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
         int attribIndex;
         int offset = baseOffset;
 
-        if (renderer.getRenderMode() == ParticleRendererSetting.Mode.Model) {
+        if (source.isModel()) {
             attribIndex = 4;
             offset = floatInstanceAttrib(attribIndex++, 3, stride, offset); // pos vec3
             offset = floatInstanceAttrib(attribIndex++, 3, stride, offset); // scale vec3
@@ -398,6 +395,6 @@ class ParticleInstanceRenderer extends InstancedRenderBackend {
             offset = intInstanceAttrib(attribIndex++, stride, offset);      // light int
         }
 
-        config.additionalGPUDataSetting.layoutAttribs(offset, stride);
+        source.layoutAttribs(offset, stride);
     }
 }

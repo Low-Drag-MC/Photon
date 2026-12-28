@@ -1,0 +1,126 @@
+package com.lowdragmc.photon.client.vfx.compiler;
+
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.port.IPort;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
+import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
+import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
+import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.function.BiConsumer;
+import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
+
+/** The particle systems a graph's flow wires describe. A disabled context counts as not there. */
+record VFXStructure(List<Chain> chains, List<Step<OutputEventContext>> outputEvents) {
+
+    /**
+     * A particle system: one Initialize with what leads to it and what follows.
+     *
+     * @param updates   what goes over its particles in a step, in order
+     * @param triggered whether particles of some system ask for births here
+     */
+    record Chain(Step<InitializeContext> initialize, List<Step<SpawnContext>> spawners, List<Step<EventContext>> events,
+                 boolean triggered, List<Step<UpdateContext>> updates, List<Step<OutputContext>> outputs) {
+    }
+
+    record Step<T extends VFXContext>(ContextNodeModel model, T context) {
+        List<NodeModel> blocks() {
+            var blocks = new ArrayList<NodeModel>();
+            for (var block : model.getBlocks()) {
+                if (block.getState() != ModelState.DISABLED) blocks.add(block);
+            }
+            return blocks;
+        }
+    }
+
+    static VFXStructure of(VFXGraph graph, BiConsumer<NodeModel, Component> errors) {
+        var chains = new ArrayList<Chain>();
+        var events = new ArrayList<Step<OutputEventContext>>();
+        for (var node : graph.graphModel.getNodeModels()) {
+            var event = step(node, OutputEventContext.class);
+            if (event != null) events.add(event);
+            var initialize = step(node, InitializeContext.class);
+            if (initialize == null) continue;
+            var updates = updates(initialize, errors);
+            var outputs = new ArrayList<>(next(initialize, OutputContext.class));
+            for (var update : updates) {
+                outputs.addAll(next(update, OutputContext.class));
+            }
+            chains.add(new Chain(initialize, previous(initialize, SpawnContext.class), previous(initialize, EventContext.class),
+                    isTriggered(initialize), updates, List.copyOf(outputs)));
+        }
+        return new VFXStructure(List.copyOf(chains), List.copyOf(events));
+    }
+
+    /** The Update and the stages below it, or stages alone. */
+    private static List<Step<UpdateContext>> updates(Step<InitializeContext> initialize, BiConsumer<NodeModel, Component> errors) {
+        var updates = new ArrayList<Step<UpdateContext>>();
+        var seen = new HashSet<ContextNodeModel>();
+        for (var next = next(initialize, UpdateContext.class); !next.isEmpty(); next = next(updates.getLast(), UpdateContext.class)) {
+            for (int i = 1; i < next.size(); i++) {
+                errors.accept(next.get(i).model, Component.translatable("vfx.error.second_update"));
+            }
+            if (!seen.add(next.getFirst().model)) break;
+            updates.add(next.getFirst());
+        }
+        return List.copyOf(updates);
+    }
+
+    /** The contexts a trigger's events go to: {@link InitializeContext}s and {@link OutputEventContext}s. */
+    static List<Step<VFXContext>> targets(NodeModel trigger) {
+        return across(trigger.getOutputsById().get(TriggerBlock.EVENT), VFXContext.class);
+    }
+
+    private static boolean isTriggered(Step<InitializeContext> initialize) {
+        for (var port : connected(initialize.model.getInputsById().get(VFXContext.FLOW_IN))) {
+            if (TriggerBlock.isActive(port.getNodeModel())) return true;
+        }
+        return false;
+    }
+
+    private static <T extends VFXContext> List<Step<T>> next(Step<?> from, Class<T> type) {
+        return across(from.model.getOutputsById().get(VFXContext.FLOW_OUT), type);
+    }
+
+    private static <T extends VFXContext> List<Step<T>> previous(Step<?> to, Class<T> type) {
+        return across(to.model.getInputsById().get(VFXContext.FLOW_IN), type);
+    }
+
+    private static <T extends VFXContext> List<Step<T>> across(@Nullable PortModel port, Class<T> type) {
+        var found = new ArrayList<Step<T>>();
+        for (var other : connected(port)) {
+            var step = step(other.getNodeModel(), type);
+            if (step != null) found.add(step);
+        }
+        return found;
+    }
+
+    private static List<PortModel> connected(@Nullable PortModel port) {
+        var found = new ArrayList<PortModel>();
+        if (port == null) return found;
+        var ports = new ArrayList<IPort>();
+        port.getConnectedPorts(ports);
+        for (var other : ports) {
+            if (other instanceof PortModel model) found.add(model);
+        }
+        return found;
+    }
+
+    @Nullable
+    private static <T extends VFXContext> Step<T> step(@Nullable Object node, Class<T> type) {
+        if (!(node instanceof ContextNodeModel model) || model.getState() == ModelState.DISABLED) return null;
+        var context = VFXContext.of(model);
+        return type.isInstance(context) ? new Step<>(model, type.cast(context)) : null;
+    }
+}

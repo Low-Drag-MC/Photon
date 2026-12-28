@@ -18,6 +18,8 @@ import com.lowdragmc.photon.client.postfx.runtime.FormatTarget;
 import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
 import com.lowdragmc.photon.client.postfx.runtime.SceneBlit;
 import com.lowdragmc.photon.client.postprocessing.PhotonPostProcessing;
+import com.lowdragmc.photon.client.vfx.data.VFXScene;
+import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
 import com.lowdragmc.photon.gui.editor.view.scene.SceneView;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -290,6 +292,10 @@ public class RenderPassPipeline extends BufferBuilder {
         drawMode = mode == null ? SceneView.DrawMode.DRAW : mode;
 
         sortedAll = buildSortedEntries();
+        for (var bucket : sortedAll) {
+            bucket.key.pass.prepare(bucket.particles, camera);
+        }
+        VFXScheduler.flush(camera, sceneSoFar());
         var inlineGroup = routePasses();
         if (irisTarget != null || lateGroup != null) {
             // Only the deferring paths hand the framebuffer back; capturing this when the write-back
@@ -1273,6 +1279,15 @@ public class RenderPassPipeline extends BufferBuilder {
     public @Nonnull SceneSamplers getSceneSamplers() {
         var samplers = sceneSamplers();
         return portalContent ? new SceneSamplers(samplers.colorTexture(), PortalStencil.interiorDepth()) : samplers;
+    }
+
+    /** What is there before anything of this build is, for effects that look at it from outside the drawing. */
+    private VFXScene sceneSoFar() {
+        if (irisTarget != null) {
+            return new VFXScene(irisTarget.sceneColorTexture(), irisTarget.sceneDepthTexture(), packLayer ? PackLayer.depthScale() : 1);
+        }
+        var target = UISurface.currentTarget();
+        return new VFXScene(target.getColorTextureId(), target.getDepthTextureId(), 1);
     }
 
     private SceneSamplers sceneSamplers() {

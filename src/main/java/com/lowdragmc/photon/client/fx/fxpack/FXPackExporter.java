@@ -13,6 +13,8 @@ import com.lowdragmc.photon.gui.editor.resource.MaterialResource;
 import com.lowdragmc.photon.gui.editor.resource.MeshResource;
 import com.lowdragmc.photon.gui.editor.resource.PhotonShaderFunctionGraphResource;
 import com.lowdragmc.photon.gui.editor.resource.ShaderGraphResource;
+import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
+import java.util.LinkedHashSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -53,14 +55,14 @@ import java.util.Set;
  *       paths — identical content across any exports lands on the identical path, so effects sharing
  *       a resource dedup at the pack layer and their materials batch through ordinary path
  *       equality;</li>
- *   <li><b>raw assets</b> — any referenced {@code .png}/{@code .obj}/{@code .glb}/{@code .gltf} and {@code custom_shader}
+ *   <li><b>raw assets</b> — any referenced {@code .png}/{@code .obj}/{@code .glb}/{@code .gltf}/{@code .vf}/{@code .fga} and {@code custom_shader}
  *       json+vsh+fsh files — are carried under their <b>original locations</b> (no rewriting), so
  *       mods and user resource packs override them naturally (user-reskinnable);</li>
  *   <li>the fx itself is written as a plain (references-only) definition at
  *       {@code assets/<ns>/fx/<name>.fx}, loaded by {@code FXHelper} under the id
  *       {@code <ns>:<name>};</li>
- *   <li>the effects its FX instances place, at any depth, travel like raw assets: each under its own id,
- *       walked like the fx itself.</li>
+ *   <li>the effects its FX instances place and its particles' reactions play, at any depth, travel like raw
+ *       assets: each under its own id, walked like the fx itself.</li>
  * </ul>
  * The exporter works on the serialized NBT (a scratch copy — the live project is never touched) with
  * one recursive walk. Assets that resolve from vanilla or a mod jar are skipped (the recipient's game
@@ -68,7 +70,7 @@ import java.util.Set;
  * {@code json_model} sources can't be packed (baked through the model system) and produce a warning.
  * <p>
  * CONTRACT with {@link FXPacks#gc}: gc's mark phase must be able to re-discover every packed file
- * from the fx entries ({@code file(assets/...)} strings, {@code .png}/{@code .obj}/{@code .glb}/{@code .gltf} location strings,
+ * from the fx entries ({@code file(assets/...)} strings, the location strings {@link FXPacks#isPackableAsset} knows,
  * the {@code custom_shader} json→vsh/fsh chain, and the render-graph pass-source
  * {@code CUSTOM_SHADER} json→vsh/fsh chain). When adding a new packed kind here, add the
  * matching mark pattern in {@code FXPacks.mark} — otherwise gc sweeps the new files right after
@@ -99,6 +101,8 @@ public final class FXPackExporter {
     private final Set<String> packingInProgress = new HashSet<>();
     /** Asset locations already handled (packed or deliberately skipped). */
     private final Set<ResourceLocation> handledAssets = new HashSet<>();
+    /** The effects that particles play. */
+    private final Set<ResourceLocation> playedEffects = new LinkedHashSet<>();
 
     private FXPackExporter(HolderLookup.Provider provider) {
         this.provider = provider;
@@ -168,10 +172,10 @@ public final class FXPackExporter {
         return sanitized.isBlank() ? "fx" : sanitized;
     }
 
-    // ---- the effects FX instances place ------------------------------------------------------------
+    // ---- the effects others use --------------------------------------------------------------------
 
     /**
-     * The effects {@code fxRoot}'s FX instances place, and theirs, each as the bytes to write under its own id.
+     * The effects {@code fxRoot} places and plays, and theirs, each as the bytes to write under its own id.
      * They go the way raw assets go: one the game or a mod ships stays out, and one the recipient has from
      * elsewhere wins over the copy. Each is walked like the exported fx, so what it references travels too.
      */
@@ -180,18 +184,19 @@ public final class FXPackExporter {
         var seen = new HashSet<ResourceLocation>();
         seen.add(self);
         var queue = new ArrayList<>(InstanceBaker.directSources(fxRoot.getCompound("fxData")));
+        queue.addAll(playedEffects);
         while (!queue.isEmpty()) {
             var id = queue.removeFirst();
             if (!seen.add(id)) continue;
             var resource = Minecraft.getInstance().getResourceManager().getResource(FXHelper.fileLocation(id)).orElse(null);
             if (resource == null) {
-                warnings.add("FX instance source %s does not resolve, so it is not packed".formatted(id));
+                warnings.add("effect %s does not resolve, so it is not packed".formatted(id));
                 continue;
             }
             if (shipsWithTheGame(resource)) continue;
             var tag = FXHelper.readTag(id, false);
             if (tag == null) {
-                warnings.add("FX instance source %s could not be read, so it is not packed".formatted(id));
+                warnings.add("effect %s could not be read, so it is not packed".formatted(id));
                 continue;
             }
             // a versioned source is packed fixed; an unversioned one as it is, since the recipient reads
@@ -205,6 +210,7 @@ public final class FXPackExporter {
             NbtIo.writeCompressed(tag, bytes);
             out.put(id, bytes.toByteArray());
             queue.addAll(InstanceBaker.directSources(tag.getCompound("fxData")));
+            queue.addAll(playedEffects);
         }
         return out;
     }
@@ -227,8 +233,11 @@ public final class FXPackExporter {
                         packCoreShader(ResourceLocation.tryParse(data.getString("shaderLocation")));
                     }
                 }
-                case "json_model" -> warnings.add("json model '%s' cannot be packed (baked models need to ship as assets)"
-                        .formatted(data.getString("modelLocation")));
+                case "effect" -> {
+                    var played = data.contains("effect", Tag.TAG_STRING) ? ResourceLocation.tryParse(data.getString("effect")) : null;
+                    if (played != null) playedEffects.add(played);
+                }
+                case "json_model" -> warnIfModelStays(data.getString("modelLocation"));
                 default -> { }
             }
         }
@@ -247,10 +256,22 @@ public final class FXPackExporter {
         if (tag.contains("graph", Tag.TAG_STRING)) {
             rewriteFullscreenGraphRef(tag);
         }
+        // a VFX emitter's graph (VFXConfig)
+        if (tag.contains("vfxGraph", Tag.TAG_STRING)) {
+            rewritePathField(tag, "vfxGraph", VFXGraphResource.INSTANCE.getResourceInstance());
+        }
         // generic recursion + raw-asset string sweep
         for (var key : tag.getAllKeys()) {
             walkChild(tag.get(key));
         }
+    }
+
+    private void warnIfModelStays(String model) {
+        var location = ResourceLocation.tryParse(model);
+        var resource = location == null ? null : Minecraft.getInstance().getResourceManager()
+                .getResource(location.withPath(path -> "models/" + path + ".json")).orElse(null);
+        if (resource != null && shipsWithTheGame(resource)) return;
+        warnings.add("json model '%s' cannot be packed (baked models need to ship as assets)".formatted(model));
     }
 
     private void walkChild(@Nullable Tag child) {

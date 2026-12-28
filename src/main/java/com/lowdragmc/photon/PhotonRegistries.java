@@ -11,6 +11,8 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.IShape;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.IVFXReaction;
+import com.lowdragmc.photon.client.vfx.data.volume.IVolumeSource;
 import com.lowdragmc.photon.client.fx.timeline.AnimatedPropertyType;
 import com.lowdragmc.photon.gui.editor.view.timeline.TrackType;
 import net.neoforged.api.distmarker.Dist;
@@ -37,6 +39,12 @@ public class PhotonRegistries {
 
     @OnlyIn(Dist.CLIENT)
     public static AutoRegistry.LDLibRegisterClient<IModelSource, Supplier<IModelSource>> MODEL_SOURCES;
+
+    @OnlyIn(Dist.CLIENT)
+    public static AutoRegistry.LDLibRegisterClient<IVolumeSource, Supplier<IVolumeSource>> VOLUME_SOURCES;
+
+    @OnlyIn(Dist.CLIENT)
+    public static AutoRegistry.LDLibRegisterClient<IVFXReaction, Supplier<IVFXReaction>> VFX_REACTIONS;
 
     // these are stateless "type" singletons: each declares a @LDLRegisterClient static instance which we
     // register directly (no per-call creator / cache), populated via findAnnotationStaticField below.
@@ -69,6 +77,10 @@ public class PhotonRegistries {
                     .create(Photon.id("shape"), IShape.class, AutoRegistry::noArgsCreator);
             MODEL_SOURCES = AutoRegistry.LDLibRegisterClient
                     .create(Photon.id("model_source"), IModelSource.class, AutoRegistry::noArgsCreator);
+            VOLUME_SOURCES = AutoRegistry.LDLibRegisterClient
+                    .create(Photon.id("volume_source"), IVolumeSource.class, AutoRegistry::noArgsCreator);
+            VFX_REACTIONS = AutoRegistry.LDLibRegisterClient
+                    .create(Photon.id("vfx_reaction"), IVFXReaction.class, AutoRegistry::noArgsCreator);
             TIMELINE_TRACKS = new LDLRegistry.String<>(Photon.id("timeline_track"));
             registerStaticInstances(TIMELINE_TRACKS, TrackType.class);
             ANIMATED_PROPERTIES = new LDLRegistry.String<>(Photon.id("animated_property"));

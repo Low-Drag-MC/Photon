@@ -1,0 +1,40 @@
+package com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction;
+
+import com.lowdragmc.lowdraglib2.configurator.IConfigurable;
+import com.lowdragmc.lowdraglib2.registry.ILDLRegisterClient;
+import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
+import com.lowdragmc.lowdraglib2.syncdata.IPersistedSerializable;
+import com.lowdragmc.lowdraglib2.utils.PersistedParser;
+import com.lowdragmc.photon.PhotonRegistries;
+import com.lowdragmc.photon.client.fx.PreloadContext;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
+import com.lowdragmc.photon.client.vfx.runtime.VFXEvent;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.MapCodec;
+import java.util.function.Supplier;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+
+/**
+ * What an emitter does when its graph reports something through an Output Event, without anyone writing code for it.
+ * It saves and edits its own settings; a mod adds one with {@code @LDLRegisterClient(registry = "photon:vfx_reaction")}.
+ */
+public interface IVFXReaction extends IConfigurable, IPersistedSerializable, ILDLRegisterClient<IVFXReaction, Supplier<IVFXReaction>> {
+    Codec<IVFXReaction> CODEC = PhotonRegistries.VFX_REACTIONS.optionalCodec().dispatch(ILDLRegisterClient::getRegistryHolderOptional,
+            optional -> optional.map(holder -> PersistedParser.createCodec(holder.value()).fieldOf("data"))
+                    .orElseGet(() -> MapCodec.unit(SoundReaction::new)));
+
+    /** On the client thread, in the emitter's tick. */
+    void react(VFXEmitter emitter, VFXEvent event);
+
+    default void preload(PreloadContext context) {
+    }
+
+    default CompoundTag save() {
+        return (CompoundTag) CODEC.encodeStart(NbtOps.INSTANCE, this).result().orElse(new CompoundTag());
+    }
+
+    static IVFXReaction load(CompoundTag tag) {
+        return CODEC.parse(NbtOps.INSTANCE, tag).result().orElseGet(SoundReaction::new);
+    }
+}

@@ -1,0 +1,194 @@
+package com.lowdragmc.photon.uitest;
+
+import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
+import com.lowdragmc.kilagraph.rendertype.compiler.ShaderNode;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.BlockNode;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.Node;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.UseWithContext;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
+import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
+import com.lowdragmc.lowdraglib2.uitest.TestContext;
+import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.client.gpu.ComputeCompileException;
+import com.lowdragmc.photon.client.gpu.GpuDevice;
+import com.lowdragmc.photon.client.gpu.ShaderSource;
+import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
+import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
+import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.OtherParticleNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.SpawnStateNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.VFXOperator;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+/** Every node a VFX graph offers, in every setting and place it can have, goes through the driver's compiler. */
+@LDLRegisterClient(name = "vfx_nodes", group = "photon", registry = UIScenario.REGISTRY,
+        environment = RegistrationEnvironment.DEV_ONLY)
+public class VfxNodesScenario implements UIScenario {
+
+    @Override
+    public void define(ScenarioBuilder s) {
+        s.step("list the nodes", ctx -> {
+            var cases = new ArrayList<Runnable>();
+            ctx.put("cases", cases);
+            ctx.put("failures", new LinkedHashMap<String, String>());
+            ctx.put("built", new java.util.HashSet<String>());
+            for (var type : new VFXGraph(false).getSupportNodes()) {
+                if (VFXBlock.class.isAssignableFrom(type)) {
+                    blocks(ctx, cases, type.asSubclass(VFXBlock.class));
+                } else if (ShaderNode.class.isAssignableFrom(type) && !BlockNode.class.isAssignableFrom(type)) {
+                    values(ctx, cases, type);
+                }
+            }
+            ctx.log(cases.size() + " settings to build");
+            ctx.check("there are some", cases.size() > 100);
+        });
+        s.timeoutMs(120_000).waitUntil("all are built", ctx -> {
+            var cases = ctx.<List<Runnable>>get("cases");
+            long until = System.nanoTime() + 200_000_000;
+            while (!cases.isEmpty() && System.nanoTime() < until) {
+                cases.removeLast().run();
+            }
+            return cases.isEmpty();
+        });
+        s.step("each one builds", ctx -> {
+            var failures = ctx.<Map<String, String>>get("failures");
+            failures.forEach((name, why) -> ctx.check(name, false, "builds", why));
+            ctx.check("no failures", failures.isEmpty(), 0, failures.size());
+            ctx.log(ctx.<java.util.Set<String>>get("built").size() + " different kernels");
+        });
+    }
+
+    private static void blocks(TestContext ctx, List<Runnable> cases, Class<? extends VFXBlock> type) {
+        for (var context : type.getAnnotation(UseWithContext.class).value()) {
+            Function<VfxGraphs, ContextNodeModel> place = system -> switch (context.getSimpleName()) {
+                case "SpawnContext" -> system.spawn;
+                case "InitializeContext" -> system.initialize;
+                case "UpdateContext" -> system.update;
+                default -> system.output;
+            };
+            settings(ctx, cases, type.getSimpleName() + " in " + context.getSimpleName(), (graph, set) -> {
+                var system = new VfxGraphs(graph);
+                // forces and collisions only do all they do to a particle that moves
+                system.burst(1).start(SetAttributeBlock.Velocity.class, new org.joml.Vector3f(1));
+                set.accept(graph.addBlock(place.apply(system), type));
+            });
+        }
+    }
+
+    private static void values(TestContext ctx, List<Runnable> cases, Class<? extends Node> type) {
+        settings(ctx, cases, type.getSimpleName(), (graph, set) -> {
+            var system = new VfxGraphs(graph).burst(1);
+            var node = graph.addNode(type, -300, 0);
+            set.accept(node);
+            if (type == SpawnStateNode.class) {
+                // only a spawner has one
+                for (var port : node.getOutputsByDisplayOrder()) {
+                    graph.connect(node, port.getUniqueName(), graph.addBlock(system.spawn, SpawnRateBlock.class), "rate");
+                }
+                return;
+            }
+            if (type == OtherParticleNode.class) {
+                VFXGraph.setOption(new VfxGraphs(graph).burst(1).initialize, InitializeContext.NAME, "other");
+                VFXGraph.setOption(node, OtherParticleNode.SYSTEM, "other");
+            }
+            boolean source = node.getInputConstantsById().values().stream().anyMatch(c -> GetAttributeNode.SOURCE.equals(c.getValue()));
+            if (!VFXOperator.class.isAssignableFrom(type)) {
+                // left alone, many of a shader's nodes read the uv of the mesh they draw
+                var position = graph.addNode(GetAttributeNode.class, -600, 0);
+                VFXGraph.setOption(position, AttributeOption.ATTRIBUTE, "position");
+                for (var port : node.getInputsByDisplayOrder()) {
+                    var glsl = GlslType.of(port.getDataTypeHandle());
+                    if (glsl == null || glsl.components() > 0 && glsl != GlslType.INT && glsl != GlslType.BOOL) graph.connect(position, GetAttributeNode.VALUE, node, port.getUniqueName());
+                }
+            }
+            for (var port : node.getOutputsByDisplayOrder()) {
+                var glsl = GlslType.of(port.getDataTypeHandle());
+                if (glsl == null || glsl.components() == 0) continue;
+                // only a birth has a source
+                var sink = graph.addBlock(source ? system.initialize : system.update, SetAttributeBlock.Any.class);
+                VFXGraph.setOption(sink, AttributeOption.ATTRIBUTE, AttributeOption.CUSTOM);
+                VFXGraph.setOption(sink, AttributeOption.NAME, port.getUniqueName());
+                VFXGraph.setOption(sink, AttributeOption.TYPE, switch (glsl) {
+                    case INT -> "Int";
+                    case BOOL -> "Bool";
+                    case VEC2 -> "Vec2";
+                    case VEC3 -> "Vec3";
+                    case VEC4 -> "Vec4";
+                    default -> "Float";
+                });
+                graph.connect(node, port.getUniqueName(), sink, "value");
+            }
+        });
+    }
+
+    private interface Setup {
+        void build(VFXGraph graph, Consumer<NodeModel> set);
+    }
+
+    /** The node as it comes, and once more for each value one of its options can have. */
+    private static void settings(TestContext ctx, List<Runnable> cases, String name, Setup setup) {
+        cases.add(() -> check(ctx, name, graph -> setup.build(graph, node -> { })));
+        var graph = new VFXGraph(false);
+        setup.build(graph, node -> {
+            var custom = node instanceof ICustomNodeModel model ? model.getNode() : null;
+            for (var option : node.getNodeOptions()) {
+                List<?> values = custom instanceof VFXBlock block ? block.optionChoices(option.getId())
+                        : custom instanceof ShaderNode shader ? shader.optionChoices(option.getId()) : List.of();
+                if (option.tryGetValue(Object.class).result().orElse(null) instanceof Boolean on) values = List.of(!on);
+                for (var value : values) {
+                    cases.add(() -> check(ctx, name + ", " + option.getId() + " = " + value,
+                            other -> setup.build(other, model -> VFXGraph.setOption(model, option.getId(), value))));
+                }
+            }
+        });
+    }
+
+    private static void check(TestContext ctx, String name, Consumer<VFXGraph> build) {
+        var failures = ctx.<Map<String, String>>get("failures");
+        try {
+            var graph = new VFXGraph(false);
+            build.accept(graph);
+            var compiled = VFXCompiler.compile(graph);
+            if (!compiled.errors().isEmpty()) {
+                failures.put(name, compiled.errors().getFirst().message());
+                return;
+            }
+            for (var system : compiled.systems()) {
+                build(ctx, system.spawn().glsl());
+                build(ctx, system.initialize().glsl());
+                for (var pass : system.passes()) {
+                    build(ctx, pass.kernel().glsl());
+                }
+                for (var output : system.outputs()) {
+                    build(ctx, OutputGlsl.program(output, new OutputGlsl.Variant(0, false, false)));
+                }
+            }
+        } catch (ComputeCompileException | RuntimeException e) {
+            failures.put(name, String.valueOf(e.getMessage()));
+        }
+    }
+
+    private static void build(TestContext ctx, String glsl) throws ComputeCompileException {
+        var source = ShaderSource.resolve("test", glsl);
+        // node ids differ from graph to graph and end up in salts and names
+        if (!ctx.<java.util.Set<String>>get("built").add(source.replaceAll("pv_random\\(\\d+u\\)", "").replaceAll("[0-9a-f]{32}", ""))) return;
+        GpuDevice.get().createPipeline("test", source).close();
+    }
+
+}

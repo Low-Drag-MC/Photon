@@ -1,0 +1,249 @@
+package com.lowdragmc.photon.client.vfx.compiler;
+
+import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
+
+import com.lowdragmc.photon.client.vfx.attribute.AttributeLayout;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
+import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX.Queue;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
+import org.jetbrains.annotations.Nullable;
+
+/** The GLSL around what a system's blocks emit: which particle an invocation works on, and where that is kept. */
+final class ParticleKernels {
+    /**
+     * The high byte of an alive list entry: 0, or for a birth its share of the step from 1 on. {@link #DIED} is for one
+     * that died in this step, {@link #DEAD} for one that was never there.
+     */
+    private static final int SHARES = 252, DIED = 254, DEAD = 255;
+    private static final String DIED_ENTRY = "pv_slot | " + Integer.toUnsignedString(DIED << 24) + "u";
+
+    /**
+     * One go over the particles.
+     *
+     * @param first   the first of the step
+     * @param ends    the last of its update
+     * @param buries  the last of the step
+     * @param mourned whether that one has something to do for the dead of the others
+     */
+    record Round(boolean first, boolean ends, boolean buries, boolean mourned) {
+    }
+
+    private final VFXSpace space;
+    private final AttributeLayout layout;
+    @Nullable
+    private final Queue queue;
+    /** Whether a slot has to say when its particle is gone, for other systems that remember it. */
+    private final boolean followed;
+
+    ParticleKernels(VFXSpace space, AttributeLayout layout, @Nullable Queue queue, boolean followed) {
+        this.space = space;
+        this.layout = layout;
+        this.queue = queue;
+        this.followed = followed;
+    }
+
+    /** What the last go over the particles does with a slot nobody lives in any more. */
+    private String bury() {
+        return "pv_lists[atomicAdd(pv_dead, 1u)] = pv_slot;" + (followed ? " pv_attributes[" + layout.address("pv_slot") + " + "
+                + layout.offset(VFXAttributes.PARTICLE_ID) + "u] = 0xFFFFFFFFu;" : "");
+    }
+
+    // ---- variables ---------------------------------------------------------------------------
+
+    String variables(Emission emission) {
+        return variables(emission, List.of());
+    }
+
+    /** Global variables for every attribute the kernel touches, holding what a new particle has. */
+    String variables(Emission emission, Collection<VFXAttribute> also) {
+        var attributes = new LinkedHashSet<>(layout.attributes());
+        attributes.addAll(emission.read);
+        attributes.addAll(emission.written);
+        attributes.addAll(also);
+        var sb = new StringBuilder("bool p_alive = true;\n");
+        for (var attribute : attributes) {
+            declare(sb, attribute, attribute.variable());
+        }
+        for (var attribute : emission.readFromSource) {
+            declare(sb, attribute, attribute.variable(QueueGlsl.SOURCE));
+        }
+        for (var attribute : emission.readAtStart) {
+            sb.append(attribute.type().glsl()).append(' ').append(Emission.atStart(attribute)).append(";\n");
+        }
+        return sb.toString();
+    }
+
+    private static void declare(StringBuilder sb, VFXAttribute attribute, String variable) {
+        sb.append(attribute.type().glsl()).append(' ').append(variable).append(" = ").append(attribute.initial()).append(";\n");
+    }
+
+    static String keepStart(Emission emission) {
+        var sb = new StringBuilder();
+        for (var attribute : emission.readAtStart) {
+            sb.append("    ").append(Emission.atStart(attribute)).append(" = ").append(attribute.variable()).append(";\n");
+        }
+        return sb.toString();
+    }
+
+    String loads() {
+        var sb = new StringBuilder();
+        for (var attribute : layout.attributes()) {
+            sb.append("    ").append(attribute.variable()).append(" = ")
+                    .append(layout.load("pv_attributes", "pv_at", attribute)).append(";\n");
+        }
+        return sb.toString();
+    }
+
+    private String stores(@Nullable Collection<VFXAttribute> only) {
+        var sb = new StringBuilder();
+        for (var attribute : layout.attributes()) {
+            if (only != null && !only.contains(attribute)) continue;
+            sb.append(QueueGlsl.indented(layout.store("pv_attributes", "pv_at", attribute, attribute.variable())));
+        }
+        return sb.toString();
+    }
+
+    private String at() {
+        return "    uint pv_at = " + layout.address("pv_slot") + ";\n";
+    }
+
+    private static String seed() {
+        return "    pv_seed = pv_hash(uint(" + VFXAttributes.PARTICLE_ID.variable() + ") ^ pv_hash(PV_SEED));\n";
+    }
+
+    // ---- spawn -------------------------------------------------------------------------------
+
+    String spawnPrologue() {
+        return """
+                    uint pv_before = pv_alive;
+                    pv_dt = pv_stepTime;
+                    pv_object = pv_localToWorld;
+                    pv_seed = pv_hash(PV_SEED ^ pv_hash(uint(pv_stepIndex)));
+                """;
+    }
+
+    String spawnEpilogue() {
+        return """
+                    if (pv_spawning == 0) {
+                        pv_births = 0.0;
+                        pv_burstCount = 0.0;
+                    }
+                    float pv_phase = pv_slots[0];
+                    float pv_due = pv_phase + max(pv_births, 0.0);
+                    uint pv_free = pv_dead;
+                    pv_bursts = min(uint(max(pv_burstCount, 0.0)), pv_free);
+                    uint pv_new = pv_bursts + min(uint(pv_due), pv_free - pv_bursts);
+                    pv_slots[0] = fract(pv_due);
+                    pv_birthPhase = pv_phase;
+                    pv_birthSpacing = pv_births > 0.0 ? 1.0 / pv_births : 0.0;
+                    pv_spawned = pv_new;
+                    uint pv_called = 0u;
+                """ + (queue == null ? "" : QueueGlsl.empty(queue)) + """
+                    pv_new += min(pv_called, pv_free - pv_new);
+                    pv_dead = pv_free - pv_new;
+                    pv_firstId = pv_nextId;
+                    pv_nextId += pv_new;
+                    pv_list ^= 1u;
+                    pv_alive = 0u;
+                    uint pv_entries = pv_before + pv_new;
+                    pv_initGroups = uvec4((pv_new + 63u) / 64u, 1u, 1u, pv_new);
+                    // never none: the outputs' first invocation has the draw arguments to write
+                    pv_updateGroups = uvec4(max((pv_entries + 63u) / 64u, 1u), 1u, 1u, pv_entries);
+                    pv_finished = pv_allDone || pv_spawning == 0 ? 1u : 0u;
+                    pv_steps += 1u;
+                """;
+    }
+
+    // ---- initialize --------------------------------------------------------------------------
+
+    String initializePrologue(Emission emission) {
+        return """
+                    uint pv_n = gl_GlobalInvocationID.x;
+                    if (pv_n >= pv_initGroups.w) return;
+                    uint pv_slot = pv_lists[pv_dead + pv_n];
+                """ + at() + """
+                    float pv_share = pv_n < pv_bursts ? 1.0
+                            : clamp(1.0 - (float(pv_n - pv_bursts) + 1.0 - pv_birthPhase) * pv_birthSpacing, 0.0, 1.0);
+                """ + (queue == null ? "" : QueueGlsl.take(queue)) + """
+                    pv_dt = pv_share * pv_stepTime;
+                    pv_object = pv_previousLocalToWorld * pv_share + pv_localToWorld * (1.0 - pv_share);
+                """ + "    " + VFXAttributes.PARTICLE_ID.variable() + " = int(pv_firstId + pv_n);\n"
+                // born where the object is; zero would be the middle of the world
+                + (space == VFXSpace.WORLD ? "    " + VFXAttributes.POSITION.variable() + " = pv_object[3].xyz;\n" : "")
+                + seed() + keepStart(emission);
+    }
+
+    String initializeEpilogue() {
+        var previous = layout.has(VFXAttributes.PREVIOUS_POSITION)
+                ? "    " + VFXAttributes.PREVIOUS_POSITION.variable() + " = " + VFXAttributes.POSITION.variable() + ";\n" : "";
+        return previous + stores(null) + """
+                    uint pv_code = p_alive ? 1u + uint(pv_share * %d.0 + 0.5) : %du;
+                    pv_lists[PV_CAPACITY * (1u + (pv_list ^ 1u)) + pv_updateGroups.w - pv_initGroups.w + pv_n] =
+                            pv_slot | (pv_code << 24u);
+                """.formatted(SHARES, DEAD);
+    }
+
+    // ---- update ------------------------------------------------------------------------------
+
+    /**
+     * Every go over the particles in a step reads the same list. Only the last one writes the next: until then, one
+     * that died stays in its place with a mark.
+     */
+    String updatePrologue(Emission emission, Round round) {
+        boolean sees = round.buries && round.mourned;
+        var sb = new StringBuilder("""
+                    uint pv_n = gl_GlobalInvocationID.x;
+                    if (pv_n >= pv_updateGroups.w) return;
+                    uint pv_here = PV_CAPACITY * (1u + (pv_list ^ 1u)) + pv_n;
+                    uint pv_entry = pv_lists[pv_here];
+                    uint pv_slot = pv_entry & 0xFFFFFFu;
+                    uint pv_code = pv_entry >> 24u;
+                    if (pv_code >= %du) {
+                %s        return;
+                    }
+                    p_alive = pv_code != %du;
+                    pv_newborn = p_alive && pv_code != 0u;
+                    pv_dt = pv_newborn ? float(pv_code - 1u) / %d.0 * pv_stepTime : pv_stepTime;
+                    pv_object = pv_localToWorld;
+                """.formatted(sees ? DEAD : DIED, round.buries ? "        " + bury() + "\n" : "", DIED, SHARES))
+                .append(at()).append(loads()).append(seed());
+        if (round.first) {
+            if (space == VFXSpace.WORLD) {
+                sb.append("    if (!pv_newborn) {\n");
+                for (var attribute : layout.attributes()) {
+                    if (attribute.meaning() == Meaning.POSITION) {
+                        sb.append("        ").append(attribute.variable()).append(" += pv_shift;\n");
+                    }
+                }
+                sb.append("    }\n");
+            }
+            if (layout.has(VFXAttributes.COLLIDED)) {
+                sb.append("    ").append(VFXAttributes.COLLIDED.variable()).append(" = false;\n");
+            }
+            if (layout.has(VFXAttributes.PREVIOUS_POSITION)) {
+                sb.append("    ").append(VFXAttributes.PREVIOUS_POSITION.variable()).append(" = ")
+                        .append(VFXAttributes.POSITION.variable()).append(";\n");
+            }
+        }
+        return sb.append(keepStart(emission)).toString();
+    }
+
+    String updateEpilogue(Emission emission, Round round) {
+        var travelled = round.buries && layout.has(VFXAttributes.TRAVELLED) ? "    " + VFXAttributes.TRAVELLED.variable() + " += distance("
+                + VFXAttributes.PREVIOUS_POSITION.variable() + ", " + VFXAttributes.POSITION.variable() + ");\n" : "";
+        return travelled + QueueGlsl.fire(emission, round) + """
+                    if (!p_alive) {
+                %s        %s
+                        return;
+                    }
+                """.formatted(round.mourned && !round.buries ? QueueGlsl.indented(stores(emission.written)) : "",
+                round.buries ? bury() : "pv_lists[pv_here] = " + DIED_ENTRY + ";")
+                + stores(emission.written)
+                + (round.buries ? "    pv_lists[PV_CAPACITY * (1u + pv_list) + atomicAdd(pv_alive, 1u)] = pv_slot;\n" : "");
+    }
+}

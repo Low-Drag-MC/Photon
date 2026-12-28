@@ -1,0 +1,431 @@
+package com.lowdragmc.photon.client.vfx.runtime;
+
+import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
+
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.SamplerAddress;
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.SamplerFilter;
+import com.lowdragmc.kilagraph.rendertype.runtime.KGBuiltinUniforms;
+import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.gpu.CommandList;
+import com.lowdragmc.photon.client.gpu.CommandList.UniformRange;
+import com.lowdragmc.photon.client.gpu.ComputePipeline;
+import com.lowdragmc.photon.client.gpu.GpuAccess;
+import com.lowdragmc.photon.client.gpu.GpuDevice;
+import com.lowdragmc.photon.client.gpu.GpuSort;
+import com.lowdragmc.photon.client.gpu.GpuTexture;
+import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
+import com.lowdragmc.photon.client.vfx.data.VFXDataContext;
+import com.lowdragmc.photon.client.vfx.data.VFXScene;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+
+/**
+ * Runs what effects have queued. The same stage of all of them goes side by side, so a hundred effects wait for the
+ * GPU as often as one does. Everything here is on the render thread.
+ */
+public final class VFXScheduler {
+    /** Steps between two looks at how many particles are left. */
+    private static final int READBACK_INTERVAL = 4;
+
+    /** Work for the frame that follows the steps: writing out what is drawn. */
+    public interface FrameWork {
+        /** The effect it is for. */
+        VFXInstance instance();
+
+        /** The first half, which may ask for a sort before {@link #record}: those of all effects run side by side. */
+        @Nullable
+        default GpuSort.Job order(CommandList commands, Recorder recorder) {
+            return null;
+        }
+
+        void record(CommandList commands, Recorder recorder);
+
+        /** What needs the results of {@link #record}. */
+        default void finish(CommandList commands, Recorder recorder) {
+        }
+
+        /** Called instead of what is left of the above when something about the effect does not work. */
+        default void failed() {
+        }
+    }
+
+    private static final Set<VFXInstance> pending = new LinkedHashSet<>();
+    private static final List<FrameWork> frameWork = new ArrayList<>();
+
+    private static int frames;
+
+    private VFXScheduler() {
+    }
+
+    public static void frameBegins() {
+        frames++;
+    }
+
+    /** Frames since launch, to tell whether one passed that left something out. */
+    public static int frames() {
+        return frames;
+    }
+
+    static void enqueue(VFXInstance instance) {
+        pending.add(instance);
+    }
+
+    /** Adds work to the next {@link #flush}, after all steps. */
+    public static void afterSteps(FrameWork work) {
+        frameWork.add(work);
+    }
+
+    public static boolean isIdle() {
+        return pending.isEmpty() && frameWork.isEmpty();
+    }
+
+    /** Runs everything queued while no frame is being drawn. */
+    public static void flush() {
+        flush(null, null);
+    }
+
+    /** Runs everything queued, for a frame drawn from {@code camera} with {@code scene} already in it. */
+    public static void flush(@Nullable Camera camera, @Nullable VFXScene scene) {
+        if (isIdle()) return;
+        var device = GpuDevice.get();
+        var instances = pending.stream().filter(instance -> !instance.closed).toList();
+        var work = List.copyOf(frameWork);
+        pending.clear();
+        frameWork.clear();
+        if (device == null) return;
+        try {
+            device.pollReadbacks();
+            var commands = new CommandList(device);
+            var recorder = new Recorder(commands, camera, scene);
+            recordSteps(device, commands, recorder, instances);
+            var sorts = new ArrayList<GpuSort.Job>();
+            for (var each : work) {
+                guarded(each.instance(), () -> {
+                    var sort = each.order(commands, recorder);
+                    if (sort != null) sorts.add(sort);
+                });
+            }
+            var sorter = sorts.isEmpty() ? null : GpuSort.get(device);
+            if (sorter != null) sorter.record(commands, sorts);
+            for (var each : work) {
+                guarded(each.instance(), () -> each.record(commands, recorder));
+            }
+            for (var each : work) {
+                guarded(each.instance(), () -> each.finish(commands, recorder));
+                if (each.instance().isBroken()) each.failed();
+            }
+            device.submit(commands);
+        } catch (RuntimeException e) {
+            // it must not take the frame along
+            Photon.LOGGER.error("Running GPU effects failed", e);
+        }
+    }
+
+    /**
+     * Does {@code work} for one effect. When that fails it stops the effect alone: the list goes to the GPU with
+     * everything the others put in, and what it already has of this one does no harm.
+     */
+    private static void guarded(VFXInstance instance, Runnable work) {
+        if (instance.isBroken()) return;
+        try {
+            work.run();
+        } catch (RuntimeException e) {
+            instance.fail(e);
+        }
+    }
+
+    /** A system about to take a step. */
+    private record Turn(VFXInstance instance, VFXInstance.SystemState system, UniformRange uniforms, Map<String, Object> values) {
+        CompiledVFX.ParticleSystem compiled() {
+            return system.program().system();
+        }
+    }
+
+    private static void recordSteps(GpuDevice device, CommandList commands, Recorder recorder, List<VFXInstance> instances) {
+        for (var instance : instances) {
+            guarded(instance, () -> {
+                instance.allocate(device);
+                if (instance.resetPending) reset(commands, instance);
+            });
+        }
+        for (var instance : instances) {
+            var next = instance.steps.peek();
+            if (next == null) continue;
+            guarded(instance, () -> instance.events().deliver(device, commands, instance.program(), next.pose()));
+        }
+
+        while (true) {
+            var turns = new ArrayList<Turn>();
+            for (var instance : instances) {
+                var step = instance.steps.poll();
+                if (step == null) continue;
+                // what was reported so far counts from the origin before
+                if (instance.latest != null && step.shift().lengthSquared() > 0) collect(commands, instance);
+                instance.latest = step;
+                instance.events().stepped();
+                var uniforms = recorder.step(instance, step);
+                for (var system : instance.systems()) {
+                    turns.add(new Turn(instance, system, uniforms, step.values()));
+                }
+            }
+            if (turns.isEmpty()) break;
+            int levels = turns.stream().mapToInt(turn -> turn.compiled().level()).max().orElse(0);
+            for (int level = 0; level <= levels; level++) {
+                int at = level;
+                recordStep(recorder, turns.stream().filter(turn -> turn.compiled().level() == at).toList());
+            }
+        }
+
+        for (var instance : instances) {
+            if (instance.latest == null || instance.isBroken()) continue;
+            collect(commands, instance);
+            if (!instance.looksNow(READBACK_INTERVAL)) continue;
+            int generation = instance.generation();
+            for (var system : instance.systems()) {
+                commands.readback(system.state.slice(0, STATE_HEADER), header -> {
+                    if (!instance.closed && generation == instance.generation()) system.receive(header);
+                });
+            }
+        }
+    }
+
+    private static void reset(CommandList commands, VFXInstance instance) {
+        instance.resetPending = false;
+        instance.events().reset(commands);
+        for (var system : instance.systems()) {
+            int capacity = system.program().system().capacity();
+            int words = STATE_HEADER / 4 + system.program().system().slots();
+            commands.kernel(system.program().reset).storage(LISTS, system.lists.all(), GpuAccess.WRITE)
+                    .storage(STATE, system.state.all(), GpuAccess.WRITE)
+                    .dispatch((Math.max(capacity, words) + GROUP_SIZE - 1) / GROUP_SIZE);
+        }
+    }
+
+    private static void collect(CommandList commands, VFXInstance instance) {
+        instance.events().collect(commands, Objects.requireNonNull(instance.latest).pose(), instance.listeners);
+    }
+
+    /** One step of systems that do not wait for each other. */
+    private static void recordStep(Recorder recorder, List<Turn> turns) {
+        recorder.prepare(turns, true, turn -> turn.compiled().spawn());
+        forEach(turns, turn -> {
+            var dispatch = recorder.bind(turn.instance, turn.system, turn.system.program().spawn, turn.compiled().spawn(), turn.uniforms, turn.values)
+                    .storage(STATE, turn.system.state.all(), GpuAccess.READ_WRITE);
+            if (turn.compiled().queue() >= 0) {
+                dispatch.storage(QUEUE, turn.instance.events().queue(turn.compiled().queue()), GpuAccess.READ_WRITE);
+            }
+            dispatch.dispatch(1);
+        });
+        recorder.prepare(turns, true, turn -> turn.compiled().initialize());
+        forEach(turns, turn -> {
+            var dispatch = recorder.bind(turn.instance, turn.system, turn.system.program().initialize, turn.compiled().initialize(), turn.uniforms, turn.values)
+                    .storage(ATTRIBUTES, turn.system.attributes.all(), GpuAccess.WRITE)
+                    .storage(LISTS, turn.system.lists.all(), GpuAccess.READ_WRITE)
+                    .storage(STATE, turn.system.state.all(), GpuAccess.READ);
+            if (turn.compiled().queue() >= 0) {
+                dispatch.storage(QUEUE, turn.instance.events().queue(turn.compiled().queue()), GpuAccess.READ);
+            }
+            dispatch.dispatchIndirect(turn.system.state.slice(INIT_GROUPS, 12));
+        });
+
+        record Go(Turn turn, int pass) {
+        }
+        for (int round = 0; ; round++) {
+            var goes = new ArrayList<Go>();
+            for (var turn : turns) {
+                int before = 0;
+                var passes = turn.compiled().passes();
+                for (int i = 0; i < passes.size(); i++) {
+                    if (round >= before && round < before + passes.get(i).times()) goes.add(new Go(turn, i));
+                    before += passes.get(i).times();
+                }
+            }
+            if (goes.isEmpty()) break;
+            recorder.prepare(goes.stream().map(Go::turn).toList(), round == 0, turn -> goes.stream().filter(go -> go.turn == turn)
+                    .map(go -> turn.compiled().passes().get(go.pass).kernel()).findFirst().orElseThrow());
+            for (var go : goes) guarded(go.turn.instance, () -> {
+                var turn = go.turn;
+                var kernel = turn.compiled().passes().get(go.pass).kernel();
+                var dispatch = recorder.bind(turn.instance, turn.system, turn.system.program().passes.get(go.pass), kernel, turn.uniforms, turn.values)
+                        .storage(ATTRIBUTES, turn.system.attributes.all(), GpuAccess.READ_WRITE)
+                        .storage(LISTS, turn.system.lists.all(), GpuAccess.READ_WRITE)
+                        .storage(STATE, turn.system.state.all(), GpuAccess.READ_WRITE);
+                for (var queue : kernel.queues()) {
+                    dispatch.storage(queue.storage(), turn.instance.events().queue(queue.queue()), GpuAccess.READ_WRITE);
+                }
+                dispatch.dispatchIndirect(turn.system.groups());
+            });
+        }
+    }
+
+    private static void forEach(List<Turn> turns, Consumer<Turn> work) {
+        for (var turn : turns) {
+            guarded(turn.instance, () -> work.accept(turn));
+        }
+    }
+
+    /** Binds what every kernel of an effect reads. */
+    public static final class Recorder {
+        /** @param variables by what they are set to: steps made up for at once may each have had other values */
+        private record Shared(Map<Map<String, Object>, UniformRange> variables, UniformRange environment, List<GpuTexture> textures) {
+        }
+
+        private final CommandList commands;
+        @Nullable
+        private final Camera camera;
+        private final VFXView view;
+        @Nullable
+        private final VFXScene scene;
+        private final Map<VFXInstance, Shared> shared = new HashMap<>();
+        // two effects can take equal steps with different seeds
+        private final Map<VFXInstance.Step, UniformRange> steps = new IdentityHashMap<>();
+
+        private Recorder(CommandList commands, @Nullable Camera camera, @Nullable VFXScene scene) {
+            this.scene = scene;
+            this.commands = commands;
+            this.camera = camera;
+            this.view = VFXView.of(camera);
+        }
+
+        @Nullable
+        public Camera camera() {
+            return camera;
+        }
+
+        public VFXView view() {
+            return view;
+        }
+
+        /** A dispatch of {@code kernel} with everything bound but the storage its kind of kernel works on. */
+        CommandList.DispatchBuilder bind(VFXInstance instance, VFXInstance.SystemState system, ComputePipeline pipeline,
+                                         CompiledVFX.Kernel kernel, UniformRange step, Map<String, Object> values) {
+            var dispatch = commands.kernel(pipeline);
+            var inputs = shared.computeIfAbsent(instance, this::share);
+            var variables = inputs.variables.computeIfAbsent(values, set -> {
+                var block = instance.program().compiled().inputs().variables();
+                return commands.uniforms(block.size(), (buffer, base) -> instance.writeVariables(block, buffer, base, set));
+            });
+            dispatch.uniform(VARIABLES_BINDING, variables).uniform(ENVIRONMENT_BINDING, inputs.environment)
+                    .uniform(STEP_BINDING, step);
+            for (int i = 0; i < inputs.textures.size(); i++) {
+                dispatch.texture(GpuDevice.FIRST_TEXTURE_SLOT + i, inputs.textures.get(i));
+            }
+            if (!kernel.data().isEmpty()) {
+                var context = context(instance, system, false);
+                for (var data : kernel.data()) {
+                    data.data().bind(context, commands, dispatch, data.slots());
+                }
+            }
+            return dispatch;
+        }
+
+        /** @param unshifted whether the step has yet to move what is there along with the origin */
+        private VFXDataContext context(VFXInstance instance, VFXInstance.SystemState system, boolean unshifted) {
+            var pose = Objects.requireNonNull(instance.latest).pose();
+            return new VFXDataContext(instance, system, pose.origin(), pose.localToWorld(), view, scene, instance.latest.duration(),
+                    unshifted ? instance.latest.shift() : new Vector3f());
+        }
+
+        /** Lets the data the coming kernels use get itself ready. */
+        private void prepare(List<Turn> turns, boolean unshifted, Function<Turn, CompiledVFX.Kernel> kernels) {
+            int rounds = turns.stream().flatMap(turn -> kernels.apply(turn).data().stream())
+                    .mapToInt(data -> data.data().preparations()).max().orElse(0);
+            for (int i = 0; i < rounds; i++) {
+                int round = i;
+                forEach(turns, turn -> {
+                    for (var data : kernels.apply(turn).data()) {
+                        if (round >= data.data().preparations()) continue;
+                        data.data().prepare(round, context(turn.instance, turn.system, unshifted), commands);
+                    }
+                });
+            }
+        }
+
+        /** Whether there is anything of {@code instance} to look at yet. */
+        public boolean hasParticles(VFXInstance instance) {
+            return !instance.closed && !instance.isBroken() && instance.latest != null && !instance.systems().isEmpty();
+        }
+
+        /** {@link #bind} for a kernel that only looks at the particles as the latest step left them. */
+        @Nullable
+        public CommandList.DispatchBuilder bindOutput(VFXInstance instance, VFXInstance.SystemState system, ComputePipeline pipeline,
+                                                      CompiledVFX.Kernel kernel) {
+            if (instance.latest == null) return null;
+            for (var data : kernel.data()) {
+                for (int round = 0; round < data.data().preparations(); round++) {
+                    data.data().prepare(round, context(instance, system, false), commands);
+                }
+            }
+            return bind(instance, system, pipeline, kernel, step(instance, instance.latest), instance.values());
+        }
+
+        /** The uniforms of the step an effect is at, or null before its first. */
+        @Nullable
+        public UniformRange latestStep(VFXInstance instance) {
+            return instance.latest == null ? null : step(instance, instance.latest);
+        }
+
+        private Shared share(VFXInstance instance) {
+            var inputs = instance.program().compiled().inputs();
+            var environment = commands.uniforms(inputs.environment().size(), (buffer, base) -> {
+                KGBuiltinUniforms.fill(inputs.environment(), buffer, base);
+                if (camera != null) KGBuiltinUniforms.fillCamera(inputs.environment(), buffer, base, camera.getPosition());
+            });
+            var textures = new ArrayList<GpuTexture>();
+            for (var sampler : inputs.samplers()) {
+                var texture = instance.texture(sampler);
+                textures.add(new GpuTexture(Minecraft.getInstance().getTextureManager().getTexture(texture.texture()).getId(),
+                        texture.filter() == SamplerFilter.LINEAR, texture.address() == SamplerAddress.REPEAT));
+            }
+            return new Shared(new IdentityHashMap<>(), environment, textures);
+        }
+
+        UniformRange step(VFXInstance instance, VFXInstance.Step step) {
+            return steps.computeIfAbsent(step, key -> commands.uniforms(STEP.size(),
+                    (buffer, base) -> write(buffer, base, instance, step)));
+        }
+
+        private static void write(ByteBuffer buffer, int base, VFXInstance instance, VFXInstance.Step step) {
+            var localToWorld = step.pose().localToWorld();
+            var origin = step.pose().origin();
+            put(buffer, base, "pv_localToWorld", localToWorld);
+            put(buffer, base, "pv_previousLocalToWorld", step.previous().localToWorld());
+            put(buffer, base, "pv_worldToLocal", localToWorld.invert(new Matrix4f()));
+            STEP.put(buffer, base, "pv_worldOrigin", (float) origin.x, (float) origin.y, (float) origin.z);
+            STEP.put(buffer, base, "pv_stepTime", step.duration());
+            STEP.put(buffer, base, "pv_shift", step.shift().x, step.shift().y, step.shift().z);
+            STEP.put(buffer, base, "pv_time", step.time());
+            STEP.put(buffer, base, "pv_objectVelocity", step.velocity().x, step.velocity().y, step.velocity().z);
+            STEP.putInts(buffer, base, "pv_systemSeed", instance.seed());
+            STEP.putInts(buffer, base, "pv_stepIndex", step.index());
+            STEP.putInts(buffer, base, "pv_spawning", step.spawning() ? 1 : 0);
+        }
+
+        private static void put(ByteBuffer buffer, int base, String name, Matrix4f matrix) {
+            STEP.put(buffer, base, name, matrix.get(new float[16]));
+        }
+    }
+
+    /** From the space a system simulates in to coordinates counted from the camera. */
+    public static Matrix4f toCamera(VFXSpace space, VFXPose pose, Camera camera) {
+        var eye = camera.getPosition();
+        var origin = pose.origin();
+        var offset = new Matrix4f().translation((float) (origin.x - eye.x), (float) (origin.y - eye.y), (float) (origin.z - eye.z));
+        return space == VFXSpace.LOCAL ? offset.mul(pose.localToWorld()) : offset;
+    }
+}

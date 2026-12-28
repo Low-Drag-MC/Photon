@@ -121,6 +121,15 @@ public interface IFXObject extends ISceneObject, IPersistedSerializable, IConfig
     }
 
     /**
+     * A signal track of the effect's timeline fired, on live playback only.
+     *
+     * @param channel the track's display name
+     * @param data    must not be changed
+     */
+    default void onTimelineSignal(String channel, String name, CompoundTag data) {
+    }
+
+    /**
      * Whether this node is active (ticking). Hierarchical: an inactive node and all its descendants
      * neither tick nor render. Driven at runtime by the timeline's activator/control tracks; defaults
      * to active for objects the timeline does not control.

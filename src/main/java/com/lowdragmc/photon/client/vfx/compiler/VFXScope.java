@@ -1,0 +1,119 @@
+package com.lowdragmc.photon.client.vfx.compiler;
+
+import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
+import com.lowdragmc.photon.client.vfx.data.VFXData;
+import com.lowdragmc.photon.client.vfx.data.VFXInput;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * What the kernel being compiled offers its blocks and operators beyond an ordinary shader graph: the particle, the
+ * system it belongs to and the world around it. A node gets it with {@code ctx.host(VFXScope.class)}; it is null
+ * outside a VFX graph.
+ */
+public interface VFXScope {
+
+    VFXStage stage();
+
+    /** The space this system keeps positions and directions in. */
+    VFXSpace space();
+
+    /** The particle's value as it is at this point. An error on the asking node where there is no particle. */
+    ShaderExpr read(VFXAttribute attribute);
+
+    /** The variable to assign the particle's value to. */
+    String write(VFXAttribute attribute);
+
+    /** What it was when this stage began, before any block changed it. */
+    ShaderExpr readStart(VFXAttribute attribute);
+
+    /**
+     * The variable of {@link #readStart}. Who changes a value in an instant, as a bounce does, and not little by little
+     * over the step, makes the same change here: what lies between the two stays what built up over the step.
+     */
+    String writeStart(VFXAttribute attribute);
+
+    /** The value of whatever caused this birth, a trigger or an event; what a new particle has without one. */
+    ShaderExpr readSource(VFXAttribute attribute);
+
+    /** Whether anything up to this point gives it a value of its own. */
+    boolean isWritten(VFXAttribute attribute);
+
+    /** When in a step a trigger goes off. */
+    enum Firing {
+        /** At the end of the step, as many times as told. */
+        NOW,
+        /** The same, if the particle does not survive the step. */
+        AT_DEATH,
+        /** Spread evenly over the step, that many a second. */
+        ALONG_TIME,
+        /** Spread evenly along the way the particle makes in the step, that many a block. */
+        ALONG_PATH
+    }
+
+    /** Sends the particle to whatever the block being compiled is wired to. Only while particles are updated. */
+    void fire(Firing firing, String amount);
+
+    /** Whether this is the first step of the particle. */
+    ShaderExpr isNewborn();
+
+    /** The particle ends with this step. The blocks below still run. */
+    void kill();
+
+    /** Whether the stage moves the particle on by its velocity once the blocks are through. */
+    boolean moves();
+
+    /** Seconds this particle goes through in this step: less than the whole of it for one just born. */
+    ShaderExpr deltaTime();
+
+    /** 0..1, the same through the life of a particle; {@code index} tells several of one node apart. */
+    ShaderExpr random(int index);
+
+    /** 0..1, another one every step. */
+    ShaderExpr randomEachStep(int index);
+
+    /** Brings a value given in {@code from} into the space the system simulates in. */
+    ShaderExpr toSimulation(ShaderExpr value, VFXAttribute.Meaning meaning, VFXSpace from);
+
+    /** The other way round. */
+    ShaderExpr fromSimulation(ShaderExpr value, VFXAttribute.Meaning meaning, VFXSpace to);
+
+    /**
+     * Brings a value along the world's axes, a position counted from the effect's origin, into simulation space. What
+     * comes from the world outside is given like this ({@link VFXData}): full coordinates have no digits left far out.
+     */
+    ShaderExpr worldToSimulation(ShaderExpr value, VFXAttribute.Meaning meaning);
+
+    /** The other way round. */
+    ShaderExpr simulationToWorld(ShaderExpr value, VFXAttribute.Meaning meaning);
+
+    ShaderExpr system(SystemValue value);
+
+    /** What an input of the node being compiled is given that takes a mesh or a volume. {@link VFXData} makes it readable. */
+    VFXInput object(String port);
+
+    /** Another particle system of the graph, by the name its Initialize has. Null when none has it but maybe this one. */
+    @Nullable
+    OtherParticles other(String system);
+
+    /** Makes {@code data}'s functions callable. */
+    void use(VFXData data);
+
+    /** Makes the functions of a shader library callable, e.g. {@code photon:vfx/noise.glsl}. */
+    void include(String library);
+
+    // ---- in a spawn stage --------------------------------------------------------------------
+
+    /** Particles born evenly while the spawner is on. {@code amount} is how many a second. */
+    void spawnRate(String amount);
+
+    /** Particles born evenly over the part of this step the spawner is on for. */
+    void spawnAmount(String amount);
+
+    /** Particles born at once, {@code time} seconds into each loop. */
+    void spawnBurst(String count, String time);
+
+    /** The same again every {@code period} seconds, from {@code first} seconds into each loop on. */
+    void spawnBursts(String count, String first, String period);
+}

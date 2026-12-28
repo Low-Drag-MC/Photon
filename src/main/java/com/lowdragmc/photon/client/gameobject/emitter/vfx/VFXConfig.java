@@ -1,0 +1,294 @@
+package com.lowdragmc.photon.client.gameobject.emitter.vfx;
+
+import com.lowdragmc.lowdraglib2.configurator.IConfigurable;
+import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigNumber;
+import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
+import com.lowdragmc.lowdraglib2.configurator.ui.ArrayConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
+import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
+import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
+import com.lowdragmc.lowdraglib2.gui.texture.TextTexture;
+import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
+import com.lowdragmc.lowdraglib2.syncdata.IPersistedSerializable;
+import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
+import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.EventReaction;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.SoundReaction;
+import com.lowdragmc.photon.client.shadergraph.GraphVariableOverrides;
+import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
+import com.lowdragmc.photon.client.vfx.compiler.Problem;
+import com.lowdragmc.photon.client.vfx.render.VFXOutputSetting;
+import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
+import com.lowdragmc.photon.gui.editor.OverriddenRow;
+import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
+import dev.vfyjxf.taffy.style.AlignItems;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import lombok.Getter;
+import lombok.Setter;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+/** What an object playing a VFX graph saves: which graph, what it feeds it, and how each output is drawn. */
+@Getter
+public class VFXConfig implements IConfigurable, IPersistedSerializable {
+    // the pack exporter looks for this name
+    @Persisted
+    @Getter(lombok.AccessLevel.NONE)
+    private IResourcePath vfxGraph = defaultGraph();
+    @Setter
+    @Configurable(name = "ParticleConfig.duration", tips = "photon.vfx.config.duration")
+    @ConfigNumber(range = {1, Integer.MAX_VALUE})
+    protected int duration = 100;
+    @Setter
+    @Configurable(name = "ParticleConfig.looping", tips = "photon.vfx.config.looping")
+    protected boolean looping = true;
+    @Setter
+    @Configurable(name = "ParticleConfig.startDelay", tips = "photon.emitter.config.startDelay")
+    @ConfigNumber(range = {0, Integer.MAX_VALUE})
+    protected int startDelay = 0;
+    @Setter
+    @Configurable(name = "ParticleConfig.prewarm", tips = "photon.emitter.config.prewarm")
+    @ConfigNumber(range = {0, Integer.MAX_VALUE})
+    protected int prewarm = 0;
+    @Setter
+    @Configurable(name = "ParticleConfig.autoRandomSeed", tips = "photon.emitter.config.autoRandomSeed")
+    protected boolean autoRandomSeed = true;
+    @Setter
+    @Configurable(name = "ParticleConfig.randomSeed", tips = "photon.emitter.config.randomSeed")
+    @ConfigNumber(range = {0, 4294967295L}, wheel = 1, type = ConfigNumber.Type.LONG)
+    protected long randomSeed = 0L;
+    /** Steps of the simulation per second, 0 for one each frame. */
+    @Setter
+    @Configurable(name = "VFXConfig.stepRate", tips = "photon.vfx.config.stepRate")
+    @ConfigNumber(range = {0, 240}, wheel = 10)
+    protected float stepRate = 0;
+    @Configurable(name = "RendererSetting.cull", subConfigurable = true, tips = "photon.emitter.config.renderer.cull")
+    protected final RendererSetting.Cull cull = new RendererSetting.Cull();
+    /** A looping effect stands still while its cull box is out of sight, and goes on from there. */
+    @Setter
+    @Configurable(name = "VFXConfig.pauseUnseen", tips = "photon.vfx.config.pauseUnseen")
+    protected boolean pauseUnseen = false;
+
+    private final GraphVariableOverrides variables = new GraphVariableOverrides();
+    /**
+     * What is not drawn the way the graph has it, by the output's node; one that is not in the graph right now is
+     * kept, it may come back.
+     */
+    private final Map<UUID, VFXOutputSetting> outputs = new LinkedHashMap<>();
+    /** What happens by itself when the graph reports something. */
+    private final List<EventReaction> reactions = new ArrayList<>();
+
+    public static IResourcePath defaultGraph() {
+        return BuiltinResourceProvider.TYPE.createFullPath(VFXGraphResource.DEFAULT);
+    }
+
+    /** Never null, though a path that was saved empty reads back as null. */
+    public IResourcePath getGraph() {
+        if (vfxGraph == null) vfxGraph = defaultGraph();
+        return vfxGraph;
+    }
+
+    public void setGraph(@Nullable IResourcePath graph) {
+        vfxGraph = graph == null ? defaultGraph() : graph;
+    }
+
+    /** Settings of this object's own for the output, taken from the graph the first time. To be changed. */
+    public VFXOutputSetting output(CompiledVFX.Output output) {
+        return outputs.computeIfAbsent(output.id(), key -> output.look().copy());
+    }
+
+    /** How the output is drawn. Not to be changed: it may be the graph's. */
+    public VFXOutputSetting look(CompiledVFX.Output output) {
+        var own = outputs.get(output.id());
+        return own != null ? own : output.look().source();
+    }
+
+    // ---- saving ------------------------------------------------------------------------------
+
+    @Override
+    public Tag serializeAdditionalNBT(HolderLookup.@NotNull Provider provider) {
+        var tag = new CompoundTag();
+        if (!variables.isEmpty()) tag.put("variables", variables.save().copy());
+        var saved = new CompoundTag();
+        outputs.forEach((node, setting) -> saved.put(node.toString(), setting.serializeNBT(provider)));
+        if (!saved.isEmpty()) tag.put("outputs", saved);
+        if (!reactions.isEmpty()) {
+            var list = new ListTag();
+            for (var reaction : reactions) list.add(reaction.serializeNBT(provider));
+            tag.put("reactions", list);
+        }
+        return tag;
+    }
+
+    @Override
+    public void deserializeAdditionalNBT(Tag tag, HolderLookup.@NotNull Provider provider) {
+        variables.clear();
+        outputs.clear();
+        reactions.clear();
+        if (!(tag instanceof CompoundTag compound)) return;
+        variables.load(compound.getCompound("variables"));
+        var saved = compound.getCompound("outputs");
+        for (var key : saved.getAllKeys()) {
+            try {
+                var setting = new VFXOutputSetting();
+                setting.deserializeNBT(provider, saved.getCompound(key));
+                outputs.put(UUID.fromString(key), setting);
+            } catch (IllegalArgumentException ignored) {
+                // not an output of ours
+            }
+        }
+        for (var each : compound.getList("reactions", Tag.TAG_COMPOUND)) {
+            var reaction = new EventReaction();
+            reaction.deserializeNBT(provider, (CompoundTag) each);
+            reactions.add(reaction);
+        }
+    }
+
+    // ---- editing -----------------------------------------------------------------------------
+
+    @Override
+    public void buildConfigurator(ConfiguratorGroup father) {
+        var graphRow = new Configurator("photon.vfx.config.graph");
+        graphRow.setTips("photon.vfx.config.graph.tips");
+        var select = new Button();
+        select.setText(getGraph().getResourceName(), false);
+        select.setOnClick(event -> showGraphSelector(event.currentElement.getModularUI(), event.x, event.y, () -> {
+            select.setText(getGraph().getResourceName(), false);
+            graphRow.notifyChanges();
+        }));
+        select.layout(layout -> layout.alignSelf(AlignItems.CENTER));
+        graphRow.addInlineChild(select);
+        father.addConfigurator(graphRow);
+
+        var problems = new ConfiguratorGroup("photon.vfx.config.problems", false);
+        var values = new ConfiguratorGroup("photon.shader_graph.variables", false);
+        values.setTips("photon.shader_graph.variables.tip");
+        father.addConfigurators(problems, values);
+        IConfigurable.super.buildConfigurator(father);
+        var drawn = new ConfiguratorGroup("photon.vfx.config.outputs", false);
+        drawn.setTips("photon.vfx.config.outputs.tips");
+        var reacting = new ConfiguratorGroup("", false).hideTitle();
+        reacting.addConfigurator(reactionList());
+        father.addConfigurators(drawn, reacting);
+
+        var shown = new VFXPrograms.Entry[1];
+        var problemCount = new int[1];
+        Runnable sync = () -> {
+            var entry = VFXPrograms.get(getGraph());
+            int count = entry == null ? 0 : entry.program().problems().size();
+            if (entry == shown[0] && count == problemCount[0] && entry != null) return;
+            shown[0] = entry;
+            problemCount[0] = count;
+            showProblems(problems, entry);
+            showVariables(values, entry);
+            showOutputs(drawn, entry);
+            reacting.setDisplay(!reactions.isEmpty() || entry != null && !entry.program().compiled().outputEvents().isEmpty());
+        };
+        sync.run();
+        father.addEventListener(UIEvents.TICK, event -> sync.run());
+    }
+
+    private static void showProblems(ConfiguratorGroup group, @Nullable VFXPrograms.Entry entry) {
+        group.removeAllConfigurators();
+        var problems = entry == null ? List.of(new Problem(Component.translatable("photon.vfx.error.missing"), null))
+                : entry.program().problems();
+        for (var problem : problems) {
+            group.addConfigurators(new Configurator().addInlineChild(new UIElement().layout(layout -> layout.height(14))
+                    .style(style -> style.backgroundTexture(new TextTexture(problem.toString().lines().findFirst().orElse(""), 0xffff5555)))));
+        }
+        group.setDisplay(!problems.isEmpty());
+    }
+
+    private void showVariables(ConfiguratorGroup group, @Nullable VFXPrograms.Entry entry) {
+        group.removeAllConfigurators();
+        if (entry != null) {
+            variables.reconcile(entry.graph());
+            variables.buildConfigurators(group, entry.graph(),
+                    entry.program().compiled()::uses, (name, value) -> { });
+        }
+        group.setDisplay(!group.getConfigurators().isEmpty());
+    }
+
+    private void showOutputs(ConfiguratorGroup group, @Nullable VFXPrograms.Entry entry) {
+        group.removeAllConfigurators();
+        if (entry == null) return;
+        for (var system : entry.program().compiled().systems()) {
+            for (var output : system.outputs()) {
+                if (!output.shape().isDrawn()) continue;
+                var row = new ConfiguratorGroup(output.name().isEmpty() ? label(output.shape()) : output.name(), false);
+                var own = outputs.get(output.id());
+                var edited = own != null ? own : output.look().copy();
+                edited.buildConfigurator(row, output.shape());
+                row.addEventListener(Configurator.CHANGE_EVENT, event -> outputs.putIfAbsent(output.id(), edited));
+                OverriddenRow.attach(row, () -> outputs.containsKey(output.id()), () -> {
+                    outputs.remove(output.id());
+                    showOutputs(group, entry);
+                });
+                group.addConfigurators(row);
+            }
+        }
+    }
+
+    private ArrayConfiguratorGroup<EventReaction> reactionList() {
+        var list = new ArrayConfiguratorGroup<>("photon.vfx.config.reactions", false, () -> reactions, (getter, setter) -> {
+            var reaction = getter.get();
+            var row = new ConfiguratorGroup(reaction.getEvent(), false);
+            reaction.buildConfigurator(row);
+            row.addEventListener(UIEvents.TICK, event -> {
+                if (!row.getLabel().getString().equals(reaction.getEvent())) row.setLabel(reaction.getEvent());
+            });
+            return row;
+        }, true);
+        list.setTips("photon.vfx.config.reactions.tips");
+        list.setAddDefault(() -> {
+            var entry = VFXPrograms.get(getGraph());
+            var events = entry == null ? List.<String>of()
+                    : entry.program().compiled().outputEvents().stream().map(event -> event.name()).toList();
+            return new EventReaction(events.isEmpty() ? "" : events.getFirst(), new SoundReaction());
+        });
+        list.setOnUpdate(changed -> {
+            var kept = List.copyOf(changed);
+            reactions.clear();
+            reactions.addAll(kept);
+        });
+        return list;
+    }
+
+    private static String label(CompiledVFX.Shape shape) {
+        return switch (shape) {
+            case QUAD -> "vfx_output_quad";
+            case MESH -> "vfx_output_mesh";
+            case RIBBON -> "vfx_output_ribbon";
+            case LIGHT -> "vfx_output_light";
+        };
+    }
+
+    private void showGraphSelector(@Nullable ModularUI ui, float x, float y, Runnable changed) {
+        if (ui == null) return;
+        var previous = getGraph();
+        var library = VFXGraphResource.INSTANCE;
+        library.setPathSelectListener(path -> {
+            setGraph(path);
+            changed.run();
+        });
+        var dialog = library.getResourceInstance().createSelectorDialog(x, y, tag -> { }, () -> {
+            setGraph(previous);
+            changed.run();
+        }, previous);
+        dialog.setOnClose(() -> library.setPathSelectListener(null));
+        dialog.show(ui);
+    }
+}

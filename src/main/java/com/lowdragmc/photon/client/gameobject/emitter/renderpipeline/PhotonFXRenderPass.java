@@ -84,6 +84,13 @@ public abstract class PhotonFXRenderPass {
         this.format = format;
     }
 
+    /**
+     * Called for every queued pass once a build is known to draw, ahead of the first draw and with the matrices all of
+     * it draws with: the place to have the GPU fill something in.
+     */
+    public void prepare(Collection<IParticle> particles, Camera camera) {
+    }
+
     public void prepareStatus(@Nonnull RenderPassPipeline pipeline) {
         Minecraft.getInstance().gameRenderer.lightTexture().turnOnLightLayer();
     }
