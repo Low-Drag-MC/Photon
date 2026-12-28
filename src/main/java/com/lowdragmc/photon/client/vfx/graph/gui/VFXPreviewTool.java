@@ -9,15 +9,19 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Scene;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.IGraphTool;
 import com.lowdragmc.lowdraglib2.utils.virtuallevel.TrackedDummyWorld;
 import com.lowdragmc.photon.client.FXSceneOptions;
+import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.fx.FXRuntime;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
+import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.FXProjectEffectExecutor;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 import java.util.ArrayList;
+import java.util.List;
+import lombok.Getter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.Blocks;
@@ -34,6 +38,10 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
     private final PhotonParticleManager particles = new PhotonParticleManager(FXSceneOptions.DEFAULT);
     private final FXProjectEffectExecutor executor = new FXProjectEffectExecutor(level);
     private final Label count = new Label();
+    private final Button pause = new Button();
+    @Getter
+    private final Button stepButton = new Button();
+    private boolean paused;
     private VFXConfig config = new VFXConfig();
     @Nullable
     private VFXPrograms.Entry shown;
@@ -84,10 +92,42 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         var restart = new Button();
         restart.setText("photon.vfx.preview.restart");
         restart.setOnClick(event -> play());
-        Style.defaultPipeline(restart.getLayout(), layout -> layout.positionType(TaffyPosition.ABSOLUTE).right(2).bottom(2).height(12));
+        Style.defaultPipeline(restart.getLayout(), layout -> layout.height(12));
+        pause.noText().setOnClick(event -> setPaused(!isPaused()));
+        stepButton.noText().setOnClick(event -> step()).addChild(glyph(PhotonIcons.TRANSPORT_STEP_FORWARD));
+        stepButton.style(style -> style.tooltips("photon.vfx.preview.step"));
+        for (var button : List.of(pause, stepButton)) Style.defaultPipeline(button.getLayout(), layout -> layout.width(14).height(12));
+        setPaused(false);
+        var buttons = EditorParts.row(12);
+        Style.defaultPipeline(buttons.getLayout(), layout -> layout.positionType(TaffyPosition.ABSOLUTE).right(2).bottom(2).gapAll(1));
+        buttons.addChildren(pause, stepButton, restart);
         count.setText("photon.vfx.preview.nothing");
         Style.defaultPipeline(count.getLayout(), layout -> layout.positionType(TaffyPosition.ABSOLUTE).left(2).top(2).height(12));
-        addChildren(scene, count, restart);
+        addChildren(scene, count, buttons);
+    }
+
+    private static UIElement glyph(IGuiTexture icon) {
+        return new UIElement().addClass("__vfx-editor_icon__").layout(layout -> layout.width(8).height(8)).style(style -> style.backgroundTexture(icon)).setAllowHitTest(false);
+    }
+
+    public boolean isPaused() {
+        return paused;
+    }
+
+    public void setPaused(boolean paused) {
+        this.paused = paused;
+        if (paused) particles.pause();
+        else particles.play();
+        pause.getChildren().stream().filter(child -> child != pause.text).toList().forEach(pause::removeChild);
+        pause.addChild(glyph(paused ? PhotonIcons.TRANSPORT_PLAY : PhotonIcons.TRANSPORT_PAUSE));
+        pause.style(style -> style.tooltips(paused ? "photon.vfx.preview.play" : "photon.vfx.preview.pause"));
+        stepButton.setDisplay(paused);
+    }
+
+    /** One tick on, and then it stands still again. */
+    public void step() {
+        setPaused(true);
+        particles.tickInternal();
     }
 
     @Override
@@ -111,7 +151,6 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         runtime = fx.createRuntime();
         runtime.root.updatePos(new Vector3f(0.5f, 1.5f, 0.5f));
         runtime.emit(executor);
-        particles.play();
     }
 
     private void stop() {
@@ -130,13 +169,18 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         return null;
     }
 
+    @Nullable
+    public VFXInstance instance() {
+        var emitter = emitter();
+        return emitter == null ? null : emitter.instance();
+    }
+
     @Override
     public void screenTick() {
         super.screenTick();
         if (runtime == null) return;
-        if (!runtime.isAlive() && ++over > PAUSE) play();
-        var emitter = emitter();
-        var instance = emitter == null ? null : emitter.instance();
+        if (!paused && !runtime.isAlive() && ++over > PAUSE) play();
+        var instance = instance();
         count.setText(Component.translatable("photon.vfx.preview.particles", instance == null ? 0 : instance.alive()));
     }
 

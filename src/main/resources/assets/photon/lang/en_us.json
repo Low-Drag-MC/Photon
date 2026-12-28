@@ -4079,5 +4079,19 @@
   "vfx_detail": "Level of Detail",
   "kg.node.vfx_detail.tooltip": "How much of itself the effect is asked to show.",
   "kg.node.vfx_detail.desc.1": "Lets fewer particles make up for the missing ones, for example by being larger.",
-  "kg.node.vfx_detail.out.detail": "The share of the births that take place: 1 up close, less far away or when the player asked for fewer particles."
+  "kg.node.vfx_detail.out.detail": "The share of the births that take place: 1 up close, less far away or when the player asked for fewer particles.",
+
+  "photon.vfx.preview.pause": "Pause",
+  "photon.vfx.preview.play": "Play",
+  "photon.vfx.preview.step": "One Tick Further",
+  "photon.vfx.table": "Particle Table",
+  "photon.vfx.table.tips": "Shows what the particles in the preview carry as a table.",
+  "photon.vfx.table.count": "%s of %s alive · %s",
+  "photon.vfx.table.count.tips": "The living particles, how many there is room for, and the GPU memory set aside for them.",
+  "photon.vfx.table.part": "%s of them shown",
+  "photon.vfx.table.copy": "Copy the table for a spreadsheet",
+  "photon.vfx.table.close": "Close",
+  "photon.vfx.config.particles": "Particles",
+  "photon.vfx.config.particles.tips": "Opens a table with what every particle of the playing effect carries.",
+  "photon.vfx.config.particles.count": "%s alive"
 }

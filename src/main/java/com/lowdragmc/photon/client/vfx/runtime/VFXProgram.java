@@ -118,6 +118,13 @@ public final class VFXProgram {
             return drawing.computeIfAbsent(new Part(output, null), key -> buildLater("bounds", OutputGlsl.boundsProgram(output))).orElse(null);
         }
 
+        /** For {@link VFXProbe}. */
+        @Nullable
+        ComputePipeline gather(int rows) {
+            return drawing.computeIfAbsent("gather " + rows, key -> buildLater("gather", () -> ShaderSource.kernel(Photon.id("vfx_gather"),
+                    "PV_CAPACITY " + system.capacity() + "u", "PV_STRIDE " + system.layout().stride() + "u", "PV_ROWS " + rows + "u"))).orElse(null);
+        }
+
         @Nullable
         public ComputePipeline order(String sort, boolean culls, OutputGlsl.Pick pick) {
             record Key(String sort, boolean culls, OutputGlsl.Pick pick) {
@@ -198,11 +205,19 @@ public final class VFXProgram {
         return kernels.get(device, name, glsl);
     }
 
+    private interface Source {
+        String glsl() throws ComputeCompileException;
+    }
+
     private Optional<ComputePipeline> buildLater(String name, String glsl) {
+        return buildLater(name, () -> ShaderSource.resolve(name, glsl));
+    }
+
+    private Optional<ComputePipeline> buildLater(String name, Source source) {
         try {
-            return Optional.of(build(name, ShaderSource.resolve(name, glsl)));
+            return Optional.of(build(name, source.glsl()));
         } catch (ComputeCompileException e) {
-            Photon.LOGGER.error("An output of a VFX graph does not build", e);
+            Photon.LOGGER.error("A kernel of a VFX graph does not build", e);
             problems.add(compiled.problem(e));
             return Optional.empty();
         }

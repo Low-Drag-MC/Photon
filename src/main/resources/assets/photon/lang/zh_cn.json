@@ -4079,5 +4079,19 @@
   "vfx_detail": "细节级别",
   "kg.node.vfx_detail.tooltip": "当前要求特效展示多少细节。",
   "kg.node.vfx_detail.desc.1": "可以让剩下的粒子补偿减少的部分，例如变得更大。",
-  "kg.node.vfx_detail.out.detail": "实际生成的比例：近处为 1，较远或玩家调低粒子密度时更小。"
+  "kg.node.vfx_detail.out.detail": "实际生成的比例：近处为 1，较远或玩家调低粒子密度时更小。",
+
+  "photon.vfx.preview.pause": "暂停",
+  "photon.vfx.preview.play": "播放",
+  "photon.vfx.preview.step": "前进一刻",
+  "photon.vfx.table": "粒子表",
+  "photon.vfx.table.tips": "用表格显示预览中粒子携带的数据。",
+  "photon.vfx.table.count": "存活 %s / %s · %s",
+  "photon.vfx.table.count.tips": "存活的粒子数、容量，以及为它们预留的显存。",
+  "photon.vfx.table.part": "显示其中 %s 个",
+  "photon.vfx.table.copy": "复制表格，可粘贴到电子表格",
+  "photon.vfx.table.close": "关闭",
+  "photon.vfx.config.particles": "粒子",
+  "photon.vfx.config.particles.tips": "打开一张表，显示正在播放的特效中每个粒子携带的数据。",
+  "photon.vfx.config.particles.count": "存活 %s 个"
 }

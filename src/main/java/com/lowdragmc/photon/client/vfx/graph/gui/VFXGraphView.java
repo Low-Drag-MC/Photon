@@ -110,6 +110,10 @@ public class VFXGraphView extends KGGraphView {
     @Getter
     private final VFXPreviewTool previewTool = new VFXPreviewTool();
     private final GraphPanel previewPanel;
+    @Getter
+    private final ParticleTable particleTable = ParticleTable.of(previewTool::instance, this::vfx);
+    private final GraphPanel tablePanel;
+    private boolean tableShown;
     final VFXParameters parameters = new VFXParameters(this);
     private final UIElement tools = EditorParts.row(14);
     private final Label hint = EditorParts.text(Component.empty(), EditorParts.FAINT);
@@ -178,6 +182,10 @@ public class VFXGraphView extends KGGraphView {
             corner.selectTool(previewTool);
             Style.defaultPipeline(corner.getLayout(), layout -> layout.width(PARAMETERS_WIDTH));
         }
+        tablePanel = new GraphPanel(this, particleTable);
+        getPanelLayer().addChild(tablePanel);
+        dockManager.register(tablePanel, DockSlot.BOTTOM_LEFT);
+        showTable(false);
         var parametersPanel = dockManager.getCornerPanel(DockSlot.TOP_RIGHT);
         if (parametersPanel != null) Style.defaultPipeline(parametersPanel.getLayout(), layout -> layout.width(PARAMETERS_WIDTH).height(260));
         tools.addClass("__vfx-editor_tools__");
@@ -207,6 +215,7 @@ public class VFXGraphView extends KGGraphView {
         for (var panel : new GraphPanel[]{parameters, preview}) {
             if (panel != null) Style.defaultPipeline(panel.getLayout(), layout -> layout.width(Mth.clamp(width * 0.34f, 150, PARAMETERS_WIDTH)));
         }
+        Style.defaultPipeline(tablePanel.getLayout(), layout -> layout.width(Mth.clamp(width - PARAMETERS_WIDTH - 20, 200, 460)).height(130));
         if (!roomKnown) {
             roomKnown = true;
             var variables = dockManager.getCornerPanel(DockSlot.TOP_LEFT);
@@ -230,6 +239,7 @@ public class VFXGraphView extends KGGraphView {
         // a shader function opened from here has nothing to play
         boolean plays = graph instanceof VFXGraph;
         Style.importantPipeline(previewPanel.getLayout(), layout -> layout.display(plays ? TaffyDisplay.FLEX : TaffyDisplay.NONE));
+        showTable(tableShown);
         for (var panel : dockManager.cornerPanels.values()) {
             // the other preview is of colours, for the shader functions
             var tab = panel.getToolTabs().get(preview);
@@ -244,6 +254,11 @@ public class VFXGraphView extends KGGraphView {
         recorded = plays ? graph.graphModel.serializeNBT(Platform.getFrozenRegistry()) : null;
         showTools();
         return this;
+    }
+
+    public void showTable(boolean shown) {
+        tableShown = shown;
+        Style.importantPipeline(tablePanel.getLayout(), layout -> layout.display(shown && vfx() != null ? TaffyDisplay.FLEX : TaffyDisplay.NONE));
     }
 
     @Nullable
@@ -289,8 +304,7 @@ public class VFXGraphView extends KGGraphView {
     }
 
     Component nameOf(Emitter emitter) {
-        if (!emitter.name().isEmpty()) return Component.literal(emitter.name());
-        return Component.translatable("photon.vfx.editor.emitter", outline().emitters().indexOf(emitter) + 1);
+        return EditorParts.nameOf(emitter, outline().emitters().indexOf(emitter));
     }
 
     Component ownerOf(ContextNodeModel section) {
@@ -1258,6 +1272,7 @@ public class VFXGraphView extends KGGraphView {
             }));
             tools.addChild(tool("photon.vfx.editor.arrange", event -> arrange()));
         }
+        tools.addChild(tool("photon.vfx.table", event -> showTable(!tableShown)).style(style -> style.tooltips("photon.vfx.table.tips")));
     }
 
     private static Button tool(String text, Consumer<UIEvent> click) {

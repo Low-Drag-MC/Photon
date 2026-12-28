@@ -229,6 +229,15 @@ public class VFXEmitter extends Emitter {
         }
     }
 
+    /** One of those that play with {@code config} right now. */
+    @Nullable
+    static VFXInstance playing(VFXConfig config) {
+        for (var emitter : PLAYING) {
+            if (emitter.config == config && emitter.hasBegun()) return emitter.instance;
+        }
+        return null;
+    }
+
     /** Null while there is nothing to run: the graph is missing or broken, or the effect is over. */
     @Nullable
     public VFXInstance instance() {

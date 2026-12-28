@@ -22,3 +22,11 @@
 .__vfx-editor_hint__ {
   background: sdf(#e0fffaf0, 2);
 }
+
+.__vfx-table__ {
+  background: sdf(#f0fffaf0, 2);
+}
+
+.__vfx-table_text__ {
+  text-color: #4d443a;
+}

@@ -50,11 +50,12 @@ public class VfxThemesScenario implements UIScenario {
         THEMES.forEach((name, theme) -> {
             VfxEditing.open(s, "guardian", VfxThemesScenario::graph, theme);
             s.step("unfold a module in " + name, ctx -> {
+                        view(ctx).showTable(true);
                         view(ctx).setUnfolded(module(ctx, "dust", "Gusts"), true);
                         view(ctx).rebuildGraphUI();
                         view(ctx).reveal(module(ctx, "dust", "Whirl"));
                     })
-                    .frames(10)
+                    .ticks(5)
                     .screenshot(name + "_cards")
                     .step("everything is inside its card", ctx -> {
                         for (var emitter : emitters(ctx)) {

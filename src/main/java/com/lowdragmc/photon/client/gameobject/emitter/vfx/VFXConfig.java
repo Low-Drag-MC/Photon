@@ -12,6 +12,7 @@ import com.lowdragmc.lowdraglib2.gui.texture.TextTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.syncdata.IPersistedSerializable;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
@@ -21,6 +22,7 @@ import com.lowdragmc.photon.client.shadergraph.GraphVariableOverrides;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.Problem;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputSetting;
+import com.lowdragmc.photon.client.vfx.graph.gui.ParticleTable;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.OverriddenRow;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
@@ -175,7 +177,7 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
         var problems = new ConfiguratorGroup("photon.vfx.config.problems", false);
         var values = new ConfiguratorGroup("photon.shader_graph.variables", false);
         values.setTips("photon.shader_graph.variables.tip");
-        father.addConfigurators(problems, values);
+        father.addConfigurators(particlesRow(), problems, values);
         IConfigurable.super.buildConfigurator(father);
         var drawn = new ConfiguratorGroup("photon.vfx.config.outputs", false);
         drawn.setTips("photon.vfx.config.outputs.tips");
@@ -205,6 +207,35 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
         };
         sync.run();
         father.addEventListener(UIEvents.TICK, event -> sync.run());
+    }
+
+    private Configurator particlesRow() {
+        var row = new Configurator("photon.vfx.config.particles");
+        row.setTips("photon.vfx.config.particles.tips");
+        var table = new Button();
+        table.setOnClick(event -> {
+            var ui = event.currentElement.getModularUI();
+            if (ui == null) return;
+            var dialog = new Dialog().windowMode(event.x - 420, event.y, 420, 180);
+            dialog.setAutoClose(false).setClickOutsideClose(false).allowInteraction();
+            dialog.setTitle("photon.vfx.table");
+            var close = new Button();
+            close.setText("photon.vfx.table.close").setOnClick(click -> dialog.close());
+            dialog.addContent(ParticleTable.of(() -> VFXEmitter.playing(this), () -> {
+                var entry = VFXPrograms.get(getGraph());
+                return entry == null ? null : entry.graph();
+            })).addButton(close);
+            dialog.show(ui);
+        });
+        table.layout(layout -> layout.alignSelf(AlignItems.CENTER));
+        Runnable show = () -> {
+            var instance = VFXEmitter.playing(this);
+            table.setText(Component.translatable("photon.vfx.config.particles.count", instance == null ? 0 : instance.alive()));
+        };
+        show.run();
+        row.addEventListener(UIEvents.TICK, event -> show.run());
+        row.addInlineChild(table);
+        return row;
     }
 
     private static void showProblems(ConfiguratorGroup group, @Nullable VFXPrograms.Entry entry) {

@@ -17,6 +17,7 @@ import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
@@ -192,6 +193,10 @@ final class EditorParts {
                 .setOnNodeClicked(TreeBuilder.Menu::handle);
         Style.importantPipeline(opened.getLayout(), layout -> layout.left(at.x).top(at.y));
         root.addChild(opened);
+    }
+
+    static Component nameOf(Emitter emitter, int index) {
+        return emitter.name().isEmpty() ? Component.translatable("photon.vfx.editor.emitter", index + 1) : Component.literal(emitter.name());
     }
 
     static Component nameOf(Class<? extends VFXContext> type) {
