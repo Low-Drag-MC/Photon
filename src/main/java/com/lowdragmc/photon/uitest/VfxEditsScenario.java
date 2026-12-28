@@ -95,7 +95,7 @@ public class VfxEditsScenario implements UIScenario {
         var outline = VFXOutline.of(graph);
         equal(ctx, "emitters", List.of("dust", "flames", "bolts", "wave", "smoke"), outline.emitters().stream().map(Emitter::name).toList());
         var shared = outline.shared();
-        equal(ctx, "of the dust", 3, shared.of(outline.emitters().getFirst()).size());
+        equal(ctx, "of the dust", 3, shared.of(outline.emitters().getFirst().initialize()).size());
         equal(ctx, "of several", 1, shared.common().size());
         var homeward = module(outline.emitters().getFirst(), "Homeward");
         equal(ctx, "nodes behind a module", 3, outline.nodesOf(homeward).size());
@@ -227,9 +227,9 @@ public class VfxEditsScenario implements UIScenario {
         var edits = new VFXEdits(graph);
         var bolts = emitter(graph, 2);
         int before = nodes(graph).size(), common = VFXOutline.of(graph).shared().common().size();
-        int owned = bolts.sections().size() + VFXOutline.of(graph).shared().of(bolts).size();
+        int owned = bolts.sections().size() + VFXOutline.of(graph).shared().of(bolts.initialize()).size();
         for (var section : bolts.sections()) for (var block : section.getBlocks()) owned += VFXOutline.of(graph).nodesOf(block).size();
-        for (var node : VFXOutline.of(graph).shared().of(bolts)) owned += VFXOutline.of(graph).nodesOf(node).size();
+        for (var node : VFXOutline.of(graph).shared().of(bolts.initialize())) owned += VFXOutline.of(graph).nodesOf(node).size();
         var pasted = edits.pasteEmitters(edits.copy(List.of(bolts)), new Vector2f(500, 700), null);
         var outline = VFXOutline.of(graph);
         equal(ctx, "one more", 6, outline.emitters().size());

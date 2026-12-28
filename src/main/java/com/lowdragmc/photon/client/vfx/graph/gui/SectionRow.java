@@ -4,10 +4,11 @@ import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.photon.client.PhotonIcons;
-import com.lowdragmc.photon.client.vfx.graph.gui.EditorParts.Kind;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupContext;
+import com.lowdragmc.photon.client.vfx.graph.gui.EditorParts.Kind;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
@@ -21,7 +22,7 @@ final class SectionRow extends OverviewRow<ContextNodeModel> {
     SectionRow(VFXGraphView view, ContextNodeModel section, @Nullable Component owner) {
         super(view, section);
         this.owner = owner;
-        standIn = owner != null || VFXContext.of(section) instanceof InitializeContext;
+        standIn = owner != null || VFXContext.of(section) instanceof InitializeContext || VFXContext.of(section) instanceof GroupContext;
     }
 
     boolean isStandIn() {

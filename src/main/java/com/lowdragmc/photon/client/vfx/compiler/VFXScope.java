@@ -88,6 +88,10 @@ public interface VFXScope {
 
     ShaderExpr system(SystemValue value);
 
+    /** What a module group is given for one of its inputs where it is used. Null outside of one, and when it is given nothing. */
+    @Nullable
+    ShaderExpr given(String input);
+
     /** A mesh or a volume given to the node being compiled. {@link VFXData} makes it readable. */
     VFXInput object(String port);
 

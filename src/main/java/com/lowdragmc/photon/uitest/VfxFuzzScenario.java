@@ -5,6 +5,8 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.BlockNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.Node;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.UseWithContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.port.PortOrientation;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
@@ -17,8 +19,10 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.gpu.ShaderSource;
+import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
+import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
@@ -29,12 +33,17 @@ import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
+import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups.Group;
 import com.lowdragmc.photon.client.vfx.graph.operator.OtherParticleNode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector2f;
 
 /**
  * Graphs put together at random. Each has to either say what is wrong with it or go through the driver's compiler,
@@ -82,23 +91,50 @@ public class VfxFuzzScenario implements UIScenario {
 
     private static void check(TestContext ctx, long seed) {
         try {
-            var graph = build(new Random(seed));
+            var random = new Random(seed);
+            var graph = build(random);
             var compiled = VFXCompiler.compile(graph);
             if (!compiled.errors().isEmpty()) {
                 ctx.<Map<String, Integer>>get("refused").merge(compiled.errors().getFirst().message().replaceAll("[0-9a-f-]{36}", "a node"), 1, Integer::sum);
                 return;
             }
-            for (var system : compiled.systems()) {
-                kernel(system.spawn().glsl());
-                kernel(system.initialize().glsl());
-                for (var pass : system.passes()) kernel(pass.kernel().glsl());
-                for (var output : system.outputs()) kernel(OutputGlsl.program(output, new OutputGlsl.Variant(0, false, false)));
-            }
+            kernels(compiled);
+            var used = pack(graph, random);
+            if (used == null) return;
+            compiled = VFXCompiler.compile(graph);
+            if (!compiled.errors().isEmpty()) throw new IllegalStateException("Packed it is refused: " + compiled.errors().getFirst().message());
+            kernels(compiled);
+            new GroupEdits(graph).unpack(used);
+            compiled = VFXCompiler.compile(graph);
+            if (!compiled.errors().isEmpty()) throw new IllegalStateException("Unpacked it is refused: " + compiled.errors().getFirst().message());
+            kernels(compiled);
         } catch (ComputeCompileException | RuntimeException | StackOverflowError e) {
             var at = e.getStackTrace();
             ctx.<List<String>>get("failures").add("seed " + seed + ": " + e + (e instanceof ComputeCompileException || at.length == 0 ? "" : " at " + at[0]
                     + " < " + at[Math.min(1, at.length - 1)] + " < " + at[Math.min(2, at.length - 1)]));
         }
+    }
+
+    private static void kernels(CompiledVFX compiled) throws ComputeCompileException {
+        for (var system : compiled.systems()) {
+            kernel(system.spawn().glsl());
+            kernel(system.initialize().glsl());
+            for (var pass : system.passes()) kernel(pass.kernel().glsl());
+            for (var output : system.outputs()) kernel(OutputGlsl.program(output, new OutputGlsl.Variant(0, false, false)));
+        }
+    }
+
+    /** Some modules of one section; null when no section has any. */
+    @Nullable
+    private static BlockNodeModel pack(VFXGraph graph, Random random) {
+        var sections = new ArrayList<ContextNodeModel>();
+        for (var node : graph.graphModel.getNodeModels()) {
+            if (node instanceof ContextNodeModel section && section.getBlockCount() > 0) sections.add(section);
+        }
+        if (sections.isEmpty()) return null;
+        var blocks = sections.get(random.nextInt(sections.size())).getBlocks();
+        int from = random.nextInt(blocks.size());
+        return new GroupEdits(graph).pack(List.copyOf(blocks.subList(from, from + 1 + random.nextInt(blocks.size() - from))), "packed", new Vector2f());
     }
 
     private static void kernel(String glsl) throws ComputeCompileException {
@@ -127,6 +163,15 @@ public class VfxFuzzScenario implements UIScenario {
             wire(graph, random, node, nodes);
             nodes.add(node);
         }
+        var groups = new ArrayList<Group>();
+        for (int i = random.nextInt(3); i > 0; i--) {
+            var group = new GroupEdits(graph).create("group", new Vector2f());
+            for (int j = random.nextInt(4); j > 0; j--) {
+                var block = add(graph, random, group.model(), blocks, groups);
+                if (block != null) wire(graph, random, block, nodes);
+            }
+            groups.add(group);
+        }
         var systems = new ArrayList<VfxGraphs>();
         int most = 1 + random.nextInt(3);
         for (int i = 0; i < most; i++) {
@@ -141,8 +186,8 @@ public class VfxFuzzScenario implements UIScenario {
                         .anyMatch(accepted -> accepted.isInstance(VFXContext.of(context)))).toList();
                 int length = random.nextInt(4);
                 for (int j = 0; j < length; j++) {
-                    var block = graph.addBlock(context, fitting.get(random.nextInt(fitting.size())));
-                    choose(random, block);
+                    var block = add(graph, random, context, fitting, groups);
+                    if (block == null) continue;
                     wire(graph, random, block, nodes);
                     if (TriggerBlock.is(block) && !systems.isEmpty()) {
                         graph.connect(block, TriggerBlock.EVENT, systems.get(random.nextInt(systems.size())).initialize, VFXContext.FLOW_IN);
@@ -152,6 +197,19 @@ public class VfxFuzzScenario implements UIScenario {
             systems.add(system);
         }
         return graph;
+    }
+
+    /** Null when it is one that cannot be there. */
+    @Nullable
+    private static NodeModel add(VFXGraph graph, Random random, ContextNodeModel section, List<Class<? extends VFXBlock>> types, List<Group> groups) {
+        var block = (BlockNodeModel) graph.addBlock(section, types.get(random.nextInt(types.size())));
+        choose(random, block);
+        if (VFXGraph.nodeOf(block) instanceof GroupBlock && !groups.isEmpty()) GroupEdits.point(block, groups.get(random.nextInt(groups.size())));
+        if (VFXGraph.nodeOf(block) instanceof GroupBlock && groups.isEmpty() || !VFXEdits.fits(block, section)) {
+            section.removeBlock(block);
+            return null;
+        }
+        return block;
     }
 
     /** Some of its options get another value. */

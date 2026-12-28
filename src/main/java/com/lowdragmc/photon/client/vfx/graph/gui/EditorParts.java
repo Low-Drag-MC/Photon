@@ -24,6 +24,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupContext;
 import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.TaffyPosition;
@@ -43,7 +44,8 @@ final class EditorParts {
 
     /** What a section is for. A theme can give each a look of its own. */
     enum Kind {
-        SPAWN(0xFFF0883E), EVENT(0xFFF0883E), INITIALIZE(0xFF56B870), UPDATE(0xFF4A90D9), STAGE(0xFF4AB5C4), OUTPUT(0xFFD9566A), COMPUTATION(COMPUTED);
+        SPAWN(0xFFF0883E), EVENT(0xFFF0883E), INITIALIZE(0xFF56B870), UPDATE(0xFF4A90D9), STAGE(0xFF4AB5C4), OUTPUT(0xFFD9566A), GROUP(0xFFC9B458),
+        COMPUTATION(COMPUTED);
 
         final int color;
 
@@ -59,6 +61,7 @@ final class EditorParts {
                 case InitializeContext ignored -> INITIALIZE;
                 case SimulationStageContext ignored -> STAGE;
                 case OutputContext ignored -> OUTPUT;
+                case GroupContext ignored -> GROUP;
                 case null -> COMPUTATION;
                 default -> UPDATE;
             };
@@ -155,10 +158,23 @@ final class EditorParts {
         line.addClasses("__vfx-editor_section__", kind.style());
         Style.defaultPipeline(line.getLayout(), layout -> layout.height(VFXArrangement.CARD_SECTION).paddingHorizontal(3));
         Style.defaultPipeline(line.getStyle(), style -> style.backgroundTexture(new ColorRectTexture(kind.color & 0xFFFFFF | 0x38000000)));
+        line.addChild(stripe(kind));
+    }
+
+    static UIElement stripe(Kind kind) {
         var stripe = new UIElement().addClass("__vfx-editor_stripe__");
         Style.defaultPipeline(stripe.getLayout(), layout -> layout.width(2).height(8).flexShrink(0));
         Style.defaultPipeline(stripe.getStyle(), style -> style.backgroundTexture(new ColorRectTexture(kind.color)));
-        line.addChild(stripe);
+        return stripe;
+    }
+
+    /** Over rows of a card that are no modules. */
+    static UIElement heading(String text, Kind kind) {
+        var line = row(VFXArrangement.CARD_SECTION);
+        head(line, kind);
+        var title = filling(Component.translatable(text), TEXT, Horizontal.LEFT);
+        title.addClass("__vfx-editor_name__");
+        return line.addChild(title);
     }
 
     static void setStyle(UIElement element, String type, boolean on) {

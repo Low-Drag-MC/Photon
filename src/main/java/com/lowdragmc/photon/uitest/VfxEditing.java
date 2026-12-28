@@ -9,6 +9,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Menu;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.Model;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
@@ -40,10 +42,14 @@ final class VfxEditing {
     }
 
     static void open(ScenarioBuilder s, String preset, ResourceLocation... themes) {
-        s.openModularUI(preset, ctx -> {
+        open(s, preset, () -> VFXPresets.all().get(preset).get(), themes);
+    }
+
+    static void open(ScenarioBuilder s, String name, Supplier<VFXGraph> graph, ResourceLocation... themes) {
+        s.openModularUI(name, ctx -> {
                     var view = new GraphEditorView(VFXGraphResource.INSTANCE.getGraphViewFactory());
                     view.layout(layout -> layout.widthPercent(100).heightPercent(100));
-                    view.loadGraph(VFXPresets.all().get(preset).get(), tag -> { });
+                    view.loadGraph(graph.get(), tag -> { });
                     ctx.put("view", view);
                     return new ModularUI(UI.of(view, themes)).shouldCloseOnEsc(false);
                 })
@@ -74,16 +80,18 @@ final class VfxEditing {
     static void menu(ScenarioBuilder s, String... path) {
         for (int i = 0; i < path.length; i++) {
             var entry = path[i];
-            Function<TestContext, UIElement> find = ctx -> {
-                var found = ctx.query().type(TextElement.class).visible().where(element -> ((TextElement) element).getText().getString().equals(entry)
-                        && element.getFirstAncestorOfType(Menu.class) != null).list();
-                ctx.require("the menu has " + entry, !found.isEmpty());
-                return found.getLast().element();
-            };
+            Function<TestContext, UIElement> find = ctx -> entry(ctx, entry);
             if (i == path.length - 1) s.click(entry, find, 0);
             else s.hover(entry, find).frames(5);
         }
         s.frames(5);
+    }
+
+    static UIElement entry(TestContext ctx, String text) {
+        var found = ctx.query().type(TextElement.class).visible().where(element -> ((TextElement) element).getText().getString().equals(text)
+                && element.getFirstAncestorOfType(Menu.class) != null).list();
+        ctx.require("the menu has " + text, !found.isEmpty());
+        return found.getLast().element();
     }
 
     /** Chooses where the only value of the module that is shown comes from. */
@@ -165,6 +173,13 @@ final class VfxEditing {
 
     static UIElement typing(TestContext ctx, UIElement around) {
         return ctx.query().type(TextField.class).where(around::isAncestorOf).list().getFirst().element();
+    }
+
+    static void select(TestContext ctx, List<? extends Model> models) {
+        view(ctx).batchSelection(() -> {
+            view(ctx).clearAllSelected();
+            models.forEach(view(ctx)::addSelected);
+        });
     }
 
     static float[] above(UIElement row) {

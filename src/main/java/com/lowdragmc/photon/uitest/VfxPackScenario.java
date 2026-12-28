@@ -19,9 +19,9 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.UIResourceMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ResourceMeshSource;
+import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.EffectReaction;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.EventReaction;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
@@ -31,6 +31,8 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionMeshBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VectorFieldBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
+import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputSetting;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
@@ -47,12 +49,14 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import lombok.SneakyThrows;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.resources.ResourceLocation;
+import org.joml.Vector2f;
 
 /** An effect on the GPU, given away as an {@code .fxpack}: it plays where nothing it was made from exists. */
 @LDLRegisterClient(name = "vfx_pack", group = "photon", registry = UIScenario.REGISTRY,
@@ -136,8 +140,8 @@ public class VfxPackScenario implements UIScenario {
         write(asset(TEXTURE), ctx.mc().getResourceManager().open(Photon.id("textures/particle/circle.png")).readAllBytes());
         var mesh = new MeshData(new ObjModelSource(MODEL));
         IMaterial material = new TextureMaterial(TEXTURE);
-        ctx.put("mesh", library(MeshResource.INSTANCE, mesh));
-        ctx.put("material", library(MaterialResource.INSTANCE, material));
+        ctx.put("mesh", library(MeshResource.INSTANCE, "", mesh));
+        ctx.put("material", library(MaterialResource.INSTANCE, "", material));
         ctx.put("other", VfxTest.effect("vfx_pack_other", VfxTest.emitter(VfxTest.graph("vfx_pack_other", graph -> { }, true))));
     }
 
@@ -147,14 +151,17 @@ public class VfxPackScenario implements UIScenario {
         var system = new VfxGraphs(graph, QuadOutputContext.class).burst(40);
         var onMesh = graph.addBlock(system.initialize, PositionMeshBlock.class);
         VFXGraph.setInput(onMesh, "mesh", new MeshValue(new ResourceMeshSource(ctx.<FilePath>get("mesh"))));
-        var wind = graph.addBlock(system.update, VectorFieldBlock.class);
+        var groups = new VFXGraph(false);
+        var wind = groups.addBlock(new GroupEdits(groups).create("wind", new Vector2f()).model(), VectorFieldBlock.class);
         VFXGraph.setInput(wind, "volume", new VolumeValue(new FileVolumeSource(VOLUME)));
         VFXGraph.setInput(wind, "size", new org.joml.Vector3f(20));
+        var saved = library(VFXGraphResource.INSTANCE, "_groups", VFXGraphResource.INSTANCE.serializeGraphResource(groups));
+        new GroupEdits(graph).use(VFXGroups.in(saved).getFirst(), system.update, -1);
         var look = new VFXOutputSetting();
         look.getMaterials().clear();
         look.getMaterials().add(new MaterialSetting(new UIResourceMaterial(ctx.<FilePath>get("material"))));
         VFXGraph.setOption(system.output, "look", new OutputLook(look));
-        var emitter = VfxTest.emitter(library(VFXGraphResource.INSTANCE, VFXGraphResource.INSTANCE.serializeGraphResource(graph)));
+        var emitter = VfxTest.emitter(library(VFXGraphResource.INSTANCE, "", VFXGraphResource.INSTANCE.serializeGraphResource(graph)));
         emitter.getConfig().getReactions().add(new EventReaction("anything", new EffectReaction(ctx.<ResourceLocation>get("other"))));
         var fx = new FX();
         fx.getFxData().objects().add(emitter);
@@ -165,10 +172,11 @@ public class VfxPackScenario implements UIScenario {
         for (var file : List.of(MODEL, VOLUME, TEXTURE, FXHelper.fileLocation(ctx.get("other")))) {
             ctx.check("it holds " + file.getPath(), inside.contains("/assets/" + file.getNamespace() + "/" + file.getPath()));
         }
-        for (var kind : List.of("vfx_graph", "material", "mesh")) {
+        // one more graph for its module group
+        Map.of("vfx_graph", 2, "material", 1, "mesh", 1).forEach((kind, number) -> {
             long count = inside.stream().filter(entry -> entry.startsWith("/assets/photon_fx/" + kind + "/")).count();
-            ctx.check("and one " + kind, count == 1, 1, count);
-        }
+            ctx.check("and " + number + " " + kind, count == number, number, count);
+        });
     }
 
     private static File pack() {
@@ -190,8 +198,8 @@ public class VfxPackScenario implements UIScenario {
     }
 
     /** Saves {@code value} into the library of its kind, as a file. */
-    private static <T> FilePath library(Resource<T> kind, T value) {
-        var file = new File(LDLib2.getAssetsDir(), "ldlib2/resources/global/uitest_vfx_pack" + kind.getFileExtension());
+    private static <T> FilePath library(Resource<T> kind, String name, T value) {
+        var file = new File(LDLib2.getAssetsDir(), "ldlib2/resources/global/uitest_vfx_pack" + name + kind.getFileExtension());
         var tag = new CompoundTag();
         tag.put("data", kind.serializeResource(value, Platform.getFrozenRegistry()));
         tag.putString("type", kind.getName());

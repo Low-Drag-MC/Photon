@@ -1,8 +1,8 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
-import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.CurveValue;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.GradientValue;
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.math.curve.ExplicitCubicBezierCurve2;

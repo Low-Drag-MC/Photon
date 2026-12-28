@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandleHelpers;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupRef;
 import com.lowdragmc.photon.client.vfx.graph.gui.SourceValueConfigurators;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import java.util.List;
@@ -19,6 +20,9 @@ public final class VFXTypes {
     /** Only an option of outputs: neither wired nor a variable. */
     public static final TypeHandle LOOK = TypeHandleHelpers.customType(OutputLook.class, "PHOTON_OUTPUT_LOOK", "Look");
 
+    /** Only an option of the blocks that use one. */
+    public static final TypeHandle GROUP = TypeHandleHelpers.customType(GroupRef.class, "PHOTON_MODULE_GROUP", "Module Group");
+
     static {
         TypeHandleHelpers.setCustomDefaultValue(MESH, MeshValue::defaultValue);
         TypeHandleHelpers.setCustomColor(MESH, 0xFF7FC97F);
@@ -27,6 +31,7 @@ public final class VFXTypes {
         TypeHandleHelpers.setCustomColor(VOLUME, 0xFF8DA0CB);
         TypeHandleHelpers.setCustomConfigurable(VOLUME, (value, type) -> SourceValueConfigurators.volume(value));
         TypeHandleHelpers.setCustomDefaultValue(LOOK, OutputLook::defaultValue);
+        TypeHandleHelpers.setCustomDefaultValue(GROUP, () -> GroupRef.NONE);
     }
 
     public static final List<TypeHandle> VARIABLES = Stream.concat(RenderTypeGraphTypes.VARIABLE_SUPPORT_TYPES.stream(),

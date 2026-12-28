@@ -31,7 +31,7 @@ final class SettingRows {
     }
 
     static boolean any(NodeModel node) {
-        return !node.getNodeOptions().isEmpty()
+        return node.getNodeOptions().stream().anyMatch(option -> option.getPortModel().isConfiguratorEnabled())
                 || node.getInputsByDisplayOrder().stream().anyMatch(input -> !TypeHandles.EXECUTION_FLOW.equals(input.getDataTypeHandle()));
     }
 

@@ -6,6 +6,7 @@ import com.lowdragmc.kilagraph.graph.util.INodeDescription;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.BlockNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.Node;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.UseWithContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
@@ -18,12 +19,13 @@ import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.UseWithContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.group.CommonGroups;
+import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
 import java.nio.file.Files;
@@ -144,6 +146,10 @@ public class VfxLangScenario implements UIScenario {
     private void compare(TestContext ctx) {
         for (var id : VFXShapes.ids()) need(VFXShapes.label(id), "a shape");
         for (var attribute : VFXAttributes.all()) need("vfx.attribute." + attribute.name(), "an attribute");
+        for (var group : VFXGroups.in(null, CommonGroups.build())) {
+            need("vfx.group." + group.name(), "a module group");
+            for (var input : group.inputs().keySet()) need("vfx.port." + input, "an input of a module group");
+        }
         var missing = new TreeMap<String, Map<String, String>>();
         for (var language : List.of("en_us", "zh_cn")) {
             var has = new TreeSet<String>();

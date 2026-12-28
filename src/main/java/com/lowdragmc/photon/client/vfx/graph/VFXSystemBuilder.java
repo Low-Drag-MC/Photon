@@ -1,5 +1,8 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
+import com.lowdragmc.kilagraph.rendertype.nodes.logic.ExpressionNode.ExpressionSpec;
+import com.lowdragmc.kilagraph.rendertype.nodes.logic.ExpressionNode.PortSpec;
+import com.lowdragmc.kilagraph.rendertype.nodes.logic.ExpressionNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.BlockNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
@@ -19,6 +22,8 @@ import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputSetting;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import org.jetbrains.annotations.Nullable;
 
@@ -218,7 +223,22 @@ public final class VFXSystemBuilder {
         return this;
     }
 
-    static Node node(NodeModel model) {
+    public static Node node(NodeModel model) {
         return new Node(model);
+    }
+
+    /**
+     * What an expression or a block of code is, as it is saved.
+     *
+     * @param inputs as {@code name:TYPE}, with spaces between them; {@code outputs} likewise
+     */
+    public static String spec(String inputs, String outputs, String body) {
+        return ExpressionNode.toJson(new ExpressionSpec(ports(inputs), ports(outputs), body));
+    }
+
+    private static List<PortSpec> ports(String list) {
+        var ports = new ArrayList<PortSpec>();
+        for (var port : list.split(" ")) ports.add(new PortSpec(port.substring(0, port.indexOf(':')), port.substring(port.indexOf(':') + 1)));
+        return ports;
     }
 }

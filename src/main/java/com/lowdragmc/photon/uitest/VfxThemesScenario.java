@@ -10,9 +10,18 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
+import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
+import com.lowdragmc.photon.client.vfx.graph.group.CommonGroups;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
+import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.resources.ResourceLocation;
+import org.joml.Vector2f;
 
 import static com.lowdragmc.photon.uitest.VfxEditing.*;
 
@@ -39,7 +48,7 @@ public class VfxThemesScenario implements UIScenario {
     @Override
     public void define(ScenarioBuilder s) {
         THEMES.forEach((name, theme) -> {
-            VfxEditing.open(s, "guardian", theme);
+            VfxEditing.open(s, "guardian", VfxThemesScenario::graph, theme);
             s.step("unfold a module in " + name, ctx -> {
                         view(ctx).setUnfolded(module(ctx, "dust", "Gusts"), true);
                         view(ctx).rebuildGraphUI();
@@ -55,11 +64,25 @@ public class VfxThemesScenario implements UIScenario {
                             }
                         }
                     })
+                    .step("show the module group", ctx -> view(ctx).reveal(VFXGroups.in(null, VfxEditing.graph(ctx)).getFirst().model()))
+                    .frames(10)
+                    .screenshot(name + "_group")
                     .step("open the module", ctx -> view(ctx).open(module(ctx, "dust", "Homeward")))
                     .frames(10)
                     .screenshot(name + "_nodes");
         });
         s.teardown("close it", ctx -> ctx.mc().setScreen(null));
+    }
+
+    private static VFXGraph graph() {
+        var graph = VFXPresets.all().get("guardian").get();
+        var emitter = VFXOutline.of(graph).emitters().getFirst();
+        var groups = VFXGroups.in(null, CommonGroups.build());
+        var swirl = groups.stream().filter(group -> group.name().equals("swirl")).findFirst().orElseThrow();
+        var copy = new VFXEdits(swirl.graph()).copySections(List.of(swirl.model()));
+        var pasted = new VFXEdits(graph).pasteSections(copy, null, new Vector2f(-300, 0)).getFirst();
+        new GroupEdits(graph).use(new VFXGroups.Group(null, graph, pasted), emitter.updates().getFirst(), 0);
+        return graph;
     }
 
     private static void within(TestContext ctx, UIElement card, UIElement row) {

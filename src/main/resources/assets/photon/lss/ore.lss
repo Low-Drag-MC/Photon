@@ -4,7 +4,7 @@
   padding-bottom: 3;
 }
 
-.__vfx-editor_stripe__ {
+.__vfx-editor_section__ > .__vfx-editor_stripe__ {
   display: none;
 }
 
@@ -31,6 +31,10 @@
 
 .__vfx-editor_output__ {
   background: built-in(ui-ore:BTN_DEFAULT_SMALL) color(#f29aa6);
+}
+
+.__vfx-editor_group__ {
+  background: built-in(ui-ore:BTN_DEFAULT_SMALL) color(#ecdc8a);
 }
 
 .__vfx-editor_computation__ {

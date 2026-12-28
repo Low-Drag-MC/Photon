@@ -11,10 +11,14 @@ import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupContext;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.ToDoubleFunction;
@@ -61,8 +65,13 @@ public final class VFXArrangement {
     private static void cards(VFXOutline outline, ToDoubleFunction<ContextNodeModel> more) {
         var heights = new LinkedHashMap<ContextNodeModel, Float>();
         var shared = outline.shared();
-        for (var emitter : outline.emitters()) heights.put(emitter.initialize(), height(emitter, shared.of(emitter).size()));
-        for (var context : outline.loose()) heights.put(context, CARD_TITLE + CARD_SECTION + CARD_ROW * context.getBlockCount());
+        for (var emitter : outline.emitters()) heights.put(emitter.initialize(), height(emitter) + list(shared.of(emitter.initialize()).size()));
+        for (var context : outline.loose()) {
+            var computed = new HashSet<>(shared.of(context));
+            var inputs = VFXContext.of(context) instanceof GroupContext group ? group.inputs(outline) : List.<NodeModel>of();
+            inputs.forEach(computed::remove);
+            heights.put(context, CARD_TITLE + 3 + CARD_SECTION + CARD_ROW * context.getBlockCount() + list(computed.size()) + list(inputs.size()));
+        }
         if (heights.isEmpty()) return;
         heights.replaceAll((card, height) -> height + (float) more.applyAsDouble(card));
         var causes = causes(outline);
@@ -89,23 +98,27 @@ public final class VFXArrangement {
 
     private static Map<ContextNodeModel, Set<ContextNodeModel>> causes(VFXOutline outline) {
         var causes = new HashMap<ContextNodeModel, Set<ContextNodeModel>>();
-        for (var emitter : outline.emitters()) {
-            for (var section : emitter.updates()) {
-                for (var block : section.getBlocks()) {
-                    if (!TriggerBlock.is(block)) continue;
-                    for (var port : block.getOutputsById().get(TriggerBlock.EVENT).getConnectedPorts()) {
-                        if (port.getNodeModel() instanceof ContextNodeModel set && set != emitter.initialize()) {
-                            causes.computeIfAbsent(set, key -> new LinkedHashSet<>()).add(emitter.initialize());
-                        }
-                    }
+        var sections = new ArrayList<>(outline.loose());
+        for (var emitter : outline.emitters()) sections.addAll(emitter.updates());
+        for (var section : sections) {
+            var card = outline.cardOf(section);
+            for (var block : section.getBlocks()) {
+                if (!TriggerBlock.is(block)) continue;
+                for (var port : block.getOutputsById().get(TriggerBlock.EVENT).getConnectedPorts()) {
+                    if (port.getNodeModel() instanceof ContextNodeModel set && set != card) causes.computeIfAbsent(set, key -> new LinkedHashSet<>()).add(card);
                 }
             }
         }
         return causes;
     }
 
-    private static float height(Emitter emitter, int computed) {
-        float height = CARD_TITLE + 3 + CARD_SECTION * emitter.borrowed().size() + (computed == 0 ? 0 : CARD_SECTION + CARD_ROW * computed);
+    /** Of rows under a heading, if there are any. */
+    private static float list(int rows) {
+        return rows == 0 ? 0 : CARD_SECTION + CARD_ROW * rows;
+    }
+
+    private static float height(Emitter emitter) {
+        float height = CARD_TITLE + 3 + CARD_SECTION * emitter.borrowed().size();
         for (var section : emitter.sections()) height += CARD_SECTION + CARD_ROW * section.getBlockCount();
         return height;
     }

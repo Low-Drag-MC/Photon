@@ -4,7 +4,6 @@ import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.ItemLibrary;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.model.Model;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
@@ -357,12 +356,5 @@ public class VfxOverviewScenario implements UIScenario {
                 .frames(3);
         click(s, UNDO);
         s.step("one step back", ctx -> equal(ctx, "frequency", 0.55f, value(module(ctx, "dust", "Gusts"), "frequency")));
-    }
-
-    private static void select(TestContext ctx, List<? extends Model> models) {
-        view(ctx).batchSelection(() -> {
-            view(ctx).clearAllSelected();
-            models.forEach(view(ctx)::addSelected);
-        });
     }
 }

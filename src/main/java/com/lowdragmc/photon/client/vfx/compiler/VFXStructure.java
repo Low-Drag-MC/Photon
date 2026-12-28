@@ -30,12 +30,16 @@ record VFXStructure(List<Chain> chains, List<Step<OutputEventContext>> outputEve
 
     record Step<T extends VFXContext>(ContextNodeModel model, T context) {
         List<NodeModel> blocks() {
-            var blocks = new ArrayList<NodeModel>();
-            for (var block : model.getBlocks()) {
-                if (block.getState() != ModelState.DISABLED) blocks.add(block);
-            }
-            return blocks;
+            return VFXStructure.blocks(model);
         }
+    }
+
+    static List<NodeModel> blocks(ContextNodeModel section) {
+        var blocks = new ArrayList<NodeModel>();
+        for (var block : section.getBlocks()) {
+            if (block.getState() != ModelState.DISABLED) blocks.add(block);
+        }
+        return blocks;
     }
 
     static VFXStructure of(VFXGraph graph, BiConsumer<NodeModel, Component> errors) {

@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
 import com.lowdragmc.lowdraglib2.Platform;
+import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.BlockNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.GraphElementModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
@@ -22,8 +23,15 @@ import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupContext;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupRef;
+import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups.Group;
+import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -158,7 +166,19 @@ public final class VFXEdits {
         for (var node : model.getNodeModels()) {
             if (VFXContext.of(node) instanceof InitializeContext context) taken.add(context.name());
         }
-        var base = wanted.isBlank() ? "emitter" : wanted.replaceAll("\\s*\\d+$", "");
+        return free(wanted, "emitter", taken);
+    }
+
+    public String freeGroupName(String wanted) {
+        var taken = new HashSet<String>();
+        for (var node : model.getNodeModels()) {
+            if (VFXContext.of(node) instanceof GroupContext context) taken.add(context.name());
+        }
+        return free(wanted, "group", taken);
+    }
+
+    private static String free(String wanted, String fallback, Set<String> taken) {
+        var base = wanted.isBlank() ? fallback : wanted.replaceAll("\\s*\\d+$", "");
         if (!taken.contains(wanted) && !wanted.isBlank()) return wanted;
         for (int i = wanted.isBlank() ? 1 : 2; ; i++) {
             if (!taken.contains(base + " " + i)) return base + " " + i;
@@ -174,8 +194,8 @@ public final class VFXEdits {
     }
 
     public static boolean fits(BlockNodeModel module, ContextNodeModel section) {
-        return module instanceof ICustomNodeModel custom && custom.getNode() instanceof BlockNode node
-                && section.getSupportBlockClasses().contains(node.getClass());
+        var context = VFXContext.of(section);
+        return context != null && VFXGroups.takes(context, module);
     }
 
     /** Puts it before what is at {@code index} now. In another section it becomes a new model under the same id. */
@@ -279,8 +299,13 @@ public final class VFXEdits {
      * @param whole    the same with everything it uses, for a graph that does not have the rest
      * @param links    the wires from the rest into {@code own}
      * @param triggers those from modules in it to emitters and events that are not
+     * @param groups   the module groups of the graph that it uses, for one that does not have them
      */
-    public record Copy(Kind kind, CompoundTag own, CompoundTag whole, ListTag links, ListTag triggers) {
+    public record Copy(Kind kind, CompoundTag own, CompoundTag whole, ListTag links, ListTag triggers, Map<UUID, Copy> groups) {
+        /** Without anything in common with what it is a copy of. */
+        public Copy alone() {
+            return new Copy(kind, whole, whole, new ListTag(), triggers, groups);
+        }
     }
 
     public Copy copy(Collection<Emitter> emitters) {
@@ -314,6 +339,24 @@ public final class VFXEdits {
     }
 
     private Copy copy(Kind kind, List<ContextNodeModel> sections, @Nullable Set<BlockNodeModel> only, Collection<AbstractNodeModel> computations) {
+        var groups = new LinkedHashSet<ContextNodeModel>();
+        for (var section : sections) {
+            for (var block : section.getBlocks()) {
+                if (only == null || only.contains(block)) groupsOf(block, groups);
+            }
+        }
+        var definitions = new HashMap<UUID, Copy>();
+        for (var group : groups) definitions.put(group.getUid(), copy(Kind.SECTIONS, List.of(group), null, List.of(), Map.of()));
+        return copy(kind, sections, only, computations, definitions);
+    }
+
+    private static void groupsOf(BlockNodeModel block, Set<ContextNodeModel> groups) {
+        var group = VFXGroups.of(block);
+        if (group != null && group.path() == null && groups.add(group.model())) group.model().getBlocks().forEach(inner -> groupsOf(inner, groups));
+    }
+
+    private Copy copy(Kind kind, List<ContextNodeModel> sections, @Nullable Set<BlockNodeModel> only, Collection<AbstractNodeModel> computations,
+                      Map<UUID, Copy> groups) {
         var outline = VFXOutline.of(graph);
         var places = new LinkedHashSet<AbstractNodeModel>();
         for (var section : sections) {
@@ -366,7 +409,7 @@ public final class VFXEdits {
                 triggers.add(link);
             }
         }
-        return new Copy(kind, tag(sections, own, only), tag(sections, all, only), links, triggers);
+        return new Copy(kind, tag(sections, own, only), tag(sections, all, only), links, triggers, groups);
     }
 
     private CompoundTag tag(List<ContextNodeModel> sections, Collection<AbstractNodeModel> nodes, @Nullable Set<BlockNodeModel> only) {
@@ -398,7 +441,7 @@ public final class VFXEdits {
     public List<ContextNodeModel> pasteEmitters(Copy copy, @Nullable Vector2f at, @Nullable String wanted) {
         var names = new ArrayList<ContextNodeModel>();
         float left = Float.MAX_VALUE, top = Float.MAX_VALUE;
-        for (var node : paste(copy).values()) {
+        for (var node : paste(copy, null).values()) {
             if (!(node instanceof ContextNodeModel section) || !(VFXContext.of(section) instanceof InitializeContext)) continue;
             names.add(section);
             left = Math.min(left, section.getPosition().x);
@@ -416,8 +459,13 @@ public final class VFXEdits {
 
     /** @param into what they become sections of, as far as it takes them; null to leave them loose */
     public List<ContextNodeModel> pasteSections(Copy copy, @Nullable ContextNodeModel into, Vector2f at) {
+        return pasteSections(copy, into, at, null);
+    }
+
+    /** @param from the library graph it was copied from, to go on using its module groups where they are */
+    public List<ContextNodeModel> pasteSections(Copy copy, @Nullable ContextNodeModel into, Vector2f at, @Nullable IResourcePath from) {
         var pasted = new ArrayList<ContextNodeModel>();
-        for (var node : paste(copy).values()) {
+        for (var node : paste(copy, from).values()) {
             if (node instanceof ContextNodeModel section) pasted.add(section);
         }
         for (var section : pasted) {
@@ -430,14 +478,19 @@ public final class VFXEdits {
     }
 
     public List<AbstractNodeModel> pasteComputations(Copy copy) {
-        return List.copyOf(paste(copy).values());
+        return List.copyOf(paste(copy, null).values());
     }
 
     /** Those that cannot be in {@code section} are left out. */
     public List<BlockNodeModel> pasteModules(Copy copy, ContextNodeModel section, int index) {
+        return pasteModules(copy, section, index, null);
+    }
+
+    /** @param from the library graph it was copied from, to go on using its module groups where they are */
+    public List<BlockNodeModel> pasteModules(Copy copy, ContextNodeModel section, int index, @Nullable IResourcePath from) {
         var pasted = new ArrayList<BlockNodeModel>();
         var carriers = new ArrayList<ContextNodeModel>();
-        for (var node : paste(copy).values()) {
+        for (var node : paste(copy, from).values()) {
             if (node instanceof ContextNodeModel carrier) carriers.add(carrier);
         }
         int at = index < 0 ? section.getBlockCount() : index;
@@ -451,7 +504,7 @@ public final class VFXEdits {
     }
 
     /** @return the new nodes in the order they were copied in, by the ids of the old ones */
-    private Map<UUID, AbstractNodeModel> paste(Copy copy) {
+    private Map<UUID, AbstractNodeModel> paste(Copy copy, @Nullable IResourcePath from) {
         boolean here = true;
         for (var link : copy.links) here &= model.getModel(((CompoundTag) link).getUUID("from")) instanceof NodeModel;
         var data = new GraphModel.CopyPasteData((here ? copy.own : copy.whole).copy(), Platform.getFrozenRegistry());
@@ -462,6 +515,13 @@ public final class VFXEdits {
             if (pasted.containsKey(id)) made.put(id, pasted.get(id));
         }
         pasted.forEach(made::putIfAbsent);
+        for (var node : made.values()) {
+            if (!(node instanceof ContextNodeModel section) || !(VFXContext.of(section) instanceof GroupContext group)) continue;
+            var name = group.name();
+            VFXGraph.setOption(section, GroupContext.NAME, "");
+            VFXGraph.setOption(section, GroupContext.NAME, freeGroupName(name));
+        }
+        settleGroups(made.values(), copy.groups, from);
         for (var entry : copy.triggers) {
             var link = (CompoundTag) entry;
             if (!(model.getModel(link.getUUID("to")) instanceof ContextNodeModel set) || !TriggerBlock.is(made.get(link.getUUID("from")))) continue;
@@ -470,12 +530,42 @@ public final class VFXEdits {
         if (!here) return made;
         for (var entry : copy.links) {
             var link = (CompoundTag) entry;
-            if (!(model.getModel(link.getUUID("from")) instanceof NodeModel from) || !(made.get(link.getUUID("to")) instanceof NodeModel to)) continue;
-            var output = from.getOutputsById().get(link.getString("output"));
+            if (!(model.getModel(link.getUUID("from")) instanceof NodeModel feeding) || !(made.get(link.getUUID("to")) instanceof NodeModel to)) continue;
+            var output = feeding.getOutputsById().get(link.getString("output"));
             var input = to.getInputsById().get(link.getString("input"));
             if (output != null && input != null) model.createWire(input, output);
         }
         return made;
+    }
+
+    /** Has what was pasted find the module groups it uses: here, where it is from, or in a copy of theirs. */
+    private void settleGroups(Collection<AbstractNodeModel> pasted, Map<UUID, Copy> groups, @Nullable IResourcePath from) {
+        var open = new ArrayList<BlockNodeModel>();
+        for (var node : pasted) {
+            if (node instanceof ContextNodeModel section) open.addAll(section.getBlocks());
+        }
+        var brought = new HashMap<UUID, Group>();
+        for (int i = 0; i < open.size(); i++) {
+            var block = open.get(i);
+            if (!(VFXGraph.nodeOf(block) instanceof GroupBlock use) || use.ref().vfxGraph() != null) continue;
+            var ref = use.ref();
+            if (from != null) {
+                VFXGraph.setOption(block, GroupBlock.GROUP, new GroupRef(from, ref.id(), ref.name(), ref.inputs()));
+                continue;
+            }
+            var group = brought.getOrDefault(ref.id(), VFXGroups.of(block));
+            // of the same name, but does it do the same?
+            if (group != null && !group.model().getUid().equals(ref.id()) && !group.ref().inputs().equals(ref.inputs())) group = brought.get(ref.id());
+            if (group == null && groups.containsKey(ref.id())) {
+                for (var node : paste(groups.get(ref.id()), null).values()) {
+                    if (!(node instanceof ContextNodeModel section)) continue;
+                    group = new Group(null, graph, section);
+                    brought.put(ref.id(), group);
+                    open.addAll(section.getBlocks());
+                }
+            }
+            if (group != null) GroupEdits.point(block, group);
+        }
     }
 
     /** Switches off all emitters but one and those it needs to be set off, of which nothing is drawn. */
@@ -491,7 +581,7 @@ public final class VFXEdits {
                 if (!isTrigger(wire)) continue;
                 var section = ((BlockNodeModel) wire.getFromPort().getNodeModel()).getContextNodeModel();
                 for (var emitter : outline.emitters()) {
-                    if (emitter.updates().contains(section) && needed.add(emitter)) open.add(emitter);
+                    if (emitter.updates().stream().anyMatch(update -> update == section || VFXGroups.uses(update, section)) && needed.add(emitter)) open.add(emitter);
                 }
             }
         }

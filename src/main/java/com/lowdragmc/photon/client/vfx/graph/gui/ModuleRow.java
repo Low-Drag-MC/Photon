@@ -9,7 +9,9 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
@@ -40,6 +42,7 @@ final class ModuleRow extends OverviewRow<AbstractNodeModel> {
     protected void dress(UIElement line) {
         line.addClass("__vfx-editor_module__");
         Style.defaultPipeline(line.getLayout(), layout -> layout.height(VFXArrangement.CARD_ROW).paddingLeft(5).paddingRight(3));
+        if (VFXGraph.nodeOf(getModel()) instanceof GroupBlock) line.addChild(EditorParts.stripe(EditorParts.Kind.GROUP));
     }
 
     @Override

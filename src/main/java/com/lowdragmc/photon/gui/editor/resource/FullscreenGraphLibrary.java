@@ -2,13 +2,10 @@ package com.lowdragmc.photon.gui.editor.resource;
 
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
-import com.lowdragmc.lowdraglib2.editor.resource.IResourceProvider;
-import com.lowdragmc.lowdraglib2.editor.resource.ResourceInstance;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResource;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.IGraphReferenceResolver;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.SubgraphRegistry;
-import com.lowdragmc.photon.Photon;
 import net.minecraft.nbt.CompoundTag;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -33,50 +30,13 @@ public final class FullscreenGraphLibrary {
 
     /** Whether {@code path} can be written back (builtins and pack resources are read-only). */
     public static boolean isEditable(IResourcePath path) {
-        if (path == null) return false;
-        var owner = findOwner(FullscreenShaderGraphResource.INSTANCE.getResourceInstance(), path);
-        return owner != null && owner.canEdit(path);
+        return GraphLibrary.isEditable(FullscreenShaderGraphResource.INSTANCE, path);
     }
 
     /** Save {@code tag} back into whichever editable provider owns {@code path} + broadcast.
      *  Returns false (and logs) when the path is read-only or unowned. */
     public static boolean save(IResourcePath path, CompoundTag tag) {
-        if (path == null || tag == null) return false;
-        if (saveInto(FullscreenShaderGraphResource.INSTANCE.getResourceInstance(), path, tag)) {
-            SubgraphRegistry.INSTANCE.notifyExternalGraphSaved(path);
-            return true;
-        }
-        return false;
-    }
-
-    private static boolean saveInto(ResourceInstance<CompoundTag> instance, IResourcePath path, CompoundTag tag) {
-        var owner = findOwner(instance, path);
-        if (owner == null) {
-            Photon.LOGGER.warn("cannot save fullscreen graph '{}': no provider owns it", path.getResourceName());
-            return false;
-        }
-        if (!owner.canEdit(path)) {
-            Photon.LOGGER.warn("fullscreen graph '{}' is read-only (builtin) — dive-in changes were NOT saved; "
-                    + "copy it into the project first", path.getResourceName());
-            return false;
-        }
-        owner.addResource(path, tag);
-        return true;
-    }
-
-    @Nullable
-    private static IResourceProvider<CompoundTag> findOwner(ResourceInstance<CompoundTag> instance, IResourcePath path) {
-        for (var providers : instance.getBuiltinProviders().values()) {
-            for (var provider : providers) {
-                if (provider.hasResource(path)) return provider;
-            }
-        }
-        for (var providers : instance.getCustomProviders().values()) {
-            for (var provider : providers) {
-                if (provider.hasResource(path)) return provider;
-            }
-        }
-        return null;
+        return GraphLibrary.save(FullscreenShaderGraphResource.INSTANCE, path, tag);
     }
 
     /**
@@ -105,14 +65,9 @@ public final class FullscreenGraphLibrary {
         @Override
         public void save(IResourcePath refPath, CompoundTag refTag) {
             if (refPath == null || refTag == null) return;
-            var functionInstance = PhotonShaderFunctionGraphResource.INSTANCE.getResourceInstance();
-            if (functionInstance.getResource(refPath) != null) {
-                if (saveInto(functionInstance, refPath, refTag)) {
-                    SubgraphRegistry.INSTANCE.notifyExternalGraphSaved(refPath);
-                }
-                return;
-            }
-            FullscreenGraphLibrary.save(refPath, refTag);
+            var functions = PhotonShaderFunctionGraphResource.INSTANCE;
+            if (functions.getResourceInstance().getResource(refPath) != null) GraphLibrary.save(functions, refPath, refTag);
+            else FullscreenGraphLibrary.save(refPath, refTag);
         }
 
         @Override

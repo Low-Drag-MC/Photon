@@ -4,12 +4,15 @@ import com.lowdragmc.kilagraph.graph.util.KGGraphView;
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.configurator.EditAction;
 import com.lowdragmc.lowdraglib2.editor.ClipboardManager;
+import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
+import com.lowdragmc.lowdraglib2.editor.resource.IResourceProvider;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.texture.SDFRectTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.HistoryStack;
@@ -57,8 +60,14 @@ import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupContext;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
+import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups.Group;
+import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.FXEditor;
+import com.lowdragmc.photon.gui.editor.resource.GraphLibrary;
+import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.TaffyDisplay;
@@ -108,6 +117,9 @@ public class VFXGraphView extends KGGraphView {
     private final Set<UUID> unfolded = new HashSet<>();
     final SettingRows cardSettings = new SettingRows(this, new HashMap<>());
 
+    /** Where the graph is saved, when it is shown in place of another one. */
+    @Nullable
+    private IResourcePath source;
     @Nullable
     private VFXOutline outline;
     private final Map<AbstractNodeModel, GraphLogger.Level> problems = new HashMap<>();
@@ -133,6 +145,8 @@ public class VFXGraphView extends KGGraphView {
     private float[] left;
     /** Ticks until the graph is built; below zero when there is nothing new. */
     private int building = -1;
+    /** Whether the modules that use a group are to follow it once nobody is typing. */
+    private boolean behind;
     /** The graph as the last step of the history has it. */
     @Nullable
     private CompoundTag recorded;
@@ -175,13 +189,13 @@ public class VFXGraphView extends KGGraphView {
         Style.defaultPipeline(hint.getTextStyle(), style -> style.fontSize(8));
         canvas.addChildAt(hint, 1);
         graphView.addEventListener(UIEvents.LAYOUT_CHANGED, event -> arrangePanels());
-        // a shader function was opened in place of it, or is saved somewhere else
-        SubgraphRegistry.Listener functions = path -> playAnew();
+        // a shader function or a module group of the library was opened in place of it, or is saved somewhere else
+        SubgraphRegistry.Listener library = path -> playAnew();
         addEventListener(UIEvents.ADDED, event -> {
-            SubgraphRegistry.INSTANCE.registerListener(functions);
+            SubgraphRegistry.INSTANCE.registerListener(library);
             playAnew();
         });
-        addEventListener(UIEvents.REMOVED, event -> SubgraphRegistry.INSTANCE.unregisterListener(functions));
+        addEventListener(UIEvents.REMOVED, event -> SubgraphRegistry.INSTANCE.unregisterListener(library));
     }
 
     /** The panels take what room there is, until someone gives them another size. */
@@ -210,6 +224,8 @@ public class VFXGraphView extends KGGraphView {
         alone = null;
         left = null;
         played = null;
+        recorded = null;
+        if (graph instanceof VFXGraph loaded) new GroupEdits(loaded).sync();
         super.loadGraph(graph);
         // a shader function opened from here has nothing to play
         boolean plays = graph instanceof VFXGraph;
@@ -259,6 +275,17 @@ public class VFXGraphView extends KGGraphView {
             if (emitter.sections().contains(section)) return emitter;
         }
         return null;
+    }
+
+    /** The one whose modules use {@code node}, or that it is in. */
+    @Nullable
+    Group groupOf(AbstractNodeModel node) {
+        var card = outline().cardOf(node);
+        return isGroup(card) ? new Group(null, vfx(), card) : null;
+    }
+
+    private static boolean isGroup(@Nullable ContextNodeModel section) {
+        return VFXContext.of(section) instanceof GroupContext;
     }
 
     Component nameOf(Emitter emitter) {
@@ -330,8 +357,8 @@ public class VFXGraphView extends KGGraphView {
     private void showEmitters() {
         var model = vfx().graphModel;
         var shared = outline().shared();
-        for (var emitter : outline().emitters()) put(new CardElement(this, emitter, shared.of(emitter)));
-        for (var context : outline().loose()) put(new CardElement(this, context));
+        for (var emitter : outline().emitters()) put(new CardElement(this, emitter, shared.of(emitter.initialize())));
+        for (var context : outline().loose()) put(new CardElement(this, context, shared.of(context)));
         if (!shared.common().isEmpty() || !shared.unused().isEmpty()) {
             var card = new SharedCard(this, shared.common(), shared.unused());
             put(card);
@@ -411,7 +438,10 @@ public class VFXGraphView extends KGGraphView {
                 shape.add(emitter);
                 emitter.sections().forEach(section -> shape(section, shape));
             }
-            outline().loose().forEach(section -> shape(section, shape));
+            for (var section : outline().loose()) {
+                shape(section, shape);
+                if (VFXContext.of(section) instanceof GroupContext group) shape.add(group.inputs(outline()));
+            }
             shape.add(outline().users());
             shape.addAll(model.getStickyNoteModels());
             shape.addAll(model.getPlacematModels());
@@ -504,6 +534,7 @@ public class VFXGraphView extends KGGraphView {
         }
         var chosen = getSelected().stream().map(Model::getUid).toList();
         float scrolled = inspector.scrollerView.verticalScroller.getValue();
+        new GroupEdits(vfx()).sync();
         super.rebuildGraphUI();
         batchSelection(() -> {
             for (var uid : chosen) {
@@ -717,8 +748,29 @@ public class VFXGraphView extends KGGraphView {
         if (vfx() == null) return super.dispatchCommand(command);
         record();
         boolean done = super.dispatchCommand(command);
-        if (done && vfx() != null) recorded = vfx().graphModel.serializeNBT(Platform.getFrozenRegistry());
+        if (done && vfx() != null) {
+            recorded = vfx().graphModel.serializeNBT(Platform.getFrozenRegistry());
+            settle();
+        }
         return done;
+    }
+
+    /**
+     * Has the modules that use a group follow it. That is no step of the history: it comes with whatever changed the
+     * group, and again when that is undone. A wire that moves makes the cards anew, which would take a text away from
+     * whoever is typing it.
+     */
+    private void settle() {
+        var groups = new GroupEdits(vfx());
+        behind = isTyping() && groups.movesWires();
+        if (behind || !groups.sync()) return;
+        outline = null;
+        recorded = vfx().graphModel.serializeNBT(Platform.getFrozenRegistry());
+        refreshGraphLogger();
+    }
+
+    private boolean isTyping() {
+        return getModularUI() != null && getModularUI().getFocusedElement() instanceof TextField;
     }
 
     /** Values are written right into the graph while they are being changed: makes a step of the history of that. */
@@ -726,9 +778,11 @@ public class VFXGraphView extends KGGraphView {
         if (recorded == null || vfx() == null) return;
         var before = recorded;
         var after = vfx().graphModel.serializeNBT(Platform.getFrozenRegistry());
-        if (after.equals(before)) return;
-        recorded = after;
-        historyStack.pushHistory(Component.translatable("photon.vfx.editor.values"), EditAction.of(() -> restore(after), () -> restore(before)), null, false);
+        if (!after.equals(before)) {
+            recorded = after;
+            historyStack.pushHistory(Component.translatable("photon.vfx.editor.values"), EditAction.of(() -> restore(after), () -> restore(before)), null, false);
+        }
+        settle();
     }
 
     private void restore(CompoundTag tag) {
@@ -744,11 +798,86 @@ public class VFXGraphView extends KGGraphView {
         itemLibrary.showBlocksForContext(x, y, section, item -> {
             if (!(item instanceof BlockLibraryItem block)) return;
             var added = new BlockNodeModel[1];
-            edit("photon.vfx.editor.add_module", () -> added[0] = edits().add(section, block.getBlockClass(), index));
+            edit("photon.vfx.editor.add_module", () -> added[0] = block instanceof ModuleList.GroupItem used
+                    ? new GroupEdits(vfx()).use(used.group, section, index) : edits().add(section, block.getBlockClass(), index));
             choose(added[0]);
         });
         itemLibrary.title.setText("photon.vfx.editor.add_module");
-        ModuleList.show(itemLibrary, section);
+        ModuleList.show(itemLibrary, section, savedAt());
+    }
+
+    /** Where the graph is in the library, if it is. */
+    @Nullable
+    private IResourcePath savedAt() {
+        if (source != null) return source;
+        var editor = getFirstAncestorOfType(GraphEditorView.class);
+        return editor == null || editor.getGraph() != getGraph() ? null : editor.getRootPath();
+    }
+
+    // ---- module groups -----------------------------------------------------------------------
+
+    private void newGroup(Vector2f at) {
+        var added = new ContextNodeModel[1];
+        edit("photon.vfx.editor.new_group", () -> added[0] = new GroupEdits(vfx()).create("", room(at)).model());
+        choose(added[0]);
+    }
+
+    private void pack(List<BlockNodeModel> modules) {
+        var section = modules.getFirst().getContextNodeModel();
+        var card = outline().cardOf(section);
+        var at = room(new Vector2f(card.getPosition()).add(VFXArrangement.CARD_WIDTH + VFXArrangement.CARD_GAP, 0));
+        var name = modules.size() == 1 ? ValueText.title(modules.getFirst()).getString() : "";
+        var used = new BlockNodeModel[1];
+        edit("photon.vfx.editor.pack", () -> used[0] = new GroupEdits(vfx()).pack(modules, name, at));
+        rebuildGraphUI();
+        enter(used[0]);
+    }
+
+    private void unpack(BlockNodeModel module) {
+        var modules = new ArrayList<BlockNodeModel>();
+        edit("photon.vfx.editor.unpack", () -> modules.addAll(new GroupEdits(vfx()).unpack(module)));
+        choose(modules.toArray(GraphElementModel[]::new));
+    }
+
+    /** To where the modules of the group {@code module} uses are: another card, or another graph in place of this one. */
+    void enter(BlockNodeModel module) {
+        var group = VFXGroups.of(module);
+        if (group == null) return;
+        if (group.path() == null) {
+            reveal(group.model());
+            return;
+        }
+        var editor = getFirstAncestorOfType(GraphEditorView.class);
+        var tag = VFXGraphResource.INSTANCE.getResourceInstance().getResource(group.path());
+        if (editor == null || tag == null) return;
+        record();
+        var graph = VFXGraphResource.INSTANCE.deserializeGraphResource(tag, vfx().graphModel.getReferenceResolver());
+        editor.enterExternalGraph(graph, Component.literal(group.path().getResourceName()), group.path(), VFXGraphView::new,
+                (path, saved) -> GraphLibrary.save(VFXGraphResource.INSTANCE, path, saved));
+        if (!(editor.getCurrentView() instanceof VFXGraphView inner)) return;
+        inner.source = group.path();
+        if (!GraphLibrary.isEditable(VFXGraphResource.INSTANCE, group.path())) {
+            inner.setReadOnly(true);
+            inner.rebuildGraphUI();
+        }
+        if (graph.graphModel.getModel(group.model().getUid()) instanceof ContextNodeModel model) inner.reveal(model);
+    }
+
+    private void bring(BlockNodeModel module) {
+        var card = outline().cardOf(module);
+        var at = room(new Vector2f(card.getPosition()).add(VFXArrangement.CARD_WIDTH + VFXArrangement.CARD_GAP, 0));
+        edit("photon.vfx.editor.bring", () -> new GroupEdits(vfx()).bring(module, at));
+        rebuildGraphUI();
+        enter(module);
+    }
+
+    /** Moves a group of this graph into a graph of its own, for all graphs to use. */
+    void publish(ContextNodeModel section, IResourceProvider<CompoundTag> provider) {
+        var group = new Group(null, vfx(), section);
+        var path = GraphLibrary.add(provider, group.name().isEmpty() ? "group" : group.name(), VFXGraphResource.INSTANCE.serializeGraphResource(GroupEdits.alone(group)));
+        if (path == null) return;
+        edit("photon.vfx.editor.publish", () -> new GroupEdits(vfx()).replace(group, path));
+        rebuildGraphUI();
     }
 
     /** Selects something the next tick will show. */
@@ -1041,9 +1170,10 @@ public class VFXGraphView extends KGGraphView {
         var menu = TreeBuilder.Menu.start();
         var modules = selected(BlockNodeModel.class);
         var emitters = selectedEmitters();
-        var section = selected(ContextNodeModel.class).stream().filter(model -> emitterOf(model) != null).findFirst().orElse(null);
+        var section = selected(ContextNodeModel.class).stream().filter(model -> emitterOf(model) != null || isGroup(model)).findFirst().orElse(null);
         if (!modules.isEmpty()) {
-            if (modules.size() == 1) menu.leaf("photon.vfx.editor.open", () -> open(modules.getFirst()));
+            if (modules.size() == 1) moduleMenu(menu, modules.getFirst());
+            if (modules.stream().map(BlockNodeModel::getContextNodeModel).distinct().count() == 1) menu.leaf("photon.vfx.editor.pack", () -> pack(modules));
         } else if (!emitters.isEmpty()) {
             var emitter = emitters.getFirst();
             if (emitters.size() == 1) {
@@ -1058,10 +1188,15 @@ public class VFXGraphView extends KGGraphView {
             }
         } else if (section != null) {
             menu.leaf("photon.vfx.editor.add_module", () -> addModule(section, -1, x, y));
-            menu.leaf("photon.vfx.editor.open", () -> open(section));
+            if (isGroup(section)) menu.branch("photon.vfx.editor.publish", branch -> {
+                for (var provider : VFXGraphResource.INSTANCE.getResourceInstance().listWritableProviders()) {
+                    branch.leaf(provider.getType().getIcon(), provider.getDisplayName(), () -> publish(section, provider));
+                }
+            });
+            else menu.leaf("photon.vfx.editor.open", () -> open(section));
             var emitter = emitterOf(section);
-            if (VFXEdits.canMove(emitter, section, -1)) menu.leaf("photon.vfx.editor.move_up", () -> edit("photon.vfx.editor.move", () -> edits().move(emitter, section, -1)));
-            if (VFXEdits.canMove(emitter, section, 1)) menu.leaf("photon.vfx.editor.move_down", () -> edit("photon.vfx.editor.move", () -> edits().move(emitter, section, 1)));
+            if (emitter != null && VFXEdits.canMove(emitter, section, -1)) menu.leaf("photon.vfx.editor.move_up", () -> edit("photon.vfx.editor.move", () -> edits().move(emitter, section, -1)));
+            if (emitter != null && VFXEdits.canMove(emitter, section, 1)) menu.leaf("photon.vfx.editor.move_down", () -> edit("photon.vfx.editor.move", () -> edits().move(emitter, section, 1)));
         }
         if (!getSelected().isEmpty()) {
             menu.crossLine();
@@ -1074,11 +1209,21 @@ public class VFXGraphView extends KGGraphView {
         if (copy != null && (copy.kind() != VFXEdits.Kind.MODULES || !modules.isEmpty() || section != null)) menu.leaf("graph.paste", () -> put(copy, at));
         menu.crossLine();
         menu.branch("photon.vfx.editor.add_emitter", branch -> addEmitters(branch, () -> at));
+        menu.leaf("photon.vfx.editor.new_group", () -> newGroup(at));
         menu.leaf(ContextualMenuHelpers.CREATE_STICKY_NOTE_ITEM.getName(), () -> dispatchCommand(new GraphCommands.CreateStickyNoteCommand(at)));
         menu.leaf(ContextualMenuHelpers.CREATE_PLACEMAT_ITEM.getName(),
                 () -> dispatchCommand(new GraphCommands.CreatePlacematCommand("Placemat", at, new Vector2f(200, 150))));
         menu.crossLine();
         return menu.leaf("photon.vfx.editor.arrange", this::arrange);
+    }
+
+    private void moduleMenu(TreeBuilder.Menu menu, BlockNodeModel module) {
+        menu.leaf("photon.vfx.editor.open", () -> open(module));
+        var group = VFXGroups.of(module);
+        if (group == null) return;
+        menu.leaf("photon.vfx.editor.enter", () -> enter(module));
+        menu.leaf("photon.vfx.editor.unpack", () -> unpack(module));
+        if (group.path() != null) menu.leaf("photon.vfx.editor.bring", () -> bring(module));
     }
 
     boolean isUnfolded(AbstractNodeModel node) {
@@ -1099,9 +1244,11 @@ public class VFXGraphView extends KGGraphView {
         if (at != null) {
             tools.addChild(tool("photon.vfx.editor.back", event -> close()));
             var emitter = emitterOf(at);
+            var group = groupOf(at);
             var where = Component.empty();
             if (emitter != null) where.append(nameOf(emitter)).append(" ▸ ");
-            if (at instanceof BlockNodeModel block && block.getContextNodeModel() != null) where.append(SectionRow.title(block.getContextNodeModel())).append(" ▸ ");
+            if (group != null) where.append(group.name()).append(" ▸ ");
+            else if (at instanceof BlockNodeModel block && block.getContextNodeModel() != null) where.append(SectionRow.title(block.getContextNodeModel())).append(" ▸ ");
             tools.addChild(EditorParts.text(where.append(at instanceof ContextNodeModel section ? SectionRow.title(section) : ValueText.title(at)), EditorParts.TEXT));
         } else if (!isReadOnly()) {
             tools.addChild(tool("photon.vfx.editor.add_emitter", event -> {
@@ -1161,6 +1308,7 @@ public class VFXGraphView extends KGGraphView {
     @Override
     public void screenTick() {
         super.screenTick();
+        if (behind && !isTyping()) record();
         if (fitting && isLaidOut()) {
             fitting = false;
             var element = sought == null ? null : getModelElement(model(sought));

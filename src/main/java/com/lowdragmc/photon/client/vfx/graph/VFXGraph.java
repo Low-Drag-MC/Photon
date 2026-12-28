@@ -10,14 +10,16 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphNodeRegistry;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.BlockNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.Node;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImpl;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.variable.VariableKind;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.GraphNodeCreationData;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.SpawnFlags;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImpl;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.CustomBlockNodeModelImpl;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModelBase;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.api.variable.VariableKind;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableScope;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.vfx.compiler.Problem;
@@ -29,11 +31,13 @@ import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
 
@@ -133,7 +137,8 @@ public class VFXGraph extends Graph {
         for (var problem : buildProblems) {
             logger.error(problem.text(), problem.node() == null ? null : graphModel.getModel(problem.node()));
         }
-        if (compiled.systems().isEmpty()) logger.warning(Component.translatable("vfx.warn.no_system"));
+        for (var error : VFXCompiler.checkUnusedGroups(this)) logger.error(error.reason() != null ? error.reason() : Component.literal(error.message()), graphModel.getModel(error.nodeUid()));
+        if (compiled.systems().isEmpty() && VFXGroups.in(null, this).isEmpty()) logger.warning(Component.translatable("vfx.warn.no_system"));
         for (var node : graphModel.getNodeModels()) {
             var context = VFXContext.of(node);
             var port = node instanceof NodeModel model ? model.getInputsById().get(VFXContext.FLOW_IN) : null;
@@ -172,6 +177,17 @@ public class VFXGraph extends Graph {
         context.insertBlock(block, context.getBlockCount());
         block.defineNode();
         return block;
+    }
+
+    /** The graph {@code model} is in. */
+    @Nullable
+    public static VFXGraph of(AbstractNodeModel model) {
+        return model.getGraphModel() instanceof CustomGraphModelImpl owner && owner.getGraph() instanceof VFXGraph graph ? graph : null;
+    }
+
+    @Nullable
+    public static Node nodeOf(@Nullable AbstractNodeModel model) {
+        return model instanceof ICustomNodeModel custom ? custom.getNode() : null;
     }
 
     public static void setOption(NodeModel node, String id, Object value) {

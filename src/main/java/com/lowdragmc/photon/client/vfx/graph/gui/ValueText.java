@@ -14,6 +14,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.block.AbstractForceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
@@ -22,6 +23,8 @@ import com.lowdragmc.photon.client.vfx.graph.block.Sampling;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupInputNode;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
 import java.util.ArrayList;
@@ -105,6 +108,8 @@ final class ValueText {
 
     static Component title(AbstractNodeModel node) {
         if (!node.getName().isBlank()) return Component.literal(node.getName());
+        if (VFXGraph.nodeOf(node) instanceof GroupBlock use && !use.ref().name().isEmpty()) return use.ref().label();
+        if (VFXGraph.nodeOf(node) instanceof GroupInputNode input && !input.name().isEmpty()) return Component.literal(input.name());
         var attribute = VFXContext.optionOf(node, AttributeOption.ATTRIBUTE, String.class, "");
         if (attribute.isEmpty()) return node.getTitle();
         if (attribute.equals(AttributeOption.CUSTOM)) return subject(node, Component.literal(VFXContext.optionOf(node, AttributeOption.NAME, String.class, "")));
@@ -113,7 +118,9 @@ final class ValueText {
 
     /** What the user calls a node and what it is, where there is room for both. */
     static Component heading(AbstractNodeModel node) {
-        return node.getName().isBlank() ? title(node) : Component.literal(node.getName() + " (").append(node.getTitle()).append(")");
+        var title = title(node);
+        boolean own = !node.getName().isBlank() || VFXGraph.nodeOf(node) instanceof GroupInputNode || VFXGraph.nodeOf(node) instanceof GroupBlock;
+        return own && !title.equals(node.getTitle()) ? Component.empty().append(title).append(" (").append(node.getTitle()).append(")") : title;
     }
 
     private static Component subject(AbstractNodeModel node, Component subject) {

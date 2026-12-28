@@ -26,6 +26,8 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupInputNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.AgeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
@@ -85,6 +87,7 @@ final class ValueSources {
             }));
         }
         attributes(menu);
+        groupInputs(menu);
         parameters(menu);
         computations(menu);
         menu.crossLine();
@@ -190,12 +193,28 @@ final class ValueSources {
         });
     }
 
+    private void groupInputs(TreeBuilder.Menu menu) {
+        var group = view.groupOf((AbstractNodeModel) input.getNodeModel());
+        if (group == null || !GroupInputNode.isInput(type)) return;
+        var fed = VFXOutline.fedBy((AbstractNodeModel) input.getNodeModel());
+        menu.branch("photon.vfx.editor.source.group", branch -> {
+            for (var node : group.inputs().values()) {
+                var output = node.getOutputsById().get(GroupInputNode.VALUE);
+                if (fed.contains(node) || !converts(output.getDataTypeHandle())) continue;
+                branch.leaf(ValueText.title(node), () -> feed("photon.vfx.editor.source.group", () -> output));
+            }
+            branch.crossLine();
+            branch.leaf("photon.vfx.editor.source.new_group_input", () -> view.edit("photon.vfx.editor.source.new_group_input", () ->
+                    new GroupEdits(graph).ask(input, group, VFXArrangement.room(VFXOutline.of(graph), VFXOutline.of(graph).placeOf((AbstractNodeModel) input.getNodeModel())))));
+        });
+    }
+
     private void computations(TreeBuilder.Menu menu) {
         var outputs = new LinkedHashSet<PortModel>();
         var current = VFXOutline.sourceOf(input);
         var fed = VFXOutline.fedBy((AbstractNodeModel) input.getNodeModel());
         for (var node : graph.graphModel.getNodeModels()) {
-            if (!(node instanceof NodeModel model) || !VFXOutline.computes(model) || fed.contains(model)) continue;
+            if (!(node instanceof NodeModel model) || !VFXOutline.computes(model) || fed.contains(model) || VFXGraph.nodeOf(model) instanceof GroupInputNode) continue;
             for (var output : model.getOutputsById().values()) {
                 if (output != current && output.isConnected() && graph.graphModel.isCompatiblePort(input, output)) outputs.add(output);
             }

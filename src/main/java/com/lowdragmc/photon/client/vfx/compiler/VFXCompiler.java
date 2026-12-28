@@ -1,31 +1,36 @@
 package com.lowdragmc.photon.client.vfx.compiler;
 
-import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
-
 import com.lowdragmc.kilagraph.graph.exec.EvaluationEnvironment;
 import com.lowdragmc.kilagraph.rendertype.compiler.ComputeGraphCompiler;
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
+import com.lowdragmc.kilagraph.rendertype.compiler.ShaderStage;
+import com.lowdragmc.kilagraph.rendertype.compiler.StageAffinity;
+import com.lowdragmc.kilagraph.rendertype.compiler.StageError;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.IConstantNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.IVariableNode;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.variable.IVariable;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModelBase;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableScope;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.vfx.attribute.AttributeLayout;
-import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
+import com.lowdragmc.photon.client.vfx.compiler.VFXScope.Firing;
 import com.lowdragmc.photon.client.vfx.compiler.VFXStructure.Chain;
 import com.lowdragmc.photon.client.vfx.compiler.VFXStructure.Step;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.VFXInput;
 import com.lowdragmc.photon.client.vfx.data.world.LightData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraphModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
@@ -33,6 +38,13 @@ import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
+import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupContext;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupInputNode;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupRef;
+import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups.Group;
+import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -42,9 +54,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
+
+import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
 
 /**
  * Turns a {@link VFXGraph} into kernels. Each stage of a system is emitted first, which is how it becomes known what
@@ -91,6 +107,10 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         }
     }
 
+    /** A module group whose modules are being emitted in the place of {@code block}. */
+    private record Use(NodeModel block, Group group, Map<String, ShaderExpr> given) {
+    }
+
     private final VFXGraph graph;
     /** By system, what its updates write further down than something that asks for it: a step repeats, so it has been there. */
     private final Map<Integer, Set<VFXAttribute>> writtenLater;
@@ -104,6 +124,9 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     private boolean moves;
     private final List<CompiledVFX.Queue> queues = new ArrayList<>();
     private final Set<String> objects = new LinkedHashSet<>();
+    /** The innermost one last. */
+    private final List<Use> uses = new ArrayList<>();
+    private final Map<UUID, UUID> borrowed = new HashMap<>();
 
     private VFXCompiler(VFXGraph graph, Map<Integer, Set<VFXAttribute>> writtenLater) {
         super(graph);
@@ -118,6 +141,30 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             var compiled = new VFXCompiler(graph, writtenLater).compile();
             if (compiled != null) return compiled;
         }
+    }
+
+    /** What is wrong with the module groups nothing in {@code graph} uses. The others are looked at where they are used. */
+    public static List<StageError> checkUnusedGroups(VFXGraph graph) {
+        var errors = new ArrayList<StageError>();
+        var used = VFXGroups.usedBy(graph).groups();
+        for (var group : VFXGroups.in(null, graph)) {
+            if (used.contains(group.model()) || group.model().getState() == ModelState.DISABLED) continue;
+            List<StageError> least = null;
+            for (var section : VFXGroups.sections(group.model())) {
+                var found = new VFXCompiler(graph, Map.of()).check(group, section);
+                if (least == null || found.size() < least.size()) least = found;
+            }
+            if (least != null) errors.addAll(least);
+            else errors.add(new StageError(group.model().getUid(), group.name(), ShaderStage.COMPUTE, StageAffinity.ANY, Component.translatable("vfx.error.group_mixed")));
+        }
+        return errors;
+    }
+
+    private List<StageError> check(Group group, VFXContext section) {
+        draft = new Draft(new Chain(new Step<>(null, new InitializeContext()), List.of(), List.of(), false, List.of(), List.of()), 0);
+        var kernel = begin(section.stage(), "group").kernel;
+        inKernel(kernel, () -> emitBlocks(VFXStructure.blocks(group.model()), section, block -> true));
+        return List.copyOf(stageErrors());
     }
 
     /** Null when it learned something about {@link #writtenLater} and has to be run again. */
@@ -145,7 +192,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             }
         }
         return new CompiledVFX(inputs(), Set.copyOf(objects), List.copyOf(systems), List.copyOf(queues), List.copyOf(inputEvents), outputEvents,
-                List.copyOf(stageErrors()));
+                List.copyOf(stageErrors()), Map.copyOf(borrowed));
     }
 
     private boolean hasMissed(List<Draft> drafts) {
@@ -179,11 +226,11 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
 
         var initialize = draft.initialize = begin(VFXStage.INITIALIZE, prefix + "initialize");
         initialize.written.add(VFXAttributes.PARTICLE_ID);
-        inKernel(initialize.kernel, () -> emitBlocks(chain.initialize().blocks()));
+        inKernel(initialize.kernel, () -> emitBlocks(chain.initialize(), block -> true));
         writtenBefore.addAll(initialize.written);
 
-        var endings = chain.updates().stream().flatMap(step -> step.blocks().stream()).filter(VFXCompiler::isLast).toList();
-        draft.mourned = !endings.isEmpty() && chain.updates().stream().mapToInt(step -> step.context().iterations()).sum() > 1;
+        boolean ends = chain.updates().stream().flatMap(step -> step.blocks().stream()).anyMatch(block -> hasLast(block, new HashSet<>()));
+        draft.mourned = ends && chain.updates().stream().mapToInt(step -> step.context().iterations()).sum() > 1;
         for (var step : chain.updates()) {
             boolean last = draft.updates.size() == chain.updates().size() - 1;
             var update = begin(VFXStage.UPDATE, prefix + "update" + draft.updates.size());
@@ -191,10 +238,10 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             boolean guarded = last && draft.mourned;
             inKernel(update.kernel, () -> {
                 if (guarded) line("if (p_alive) {");
-                emitBlocks(step.blocks().stream().filter(block -> !isLast(block)).toList());
+                emitBlocks(step, block -> !block.isLast());
                 emitUpdateOptions(step.context());
                 if (guarded) line("}");
-                if (last) emitBlocks(endings);
+                if (last && ends) chain.updates().forEach(any -> emitBlocks(any, VFXBlock::isLast));
             });
             writtenBefore.addAll(update.written);
             draft.updates.add(update);
@@ -206,7 +253,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         for (var output : chain.outputs()) {
             var emission = begin(VFXStage.OUTPUT, prefix + "output" + draft.outputs.size());
             inKernel(emission.kernel, () -> {
-                emitBlocks(output.blocks());
+                emitBlocks(output, block -> true);
                 isolated(() -> compileNode(output.model(), ctx -> output.context().emit(ctx, this)));
             });
             if (output.context() instanceof RibbonOutputContext) emission.read.addAll(RibbonGlsl.READS);
@@ -355,16 +402,96 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         return stage;
     }
 
-    private void emitBlocks(List<NodeModel> blocks) {
+    private void emitBlocks(Step<?> step, Predicate<VFXBlock> wanted) {
+        emitBlocks(step.blocks(), step.context(), wanted);
+    }
+
+    private void emitBlocks(List<NodeModel> blocks, VFXContext section, Predicate<VFXBlock> wanted) {
         for (var block : blocks) {
             if (!(nodeOf(block) instanceof VFXBlock emitter)) continue;
-            line("// " + emitter.getClass().getSimpleName());
-            isolated(() -> compileNode(block, ctx -> emitter.emit(ctx, this)));
+            if (emitter instanceof GroupBlock use) {
+                emitGroup(block, use.ref(), section, wanted);
+            } else if (wanted.test(emitter)) {
+                line("// " + emitter.getClass().getSimpleName());
+                isolated(() -> compileNode(block, ctx -> emitter.emit(ctx, this)));
+            }
         }
     }
 
-    private static boolean isLast(NodeModel block) {
-        return nodeOf(block) instanceof VFXBlock emitter && emitter.isLast();
+    /** What it is given is worked out once, before its modules change anything. */
+    private void emitGroup(NodeModel block, GroupRef ref, VFXContext section, Predicate<VFXBlock> wanted) {
+        var group = VFXGroups.of(block);
+        if (group == null) {
+            reportError(block, Component.translatable("vfx.error.no_group", ref.name()));
+            return;
+        }
+        if (uses.stream().anyMatch(use -> use.group.model() == group.model())) {
+            reportError(block, Component.translatable("vfx.error.group_in_itself", group.name()));
+            return;
+        }
+        if (group.model().getState() == ModelState.DISABLED) return;
+        if (VFXContext.of(group.model()) instanceof GroupContext context && !context.isFor(section)) {
+            reportError(block, Component.translatable("vfx.error.group_stage", group.name(), section.getDisplayName()));
+            return;
+        }
+        var modules = VFXStructure.blocks(group.model());
+        for (var module : modules) {
+            if (VFXGroups.takes(section, module)) continue;
+            reportError(block, Component.translatable("vfx.error.group_place", nodeOf(module) == null ? "?" : nodeOf(module).getDisplayName(), section.getDisplayName()));
+            return;
+        }
+        isolated(() -> {
+            var given = new HashMap<String, ShaderExpr>();
+            compileNode(block, ctx -> {
+                for (var input : ref.inputs()) {
+                    if (GlslType.of(GroupInputNode.typeOf(input.type())) != null) given.put(input.name(), ctx.input(input.name()));
+                }
+            });
+            uses.add(new Use(block, group, given));
+            try {
+                emitBlocks(modules, section, wanted);
+            } finally {
+                uses.removeLast();
+            }
+        });
+    }
+
+    private static boolean hasLast(NodeModel block, Set<ContextNodeModel> seen) {
+        if (nodeOf(block) instanceof VFXBlock emitter && emitter.isLast()) return true;
+        var group = VFXGroups.of(block);
+        return group != null && group.model().getState() != ModelState.DISABLED && seen.add(group.model())
+                && VFXStructure.blocks(group.model()).stream().anyMatch(module -> hasLast(module, seen));
+    }
+
+    /** The block of this graph that a node of another is there for; null when nothing from another is being emitted. */
+    @Nullable
+    private Use borrowing() {
+        for (int i = uses.size() - 1; i >= 0; i--) {
+            var use = uses.get(i);
+            if (VFXGraph.of(use.block) == graph) return use.group.graph() == graph ? null : use;
+        }
+        return null;
+    }
+
+    @Override
+    protected void addStageError(StageError error) {
+        var use = borrowing();
+        super.addStageError(use == null ? error : new StageError(use.block.getUid(), use.group.name() + " ▸ " + error.nodeName(),
+                error.usedIn(), error.affinity(), error.reason() == null ? null : Component.literal(use.group.name() + " ▸ " + error.nodeName() + ": ").append(error.reason())));
+    }
+
+    @Override
+    protected void addFunction(String name, String glsl) {
+        var use = compilingNode() == null ? null : borrowing();
+        if (use != null) borrowed.putIfAbsent(compilingNode().getUid(), use.block.getUid());
+        super.addFunction(name, glsl);
+    }
+
+    /** The variables of a graph a module group comes from are nothing this graph's user can set. */
+    @Override
+    protected boolean isExposed(IVariable variable) {
+        return super.isExposed(variable) && !(variable instanceof VariableDeclarationModelBase declared
+                && declared.getGraphModel() instanceof VFXGraphModel owner && owner != graph.graphModel);
     }
 
     private void emitSpawner(Step<SpawnContext> spawner, int slot) {
@@ -383,10 +510,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         line("pv_loopsLeft = pv_loops > 0 ? max(float(pv_loops) - pv_loopsBefore, 0.0) : 1e9;");
         line("pv_lastMoment = 0.0;");
         line("pv_endless = false;");
-        for (var block : spawner.blocks()) {
-            if (!(nodeOf(block) instanceof VFXBlock emitter)) continue;
-            isolated(() -> compileNode(block, ctx -> emitter.emit(ctx, this)));
-        }
+        emitBlocks(spawner, block -> true);
         line("pv_allDone = pv_allDone && pv_done();");
         // counted apart: the time of a spawner that never ends would run out of digits
         line("if (pv_duration >= 0.0) {");
@@ -559,6 +683,10 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
 
     @Override
     public void fire(Firing firing, String amount) {
+        if (borrowing() != null && !VFXStructure.targets(compilingNode()).isEmpty()) {
+            fail(Component.translatable("vfx.error.group_trigger"));
+            return;
+        }
         var name = stage.kernel.name().replaceAll("\\W+", "_") + "_" + stage.triggers.size();
         boolean spread = firing == Firing.ALONG_TIME || firing == Firing.ALONG_PATH;
         var trigger = new Emission.Trigger(name, firing, List.copyOf(VFXStructure.targets(compilingNode())),
@@ -629,7 +757,9 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
 
     private String salt(int index) {
         var node = compilingNode();
-        int hash = (node == null ? 0 : node.getUid().hashCode()) * 31 + index * 0x9E3779B9;
+        int hash = node == null ? 0 : node.getUid().hashCode();
+        for (var use : uses) hash = hash * 31 + use.block.getUid().hashCode();
+        hash = hash * 31 + index * 0x9E3779B9;
         return Integer.toUnsignedString(hash);
     }
 
@@ -681,9 +811,20 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     }
 
     @Override
+    @Nullable
+    public ShaderExpr given(String input) {
+        return uses.isEmpty() ? null : uses.getLast().given.get(input);
+    }
+
+    @Override
     public VFXInput object(String port) {
         var input = compilingNode() == null ? null : compilingNode().getInputsById().get(port);
-        if (input == null) return new VFXInput(null, null);
+        return object(input, uses.size(), new HashSet<>());
+    }
+
+    /** @param depth how many of the {@link #uses} the node {@code input} belongs to is in */
+    private VFXInput object(@Nullable PortModel input, int depth, Set<PortModel> seen) {
+        if (input == null || !seen.add(input)) return new VFXInput(null, null);
         if (!input.isConnected()) {
             var constant = input.getEmbeddedValue();
             return new VFXInput(null, constant == null ? null : constant.getValue());
@@ -692,12 +833,15 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         if (from instanceof IConstantNode constant) {
             return new VFXInput(null, constant.tryGetValue(constant.getDataType()).result().orElse(null));
         }
+        if (from instanceof NodeModel asked && nodeOf(asked) instanceof GroupInputNode wanted) {
+            var given = depth == 0 ? null : uses.get(depth - 1).block.getInputsById().get(wanted.name());
+            return given != null && given.getDataTypeHandle().equals(input.getDataTypeHandle()) ? object(given, depth - 1, seen)
+                    : object(asked.getInputsById().get(GroupInputNode.DEFAULT), depth, seen);
+        }
         if (!(from instanceof IVariableNode node) || node.getVariable() == null) return new VFXInput(null, null);
         var variable = node.getVariable();
         var fallback = EvaluationEnvironment.defaultValueOf(variable);
-        if (!(variable instanceof VariableDeclarationModelBase declared) || declared.getScope() != VariableScope.EXPOSED) {
-            return new VFXInput(null, fallback);
-        }
+        if (!isExposed(variable)) return new VFXInput(null, fallback);
         objects.add(variable.getName());
         return new VFXInput(variable.getName(), fallback);
     }

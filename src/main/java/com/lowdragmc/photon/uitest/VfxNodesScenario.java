@@ -5,6 +5,7 @@ import com.lowdragmc.kilagraph.rendertype.compiler.ShaderNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.BlockNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.Node;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.UseWithContext;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
@@ -24,11 +25,12 @@ import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.OtherParticleNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.SpawnStateNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.VFXOperator;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -86,7 +88,9 @@ public class VfxNodesScenario implements UIScenario {
                 var system = new VfxGraphs(graph);
                 // forces and collisions only do all they do to a particle that moves
                 system.burst(1).start(SetAttributeBlock.Velocity.class, new org.joml.Vector3f(1));
-                set.accept(graph.addBlock(place.apply(system), type));
+                var block = graph.addBlock(place.apply(system), type);
+                if (type == GroupBlock.class) GroupEdits.point((BlockNodeModel) block, new GroupEdits(graph).create("empty", new org.joml.Vector2f()));
+                set.accept(block);
             });
         }
     }

@@ -52,10 +52,18 @@ final class VfxTest {
     static IResourcePath graph(String name, Consumer<VFXGraph> build, boolean onDefault) {
         var graph = new VFXGraph(onDefault);
         build.accept(graph);
+        return save(name, graph);
+    }
+
+    static IResourcePath save(String name, VFXGraph graph) {
         var path = BuiltinResourceProvider.TYPE.createFullPath("uitest_" + name);
         library().addResource(path, VFXGraphResource.INSTANCE.serializeGraphResource(graph));
         GRAPHS.put(name, path);
         return path;
+    }
+
+    static void remove(String name) {
+        library().removeResource(GRAPHS.remove(name));
     }
 
     static IResourcePath path(String name) {

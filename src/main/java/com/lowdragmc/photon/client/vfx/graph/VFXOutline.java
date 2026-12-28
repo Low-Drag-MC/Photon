@@ -48,6 +48,8 @@ public final class VFXOutline {
     private final List<Emitter> emitters = new ArrayList<>();
     private final List<ContextNodeModel> loose = new ArrayList<>();
     private final Map<AbstractNodeModel, AbstractNodeModel> places = new LinkedHashMap<>();
+    /** The Initialize of the emitter a section is of. */
+    private final Map<ContextNodeModel, ContextNodeModel> cards = new HashMap<>();
 
     private VFXOutline(VFXGraph graph) {
         var contexts = new ArrayList<ContextNodeModel>();
@@ -64,6 +66,7 @@ public final class VFXOutline {
             if (!taken.contains(context)) loose.add(context);
         }
         others.forEach(this::place);
+        for (var emitter : emitters) emitter.sections().forEach(section -> cards.put(section, emitter.initialize()));
     }
 
     public static VFXOutline of(VFXGraph graph) {
@@ -235,24 +238,39 @@ public final class VFXOutline {
     }
 
     /**
-     * @param own    those of a single emitter
+     * What the one emitter, group or loose section that uses {@code node} is known by: an Initialize or the section
+     * itself. Null when several do, or nothing.
+     */
+    @Nullable
+    public ContextNodeModel cardOf(AbstractNodeModel node) {
+        var place = placeOf(node);
+        return cardOf(place instanceof BlockNodeModel || place instanceof ContextNodeModel ? Set.of(place) : users(place, new HashSet<>()));
+    }
+
+    @Nullable
+    private ContextNodeModel cardOf(Set<AbstractNodeModel> users) {
+        ContextNodeModel card = null;
+        for (var user : users) {
+            var section = user instanceof BlockNodeModel block ? block.getContextNodeModel() : (ContextNodeModel) user;
+            var at = cards.getOrDefault(section, section);
+            if (card != null && card != at) return null;
+            card = at;
+        }
+        return card;
+    }
+
+    /**
+     * @param own    those of a single emitter, group or loose section, by its {@link #cardOf card}
      * @param common those of several
      * @param unused what nothing takes a value from
      */
-    public record Shared(Map<Emitter, List<AbstractNodeModel>> own, List<AbstractNodeModel> common, List<AbstractNodeModel> unused) {
-        public List<AbstractNodeModel> of(Emitter emitter) {
-            return own.getOrDefault(emitter, List.of());
+    public record Shared(Map<ContextNodeModel, List<AbstractNodeModel>> own, List<AbstractNodeModel> common, List<AbstractNodeModel> unused) {
+        public List<AbstractNodeModel> of(ContextNodeModel card) {
+            return own.getOrDefault(card, List.of());
         }
     }
 
     public Shared shared() {
-        var owners = new HashMap<AbstractNodeModel, Emitter>();
-        for (var emitter : emitters) {
-            for (var section : emitter.sections()) {
-                owners.put(section, emitter);
-                for (var block : section.getBlocks()) owners.put(block, emitter);
-            }
-        }
         var shared = new Shared(new HashMap<>(), new ArrayList<>(), new ArrayList<>());
         users().forEach((node, users) -> {
             if (users.isEmpty()) {
@@ -260,10 +278,8 @@ public final class VFXOutline {
                 return;
             }
             if (!computes(node)) return;
-            var by = new HashSet<Emitter>();
-            for (var user : users) by.add(owners.get(user));
-            var emitter = by.size() == 1 ? by.iterator().next() : null;
-            (emitter == null ? shared.common : shared.own.computeIfAbsent(emitter, key -> new ArrayList<>())).add(node);
+            var card = cardOf(users);
+            (card == null ? shared.common : shared.own.computeIfAbsent(card, key -> new ArrayList<>())).add(node);
         });
         return shared;
     }

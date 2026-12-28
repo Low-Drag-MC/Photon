@@ -22,6 +22,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.utils.TextUtilities;
 import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
+import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import java.util.ArrayList;
@@ -62,7 +63,8 @@ abstract class OverviewRow<T extends AbstractNodeModel> extends GraphElement<T> 
         });
         addEventListener(UIEvents.DOUBLE_CLICK, event -> {
             if (event.button != 0 || event.bubbleListeners.size() != 1) return;
-            view.open(getModel());
+            if (getModel() instanceof BlockNodeModel module && VFXGroups.of(module) != null) view.enter(module);
+            else view.open(getModel());
             event.stopPropagation();
         });
         addEventListener(UIEvents.MOUSE_UP, event -> pressed = false);

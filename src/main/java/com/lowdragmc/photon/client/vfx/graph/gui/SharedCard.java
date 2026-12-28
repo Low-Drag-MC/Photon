@@ -1,18 +1,12 @@
 package com.lowdragmc.photon.client.vfx.graph.gui;
 
-import com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture;
-import com.lowdragmc.lowdraglib2.gui.texture.SDFRectTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
-import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
-import com.lowdragmc.lowdraglib2.gui.ui.data.Horizontal;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.ModelElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.NodeElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
-import com.lowdragmc.photon.client.vfx.graph.gui.EditorParts.Kind;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
-import dev.vfyjxf.taffy.style.TaffyPosition;
+import com.lowdragmc.photon.client.vfx.graph.gui.EditorParts.Kind;
 import java.util.List;
-import net.minecraft.network.chat.Component;
 
 /** Computations that several emitters use, or nothing at all. */
 final class SharedCard extends ModelElement {
@@ -29,14 +23,6 @@ final class SharedCard extends ModelElement {
 
     private float height() {
         return VFXArrangement.CARD_ROW * (shared.size() + unused.size()) + VFXArrangement.CARD_SECTION * 2 + 3;
-    }
-
-    static UIElement heading(String text) {
-        var line = EditorParts.row(VFXArrangement.CARD_SECTION);
-        EditorParts.head(line, Kind.COMPUTATION);
-        var title = EditorParts.filling(Component.translatable(text), EditorParts.TEXT, Horizontal.LEFT);
-        title.addClass("__vfx-editor_name__");
-        return line.addChild(title);
     }
 
     /** It stands on {@code bottom}, however high it is. */
@@ -67,8 +53,8 @@ final class SharedCard extends ModelElement {
         addClass("__node-element__");
         EditorParts.card(this);
         for (int i = 0; i < parts.size(); i++) {
-            if (i == 0 && !shared.isEmpty()) addChild(heading("photon.vfx.editor.shared"));
-            if (i == shared.size()) addChild(heading("photon.vfx.editor.unused"));
+            if (i == 0 && !shared.isEmpty()) addChild(EditorParts.heading("photon.vfx.editor.shared", Kind.COMPUTATION));
+            if (i == shared.size()) addChild(EditorParts.heading("photon.vfx.editor.unused", Kind.COMPUTATION));
             addChild(parts.get(i));
         }
     }

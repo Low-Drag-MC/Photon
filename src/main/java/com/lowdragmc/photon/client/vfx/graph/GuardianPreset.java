@@ -3,8 +3,6 @@ package com.lowdragmc.photon.client.vfx.graph;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.GradientValue;
 import com.lowdragmc.kilagraph.rendertype.nodes.logic.ExpressionNode;
-import com.lowdragmc.kilagraph.rendertype.nodes.logic.ExpressionNode.ExpressionSpec;
-import com.lowdragmc.kilagraph.rendertype.nodes.logic.ExpressionNode.PortSpec;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.basic.MultiplyNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.basic.SubtractNode;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
@@ -48,8 +46,6 @@ import com.lowdragmc.photon.client.vfx.graph.operator.NoiseNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.OtherParticleNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
-import java.util.ArrayList;
-import java.util.List;
 import org.joml.Vector3f;
 
 /** A storm of dust that becomes a figure, strikes who is near with lightning and collapses, every 20 seconds. */
@@ -159,7 +155,7 @@ final class GuardianPreset {
         var grains = dust.output(QuadOutputContext.class).option(OutputContext.CULL, true)
                 .look(setting -> setting.setLayer(RendererSetting.Layer.Opaque))
                 .material(disc(), BlendMode.Preset.OPAQUE);
-        var look = grains.block(CustomBlock.class).called("Stone, storm or embers").option(CustomBlock.SPEC, spec(
+        var look = grains.block(CustomBlock.class).called("Stone, storm or embers").option(CustomBlock.SPEC, VFXSystemBuilder.spec(
                 "home:VEC3 normal:VEC3 eye:VEC3 at:VEC3 going:VEC3 crack:FLOAT time:FLOAT hold:FLOAT luck:VEC3", "color:VEC4 size:FLOAT", """
                 vec3 view = normalize(eye - at);
                 float lit = 0.22 + 0.78 * max(dot(normal, normalize(vec3(0.5, 0.8, 0.6))), 0.0);
@@ -299,19 +295,8 @@ final class GuardianPreset {
         return product.input("b", factor);
     }
 
-    /** @param inputs as {@code name:TYPE}, with spaces between them; {@code outputs} likewise */
     private VFXSystemBuilder.Node expression(String inputs, String outputs, String body) {
-        return graph.node(ExpressionNode.class).option(ExpressionNode.OPTION, spec(inputs, outputs, body));
-    }
-
-    private static String spec(String inputs, String outputs, String body) {
-        return ExpressionNode.toJson(new ExpressionSpec(ports(inputs), ports(outputs), body));
-    }
-
-    private static List<PortSpec> ports(String list) {
-        var ports = new ArrayList<PortSpec>();
-        for (var port : list.split(" ")) ports.add(new PortSpec(port.substring(0, port.indexOf(':')), port.substring(port.indexOf(':') + 1)));
-        return ports;
+        return graph.node(ExpressionNode.class).option(ExpressionNode.OPTION, VFXSystemBuilder.spec(inputs, outputs, body));
     }
 
     private static IMaterial glow() {

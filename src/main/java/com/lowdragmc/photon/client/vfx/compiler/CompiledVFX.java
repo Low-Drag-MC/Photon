@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.vfx.compiler;
 
 import com.lowdragmc.kilagraph.rendertype.compiler.ComputeGraphCompiler;
 import com.lowdragmc.kilagraph.rendertype.compiler.StageError;
+import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.vfx.attribute.AttributeLayout;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
@@ -9,6 +10,7 @@ import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
@@ -16,10 +18,19 @@ import org.jetbrains.annotations.Nullable;
 /**
  * A graph as programs, independent of the graph itself.
  *
- * @param objects exposed variables no uniform holds: the meshes and volumes it reads
+ * @param objects  exposed variables no uniform holds: the meshes and volumes it reads
+ * @param borrowed the nodes of other graphs with code in here, and the block of this graph that each is there for
  */
 public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> objects, List<ParticleSystem> systems, List<Queue> queues,
-                          List<InputEvent> inputEvents, List<OutputEvent> outputEvents, List<StageError> errors) {
+                          List<InputEvent> inputEvents, List<OutputEvent> outputEvents, List<StageError> errors,
+                          Map<UUID, UUID> borrowed) {
+
+    /** What the driver refused, as a node of this graph. */
+    public Problem problem(ComputeCompileException refused) {
+        var problem = Problem.of(refused);
+        var user = problem.node() == null ? null : borrowed.get(problem.node());
+        return user == null ? problem : new Problem(problem.text(), user);
+    }
 
     public boolean hears(String event) {
         return inputEvents.stream().anyMatch(input -> input.name().equals(event));

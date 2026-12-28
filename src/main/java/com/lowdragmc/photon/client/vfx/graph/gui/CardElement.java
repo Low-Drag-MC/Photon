@@ -1,9 +1,7 @@
 package com.lowdragmc.photon.client.vfx.graph.gui;
 
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
-import com.lowdragmc.lowdraglib2.gui.texture.SDFRectTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
-import com.lowdragmc.lowdraglib2.gui.ui.data.Horizontal;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.GraphViewLod;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphInspector;
@@ -11,43 +9,56 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.dependency.ModelUpdateVisit
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.NodeElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.photon.client.PhotonIcons;
+import com.lowdragmc.photon.client.vfx.graph.gui.EditorParts.Kind;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
-import dev.vfyjxf.taffy.style.TaffyPosition;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupContext;
+import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
+import java.util.LinkedHashSet;
 import java.util.List;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
-/** An emitter, or a context that belongs to none. */
+/** An emitter, a module group, or a context that belongs to neither. */
 final class CardElement extends NodeElement {
     private final VFXGraphView view;
     @Nullable
     private final Emitter emitter;
+    @Nullable
+    private final GroupContext group;
     private final List<AbstractNodeModel> computed;
+    /** What the group asks for. */
+    private final List<NodeModel> inputs;
     @Nullable
     private FlowPort flowIn;
     private Label name;
     private Label facts;
 
-    /** @param computed the shared computations only this emitter uses */
+    /** @param computed the shared computations only this one uses */
     CardElement(VFXGraphView view, Emitter emitter, List<AbstractNodeModel> computed) {
         super(emitter.initialize());
         this.view = view;
         this.emitter = emitter;
         this.computed = computed;
+        group = null;
+        inputs = List.of();
     }
 
-    CardElement(VFXGraphView view, ContextNodeModel loose) {
-        super(loose);
+    CardElement(VFXGraphView view, ContextNodeModel section, List<AbstractNodeModel> computed) {
+        super(section);
         this.view = view;
-        this.emitter = null;
-        this.computed = List.of();
+        emitter = null;
+        group = VFXContext.of(section) instanceof GroupContext context ? context : null;
+        inputs = group == null ? List.of() : group.inputs(view.outline());
+        this.computed = computed.stream().filter(node -> !inputs.contains(node)).toList();
     }
 
     @Override
@@ -57,16 +68,17 @@ final class CardElement extends NodeElement {
         flowIn = triggered && port != null ? new FlowPort(port) : null;
         if (flowIn != null) parts.add(flowIn);
         if (emitter == null) {
-            section((ContextNodeModel) getModel(), null);
-            return;
+            section((ContextNodeModel) getModel());
+        } else {
+            for (var borrowed : emitter.borrowed()) parts.add(new SectionRow(view, borrowed, view.ownerOf(borrowed)));
+            emitter.sections().forEach(this::section);
         }
-        for (var borrowed : emitter.borrowed()) parts.add(new SectionRow(view, borrowed, view.ownerOf(borrowed)));
-        for (var section : emitter.sections()) section(section, null);
+        for (var node : inputs) parts.add(new ModuleRow(view, node));
         for (var node : computed) parts.add(new ModuleRow(view, node));
     }
 
-    private void section(ContextNodeModel section, @Nullable Component owner) {
-        if (section != getModel() || emitter != null) parts.add(new SectionRow(view, section, owner));
+    private void section(ContextNodeModel section) {
+        if (emitter != null || group != null) parts.add(new SectionRow(view, section, null));
         for (var block : section.getBlocks()) parts.add(new ModuleRow(view, block));
     }
 
@@ -91,13 +103,10 @@ final class CardElement extends NodeElement {
             title.addChild(EditorParts.eye(view, getModel()));
         }
         addChild(title);
-        boolean first = true;
         for (var part : parts) {
             if (part == flowIn) continue;
-            if (part instanceof ModuleRow row && first && computed.contains(row.getModel())) {
-                first = false;
-                addChild(SharedCard.heading("photon.vfx.editor.shared"));
-            }
+            if (!inputs.isEmpty() && part.getModel() == inputs.getFirst()) addChild(EditorParts.heading("photon.vfx.editor.inputs", Kind.GROUP));
+            if (!computed.isEmpty() && part.getModel() == computed.getFirst()) addChild(EditorParts.heading("photon.vfx.editor.shared", Kind.COMPUTATION));
             addChild(part);
         }
     }
@@ -112,13 +121,25 @@ final class CardElement extends NodeElement {
     }
 
     private Component called() {
-        if (emitter == null) return SectionRow.title((ContextNodeModel) getModel());
-        return view.nameOf(emitter);
+        if (emitter != null) return view.nameOf(emitter);
+        return group != null && !group.name().isEmpty() ? Component.literal(group.name()) : SectionRow.title((ContextNodeModel) getModel());
     }
 
     private Component facts() {
+        if (group != null) return places();
         if (!(VFXContext.of(getModel()) instanceof InitializeContext initialize)) return Component.empty();
         return Component.literal(initialize.capacity() + " · ").append(Component.translatable(VFXSpace.label(initialize.space().id())));
+    }
+
+    /** Where the group can be used, unless that is anywhere. */
+    private Component places() {
+        var section = (ContextNodeModel) getModel();
+        var places = Component.empty();
+        if (section.getBlocks().stream().noneMatch(EditorParts::isOn) && ((GroupContext) VFXContext.of(section)).isForAll()) return places;
+        var kinds = new LinkedHashSet<Component>();
+        for (var kind : VFXGroups.sections(section)) kinds.add(kind instanceof OutputContext ? Component.translatable("photon.vfx.editor.output") : kind.getDisplayName());
+        for (var kind : kinds) places.append(places.getSiblings().isEmpty() ? "" : ", ").append(kind);
+        return places;
     }
 
     void refresh() {

@@ -159,7 +159,7 @@ public final class VFXProgram {
 
     static VFXProgram failed(String problem) {
         var program = new VFXProgram(new CompiledVFX(new ComputeGraphCompiler.Inputs(new Std140Layout(),
-                new Std140Layout(), List.of(), Map.of(), Map.of(), Map.of(), Map.of()), Set.of(), List.of(), List.of(), List.of(), List.of(), List.of()));
+                new Std140Layout(), List.of(), Map.of(), Map.of(), Map.of(), Map.of()), Set.of(), List.of(), List.of(), List.of(), List.of(), List.of(), Map.of()));
         program.problems.add(new Problem(Component.literal(problem), null));
         return program;
     }
@@ -177,7 +177,7 @@ public final class VFXProgram {
             }
         } catch (ComputeCompileException e) {
             Photon.LOGGER.error("A VFX graph does not build", e);
-            problems.add(Problem.of(e));
+            problems.add(compiled.problem(e));
             systems.clear();
             kernels.close();
         }
@@ -198,7 +198,7 @@ public final class VFXProgram {
             return Optional.of(build(name, ShaderSource.resolve(name, glsl)));
         } catch (ComputeCompileException e) {
             Photon.LOGGER.error("An output of a VFX graph does not build", e);
-            problems.add(Problem.of(e));
+            problems.add(compiled.problem(e));
             return Optional.empty();
         }
     }
