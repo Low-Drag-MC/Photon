@@ -2,20 +2,16 @@ package com.lowdragmc.photon.client.vfx.data;
 
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
-import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gpu.CommandList;
-import com.lowdragmc.photon.client.gpu.ComputeCompileException;
-import com.lowdragmc.photon.client.gpu.ComputePipeline;
+import com.lowdragmc.photon.client.gpu.FixedKernels;
 import com.lowdragmc.photon.client.gpu.GpuAccess;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
-import com.lowdragmc.photon.client.gpu.ShaderSource;
 import com.lowdragmc.photon.client.vfx.attribute.AttributeLayout;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import java.util.Objects;
-import org.jetbrains.annotations.Nullable;
 
 /**
  * The other particles of the system, found by where they are. In {@code vfx/neighbors.glsl} there is what
@@ -32,33 +28,6 @@ public record NeighborData(float radius) implements VFXData {
             .add("tableSize", GlslType.INT).add("capacity", GlslType.INT).add("stride", GlslType.INT).add("positionAt", GlslType.INT)
             .add("velocityAt", GlslType.INT).add("sizeAt", GlslType.INT).add("massAt", GlslType.INT);
 
-    private record Kernels(ComputePipeline clear, ComputePipeline fill) {
-        @Nullable
-        private static Kernels instance;
-
-        private static Kernels get(GpuDevice device) {
-            if (instance == null) {
-                try {
-                    instance = new Kernels(kernel(device, "CROWD_CLEAR"), kernel(device, "CROWD_FILL"));
-                } catch (ComputeCompileException e) {
-                    throw new IllegalStateException("The kernels that find neighbours do not build", e);
-                }
-            }
-            return instance;
-        }
-
-        private static void drop() {
-            if (instance == null) return;
-            instance.clear.close();
-            instance.fill.close();
-            instance = null;
-        }
-
-        private static ComputePipeline kernel(GpuDevice device, String part) throws ComputeCompileException {
-            return device.createPipeline(part, ShaderSource.kernel(Photon.id("vfx_neighbors"), part));
-        }
-    }
-
     private static final class Grid implements AutoCloseable {
         private final int buckets;
         private final GpuBuffer buffer;
@@ -73,11 +42,6 @@ public record NeighborData(float radius) implements VFXData {
         public void close() {
             buffer.close();
         }
-    }
-
-    /** Its shader file may be another one now. */
-    public static void reload() {
-        Kernels.drop();
     }
 
     public String name() {
@@ -193,7 +157,6 @@ public record NeighborData(float radius) implements VFXData {
     @Override
     public void prepare(int round, VFXDataContext context, CommandList commands) {
         var grid = grid(context);
-        var kernels = Kernels.get(Objects.requireNonNull(GpuDevice.get()));
         var system = context.system();
         var compiled = system.program().system();
         var layout = compiled.layout();
@@ -212,10 +175,10 @@ public record NeighborData(float radius) implements VFXData {
             SETTINGS.putInts(buffer, base, "massAt", offset(layout, VFXAttributes.MASS));
         });
         if (round == 0) {
-            commands.kernel(kernels.clear).storage(0, grid.buffer.all(), GpuAccess.READ_WRITE).uniform(0, settings)
+            commands.kernel(FixedKernels.get("vfx_neighbors", "CROWD_CLEAR")).storage(0, grid.buffer.all(), GpuAccess.READ_WRITE).uniform(0, settings)
                     .dispatch((grid.buckets + 63) / 64);
         } else {
-            commands.kernel(kernels.fill).storage(0, grid.buffer.all(), GpuAccess.READ_WRITE)
+            commands.kernel(FixedKernels.get("vfx_neighbors", "CROWD_FILL")).storage(0, grid.buffer.all(), GpuAccess.READ_WRITE)
                     .storage(1, system.attributes().all(), GpuAccess.READ).storage(2, system.lists().all(), GpuAccess.READ)
                     .storage(3, system.state().all(), GpuAccess.READ).uniform(0, settings).dispatchIndirect(system.groups());
         }

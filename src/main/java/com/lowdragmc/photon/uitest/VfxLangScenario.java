@@ -21,6 +21,7 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
@@ -99,7 +100,7 @@ public class VfxLangScenario implements UIScenario {
     /** A context that takes the block. */
     private static Class<? extends VFXContext> home(Class<? extends Node> block) {
         var fits = block.getAnnotation(UseWithContext.class);
-        for (var context : List.of(UpdateContext.class, InitializeContext.class, SpawnContext.class, QuadOutputContext.class)) {
+        for (var context : List.of(UpdateContext.class, SimulationStageContext.class, InitializeContext.class, SpawnContext.class, QuadOutputContext.class)) {
             if (fits == null) return context;
             for (var type : fits.value()) if (type.isAssignableFrom(context)) return context;
         }
@@ -120,6 +121,9 @@ public class VfxLangScenario implements UIScenario {
             title(option.getDisplayName());
             need("kg.node." + name + ".option." + option.getId() + ".tooltip", "what an option does");
             put(seen, "option " + option.getId(), String.join("|", choices(model, option.getId())));
+            if (model instanceof ICustomNodeModel custom && custom.getNode() instanceof INodeDescription described) {
+                for (var choice : described.optionChoices(option.getId())) title(described.optionChoiceLabel(option.getId(), choice));
+            }
         }
         for (var port : model.getInputsByDisplayOrder()) port(name, "in", port, seen);
         for (var port : model.getOutputsByDisplayOrder()) port(name, "out", port, seen);

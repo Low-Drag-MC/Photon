@@ -85,6 +85,7 @@ public class VfxNodesScenario implements UIScenario {
                 case "SpawnContext" -> system.spawn;
                 case "InitializeContext" -> system.initialize;
                 case "UpdateContext" -> system.update;
+                case "SimulationStageContext" -> system.stage(4);
                 default -> system.output;
             };
             settings(ctx, cases, type.getSimpleName() + " in " + context.getSimpleName(), (graph, set) -> {

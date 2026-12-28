@@ -371,22 +371,22 @@ public final class VFXScheduler {
         public void prepareData(VFXInstance instance, VFXInstance.SystemState system, List<CompiledVFX.Binding> data) {
             for (var each : data) {
                 for (int round = 0; round < each.data().preparations(); round++) {
-                    each.data().prepare(round, context(instance, system, false), commands);
+                    each.data().prepare(round, context(instance, system, false, false), commands);
                 }
             }
         }
 
         public void bindData(VFXInstance instance, VFXInstance.SystemState system, CommandList.DispatchBuilder dispatch, List<CompiledVFX.Binding> data) {
             if (data.isEmpty()) return;
-            var context = context(instance, system, false);
+            var context = context(instance, system, false, false);
             for (var each : data) each.data().bind(context, commands, dispatch, each.slots());
         }
 
         /** @param unshifted whether the step has yet to move what is there along with the origin */
-        private VFXDataContext context(VFXInstance instance, VFXInstance.SystemState system, boolean unshifted) {
+        private VFXDataContext context(VFXInstance instance, VFXInstance.SystemState system, boolean unshifted, boolean within) {
             var pose = Objects.requireNonNull(instance.latest).pose();
             return new VFXDataContext(instance, system, pose.origin(), pose.localToWorld(), view, scene, instance.latest.duration(),
-                    unshifted ? instance.latest.shift() : new Vector3f());
+                    unshifted ? instance.latest.shift() : new Vector3f(), within, instance.latest.index(), instance.generation());
         }
 
         private void prepare(List<Turn> turns, boolean unshifted, Function<Turn, CompiledVFX.Kernel> kernels) {
@@ -397,7 +397,7 @@ public final class VFXScheduler {
                 forEach(turns, turn -> {
                     for (var data : kernels.apply(turn).data()) {
                         if (round >= data.data().preparations()) continue;
-                        data.data().prepare(round, context(turn.instance, turn.system, unshifted), commands);
+                        data.data().prepare(round, context(turn.instance, turn.system, unshifted, true), commands);
                     }
                 });
             }

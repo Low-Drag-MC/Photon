@@ -55,6 +55,10 @@ public final class VFXSystemBuilder {
         last = initialize;
     }
 
+    public VFXGraph graph() {
+        return graph;
+    }
+
     public static class Node {
         private final NodeModel model;
 

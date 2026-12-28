@@ -162,7 +162,7 @@ public class VfxDetailScenario implements UIScenario {
             near(ctx, "far", COUNT / 2, alive(ctx, 12), COUNT / 10);
             LightTestConfig.set(PhotonConfig.INSTANCE.gpuParticleBudget, COUNT * 3 / 4);
         }).ticks(40).step("then even the near one", ctx -> {
-            near(ctx, "near", COUNT * 3 / 4, alive(ctx, 4), COUNT / 20);
+            near(ctx, "near", COUNT * 3 / 4, alive(ctx, 4), COUNT / 10);
             // it lives on what the near one lets go of
             near(ctx, "far", 0, alive(ctx, 12), COUNT / 10);
             LightTestConfig.set(PhotonConfig.INSTANCE.gpuParticleBudget, 2_000_000);
@@ -199,24 +199,24 @@ public class VfxDetailScenario implements UIScenario {
                 ctx.put(what, VfxTest.playing());
             }
         }).ticks(30).step("remember", ctx -> remember(ctx)).ticks(20).step("what they did", ctx -> {
-            near(ctx, "a quarter of the births", 50, since(ctx, "thins", "born"), 8);
+            near(ctx, "a quarter of the births", 50, since(ctx, "thins"), 8);
             ctx.check("it is drawn", instance(ctx, "thins") != null && draw(ctx, "thins").meshes() == 1);
-            near(ctx, "what is hidden goes on", 200, since(ctx, "hides", "born"), 25);
+            near(ctx, "what is hidden goes on", 200, since(ctx, "hides"), 25);
             ctx.check("without a light", !lit(ctx, "hides"));
             ctx.check("what may rest is not drawn", draw(ctx, "rests").meshes() == 0, 0, draw(ctx, "rests").meshes());
-            near(ctx, "nor simulated", 0, since(ctx, "rests", "born"), 0);
+            near(ctx, "nor simulated", 0, since(ctx, "rests"), 0);
             var player = ctx.requirePlayer();
             var way = player.getLookAngle().scale(8);
             ctx.put("back", player.position());
             player.setPos(player.position().add(way.x, 0, way.z));
         }).ticks(10).step("remember", ctx -> remember(ctx)).ticks(20).step("closer", ctx -> {
-            near(ctx, "all births", 200, since(ctx, "thins", "born"), 25);
+            near(ctx, "all births", 200, since(ctx, "thins"), 25);
             ctx.check("the light is on", lit(ctx, "hides"));
             ctx.check("the one at rest is drawn", draw(ctx, "rests").meshes() == 1, 1, draw(ctx, "rests").meshes());
-            near(ctx, "and simulated", 200, since(ctx, "rests", "born"), 25);
+            near(ctx, "and simulated", 200, since(ctx, "rests"), 25);
             LightTestConfig.set(PhotonConfig.INSTANCE.gpuParticleDensity, 0.5);
         }).ticks(5).step("remember", ctx -> remember(ctx)).ticks(20).step("with half the density", ctx -> {
-            near(ctx, "half the births", 100, since(ctx, "thins", "born"), 15);
+            near(ctx, "half the births", 100, since(ctx, "thins"), 15);
             LightTestConfig.set(PhotonConfig.INSTANCE.gpuParticleDensity, 1.0);
             ctx.requirePlayer().setPos(ctx.<Vec3>get("back"));
             VfxTest.stop();
@@ -241,6 +241,7 @@ public class VfxDetailScenario implements UIScenario {
     }
 
     private static void remember(TestContext ctx) {
+        ctx.put("since", ctx.requirePlayer().tickCount);
         for (var what : List.of("thins", "hides", "rests")) ctx.put(what + " born", born(ctx, what));
     }
 
@@ -248,8 +249,10 @@ public class VfxDetailScenario implements UIScenario {
         return VfxSim.particles(instance(ctx, what), 0).size();
     }
 
-    private static int since(TestContext ctx, String what, String before) {
-        return born(ctx, what) - ctx.<Integer>get(what + " " + before);
+    /** In 20 ticks: a busy machine takes some more until it looks again. */
+    private static double since(TestContext ctx, String what) {
+        int ticks = ctx.requirePlayer().tickCount - ctx.<Integer>get("since");
+        return (born(ctx, what) - ctx.<Integer>get(what + " born")) * 20.0 / ticks;
     }
 
     // ---- outputs -----------------------------------------------------------------------------

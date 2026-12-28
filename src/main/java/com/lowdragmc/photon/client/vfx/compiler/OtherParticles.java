@@ -18,7 +18,7 @@ import java.util.Set;
  * The particles of another system of the graph, as its latest step left them. Who reads them steps after them, unless
  * the two read each other. A particle is found by its slot, a GLSL int that is below zero for none.
  */
-public final class OtherParticles implements VFXData {
+public class OtherParticles implements VFXData {
     private final VFXScope scope;
     final int system;
     private final VFXSpace space;
@@ -42,8 +42,46 @@ public final class OtherParticles implements VFXData {
         return followed;
     }
 
-    private String name() {
+    final String name() {
         return "pd_other" + system;
+    }
+
+    final int capacity() {
+        return capacity;
+    }
+
+    /** Whether the positions still count from where the origin was before this step. */
+    boolean isShifted() {
+        return late;
+    }
+
+    /** The buffer with the attributes, and the first word there of the particle in {@code slot}. */
+    String attributes() {
+        return name() + "_attributes";
+    }
+
+    String address() {
+        return layout.address("uint(slot)");
+    }
+
+    /** {@code slot}, or below zero when its particle is gone, where that shows. */
+    String found(String slot) {
+        return slot;
+    }
+
+    /** What is bound, how many particles there are and the entry of one of them in the list: the slot in its lower bits. */
+    String buffers() {
+        return """
+                layout(std430, binding = @0) readonly buffer @name_Attributes { uint @name_attributes[]; };
+                layout(std430, binding = @1) readonly buffer @name_Lists { uint @name_lists[]; };
+                layout(std430, binding = @2) readonly buffer @name_State { uint @name_state[]; };
+                uint @name_number() {
+                    return @name_state[@alive];
+                }
+                uint @name_entry(uint n) {
+                    return @name_lists[@capacityu * (1u + @name_state[@list]) + n];
+                }
+                """;
     }
 
     public ShaderExpr count() {
@@ -83,43 +121,41 @@ public final class OtherParticles implements VFXData {
 
     @Override
     public String declare(Slots slots) {
-        var sb = new StringBuilder("""
-                layout(std430, binding = @0) readonly buffer @name_Attributes { uint @name_attributes[]; };
-                layout(std430, binding = @1) readonly buffer @name_Lists { uint @name_lists[]; };
-                layout(std430, binding = @2) readonly buffer @name_State { uint @name_state[]; };
+        var sb = new StringBuilder(buffers()).append("""
                 int @name_count() {
-                    return int(@name_state[@alive]);
+                    return int(@name_number());
                 }
                 int @name_at(int index) {
-                    uint n = @name_state[@alive];
+                    uint n = @name_number();
                     if (n == 0u || index < 0) return -1;
-                    return int(@name_lists[@capacityu * (1u + @name_state[@list]) + uint(index) % n] & 0xFFFFFFu);
+                    int slot = int(@name_entry(uint(index) % n) & 0xFFFFFFu);
+                    return @found;
                 }
-                """);
+                """.replace("@found", found("slot")));
         if (asked.contains(VFXAttributes.PARTICLE_ID)) {
             sb.append("""
                     vec2 @name_handle(int slot) {
-                        return slot < 0 ? vec2(-1.0) : vec2(float(slot), float(@name_attributes[@id] & 0x7FFFFFu));
+                        return slot < 0 ? vec2(-1.0) : vec2(float(slot), float(@words[@id] & 0x7FFFFFu));
                     }
                     int @name_find(vec2 handle) {
                         int slot = int(handle.x);
                         if (handle.x < 0.0 || slot >= @capacity) return -1;
-                        uint id = @name_attributes[@id];
-                        return id != 0xFFFFFFFFu && float(id & 0x7FFFFFu) == handle.y ? slot : -1;
+                        uint id = @words[@id];
+                        return id != 0xFFFFFFFFu && float(id & 0x7FFFFFu) == handle.y ? @found : -1;
                     }
-                    """.replace("@id", layout.address("uint(slot)") + " + " + layout.offset(VFXAttributes.PARTICLE_ID) + "u"));
+                    """.replace("@id", address() + " + " + layout.offset(VFXAttributes.PARTICLE_ID) + "u").replace("@found", found("slot")));
         }
         for (var attribute : asked) {
             sb.append(attribute.type().glsl()).append(" @name_").append(attribute.name()).append("(int slot) {\n");
             if (layout.has(attribute)) {
                 sb.append("    if (slot < 0) return ").append(attribute.initial()).append(";\n    return ")
-                        .append(layout.load("@name_attributes", layout.address("uint(slot)"), attribute))
-                        .append(late && space == VFXSpace.WORLD && attribute.meaning() == Meaning.POSITION ? " + pv_shift" : "").append(";\n}\n");
+                        .append(layout.load("@words", address(), attribute))
+                        .append(isShifted() && space == VFXSpace.WORLD && attribute.meaning() == Meaning.POSITION ? " + pv_shift" : "").append(";\n}\n");
             } else {
                 sb.append("    return ").append(attribute.initial()).append(";\n}\n");
             }
         }
-        return sb.toString().replace("@name", name()).replace("@0", "" + slots.storage()).replace("@1", "" + (slots.storage() + 1))
+        return sb.toString().replace("@words", attributes()).replace("@name", name()).replace("@0", "" + slots.storage()).replace("@1", "" + (slots.storage() + 1))
                 .replace("@2", "" + (slots.storage() + 2)).replace("@capacity", "" + capacity)
                 .replace("@alive", KernelInterface.ALIVE / 4 + "u").replace("@list", KernelInterface.LIST / 4 + "u");
     }

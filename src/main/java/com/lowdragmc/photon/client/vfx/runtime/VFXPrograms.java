@@ -1,10 +1,10 @@
 package com.lowdragmc.photon.client.vfx.runtime;
 
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
+import com.lowdragmc.photon.client.gpu.FixedKernels;
 import com.lowdragmc.photon.client.gpu.GpuSort;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
-import com.lowdragmc.photon.client.vfx.data.NeighborData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXLibrary.Saved;
 import com.lowdragmc.photon.client.vfx.graph.VFXLibrary;
@@ -69,6 +69,6 @@ public final class VFXPrograms {
         CACHE.clear();
         VFXLibrary.clear();
         GpuSort.reload();
-        NeighborData.reload();
+        FixedKernels.reload();
     }
 }

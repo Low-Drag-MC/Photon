@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.vfx.compiler;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.data.SmokeData;
+import com.lowdragmc.photon.client.vfx.data.StripData;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.VFXInput;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
@@ -96,9 +97,15 @@ public interface VFXScope {
     /** A mesh or a volume given to the node being compiled. {@link VFXData} makes it readable. */
     VFXInput object(String port);
 
-    /** Another particle system of the graph, by the name its Initialize has. Null when none has it but maybe this one. */
+    /** A particle system of the graph, by the name its Initialize has. Null when none has it. */
     @Nullable
     OtherParticles other(String system);
+
+    /** The others of this system. */
+    OwnParticles own();
+
+    /** Who is next to whom on the ribbons of this system. Not while particles are born. */
+    StripData strips();
 
     /** The gas that a system feeds, by the same name; without one that of this system, or else of any. Null when there is none. */
     @Nullable

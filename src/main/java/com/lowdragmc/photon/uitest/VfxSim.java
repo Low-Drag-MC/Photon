@@ -41,10 +41,12 @@ final class VfxSim implements AutoCloseable {
         }
     }
 
+    static final double STEP = VFXInstance.LONGEST_STEP;
+
     final VFXProgram program;
     final VFXInstance instance;
     private double time;
-    private double step = VFXInstance.LONGEST_STEP;
+    private double step = STEP;
     private VFXPose pose = new VFXPose(new Matrix4f(), new Vector3d());
 
     VfxSim(Consumer<VFXGraph> build) {

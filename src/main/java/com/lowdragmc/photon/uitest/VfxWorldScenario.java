@@ -18,6 +18,7 @@ import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.DoubleStream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -353,6 +354,11 @@ public class VfxWorldScenario implements UIScenario {
         }
     }
 
+    /** Too close to the next block to say which one rounding puts it in. */
+    private static boolean onEdge(Vec3 at) {
+        return DoubleStream.of(at.x, at.y, at.z).anyMatch(v -> Math.abs(v - Math.rint(v)) < 1e-3);
+    }
+
     private static void light(TestContext ctx) {
         try (var sim = sim(ctx, 4000, system -> {
             VFXGraph.setOption(system.update, UpdateContext.MOVE, false);
@@ -363,7 +369,9 @@ public class VfxWorldScenario implements UIScenario {
             int wrong = 0, lit = 0;
             var example = "";
             for (var p : sim.run(0.1).particles()) {
-                var pos = BlockPos.containing(absolute(p, "position"));
+                var at = absolute(p, "position");
+                var pos = BlockPos.containing(at);
+                if (onEdge(at)) continue;
                 int block = level.getBrightness(LightLayer.BLOCK, pos), sky = level.getBrightness(LightLayer.SKY, pos);
                 if (block > 0) lit++;
                 if (block == Math.round(p.get("light", 0)) && sky == Math.round(p.get("light", 1))) continue;

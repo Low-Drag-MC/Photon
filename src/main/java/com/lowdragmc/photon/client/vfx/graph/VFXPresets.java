@@ -84,6 +84,8 @@ public final class VFXPresets {
         BUILDERS.put("guardian", GuardianPreset::build);
         BUILDERS.put("missile_swarm", MissileSwarmPreset::build);
         BUILDERS.put("lidar", LidarPreset::build);
+        BUILDERS.put("anemones", RopesPreset::anemones);
+        BUILDERS.put("strand_curtain", RopesPreset::curtain);
         BUILDERS.put("smoke", VFXPresets::smoke);
         BUILDERS.put("burning_gas", VFXPresets::burningGas);
     }

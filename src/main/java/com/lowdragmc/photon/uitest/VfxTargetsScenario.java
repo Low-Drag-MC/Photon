@@ -10,7 +10,9 @@ import com.lowdragmc.photon.client.fx.EntityEffectExecutor;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -34,8 +36,12 @@ public class VfxTargetsScenario implements UIScenario {
     @Override
     public void define(ScenarioBuilder s) {
         s.step("no shader pack", ctx -> LightTestConfig.selectShaderPack(null));
-        missiles(s);
-        lidar(s);
+        // -Dphoton.vfx.targets=anemones,curtain for some of them alone
+        var wanted = List.of(System.getProperty("photon.vfx.targets", "").split(","));
+        Map.<String, Consumer<ScenarioBuilder>>of("missiles", VfxTargetsScenario::missiles, "lidar", VfxTargetsScenario::lidar,
+                "anemones", VfxTargetsScenario::anemones, "curtain", VfxTargetsScenario::curtain).forEach((name, scene) -> {
+            if (wanted.contains("") || wanted.contains(name)) scene.accept(s);
+        });
         s.step("no OpenGL error", ctx -> ctx.check("none", VfxTest.glError() == 0))
                 .teardown("stop", ctx -> {
                     VfxTest.clean();
@@ -83,7 +89,7 @@ public class VfxTargetsScenario implements UIScenario {
         level.addFreshEntity(mob);
     }
 
-    private static void build(ScenarioBuilder s, String name, java.util.function.Consumer<ServerLevel> build, Vec3 from, Vec3 to) {
+    private static void build(ScenarioBuilder s, String name, Consumer<ServerLevel> build, Vec3 from, Vec3 to) {
         s.server(name, sc -> {
             ORIGIN.set(LightSite.claim(sc.player()).above(40));
             clear(sc.level());
@@ -126,6 +132,67 @@ public class VfxTargetsScenario implements UIScenario {
             ctx.check(name + " builds", problems.isEmpty(), List.of(), problems);
             ctx.log(name + " took " + (System.nanoTime() - start) / 1_000_000 + " ms to build");
         }).timeoutMs(60_000);
+    }
+
+    // ---- 34 ----------------------------------------------------------------------------------
+
+    private static void walk(ServerLevel level, double x, double z) {
+        level.getEntitiesOfClass(Mob.class, new AABB(ORIGIN.get()).inflate(48)).forEach(mob -> {
+            var at = at(x, 0, z);
+            mob.moveTo(at.x, at.y, at.z, mob.getYRot(), 0);
+        });
+    }
+
+    private static void hall(ServerLevel level, int half, int high, BlockState wall) {
+        for (int x = -half; x <= half; x++) for (int z = -half; z <= half; z++) {
+            set(level, ORIGIN.get().offset(x, -1, z), wall);
+            set(level, ORIGIN.get().offset(x, high, z), wall);
+        }
+        for (int i = -half; i <= half; i++) for (int y = 0; y < high; y++) {
+            for (var pos : new BlockPos[]{new BlockPos(i, y, -half), new BlockPos(-half, y, i), new BlockPos(half, y, i)}) set(level, ORIGIN.get().offset(pos), wall);
+        }
+        for (int x = -half; x <= half; x += 4) for (int z = -half; z <= half; z += 4) {
+            set(level, ORIGIN.get().offset(x, high - 1, z), Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 6));
+        }
+    }
+
+    /** Someone walks through from one side to the other. */
+    private static void crossed(ScenarioBuilder s, String name, double from, double to, double z) {
+        s.ticks(60).screenshot(name + "_rests");
+        for (int i = 0; i <= 12; i++) {
+            double x = from + (to - from) * i / 12;
+            s.server("walk", sc -> walk(sc.level(), x, z)).ticks(4);
+            if (i % 3 == 2) s.screenshot(name + "_walk" + i);
+        }
+        s.ticks(30).screenshot(name + "_after");
+        s.step("stop", ctx -> VfxTest.stop());
+    }
+
+    private static void anemones(ScenarioBuilder s) {
+        build(s, "a dark hall", level -> {
+            hall(level, 7, 6, Blocks.BLACK_CONCRETE.defaultBlockState());
+            set(level, ORIGIN.get().offset(0, 2, 2), Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 13));
+            stand(level, EntityType.VILLAGER, -4, 0, 90);
+        }, new Vec3(0.2, 1.6, 3.3), new Vec3(-0.1, 0.7, 0));
+        builds(s, "anemones");
+        s.step("play them", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("anemones"))));
+        crossed(s, "anemones", -3, 3, -0.2);
+    }
+
+    private static void curtain(ScenarioBuilder s) {
+        build(s, "a darker one", level -> {
+            hall(level, 7, 4, Blocks.BLACK_CONCRETE.defaultBlockState());
+            stand(level, EntityType.VILLAGER, 0, -4, 0);
+        }, new Vec3(0.4, 1.5, 4.3), new Vec3(0, 1.9, 0));
+        builds(s, "strand_curtain");
+        s.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(3), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("strand_curtain"))));
+        s.ticks(60).screenshot("curtain_rests");
+        for (int i = 0; i <= 12; i++) {
+            double z = -3 + i * 0.5;
+            s.server("walk", sc -> walk(sc.level(), Math.sin(z) * 0.8, z)).ticks(4);
+            if (i % 3 == 0) s.screenshot("curtain_walk%02d".formatted(i));
+        }
+        s.ticks(30).screenshot("curtain_after").step("stop", ctx -> VfxTest.stop());
     }
 
     // ---- 42 ----------------------------------------------------------------------------------

@@ -24,6 +24,7 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope.Firing;
 import com.lowdragmc.photon.client.vfx.compiler.VFXStructure.Chain;
 import com.lowdragmc.photon.client.vfx.compiler.VFXStructure.Step;
 import com.lowdragmc.photon.client.vfx.data.SmokeData;
+import com.lowdragmc.photon.client.vfx.data.StripData;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.VFXInput;
 import com.lowdragmc.photon.client.vfx.data.world.LightData;
@@ -887,7 +888,22 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             stage.data.add(other);
             return other;
         }
-        return null;
+        return !name.isEmpty() && draft.chain.initialize().context().name().equals(name) ? own() : null;
+    }
+
+    @Override
+    public OwnParticles own() {
+        var own = (OwnParticles) stage.others.computeIfAbsent(systemIndex, key -> new OwnParticles(this, systemIndex, space,
+                draft.chain.initialize().context().capacity()));
+        stage.data.add(own);
+        return own;
+    }
+
+    @Override
+    public StripData strips() {
+        for (var attribute : StripData.READS) read(attribute);
+        stage.data.add(StripData.INSTANCE);
+        return StripData.INSTANCE;
     }
 
     @Override
