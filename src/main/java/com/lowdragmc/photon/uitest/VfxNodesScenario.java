@@ -19,9 +19,12 @@ import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.gpu.ShaderSource;
 import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
+import com.lowdragmc.photon.client.vfx.graph.SystemReference;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.block.AddToGridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.CarriedBySmokeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.GridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
@@ -29,7 +32,10 @@ import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
+import com.lowdragmc.photon.client.vfx.graph.operator.CellNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.GridChangeNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.GridNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.OtherParticleNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.SmokeAtNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.SpawnStateNode;
@@ -93,7 +99,14 @@ public class VfxNodesScenario implements UIScenario {
                 // forces and collisions only do all they do to a particle that moves
                 system.burst(1).start(SetAttributeBlock.Velocity.class, new org.joml.Vector3f(1));
                 if (type == CarriedBySmokeBlock.class) new VfxGraphs(graph, SmokeOutputContext.class).burst(1);
+                if (GridBlock.class.isAssignableFrom(type)) arrange(system);
                 var block = graph.addBlock(place.apply(system), type);
+                if (type == AddToGridBlock.class) {
+                    var grid = new VfxGraphs(graph);
+                    arrange(grid);
+                    VFXGraph.setOption(grid.initialize, InitializeContext.NAME, "grid");
+                    VFXGraph.setOption((NodeModel) block, SystemReference.SYSTEM, "grid");
+                }
                 if (type == GroupBlock.class) GroupEdits.point((BlockNodeModel) block, new GroupEdits(graph).create("empty", new org.joml.Vector2f()));
                 set.accept(block);
             });
@@ -103,8 +116,12 @@ public class VfxNodesScenario implements UIScenario {
     private static void values(TestContext ctx, List<Runnable> cases, Class<? extends Node> type) {
         settings(ctx, cases, type.getSimpleName(), (graph, set) -> {
             var system = new VfxGraphs(graph).burst(1);
+            if (GridNode.class.isAssignableFrom(type) || type == CellNode.class) arrange(system);
             var node = graph.addNode(type, -300, 0);
             set.accept(node);
+            // only what is one number has a slope
+            if (type == GridChangeNode.class && GridChangeNode.SLOPE.equals(node.getNodeOptions().stream().filter(option -> option.getId().equals(GridChangeNode.CHANGE))
+                    .findFirst().flatMap(option -> option.tryGetValue(String.class).result()).orElse(null))) VFXGraph.setOption(node, AttributeOption.ATTRIBUTE, "size");
             if (type == SpawnStateNode.class) {
                 // only a spawner has one
                 for (var port : node.getOutputsByDisplayOrder()) {
@@ -145,6 +162,10 @@ public class VfxNodesScenario implements UIScenario {
                 graph.connect(node, port.getUniqueName(), sink, "value");
             }
         });
+    }
+
+    private static void arrange(VfxGraphs system) {
+        VFXGraph.setOption(system.initialize, InitializeContext.ARRANGED, InitializeContext.GRID);
     }
 
     private interface Setup {

@@ -16,8 +16,11 @@ import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
@@ -75,6 +78,12 @@ final class EditorParts {
 
     static boolean isOn(AbstractNodeModel node) {
         return node.getState() != ModelState.DISABLED;
+    }
+
+    /** Whether nothing asks for what it says: a grid has all of its cells from the start. */
+    static boolean isIdle(ContextNodeModel section) {
+        return VFXContext.of(section) instanceof SpawnContext && VFXOutline.of(VFXGraph.of(section)).emitters().stream()
+                .allMatch(emitter -> emitter.isGrid() || !emitter.sources().contains(section) && !emitter.borrowed().contains(section));
     }
 
     static UIElement row(float height) {

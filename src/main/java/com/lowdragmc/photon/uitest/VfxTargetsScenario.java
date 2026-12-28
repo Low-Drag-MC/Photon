@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.fx.EntityEffectExecutor;
@@ -11,13 +12,16 @@ import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
@@ -38,13 +42,34 @@ public class VfxTargetsScenario implements UIScenario {
     private static final int WIDE = 14, LONG = 30, HIGH = 14;
 
     @Override
+    public void configure(ScenarioOptions options) {
+        options.scenarioTimeoutMs(400_000);
+    }
+
+    @Override
     public void define(ScenarioBuilder s) {
         var pack = System.getProperty("photon.vfx.pack", "");
         s.step("shader pack " + pack, ctx -> LightTestConfig.selectShaderPack(pack.isEmpty() ? null : pack)).ticks(pack.isEmpty() ? 0 : 100);
         var wanted = List.of(System.getProperty(WANTED, "").split(","));
-        Map.<String, Consumer<ScenarioBuilder>>of("stones", VfxTargetsScenario::stones, "lightning", VfxTargetsScenario::lightning, "missiles", VfxTargetsScenario::missiles, "lidar", VfxTargetsScenario::lidar,
-                "anemones", VfxTargetsScenario::anemones, "curtain", VfxTargetsScenario::curtain,
-                "gommage", VfxTargetsScenario::gommage, "teleport", VfxTargetsScenario::teleport, "afterimage", VfxTargetsScenario::afterimage).forEach((name, scene) -> {
+        var scenes = new LinkedHashMap<String, Consumer<ScenarioBuilder>>();
+        scenes.put("stones", VfxTargetsScenario::stones);
+        scenes.put("lightning", VfxTargetsScenario::lightning);
+        scenes.put("missiles", VfxTargetsScenario::missiles);
+        scenes.put("lidar", VfxTargetsScenario::lidar);
+        scenes.put("anemones", VfxTargetsScenario::anemones);
+        scenes.put("curtain", VfxTargetsScenario::curtain);
+        scenes.put("gommage", VfxTargetsScenario::gommage);
+        scenes.put("ink", VfxTargetsScenario::ink);
+        scenes.put("teleport", VfxTargetsScenario::teleport);
+        scenes.put("afterimage", VfxTargetsScenario::afterimage);
+        scenes.put("pond", VfxTargetsScenario::pond);
+        scenes.put("mycelium", VfxTargetsScenario::mycelium);
+        scenes.put("hologram", VfxTargetsScenario::hologram);
+        scenes.put("wind", VfxTargetsScenario::wind);
+        scenes.put("shore", VfxTargetsScenario::shore);
+        scenes.put("rotor", VfxTargetsScenario::rotor);
+        scenes.put("hammer", VfxTargetsScenario::hammer);
+        scenes.forEach((name, scene) -> {
             if (wanted.contains("") || wanted.contains(name)) scene.accept(s);
         });
         s.step("no OpenGL error", ctx -> ctx.check("none", VfxTest.glError() == 0))
@@ -63,7 +88,7 @@ public class VfxTargetsScenario implements UIScenario {
     private static void clear(ServerLevel level) {
         var origin = ORIGIN.get();
         for (var entity : level.getEntitiesOfClass(Entity.class, new AABB(origin).inflate(48), entity -> !(entity instanceof ServerPlayer))) entity.discard();
-        for (var pos : BlockPos.betweenClosed(origin.offset(-WIDE, -1, -LONG), origin.offset(WIDE, HIGH, LONG))) set(level, pos, Blocks.AIR.defaultBlockState());
+        for (var pos : BlockPos.betweenClosed(origin.offset(-LONG, -1, -LONG), origin.offset(LONG, HIGH, LONG))) set(level, pos, Blocks.AIR.defaultBlockState());
     }
 
     private static void set(ServerLevel level, BlockPos pos, BlockState state) {
@@ -102,7 +127,7 @@ public class VfxTargetsScenario implements UIScenario {
             build.accept(sc.level());
             look(sc.player(), at(from.x, from.y, from.z), at(to.x, to.y, to.z));
         }).serverTicks(30).ticks(20).timeoutMs(20_000).waitUntil("the client has it", ctx -> ctx.level() != null
-                && !ctx.level().getBlockState(ORIGIN.get().offset(0, -1, 0)).isAir());
+                && IntStream.range(-5, 0).anyMatch(y -> !ctx.level().getBlockState(ORIGIN.get().offset(0, y, 0)).isAir()));
     }
 
     // ---- 08 ----------------------------------------------------------------------------------
@@ -200,6 +225,200 @@ public class VfxTargetsScenario implements UIScenario {
         s.ticks(30).screenshot("curtain_after").step("stop", ctx -> VfxTest.stop());
     }
 
+    // ---- 05 ----------------------------------------------------------------------------------
+
+    private static void pond(ScenarioBuilder s) {
+        build(s, "a plaza at noon", level -> {
+            level.setDayTime(6000);
+            for (int x = -WIDE; x <= WIDE; x++) for (int z = -WIDE; z <= WIDE; z++) {
+                set(level, ORIGIN.get().offset(x, -1, z), ((x >> 1) + (z >> 1) & 1) == 0 ? Blocks.SMOOTH_STONE.defaultBlockState() : Blocks.POLISHED_ANDESITE.defaultBlockState());
+            }
+            stand(level, EntityType.VILLAGER, -2.5, 3, 150);
+        }, new Vec3(-1.5, 4.6, 8.2), new Vec3(-0.3, 0, 0.6));
+        builds(s, "pond");
+        s.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("pond"))));
+        s.ticks(40).screenshot("pond_rests");
+        for (int i = 0; i <= 40; i++) {
+            double turn = i * 0.08;
+            s.server("wade", sc -> walk(sc.level(), -2.5 + turn * 1.6, 3 - Math.sin(turn) * 2.6)).ticks(1);
+            if (i % 10 == 9) s.screenshot("pond_wade%02d".formatted(i));
+        }
+        s.ticks(60).screenshot("pond_after");
+        s.server("look along it", sc -> look(sc.player(), at(-4.5, 1.5, 5.5), at(1, 0.2, 0))).ticks(6).screenshot("pond_low");
+        s.server("a pillar", sc -> {
+            for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) set(sc.level(), ORIGIN.get().offset(x, y, 1), Blocks.QUARTZ_PILLAR.defaultBlockState());
+        }).ticks(60).screenshot("pond_pillar");
+        s.step("stop", ctx -> VfxTest.stop());
+    }
+
+    // ---- 45 ----------------------------------------------------------------------------------
+
+    private static void mycelium(ScenarioBuilder s) {
+        build(s, "a studio", level -> {
+            for (int x = -WIDE; x <= WIDE; x++) for (int z = -WIDE; z <= WIDE; z++) {
+                set(level, ORIGIN.get().offset(x, -1, z), Blocks.SPRUCE_PLANKS.defaultBlockState());
+                if (z == -2) for (int y = 0; y < 8; y++) set(level, ORIGIN.get().offset(x, y, z), Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState());
+            }
+        }, new Vec3(0, 3.5, 3.9), new Vec3(0, 3.5, 0));
+        builds(s, "mycelium");
+        s.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(3), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("mycelium"))));
+        for (var moment : new float[]{1.5f, 3f, 5f, 8f, 12f, 18f, 25f}) {
+            s.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                    .screenshot("mycelium_%04.1f".formatted(moment));
+        }
+        s.server("look closely", sc -> look(sc.player(), at(1.4, 3.2, 1.5), at(0.6, 3.2, 0))).ticks(6).screenshot("mycelium_close");
+        s.step("stop", ctx -> VfxTest.stop());
+    }
+
+    // ---- 38 ----------------------------------------------------------------------------------
+
+    private static void wind(ScenarioBuilder s) {
+        build(s, "dunes in the evening", level -> {
+            level.setDayTime(11200);
+            for (int x = -LONG; x <= LONG; x++) for (int z = -LONG; z <= LONG; z++) {
+                double tall = 2.2 * Math.sin(x * 0.17 + 1) * Math.cos(z * 0.13) * Mth.clamp((Math.hypot(x, z) - 7) * 0.12, 0, 1.6);
+                for (int y = -2; y < Math.max(0, tall); y++) set(level, ORIGIN.get().offset(x, y, z), Blocks.SMOOTH_SANDSTONE.defaultBlockState());
+            }
+            for (int y = 0; y < 3; y++) for (int x = 4; x < 7 - y / 2; x++) for (int z = -5; z < -2; z++) set(level, ORIGIN.get().offset(x, y, z), Blocks.STONE.defaultBlockState());
+            stand(level, EntityType.VILLAGER, -6, 1, 270);
+        }, new Vec3(-1, 4.2, 10.5), new Vec3(0.3, 0.2, 0));
+        builds(s, "wind_field");
+        s.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("wind_field"))));
+        s.ticks(80).screenshot("wind_breeze");
+        for (int i = 0; i <= 24; i++) {
+            double x = -6 + i * 0.42;
+            s.server("run", sc -> walk(sc.level(), x, 1 + Math.sin(x) * 0.6)).ticks(1);
+            if (i % 8 == 7) s.screenshot("wind_run%02d".formatted(i));
+        }
+        s.ticks(10).screenshot("wind_wake");
+        s.step("strike", ctx -> VfxTest.playing().send("slash", 1200, null, Map.of())).ticks(3).screenshot("wind_slash").ticks(8).screenshot("wind_slashed");
+        s.ticks(40).step("blast", ctx -> VfxTest.playing().send("blast", 3000, null, Map.of())).ticks(4).screenshot("wind_blast04")
+                .ticks(6).screenshot("wind_blast10").ticks(12).screenshot("wind_blast22").ticks(30).screenshot("wind_after");
+        s.step("show the wind", ctx -> {
+            VfxTest.playing().getRuntime().setVariable("showWind", true);
+            VfxTest.playing().send("blast", 3000, null, Map.of());
+        }).ticks(6).screenshot("wind_shown06").ticks(10).screenshot("wind_shown16");
+        s.server("look along the ground", sc -> look(sc.player(), at(-5, 1.3, 5), at(1, 0.4, 0))).step("hide it", ctx -> VfxTest.playing().getRuntime().setVariable("showWind", null)).ticks(40).screenshot("wind_low");
+        s.step("stop", ctx -> VfxTest.stop());
+    }
+
+    // ---- 04 ----------------------------------------------------------------------------------
+
+    private static double shore(double x, double z) {
+        return Mth.clamp(-0.4 + (x - 3 + 1.6 * Math.sin(z * 0.3)) * 0.3, -3.5, 2.5);
+    }
+
+    private static void wade(ServerLevel level, double x, double z) {
+        level.getEntitiesOfClass(Mob.class, new AABB(ORIGIN.get()).inflate(48)).forEach(mob -> {
+            var at = at(x, Math.floor(shore(Math.floor(x + 0.5), Math.floor(z + 0.5)) * 2) / 2, z);
+            mob.moveTo(at.x, at.y, at.z, mob.getYRot(), 0);
+        });
+    }
+
+    private static void shore(ScenarioBuilder s) {
+        build(s, "a cove", level -> {
+            level.setDayTime(3500);
+            for (int x = -16; x <= 18; x++) for (int z = -16; z <= 16; z++) {
+                double tall = shore(x, z);
+                int half = (int) Math.floor(tall * 2);
+                for (int y = -5; y < Math.floorDiv(half, 2); y++) set(level, ORIGIN.get().offset(x, y, z), Blocks.SMOOTH_SANDSTONE.defaultBlockState());
+                if (Math.floorMod(half, 2) == 1) set(level, ORIGIN.get().offset(x, Math.floorDiv(half, 2), z), Blocks.SMOOTH_SANDSTONE_SLAB.defaultBlockState());
+                double cliff = Math.max(Math.abs(z) - 12.5, -x - 12.5) * 2.4 + 1.2 * Math.sin(x * 0.7) + Math.sin(z * 0.9);
+                for (int y = -4; y < Math.min(cliff, 5); y++) set(level, ORIGIN.get().offset(x, y, z), (x * 7 + y * 3 + z * 5 & 7) == 0 ? Blocks.COBBLESTONE.defaultBlockState() : Blocks.STONE.defaultBlockState());
+            }
+            int[][] rocks = {{-3, -5, 2, 1}, {1, 3, 1, 1}, {-7, 4, 2, 2}, {4, -4, 1, 2}};
+            for (var rock : rocks) for (int x = 0; x < rock[2]; x++) for (int z = 0; z < rock[2]; z++) for (int y = -4; y < rock[3] - (x + z) / 2; y++) {
+                set(level, ORIGIN.get().offset(rock[0] + x, y, rock[1] + z), (x + y + z & 1) == 0 ? Blocks.MOSSY_COBBLESTONE.defaultBlockState() : Blocks.STONE.defaultBlockState());
+            }
+            for (int y = -4; y < 2; y++) for (int z = -9; z <= -8; z++) set(level, ORIGIN.get().offset(-2, y, z), Blocks.STRIPPED_OAK_LOG.defaultBlockState());
+            stand(level, EntityType.VILLAGER, 7, 1, 90);
+        }, new Vec3(10.5, 4.6, 7.5), new Vec3(-2, -0.6, -1));
+        builds(s, "sea_shore");
+        s.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("sea_shore"))));
+        s.ticks(20).screenshot("shore_begins").ticks(100);
+        for (int i = 0; i < 6; i++) s.ticks(14).screenshot("shore_waves" + i);
+        for (int i = 0; i <= 40; i++) {
+            double x = 7 - i * 0.22;
+            s.server("wade in", sc -> wade(sc.level(), x, 1 + Math.sin(x) * 0.5)).ticks(1);
+            if (i % 10 == 9) s.screenshot("shore_wade%02d".formatted(i));
+        }
+        s.server("look along the water", sc -> look(sc.player(), at(5.5, 1.5, 4.5), at(-4, -0.2, -3)));
+        for (int i = 0; i < 4; i++) s.ticks(14).screenshot("shore_low" + i);
+        s.step("the tide rises", ctx -> VfxTest.playing().getRuntime().setVariable("tide", 0.9f)).server("look from above", sc -> look(sc.player(), at(9, 9, 9), at(-1, -1, -1)));
+        for (int i = 0; i < 3; i++) s.ticks(60).screenshot("shore_tide" + i);
+        s.step("stop", ctx -> VfxTest.stop());
+    }
+
+    // ---- 06 ----------------------------------------------------------------------------------
+
+    private static void rotor(ScenarioBuilder s) {
+        build(s, "a desert", level -> {
+            level.setDayTime(2500);
+            for (int x = -LONG; x <= LONG; x++) for (int z = -LONG; z <= LONG; z++) {
+                double tall = 2.5 * Math.sin(x * 0.15 + 1) * Math.cos(z * 0.12) * Mth.clamp((Math.hypot(x, z) - 14) * 0.1, 0, 2);
+                for (int y = -2; y < Math.max(0, tall); y++) set(level, ORIGIN.get().offset(x, y, z), Blocks.ORANGE_TERRACOTTA.defaultBlockState());
+            }
+            var dark = Blocks.BLACK_CONCRETE.defaultBlockState();
+            for (int x = -1; x <= 0; x++) for (int z = -1; z <= 2; z++) for (int y = 5; y < 7; y++) set(level, ORIGIN.get().offset(x, y, z), z == 2 ? Blocks.TINTED_GLASS.defaultBlockState() : dark);
+            for (int z = -6; z < -1; z++) set(level, ORIGIN.get().offset(0, 6, z), dark);
+            set(level, ORIGIN.get().offset(0, 7, -6), dark);
+            for (int i = -5; i <= 5; i++) set(level, ORIGIN.get().offset(i, 7, 0), Blocks.BLACKSTONE_SLAB.defaultBlockState());
+            stand(level, EntityType.VILLAGER, 6, 6, 60);
+        }, new Vec3(12, 9, 15), new Vec3(0, 1.5, 0));
+        builds(s, "rotor_wash");
+        s.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(4), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("rotor_wash"))));
+        for (var moment : new float[]{0.6f, 1.5f, 3f, 5f}) {
+            s.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                    .screenshot("rotor_%04.1f".formatted(moment));
+        }
+        s.server("from the ground", sc -> look(sc.player(), at(9, 1.6, 9), at(0, 2.6, 0))).ticks(20).screenshot("rotor_low").ticks(60).screenshot("rotor_low_later");
+        s.step("stop", ctx -> VfxTest.stop());
+    }
+
+    // ---- 49 ----------------------------------------------------------------------------------
+
+    private static void hammer(ScenarioBuilder s) {
+        build(s, "a plain at night", level -> {
+            for (int x = -LONG; x <= LONG; x++) for (int z = -LONG; z <= LONG; z++) {
+                set(level, ORIGIN.get().offset(x, -1, z), (x * 13 + z * 7 + x * z & 7) < 2 ? Blocks.TUFF.defaultBlockState() : Blocks.DEEPSLATE.defaultBlockState());
+            }
+            for (int x = -5; x <= -4; x++) for (int z = -6; z <= 2; z++) set(level, ORIGIN.get().offset(x, 0, z), Blocks.DEEPSLATE.defaultBlockState());
+        }, new Vec3(0, 6.2, 10.5), new Vec3(0, 0.8, 0));
+        builds(s, "hammer_strike");
+        s.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("hammer_strike"))));
+        for (var moment : new float[]{0.08f, 0.2f, 0.45f, 0.9f, 1.6f, 2.3f, 3.2f, 4.5f, 6f}) {
+            s.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                    .screenshot("hammer_%04.2f".formatted(moment));
+        }
+        s.step("stop", ctx -> VfxTest.stop());
+    }
+
+    // ---- 41 ----------------------------------------------------------------------------------
+
+    private static void hologram(ScenarioBuilder s) {
+        build(s, "hills around a table", level -> {
+            for (int x = -LONG; x <= LONG; x++) for (int z = -LONG; z <= LONG; z++) {
+                double away = Math.hypot(x, z), mountain = Math.hypot(x + 15, z + 13);
+                double tall = Mth.clamp((away - 9) * 0.2, 0, 3) * (1 + Math.sin(x * 0.35) * Math.cos(z * 0.29)) + 13 * Math.exp(-mountain * mountain / 45)
+                        + 6 * Math.exp(-(Math.pow(x - 17, 2) + Math.pow(z + 9, 2)) / 40);
+                for (int y = -1; y < Math.min((int) tall, HIGH); y++) set(level, ORIGIN.get().offset(x, y, z), Blocks.DEEPSLATE.defaultBlockState());
+            }
+            set(level, ORIGIN.get(), Blocks.CHISELED_DEEPSLATE.defaultBlockState());
+            stand(level, EntityType.VILLAGER, 5, -4, 20);
+            stand(level, EntityType.IRON_GOLEM, -7, 3, 20);
+            stand(level, EntityType.COW, 3, 8, 20);
+        }, new Vec3(0.8, 2.3, 2.7), new Vec3(0, 0.95, 0));
+        builds(s, "hologram_map");
+        s.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("hologram_map"))));
+        for (var moment : new float[]{1.2f, 2.5f, 5f, 7.3f}) {
+            s.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                    .screenshot("hologram_%04.1f".formatted(moment));
+        }
+        s.server("from the side", sc -> look(sc.player(), at(-3.2, 1.6, 1.6), at(0, 0.95, 0))).ticks(6).screenshot("hologram_side");
+        s.server("look closely", sc -> look(sc.player(), at(0.3, 2, 1.9), at(-0.5, 1, -0.4))).ticks(6).screenshot("hologram_close");
+        s.step("stop", ctx -> VfxTest.stop());
+    }
+
     // ---- 33 ----------------------------------------------------------------------------------
 
     private static void stones(ScenarioBuilder s) {
@@ -294,6 +513,22 @@ public class VfxTargetsScenario implements UIScenario {
         s.screenshot("gommage_before");
         playOn(s, "gommage");
         moments(s, "gommage", 0.3f, 1f, 1.8f, 2.6f, 3.4f, 4.2f, 5.2f, 6.5f);
+        stopIt(s);
+    }
+
+    private static void ink(ScenarioBuilder s) {
+        build(s, "a light floor at noon", level -> {
+            level.setDayTime(6000);
+            for (int x = -WIDE; x <= WIDE; x++) for (int z = -WIDE; z <= WIDE; z++) {
+                set(level, ORIGIN.get().offset(x, -1, z), ((x >> 1) + (z >> 1) & 1) == 0 ? Blocks.SMOOTH_QUARTZ.defaultBlockState() : Blocks.LIGHT_GRAY_CONCRETE.defaultBlockState());
+            }
+            stand(level, EntityType.WANDERING_TRADER, 0, 0, 20);
+        }, new Vec3(-0.9, 1.7, 3), new Vec3(0.1, 1.15, 0));
+        s.waitUntil("someone is there", ctx -> someone(ctx) != null);
+        builds(s, "ink_dissolve");
+        s.screenshot("ink_before");
+        playOn(s, "ink_dissolve");
+        moments(s, "ink", 0.1f, 0.4f, 1.2f, 2f, 2.7f, 3.1f, 3.4f, 3.9f, 4.6f, 5.4f, 6.4f);
         stopIt(s);
     }
 

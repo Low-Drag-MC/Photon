@@ -71,7 +71,10 @@ public final class KernelInterface {
             .add("pv_stepIndex", GlslType.INT)
             .add("pv_spawning", GlslType.INT)
             // the share of its births the effect gets, less than one when it is far away
-            .add("pv_detail", GlslType.FLOAT);
+            .add("pv_detail", GlslType.FLOAT)
+            // which iteration of how many, for a stage that asks
+            .add("pv_iteration", GlslType.INT)
+            .add("pv_iterations", GlslType.INT);
 
     /** One output seen from one camera. Everything is in world axes from the camera on unless it says otherwise. */
     public static final Std140Layout VIEW = new Std140Layout()

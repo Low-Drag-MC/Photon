@@ -13,6 +13,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.InheritBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
@@ -26,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
 
 /**
  * Puts one particle system of a graph together in code, for presets and for mods that make graphs of their own:
@@ -109,6 +111,12 @@ public final class VFXSystemBuilder {
         }
 
         @Override
+        public Context called(String name) {
+            super.called(name);
+            return this;
+        }
+
+        @Override
         public Context option(String id, Object value) {
             super.option(id, value);
             return this;
@@ -161,6 +169,19 @@ public final class VFXSystemBuilder {
         return this;
     }
 
+    /** Its particles are the cells of a box about the object, {@code size} blocks large. Nothing spawns them. */
+    public VFXSystemBuilder grid(int x, int y, int z, Vector3f size) {
+        initialize.option(InitializeContext.ARRANGED, InitializeContext.GRID).option(InitializeContext.CELLS_X, x).option(InitializeContext.CELLS_Y, y)
+                .option(InitializeContext.CELLS_Z, z).option(InitializeContext.GRID_SIZE, size);
+        return this;
+    }
+
+    /** Has a grid keep the effect going, which it does not by itself. */
+    public VFXSystemBuilder lasts(float seconds) {
+        initialize.option(InitializeContext.LASTS, seconds);
+        return this;
+    }
+
     /** Leaves its particles behind when the object moves. */
     public VFXSystemBuilder world() {
         initialize.option(InitializeContext.SPACE, VFXSpace.WORLD.id());
@@ -174,6 +195,13 @@ public final class VFXSystemBuilder {
             graph.flow(spawner.context, initialize.context);
         }
         return spawner;
+    }
+
+    /** Has some born whenever the game sends the effect {@code event}. */
+    public VFXSystemBuilder on(String event) {
+        var context = context(EventContext.class).option(EventContext.NAME, event);
+        graph.flow(context.context, initialize.context);
+        return this;
     }
 
     public Node spawn(Class<? extends BlockNode> block) {
@@ -243,7 +271,7 @@ public final class VFXSystemBuilder {
 
     private static List<PortSpec> ports(String list) {
         var ports = new ArrayList<PortSpec>();
-        for (var port : list.split(" ")) ports.add(new PortSpec(port.substring(0, port.indexOf(':')), port.substring(port.indexOf(':') + 1)));
+        for (var port : list.isBlank() ? new String[0] : list.strip().split(" +")) ports.add(new PortSpec(port.substring(0, port.indexOf(':')), port.substring(port.indexOf(':') + 1)));
         return ports;
     }
 }

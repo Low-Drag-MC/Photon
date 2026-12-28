@@ -26,7 +26,16 @@ public final class GpuParticleRenderer {
 
     /** @param section null for bands that face the camera */
     public static GpuParticleRenderer ribbons(@Nullable RibbonSection section, IntSupplier dataTexels, IntSupplier customTexels) {
-        var records = new TrailInstanceRenderer.Records() {
+        var records = records(dataTexels, customTexels);
+        return new GpuParticleRenderer(section == null ? new TrailInstanceRenderer(records) : new RibbonShapeRenderer(section, records));
+    }
+
+    public static GpuParticleRenderer surface(IntSupplier dataTexels, IntSupplier customTexels) {
+        return new GpuParticleRenderer(new SurfaceRenderer(records(dataTexels, customTexels)));
+    }
+
+    private static TrailInstanceRenderer.Records records(IntSupplier dataTexels, IntSupplier customTexels) {
+        return new TrailInstanceRenderer.Records() {
             @Override
             public int dataTexels() {
                 return dataTexels.getAsInt();
@@ -37,13 +46,12 @@ public final class GpuParticleRenderer {
                 return customTexels.getAsInt();
             }
         };
-        return new GpuParticleRenderer(section == null ? new TrailInstanceRenderer(records) : new RibbonShapeRenderer(section, records));
     }
 
     /**
      * The buffers stay the same objects until {@link #dispose}, their contents do not survive growing.
      *
-     * @param points points per instance, for ribbons
+     * @param points points per instance, for ribbons and surfaces
      */
     @Nullable
     public Buffers prepare(int capacity, int points, boolean tangent, boolean meshAttributes, int uvAnimMask) {

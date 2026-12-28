@@ -9,6 +9,7 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
+import com.lowdragmc.photon.client.vfx.grid.GridShape;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import com.lowdragmc.photon.client.vfx.smoke.SmokeSettings;
 import java.util.List;
@@ -48,17 +49,19 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
     }
 
     /**
+     * @param grid   null when its particles come and go
      * @param slots  floats the spawners keep between steps, after the state's header
      * @param level  how many systems of the graph feed into it one after the other: lower ones step first
      * @param queue  the index of the queue its triggered births come from, -1 without any
      * @param looped whether some of those only arrive in the step after the one that asked for them
      */
-    public record ParticleSystem(UUID id, int capacity, VFXSpace space, AttributeLayout layout, int slots, boolean particlesDie,
+    public record ParticleSystem(UUID id, int capacity, VFXSpace space, @Nullable GridShape grid, AttributeLayout layout, int slots, boolean particlesDie,
                                  int level, int queue, boolean looped, Kernel spawn, Kernel initialize, List<Pass> passes,
                                  List<Output> outputs) {
     }
 
-    public record Pass(Kernel kernel, int times) {
+    /** @param first which iteration of its stage it begins with, of {@code all}; -1 when it does not ask */
+    public record Pass(Kernel kernel, int times, int first, int all) {
     }
 
     /** @param glsl complete but for its {@code #moj_import} lines */
@@ -102,7 +105,7 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
     }
 
     public enum Shape {
-        QUAD, MESH, RIBBON, LIGHT, SMOKE, FEED;
+        QUAD, MESH, RIBBON, SURFACE, LIGHT, SMOKE, FEED;
 
         public boolean isDrawn() {
             return this != LIGHT && this != FEED;
@@ -121,11 +124,12 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
      * @param range     null for all
      * @param meshSizes the share of the picture's height a particle takes up at least with each of several meshes; null
      *                  for the meshes to go by weight or index
+     * @param surface   the grid whose cells it joins to a sheet
      * @param feeds     the system whose smoke it is one more source of, or -1
      * @param look      how it is drawn, unless the playing object says otherwise
      */
     public record Output(UUID id, String name, Shape shape, Kernel kernel, Set<VFXAttribute> written, String lighting,
-                         String sort, boolean culls, @Nullable Range range, int columns, int rows, @Nullable Vector4f meshSizes, @Nullable Ribbon ribbon,
+                         String sort, boolean culls, @Nullable Range range, int columns, int rows, @Nullable Vector4f meshSizes, @Nullable Ribbon ribbon, @Nullable GridShape surface,
                          @Nullable LightGlsl.Settings light, @Nullable SmokeSettings smoke, int feeds, OutputLook look) {
     }
 

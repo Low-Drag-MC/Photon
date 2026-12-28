@@ -20,6 +20,7 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.RibbonGlsl;
+import com.lowdragmc.photon.client.vfx.compiler.SurfaceGlsl;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
@@ -244,6 +245,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         if (variant.custom() && customRecords != null) {
             dispatch.storage(CUSTOM_RECORDS, customRecords.all(), GpuAccess.WRITE);
         }
+        if (output.surface() != null && texels != null) dispatch.storage(SurfaceGlsl.TEXELS, texels.all(), GpuAccess.WRITE);
         if (variant.ordered() && buffers.order != null) {
             dispatch.storage(ORDER, buffers.order.all(), GpuAccess.READ);
         }
@@ -328,13 +330,13 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         if (buffers.geometry == null) {
             var source = this.source;
             buffers.geometry = output.ribbon() != null ? GpuParticleRenderer.ribbons(output.ribbon().section(), source::dataTexels, source::customTexels)
-                    : GpuParticleRenderer.tiles(source);
+                    : output.surface() != null ? GpuParticleRenderer.surface(source::dataTexels, source::customTexels) : GpuParticleRenderer.tiles(source);
         } else if (!wanted.equals(look)) {
             buffers.geometry.dispose();
         }
         look = wanted;
         int capacity = system.system().capacity();
-        int points = output.ribbon() != null ? RibbonGlsl.segmentPoints(output.ribbon()) : 0;
+        int points = output.ribbon() != null ? RibbonGlsl.segmentPoints(output.ribbon()) : output.surface() != null ? 1 : 0;
         var ids = buffers.geometry.prepare(capacity, points, mesh && renderer.isTangent(), meshAttributes,
                 output.columns() * output.rows() > 1 ? 1 : 0);
         if (ids == null) return false;
@@ -343,7 +345,8 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
             instances = gl.wrap("vfx instances", ids.instances(), OutputGlsl.instanceWords(output) * 4L * capacity);
             records = ids.records() == 0 ? null : gl.wrap("vfx records", ids.records(), recordBytes);
             customRecords = ids.customRecords() == 0 ? null : gl.wrap("vfx custom records", ids.customRecords(), 4 * 16L * capacity);
-            texels = ids.points() == 0 ? null : gl.wrap("vfx ribbon texels", ids.points(), RibbonGlsl.segmentTexels(Objects.requireNonNull(output.ribbon())) * 16L * capacity);
+            int texelsEach = output.ribbon() != null ? RibbonGlsl.segmentTexels(output.ribbon()) : SurfaceGlsl.POINT_TEXELS;
+            texels = ids.points() == 0 ? null : gl.wrap("vfx points", ids.points(), texelsEach * 16L * capacity);
             wrappedIds = ids;
         } else if (records != null && records.size() != recordBytes) {
             records = ((GlDevice) device()).wrap("vfx records", ids.records(), recordBytes);

@@ -10,6 +10,7 @@ import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.StretchBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import java.util.ArrayList;
@@ -21,6 +22,7 @@ import net.minecraft.core.BlockPos;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
@@ -71,6 +73,8 @@ public class VfxOutputsScenario implements UIScenario {
         ordered(s, OutputContext.SORT_YOUNG_FIRST, drawn -> drawn.half);
         culled(s, OutputContext.SORT_OFF);
         culled(s, OutputContext.SORT_FAR_FIRST);
+        stretched(s, true);
+        stretched(s, false);
         s.step("no OpenGL error", ctx -> ctx.check("none", VfxTest.glError() == 0))
                 .teardown("clean up", ctx -> {
                     NeoForge.EVENT_BUS.unregister(CAMERA);
@@ -129,6 +133,27 @@ public class VfxOutputsScenario implements UIScenario {
             ctx.check(sort + ": what is in sight and little else", drawn >= inside && drawn <= near && drawn < COUNT, inside + " to " + near, drawn);
             VfxTest.stop();
         });
+    }
+
+    private static void stretched(ScenarioBuilder s, boolean alongVelocity) {
+        var way = new Vector3f(1.2f, 0.5f, 0);
+        s.step("fly" + (alongVelocity ? " along the way" : ""), ctx -> {
+            VfxTest.graph("stretched" + alongVelocity, graph -> {
+                var system = new VfxGraphs(graph).burst(1).start(SetAttributeBlock.Lifetime.class, 100f).start(SetAttributeBlock.Velocity.class, way);
+                var stretch = graph.addBlock(system.output, StretchBlock.class);
+                VFXGraph.setInput(stretch, "bySpeed", 2f);
+                VFXGraph.setOption(stretch, StretchBlock.ALONG_VELOCITY, alongVelocity);
+            });
+            ctx.put("effect", VfxTest.play(ctx, BlockPos.containing(ctx.requirePlayer().getEyePosition()), VfxTest.emitter(VfxTest.path("stretched" + alongVelocity))));
+        }).timeoutMs(10_000).waitUntil("it is born", ctx -> emitter(ctx).instance() != null && emitter(ctx).instance().alive() == 1).frames(5)
+                .step("longer" + (alongVelocity ? " along the way" : " upwards"), ctx -> {
+                    var data = VfxSim.read(emitter(ctx).draws().getFirst().instances(0)).asFloatBuffer();
+                    float longer = data.get(4) / data.get(3), turned = new Quaternionf(data.get(8), data.get(9), data.get(10), data.get(11))
+                            .transform(new Vector3f(0, 1, 0)).angle(way);
+                    ctx.check("by its speed", Math.abs(longer - 3.6f) < 0.01f, 3.6f, longer);
+                    ctx.check(alongVelocity ? "stands along its way" : "faces as before", turned < 0.01f == alongVelocity, alongVelocity ? "0" : "more than 0", turned);
+                    VfxTest.stop();
+                });
     }
 
     private static VFXEmitter emitter(TestContext ctx) {

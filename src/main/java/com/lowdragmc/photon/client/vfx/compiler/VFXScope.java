@@ -7,6 +7,7 @@ import com.lowdragmc.photon.client.vfx.data.StripData;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.VFXInput;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import com.lowdragmc.photon.client.vfx.grid.GridShape;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -103,6 +104,22 @@ public interface VFXScope {
 
     /** The others of this system. */
     OwnParticles own();
+
+    /** The grid this system is, null when its particles come and go. */
+    @Nullable
+    GridShape grid();
+
+    /** The cell at hand, an ivec3. Only in a grid. */
+    ShaderExpr cell();
+
+    /** A grid of this name for its particles to leave something in, without one this system. Null when there is none. */
+    @Nullable
+    GridTarget target(String system);
+
+    /** Which of the iterations of its stage this is, from 0 on. */
+    ShaderExpr iteration();
+
+    int iterations();
 
     /** Who is next to whom on the ribbons of this system. Not while particles are born. */
     StripData strips();

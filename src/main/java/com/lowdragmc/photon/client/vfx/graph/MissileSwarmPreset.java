@@ -69,7 +69,6 @@ final class MissileSwarmPreset extends PresetBuilder {
         missiles.update(DragBlock.class).input("drag", 0.25f);
         missiles.update(CollideBlocksBlock.class).option("kill", true).option("radiusFrom", "Nothing");
         var heads = missiles.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE);
-        heads.block(OrientBlock.class).option(OrientBlock.MODE, OrientBlock.VELOCITY);
         heads.block(StretchBlock.class).input("bySpeed", 0.2f).input("most", 2f);
         missiles.output(LightOutputContext.class).option(LightOutputContext.MOST, 10).input("range", 7f).input("intensity", 0.9f)
                 .block(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 0.5f, 0.2f, 1, 1));
@@ -133,7 +132,6 @@ final class MissileSwarmPreset extends PresetBuilder {
         sparks.update(GravityBlock.class).input("force", down(12));
         sparks.update(CollideBlocksBlock.class).input("bounce", 0.4f).input("friction", 0.3f);
         var streaks = sparks.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE);
-        streaks.block(OrientBlock.class).option(OrientBlock.MODE, OrientBlock.VELOCITY);
         streaks.block(StretchBlock.class).input("bySpeed", 0.9f).input("most", 7f);
         fade(streaks, 0xFFFFF0C8, 0xFFFFA83C, 0xFFFF4A14, 0x00A01000);
     }

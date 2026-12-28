@@ -22,13 +22,16 @@ import com.lowdragmc.photon.client.vfx.cache.CacheRecorder;
 import com.lowdragmc.photon.client.vfx.cache.SimulationCache;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SurfaceOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.OtherParticleNode;
@@ -107,6 +110,7 @@ public class VfxCacheScenario implements UIScenario {
                 .step("no new ones", VfxCacheScenario::stopped)
                 .step("fewer of them", VfxCacheScenario::fewer)
                 .step("what never dies", VfxCacheScenario::staying)
+                .step("a grid", VfxCacheScenario::grids)
                 .step("one system follows another", VfxCacheScenario::handles)
                 .step("events", VfxCacheScenario::events)
                 .step("what cannot be recorded", VfxCacheScenario::problems)
@@ -409,6 +413,29 @@ public class VfxCacheScenario implements UIScenario {
         try (var player = new Player(graph, recorder.getResult())) {
             for (double time : new double[]{0.1, 0.99, 1.01, 5}) {
                 ctx.check("all of them at " + time, player.at(time).size() == 20, 20, player.instance.alive());
+            }
+        }
+    }
+
+    private static void grids(TestContext ctx) {
+        var graph = VfxTest.graph("cache_grid", g -> {
+            var grid = g.system().grid(24, 1, 16, new Vector3f(3, 1, 2));
+            grid.update(CustomBlock.class).option(CustomBlock.SPEC, VFXSystemBuilder.spec("", "size:FLOAT age:FLOAT", "size = age;"));
+            grid.output(SurfaceOutputContext.class);
+        });
+        try (var player = new Player(graph, record(ctx, emitter(graph), new Settings(0, 40, RATE, true)))) {
+            for (float detail : new float[]{1, 0.3f}) {
+                player.instance.setDetail(detail);
+                for (double time : new double[]{0.4, 1, 1.7}) {
+                    var cells = player.at(time + (detail < 1 ? 2 : 0));
+                    ctx.check("all of its cells at " + time + ", whatever the detail", cells.size() == 24 * 16, 24 * 16, cells.size());
+                    int astray = 0;
+                    for (var cell : cells) {
+                        float x = (cell.slot() % 24 + 0.5f) * 0.125f - 1.5f, z = (cell.slot() / 24 + 0.5f) * 0.125f - 1;
+                        if (Math.abs(cell.get("position", 0) - x) > 1e-3 || Math.abs(cell.get("position", 2) - z) > 1e-3) astray++;
+                    }
+                    ctx.check("each in its place", astray == 0, 0, astray);
+                }
             }
         }
     }

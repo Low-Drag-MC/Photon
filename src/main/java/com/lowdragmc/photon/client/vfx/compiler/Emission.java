@@ -33,6 +33,10 @@ final class Emission {
     final Set<VFXAttribute> readFromSource = new LinkedHashSet<>();
     final Set<VFXData> data = new LinkedHashSet<>();
     final Map<Integer, OtherParticles> others = new LinkedHashMap<>();
+    /** By system. */
+    final Map<Integer, GridTarget> targets = new LinkedHashMap<>();
+    /** Whether it asks which of its iterations it is. */
+    boolean counts;
     final List<Trigger> triggers = new ArrayList<>();
     /** The system whose gas it feeds from outside, or -1. */
     int feeds = -1;

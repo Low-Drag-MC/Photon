@@ -29,7 +29,11 @@ public final class AttributeOption {
     }
 
     public static void define(IOptionDefinitionContext context) {
-        context.addOption(ATTRIBUTE, TypeHandles.STRING).withDefaultValue(VFXAttributes.POSITION.name())
+        define(context, VFXAttributes.POSITION);
+    }
+
+    public static void define(IOptionDefinitionContext context, VFXAttribute initial) {
+        context.addOption(ATTRIBUTE, TypeHandles.STRING).withDefaultValue(initial.name())
                 .withConfigurable((value, type) -> ChoiceConfigurator.build(value, choices(), AttributeOption::label)).build();
         context.addOption(NAME, TypeHandles.STRING).withDefaultValue("value").build();
         context.addOption(TYPE, TypeHandles.STRING).withDefaultValue(TYPES.getFirst())

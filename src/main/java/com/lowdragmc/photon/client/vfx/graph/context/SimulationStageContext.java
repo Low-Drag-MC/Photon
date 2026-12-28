@@ -15,7 +15,7 @@ import net.minecraft.util.Mth;
 @NodeAttribute(name = "vfx_stage", group = "vfx_context", graphTypes = VFXGraph.class, priority = 78)
 public class SimulationStageContext extends UpdateContext {
     public static final String ITERATIONS = "iterations";
-    private static final int MOST_ITERATIONS = 32;
+    private static final int MOST_ITERATIONS = 64;
 
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {

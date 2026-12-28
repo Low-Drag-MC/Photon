@@ -59,8 +59,7 @@ public class OrientBlock extends VFXBlock {
         var turn = switch (mode()) {
             case CAMERA_POSITION -> "pv_look(" + CameraData.position(vfx) + " - " + vfx.read(VFXAttributes.POSITION) + ", "
                     + CameraData.up(vfx) + ")";
-            case VELOCITY -> "pv_lookAround(" + vfx.read(VFXAttributes.VELOCITY) + ", " + CameraData.position(vfx) + " - "
-                    + vfx.read(VFXAttributes.POSITION) + ")";
+            case VELOCITY -> alongVelocity(vfx);
             case AXIS -> "pv_lookAround(" + direction(ctx, vfx, "axis") + ", " + CameraData.position(vfx) + " - "
                     + vfx.read(VFXAttributes.POSITION) + ")";
             case LOOK_AT -> "pv_look(" + vfx.toSimulation(ctx.input("target"), Meaning.POSITION, space()) + " - "
@@ -69,6 +68,10 @@ public class OrientBlock extends VFXBlock {
             default -> "pv_look(-" + CameraData.forward(vfx) + ", " + CameraData.up(vfx) + ")";
         };
         ctx.line(vfx.write(VFXAttributes.ORIENTATION) + " = " + turn + ";");
+    }
+
+    static String alongVelocity(VFXScope vfx) {
+        return "pv_lookAround(" + vfx.read(VFXAttributes.VELOCITY) + ", " + CameraData.position(vfx) + " - " + vfx.read(VFXAttributes.POSITION) + ")";
     }
 
     private ShaderExpr direction(ShaderCompileContext ctx, VFXScope vfx, String port) {

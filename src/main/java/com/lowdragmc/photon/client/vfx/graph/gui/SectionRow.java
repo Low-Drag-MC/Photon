@@ -57,12 +57,12 @@ final class SectionRow extends OverviewRow<ContextNodeModel> {
 
     @Override
     protected ValueText.Summary summary() {
-        return ValueText.kind(getModel());
+        return EditorParts.isIdle(getModel()) ? new ValueText.Summary(Component.translatable("photon.vfx.editor.grid_spawn"), false) : ValueText.kind(getModel());
     }
 
     @Override
     protected boolean isInUse() {
-        return owner == null && super.isInUse();
+        return owner == null && super.isInUse() && !EditorParts.isIdle(getModel());
     }
 
     @Override

@@ -8,6 +8,7 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX.Queue;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import com.lowdragmc.photon.client.vfx.grid.GridShape;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -40,7 +41,12 @@ final class ParticleKernels {
     /** Whether a slot has to say when its particle is gone, for other systems that remember it. */
     private final boolean followed;
 
-    ParticleKernels(VFXSpace space, AttributeLayout layout, @Nullable Queue queue, boolean followed) {
+    /** Null when its particles come and go. */
+    @Nullable
+    private final GridShape grid;
+
+    ParticleKernels(VFXSpace space, @Nullable GridShape grid, AttributeLayout layout, @Nullable Queue queue, boolean followed) {
+        this.grid = grid;
         this.space = space;
         this.layout = layout;
         this.queue = queue;
@@ -122,6 +128,7 @@ final class ParticleKernels {
     }
 
     String spawnEpilogue() {
+        if (grid != null) return GridGlsl.spawnEpilogue(grid, space);
         return """
                     // written so that what is not a number is none
                     pv_births = pv_spawning != 0 && pv_births > 0.0 ? min(pv_births, float(PV_CAPACITY)) : 0.0;
@@ -154,6 +161,10 @@ final class ParticleKernels {
     }
 
     String initializePrologue(Emission emission) {
+        if (grid != null) {
+            return GridGlsl.initializePrologue(space, layout.stride()) + "    " + VFXAttributes.PARTICLE_ID.variable() + " = int(pv_firstId + pv_n);\n    "
+                    + VFXAttributes.POSITION.variable() + " = pv_placeOf(pv_cell);\n" + seed() + keepStart(emission);
+        }
         return """
                     uint pv_n = gl_GlobalInvocationID.x;
                     if (pv_n >= pv_initGroups.w) return;
@@ -236,6 +247,7 @@ final class ParticleKernels {
                 """.formatted(round.mourned && !round.buries ? QueueGlsl.indented(stores(emission.written)) : "",
                 round.buries ? bury() : "pv_lists[pv_here] = " + DIED_ENTRY + ";")
                 + stores(emission.written)
-                + (round.buries ? "    pv_lists[PV_CAPACITY * (1u + pv_list) + atomicAdd(pv_alive, 1u)] = pv_slot;\n" : "");
+                + (!round.buries ? "" : grid == null ? "    pv_lists[PV_CAPACITY * (1u + pv_list) + atomicAdd(pv_alive, 1u)] = pv_slot;\n"
+                : "    pv_lists[PV_CAPACITY * (1u + pv_list) + pv_n] = pv_slot;\n");
     }
 }

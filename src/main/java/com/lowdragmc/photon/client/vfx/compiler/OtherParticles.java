@@ -11,8 +11,11 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.VFXDataContext;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
+import com.lowdragmc.photon.client.vfx.grid.GridShape;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * The particles of another system of the graph, as its latest step left them. Who reads them steps after them, unless
@@ -21,8 +24,10 @@ import java.util.Set;
 public class OtherParticles implements VFXData {
     private final VFXScope scope;
     final int system;
-    private final VFXSpace space;
+    final VFXSpace space;
     private final int capacity;
+    @Nullable
+    private final GridCells grid;
     final Set<VFXAttribute> asked = new LinkedHashSet<>();
     private boolean followed;
     // settled once every stage of every system is emitted
@@ -30,11 +35,22 @@ public class OtherParticles implements VFXData {
     /** Whether the other system has yet to take the step this one is in. */
     boolean late;
 
-    OtherParticles(VFXScope scope, int system, VFXSpace space, int capacity) {
+    OtherParticles(VFXScope scope, int system, InitializeContext of) {
+        this(scope, system, of.space(), of.capacity(), of.grid());
+    }
+
+    OtherParticles(VFXScope scope, int system, VFXSpace space, int capacity, @Nullable GridShape grid) {
+        this.grid = grid == null ? null : new GridCells(this, grid);
         this.scope = scope;
         this.system = system;
         this.space = space;
         this.capacity = capacity;
+    }
+
+    /** Null when it is none. */
+    @Nullable
+    public GridCells grid() {
+        return grid;
     }
 
     /** Whether it looks for particles by their handles. */
@@ -61,7 +77,16 @@ public class OtherParticles implements VFXData {
     }
 
     String address() {
-        return layout.address("uint(slot)");
+        return words().address("uint(slot)");
+    }
+
+    /** How they are kept where this reads them. */
+    AttributeLayout words() {
+        return layout;
+    }
+
+    String corner() {
+        return GridGlsl.cornerOf(grid.shape(), space, name() + "_state", isShifted());
     }
 
     /** {@code slot}, or below zero when its particle is gone, where that shows. */
@@ -110,8 +135,12 @@ public class OtherParticles implements VFXData {
         asked.add(attribute.stored());
         var value = new ShaderExpr(name() + "_" + attribute.stored().name() + "(" + slot + ")"
                 + (attribute.alias() == null ? "" : "." + attribute.alias().swizzle()), attribute.type());
-        return space == VFXSpace.LOCAL ? scope.toSimulation(value, attribute.meaning(), VFXSpace.LOCAL)
-                : scope.worldToSimulation(value, attribute.meaning());
+        return given(value, attribute.meaning());
+    }
+
+    /** A value of theirs for whoever reads it. */
+    ShaderExpr given(ShaderExpr value, Meaning meaning) {
+        return space == VFXSpace.LOCAL ? scope.toSimulation(value, meaning, VFXSpace.LOCAL) : scope.worldToSimulation(value, meaning);
     }
 
     @Override
@@ -121,6 +150,7 @@ public class OtherParticles implements VFXData {
 
     @Override
     public String declare(Slots slots) {
+        var layout = words();
         var sb = new StringBuilder(buffers()).append("""
                 int @name_count() {
                     return int(@name_number());
@@ -155,6 +185,7 @@ public class OtherParticles implements VFXData {
                 sb.append("    return ").append(attribute.initial()).append(";\n}\n");
             }
         }
+        if (grid != null) sb.append(grid.declare(corner()));
         return sb.toString().replace("@words", attributes()).replace("@name", name()).replace("@0", "" + slots.storage()).replace("@1", "" + (slots.storage() + 1))
                 .replace("@2", "" + (slots.storage() + 2)).replace("@capacity", "" + capacity)
                 .replace("@alive", KernelInterface.ALIVE / 4 + "u").replace("@list", KernelInterface.LIST / 4 + "u");

@@ -282,7 +282,7 @@ public final class VFXScheduler {
             dispatch.dispatchIndirect(turn.system.state.slice(INIT_GROUPS, 12));
         });
 
-        record Go(Turn turn, int pass) {
+        record Go(Turn turn, int pass, int iteration) {
         }
         for (int round = 0; ; round++) {
             var goes = new ArrayList<Go>();
@@ -290,7 +290,7 @@ public final class VFXScheduler {
                 int before = 0;
                 var passes = turn.compiled().passes();
                 for (int i = 0; i < passes.size(); i++) {
-                    if (round >= before && round < before + passes.get(i).times()) goes.add(new Go(turn, i));
+                    if (round >= before && round < before + passes.get(i).times()) goes.add(new Go(turn, i, passes.get(i).first() < 0 ? -1 : passes.get(i).first() + round - before));
                     before += passes.get(i).times();
                 }
             }
@@ -299,8 +299,10 @@ public final class VFXScheduler {
                     .map(go -> turn.compiled().passes().get(go.pass).kernel()).findFirst().orElseThrow());
             for (var go : goes) guarded(go.turn.instance, () -> {
                 var turn = go.turn;
-                var kernel = turn.compiled().passes().get(go.pass).kernel();
-                var dispatch = recorder.bind(turn.instance, turn.system, turn.system.program().passes.get(go.pass), kernel, turn.uniforms, turn.values)
+                var pass = turn.compiled().passes().get(go.pass);
+                var kernel = pass.kernel();
+                var uniforms = go.iteration < 0 ? turn.uniforms : recorder.iteration(turn.instance, go.iteration, pass.all());
+                var dispatch = recorder.bind(turn.instance, turn.system, turn.system.program().passes.get(go.pass), kernel, uniforms, turn.values)
                         .storage(ATTRIBUTES, turn.system.attributes.all(), GpuAccess.READ_WRITE)
                         .storage(LISTS, turn.system.lists.all(), GpuAccess.READ_WRITE)
                         .storage(STATE, turn.system.state.all(), GpuAccess.READ_WRITE);
@@ -440,6 +442,15 @@ public final class VFXScheduler {
         UniformRange step(VFXInstance instance, VFXInstance.Step step) {
             return steps.computeIfAbsent(step, key -> commands.uniforms(STEP.size(),
                     (buffer, base) -> write(buffer, base, instance, step)));
+        }
+
+        /** The latest step once more, for one of the iterations of a stage. */
+        private UniformRange iteration(VFXInstance instance, int iteration, int all) {
+            return commands.uniforms(STEP.size(), (buffer, base) -> {
+                write(buffer, base, instance, Objects.requireNonNull(instance.latest));
+                STEP.putInts(buffer, base, "pv_iteration", iteration);
+                STEP.putInts(buffer, base, "pv_iterations", all);
+            });
         }
 
         private static void write(ByteBuffer buffer, int base, VFXInstance instance, VFXInstance.Step step) {

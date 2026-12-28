@@ -66,6 +66,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SurfaceOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupContext;
@@ -100,6 +101,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
+import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 /**
@@ -112,6 +114,8 @@ public class VFXGraphView extends KGGraphView {
     private static final int UNDOS = 60;
     private static final float PARAMETERS_WIDTH = 230;
     private static final float LEGIBLE = 0.6f;
+    /** Left free around a card that is brought into sight. */
+    private static final float EDGE = 12;
     /** Below this there is no room for panels on both sides. */
     private static final float NARROW = 700;
 
@@ -153,7 +157,7 @@ public class VFXGraphView extends KGGraphView {
     private boolean roomKnown;
     /** The scale nothing is fitted in below. */
     private float smallest;
-    /** What is to be in the middle then instead. */
+    /** What is to come into sight then instead. */
     @Nullable
     private UUID sought;
     @Nullable
@@ -751,27 +755,33 @@ public class VFXGraphView extends KGGraphView {
         });
         if (element.getSizeWidth() > 0) {
             fitting = false;
-            if (!isInSight(element)) center(element);
+            show(element);
         } else {
-            fitting = true;
-            sought = model.getUid();
+            bring(model);
         }
     }
 
-    private boolean isInSight(ModelElement element) {
-        float scale = graphView.getScale();
-        float x = (element.getPositionX() - graphView.getContentX() - graphView.getOffsetX()) * scale;
-        float y = (element.getPositionY() - graphView.getContentY() - graphView.getOffsetY()) * scale;
-        return x >= covered(DockSlot.TOP_LEFT, DockSlot.BOTTOM_LEFT) && y >= 0
-                && x + element.getSizeWidth() * scale <= graphView.getContentWidth() - covered(DockSlot.TOP_RIGHT, DockSlot.BOTTOM_RIGHT)
-                && y + element.getSizeHeight() * scale <= graphView.getContentHeight();
+    /** Moves the canvas if need be, once {@code model} is laid out. */
+    private void bring(Model model) {
+        fitting = true;
+        sought = model.getUid();
     }
 
-    /** Puts it in the middle of what the panels leave free. */
-    private void center(ModelElement element) {
-        float aside = (covered(DockSlot.TOP_RIGHT, DockSlot.BOTTOM_RIGHT) - covered(DockSlot.TOP_LEFT, DockSlot.BOTTOM_LEFT)) / 2 / graphView.getScale();
-        graphView.centerOn(element.getPositionX() + element.getSizeWidth() / 2f - graphView.getContentX() + aside,
-                element.getPositionY() + element.getSizeHeight() / 2f - graphView.getContentY());
+    /** Moves the canvas until the panels leave all of it free, no further than that takes. */
+    private void show(ModelElement element) {
+        float scale = graphView.getScale(), width = graphView.getContentWidth(), height = graphView.getContentHeight();
+        float left = graphView.getOffsetX(), top = graphView.getOffsetY();
+        float byX = missing((element.getPositionX() - graphView.getContentX() - left) * scale, element.getSizeWidth() * scale,
+                covered(DockSlot.TOP_LEFT, DockSlot.BOTTOM_LEFT), width - covered(DockSlot.TOP_RIGHT, DockSlot.BOTTOM_RIGHT));
+        float byY = missing((element.getPositionY() - graphView.getContentY() - top) * scale, element.getSizeHeight() * scale, 0, height);
+        if (byX != 0 || byY != 0) graphView.centerOn(left + (byX + width / 2) / scale, top + (byY + height / 2) / scale);
+    }
+
+    /** What is too long for the room shows where it starts. */
+    private static float missing(float at, float length, float from, float to) {
+        if (at >= from && at + length <= to) return 0;
+        float room = Math.min(EDGE, Math.max(0, (to - from - length) / 2));
+        return at < from || length > to - from ? at - from - room : at + length - to + room;
     }
 
     @Override
@@ -1103,12 +1113,14 @@ public class VFXGraphView extends KGGraphView {
 
     TreeBuilder.Menu sectionMenu(Emitter emitter) {
         var menu = TreeBuilder.Menu.start();
-        addable(menu, emitter, SpawnContext.class);
-        addable(menu, emitter, EventContext.class);
+        if (!emitter.isGrid()) {
+            addable(menu, emitter, SpawnContext.class);
+            addable(menu, emitter, EventContext.class);
+        }
         if (VFXEdits.takesUpdate(emitter)) addable(menu, emitter, UpdateContext.class);
         addable(menu, emitter, SimulationStageContext.class);
         menu.crossLine();
-        for (var output : List.of(QuadOutputContext.class, MeshOutputContext.class, RibbonOutputContext.class, LightOutputContext.class, SmokeOutputContext.class, FeedSmokeContext.class)) addable(menu, emitter, output);
+        for (var output : List.of(QuadOutputContext.class, MeshOutputContext.class, RibbonOutputContext.class, SurfaceOutputContext.class, LightOutputContext.class, SmokeOutputContext.class, FeedSmokeContext.class)) addable(menu, emitter, output);
         return menu;
     }
 
@@ -1134,6 +1146,8 @@ public class VFXGraphView extends KGGraphView {
             system.spawner();
             system.output(QuadOutputContext.class);
         }));
+        menu.leaf(Icons.GRID, "photon.vfx.editor.grid_emitter", () -> addEmitter(at.get(), graph -> graph.system().named(edits().freeName("grid"))
+                .grid(64, 1, 64, new Vector3f(4, 1, 4)).output(SurfaceOutputContext.class)));
         parents.addInherited(menu, parent -> parents.inherit(parent, room(at.get())));
         menu.crossLine();
         VFXPresets.all().forEach((name, preset) -> menu.branch(Component.translatable("photon.vfx.preset." + name), branch -> {
@@ -1156,12 +1170,14 @@ public class VFXGraphView extends KGGraphView {
             if (added[0] != null) added[0].setPosition(room(at));
         });
         choose(added[0]);
+        if (added[0] != null) bring(added[0]);
     }
 
     private void paste(VFXEdits.Copy copy, @Nullable Vector2f at, @Nullable String name) {
         var pasted = new ArrayList<ContextNodeModel>();
         edit("graph.paste", () -> pasted.addAll(edits().pasteEmitters(copy, at == null ? null : room(at), name)));
         choose(pasted.toArray(GraphElementModel[]::new));
+        if (!pasted.isEmpty()) bring(pasted.getFirst());
     }
 
     /** The first place from {@code at} to the right where a card has room. */
@@ -1528,7 +1544,7 @@ public class VFXGraphView extends KGGraphView {
                 fitGraphChildren();
                 smallest = 0;
             } else {
-                center(element);
+                show(element);
             }
         }
         var graph = vfx();

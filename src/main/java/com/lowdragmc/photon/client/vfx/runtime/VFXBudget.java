@@ -35,8 +35,9 @@ final class VFXBudget {
             left = Long.MAX_VALUE;
         }
         for (var instance : all) {
-            long alive = instance.alive();
+            long alive = instance.systems().stream().filter(VFXBudget::counts).mapToLong(VFXInstance.SystemState::alive).sum();
             for (var system : instance.systems()) {
+                if (!counts(system)) continue;
                 system.limit(commands, left >= alive ? left - alive + system.alive()
                         : left <= 0 ? 0 : left * system.alive() / alive);
             }
@@ -47,8 +48,13 @@ final class VFXBudget {
     private static long capacity(List<VFXInstance> instances) {
         long capacity = 0;
         for (var instance : instances) {
-            for (var system : instance.systems()) capacity += system.program().system().capacity();
+            for (var system : instance.systems()) if (counts(system)) capacity += system.program().system().capacity();
         }
         return capacity;
+    }
+
+    /** A grid with holes is none: it keeps all of its cells, and takes no particles from others for them. */
+    private static boolean counts(VFXInstance.SystemState system) {
+        return system.program().system().grid() == null;
     }
 }

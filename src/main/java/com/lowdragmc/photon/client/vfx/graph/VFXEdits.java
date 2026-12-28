@@ -136,7 +136,9 @@ public final class VFXEdits {
 
     /** Whether {@code section} can become one of {@code emitter}. */
     public static boolean takes(Emitter emitter, ContextNodeModel section) {
-        return isSection(section) && (isStage(section) || !(VFXContext.of(section) instanceof UpdateContext) || takesUpdate(emitter));
+        var context = VFXContext.of(section);
+        if (emitter.isGrid() && (context instanceof SpawnContext || context instanceof EventContext)) return false;
+        return isSection(section) && (isStage(section) || !(context instanceof UpdateContext) || takesUpdate(emitter));
     }
 
     /** Other than an Initialize, which makes an emitter, and an event for code, which belongs to none. */

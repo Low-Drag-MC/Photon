@@ -9,6 +9,8 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.ItemLibrary;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.ItemLibraryItem;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.block.GridBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups.Group;
@@ -22,7 +24,7 @@ import org.jetbrains.annotations.Nullable;
 
 final class ModuleList {
     private static final List<String> KINDS = List.of("vfx_spawning", "vfx_position", "vfx_velocity", "vfx_attribute", "vfx_force",
-            "vfx_collision", "vfx_orientation", "vfx_output", "vfx_event");
+            "vfx_collision", "vfx_grid", "vfx_orientation", "vfx_output", "vfx_event");
 
     private ModuleList() {
     }
@@ -45,9 +47,10 @@ final class ModuleList {
     static void show(ItemLibrary library, ContextNodeModel section, @Nullable IResourcePath here) {
         var kinds = new LinkedHashMap<String, List<BlockLibraryItem>>();
         KINDS.forEach(kind -> kinds.put(kind, new ArrayList<>()));
+        boolean loose = VFXOutline.of(VFXGraph.of(section)).emitters().stream().anyMatch(emitter -> !emitter.isGrid() && emitter.sections().contains(section));
         for (var type : section.getSupportBlockClasses()) {
             var attribute = type.getAnnotation(NodeAttribute.class);
-            if (attribute == null || type == GroupBlock.class) continue;
+            if (attribute == null || type == GroupBlock.class || loose && GridBlock.class.isAssignableFrom(type)) continue;
             var group = attribute.group();
             kinds.computeIfAbsent(group.substring(group.lastIndexOf('/') + 1), key -> new ArrayList<>()).add(new BlockLibraryItem(attribute.name(), type));
         }

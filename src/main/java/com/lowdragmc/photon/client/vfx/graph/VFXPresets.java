@@ -76,8 +76,16 @@ public final class VFXPresets {
         BUILDERS.put("anemones", RopesPreset::anemones);
         BUILDERS.put("strand_curtain", RopesPreset::curtain);
         BUILDERS.put("stone_patterns", StonesPreset::patterns);
+        BUILDERS.put("pond", PondPreset::build);
+        BUILDERS.put("mycelium", MyceliumPreset::build);
+        BUILDERS.put("hologram_map", HologramPreset::build);
         BUILDERS.put("chain_lightning", LightningPreset::chain);
         BUILDERS.put("gommage", CreaturePresets::gommage);
+        BUILDERS.put("ink_dissolve", CreaturePresets::inkDissolve);
+        BUILDERS.put("wind_field", WindPreset::build);
+        BUILDERS.put("sea_shore", ShorePreset::build);
+        BUILDERS.put("rotor_wash", RotorWashPreset::build);
+        BUILDERS.put("hammer_strike", HammerPreset::build);
         BUILDERS.put("teleport_out", CreaturePresets::teleportOut);
         BUILDERS.put("teleport_in", CreaturePresets::teleportIn);
         BUILDERS.put("afterimage", CreaturePresets::afterimage);
@@ -113,7 +121,6 @@ public final class VFXPresets {
         sparks.update(DragBlock.class).input("drag", 0.6f);
         sparks.update(CollideBlocksBlock.class).input("bounce", 0.45f).input("friction", 0.25f);
         var streaks = sparks.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE);
-        streaks.block(OrientBlock.class).option(OrientBlock.MODE, OrientBlock.VELOCITY);
         streaks.block(StretchBlock.class).input("bySpeed", 0.9f).input("most", 9f);
         fade(streaks, 0xFFFFF4D8, 0xFFFFB347, 0xFFFF5A1E, 0x00C01800);
     }
@@ -254,7 +261,6 @@ public final class VFXPresets {
         stars.update(GravityBlock.class).input("force", down(3.2f));
         stars.update(DragBlock.class).input("drag", 1.7f);
         var burst = stars.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE);
-        burst.block(OrientBlock.class).option(OrientBlock.MODE, OrientBlock.VELOCITY);
         burst.block(StretchBlock.class).input("bySpeed", 0.35f).input("most", 5f);
         fade(burst, 0xFFFFFFFF, 0xFFFFFFFF, 0xC0FFFFFF, 0x00FFFFFF);
     }
@@ -289,7 +295,6 @@ public final class VFXPresets {
                 .option("kill", true).option("radiusFrom", "Nothing");
         var streaks = drops.output(QuadOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
                 .option(OutputContext.CULL, true).material(circle(), BlendMode.Preset.ALPHA);
-        streaks.block(OrientBlock.class).option(OrientBlock.MODE, OrientBlock.VELOCITY);
         streaks.block(StretchBlock.class).input("bySpeed", 1.4f).input("most", 30f);
         streaks.block(SetAttributeBlock.Color.class).input("value", new HDRColor(0.62f, 0.74f, 0.9f, 0.5f, 1));
 
@@ -357,7 +362,6 @@ public final class VFXPresets {
         birds.update(LimitSpeedBlock.class).input("limit", 4.5f).input("damping", 6f);
         var shapes = birds.output(QuadOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
                 .material(circle(), BlendMode.Preset.ALPHA);
-        shapes.block(OrientBlock.class).option(OrientBlock.MODE, OrientBlock.VELOCITY);
         shapes.block(StretchBlock.class).input("bySpeed", 0.5f).input("most", 4f);
     }
 

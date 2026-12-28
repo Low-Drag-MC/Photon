@@ -53,7 +53,8 @@ public final class OutputGlsl {
 
     public static Kind kind(CompiledVFX.Output output) {
         return switch (output.shape()) {
-            case QUAD -> Kind.TILE;
+            // a point of a surface has the record a tile would have
+            case QUAD, SURFACE -> Kind.TILE;
             case MESH -> Kind.TILE_MODEL;
             case RIBBON -> Kind.TRAIL;
             case LIGHT, SMOKE, FEED -> throw new IllegalArgumentException("They have no instances");
@@ -65,6 +66,7 @@ public final class OutputGlsl {
             case QUAD -> QUAD_WORDS;
             case MESH -> MESH_WORDS;
             case RIBBON -> RibbonGlsl.segmentWords(Objects.requireNonNull(output.ribbon()));
+            case SURFACE -> SurfaceGlsl.INSTANCE_WORDS;
             case LIGHT, SMOKE, FEED -> 0;
         };
     }
@@ -85,6 +87,7 @@ public final class OutputGlsl {
             case RIBBON -> glsl.replace(DECLARATIONS, RibbonGlsl.pointDeclarations(Objects.requireNonNull(output.ribbon())))
                     .replace(EXPANSION, RibbonGlsl.point(output.ribbon(), light(output), variant.custom));
             case QUAD, MESH -> glsl.replace(DECLARATIONS, declarations(variant)).replace(EXPANSION, expansion(output, variant));
+            case SURFACE -> glsl.replace(DECLARATIONS, declarations(variant) + SurfaceGlsl.DECLARATIONS).replace(EXPANSION, expansion(output, variant));
         };
     }
 
@@ -172,6 +175,13 @@ public final class OutputGlsl {
                     .append(".0);\n    vec4 pv_uv = pv_frame(p_texIndex, pv_cells);\n");
         }
 
+        if (output.surface() != null) {
+            sb.append("    if (pv_n == 0u) pv_drawArguments[1] = ").append(SurfaceGlsl.quads(output.surface())).append("u;\n    pv_n = pv_slot;\n")
+                    .append(SurfaceGlsl.expansion(output.surface()));
+            appendRecords(sb, output, variant);
+            return sb.toString();
+        }
+
         var words = new Words("pv_instances", mesh ? MESH_WORDS : QUAD_WORDS);
         words.vector("pv_center", 3);
         if (mesh) {
@@ -187,13 +197,15 @@ public final class OutputGlsl {
         words.word("uint(pv_light)");
         sb.append(words);
 
-        if (variant.channels != 0) appendRecords(sb, output, variant.channels);
-        if (variant.custom) {
-            for (int i = 0; i < 4; i++) {
-                sb.append("    pv_customRecords[pv_n * 4u + ").append(i).append("u] = p_customData").append(i).append(";\n");
-            }
-        }
+        appendRecords(sb, output, variant);
         return sb.toString();
+    }
+
+    private static void appendRecords(StringBuilder sb, CompiledVFX.Output output, Variant variant) {
+        if (variant.channels != 0) appendRecords(sb, output, variant.channels);
+        for (int i = 0; variant.custom && i < 4; i++) {
+            sb.append("    pv_customRecords[pv_n * 4u + ").append(i).append("u] = p_customData").append(i).append(";\n");
+        }
     }
 
     /** Not drawn: a kernel that finds out how far the particles reach, blocks of the output included. */

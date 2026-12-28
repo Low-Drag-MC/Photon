@@ -69,12 +69,14 @@ public final class PlaybackGlsl {
                             uint pv_slot = pv_cache[pv_a + PV_FIRST + pv_n * PV_ROW];
                             // the graph may have been given room for fewer since
                             if (pv_slot >= PV_CAPACITY) return;
-                            float pv_seen = pv_limit == 0u ? pv_detail : min(pv_detail, float(pv_limit - 1u) / float(pv_most));
-                            if (pv_seen < 1.0 && pv_unit(pv_hash(@who)) >= pv_seen) return;
+                        @thinned
                             if (pv_half(pv_a, pv_n, 0u) + pv_elapsed < pv_youngest) return;
                             uint pv_next = pv_cache[pv_a + PV_FIRST + pv_n * PV_ROW + 1u];
                             bool pv_stays = pv_next != 0xFFFFFFFFu;
-                        """.replace("@who", who));
+                        """.replace("@thinned", system.grid() != null ? "" : """
+                            float pv_seen = pv_limit == 0u ? pv_detail : min(pv_detail, float(pv_limit - 1u) / float(pv_most));
+                            if (pv_seen < 1.0 && pv_unit(pv_hash(@who)) >= pv_seen) return;
+                        """.indent(4)).replace("@who", who));
         var layout = system.layout();
         for (var attribute : layout.attributes()) {
             var column = columnOf(rows, attribute);

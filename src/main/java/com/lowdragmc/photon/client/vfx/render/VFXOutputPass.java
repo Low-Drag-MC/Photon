@@ -60,6 +60,7 @@ public final class VFXOutputPass extends PhotonFXRenderPass {
     @Override
     protected MaterialContext instancedContext() {
         if (shape == CompiledVFX.Shape.RIBBON) return section == null ? MaterialContext.TRAIL_INSTANCE : MaterialContext.RIBBON_SHAPE_INSTANCE;
+        if (shape == CompiledVFX.Shape.SURFACE) return MaterialContext.SURFACE_INSTANCE;
         if (shape != CompiledVFX.Shape.MESH) return MaterialContext.PARTICLE_INSTANCE;
         return modelContext(renderRuntime.isTangent(), renderRuntime.getModelSource().vertexAnimation() != null);
     }
@@ -77,7 +78,7 @@ public final class VFXOutputPass extends PhotonFXRenderPass {
                                     Collection<IParticle> particles, Camera camera, float partialTicks) {
         boolean drew = false;
         // a plane is there from behind, too
-        boolean flat = section != null && !section.tube();
+        boolean flat = section != null && !section.tube() || shape == CompiledVFX.Shape.SURFACE;
         for (var materialSetting : materials) {
             for (int pass = 0, passes = materialSetting.passes(); pass < passes; pass++) {
                 materialSetting.pre(pass);

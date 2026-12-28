@@ -8,10 +8,14 @@ import com.lowdragmc.photon.client.gpu.FixedKernels;
 import com.lowdragmc.photon.client.gpu.GpuAccess;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
+import com.lowdragmc.photon.client.vfx.attribute.AttributeLayout;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
 import com.lowdragmc.photon.client.vfx.data.VFXDataContext;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
+import com.lowdragmc.photon.client.vfx.grid.CellCopy;
 import java.util.Objects;
+import org.joml.Vector3f;
 
 /**
  * The particles of the very system that reads them. While they are updated it is from a copy made before the pass: each
@@ -23,9 +27,14 @@ public final class OwnParticles extends OtherParticles {
 
     private final VFXStage stage;
 
-    OwnParticles(VFXScope scope, int system, VFXSpace space, int capacity) {
-        super(scope, system, space, capacity);
+    OwnParticles(VFXScope scope, int system, InitializeContext of) {
+        super(scope, system, of);
         stage = scope.stage();
+    }
+
+    /** A grid has nothing but living cells: what is copied is only what is read. */
+    private boolean isGrid() {
+        return grid() != null;
     }
 
     private boolean isCopied() {
@@ -44,7 +53,7 @@ public final class OwnParticles extends OtherParticles {
 
     /** {@code slot}, an int, or -1 when nothing lives there. */
     public ShaderExpr living(ShaderExpr slot) {
-        return isCopied() ? new ShaderExpr(name() + "_living(" + slot + ")", GlslType.INT) : slot;
+        return isCopied() && !isGrid() ? new ShaderExpr(name() + "_living(" + slot + ")", GlslType.INT) : slot;
     }
 
     @Override
@@ -64,7 +73,17 @@ public final class OwnParticles extends OtherParticles {
 
     @Override
     String address() {
-        return (isCopied() ? "PV_CAPACITY + " : "") + super.address();
+        return (isCopied() && !isGrid() ? "PV_CAPACITY + " : "") + super.address();
+    }
+
+    @Override
+    AttributeLayout words() {
+        return isGrid() && isCopied() ? new AttributeLayout(asked.stream().filter(layout::has).toList()) : layout;
+    }
+
+    @Override
+    String corner() {
+        return stage == VFXStage.SPAWN ? "(pv_corner() + pv_shift)" : "pv_corner()";
     }
 
     @Override
@@ -77,7 +96,7 @@ public final class OwnParticles extends OtherParticles {
                 uint @name_entry(uint n) {
                     return pv_lists[PV_CAPACITY * (1u + (pv_list ^ 1u)) + n];
                 }
-                """.formatted(isCopied() ? "pv_updateGroups.w" : "pv_updateGroups.w - pv_initGroups.w") + (isCopied() ? """
+                """.formatted(isCopied() ? "pv_updateGroups.w" : "pv_updateGroups.w - pv_initGroups.w") + (isCopied() && !isGrid() ? """
                 int @name_living(int slot) {
                     return slot >= 0 && @name_attributes[slot] == pv_steps ? slot : -1;
                 }
@@ -86,7 +105,7 @@ public final class OwnParticles extends OtherParticles {
 
     @Override
     String found(String slot) {
-        return isCopied() ? name() + "_living(" + slot + ")" : slot;
+        return isCopied() && !isGrid() ? name() + "_living(" + slot + ")" : slot;
     }
 
     private static final class Copy implements AutoCloseable {
@@ -107,8 +126,16 @@ public final class OwnParticles extends OtherParticles {
         return context.system().extra(OwnParticles.class, () -> new Copy(capacity(), layout.stride()));
     }
 
+    private static CellCopy cells(VFXDataContext context) {
+        return context.system().extra(CellCopy.class, CellCopy::new);
+    }
+
     @Override
     public void prepare(int round, VFXDataContext context, CommandList commands) {
+        if (isGrid()) {
+            cells(context).record(commands, context.system(), words(), space == VFXSpace.WORLD ? context.shift() : new Vector3f(), null);
+            return;
+        }
         var copy = copy(context);
         if (copy.life != context.life()) commands.fill(copy.buffer.slice(0, capacity() * 4L), 0);
         copy.life = context.life();
@@ -116,7 +143,7 @@ public final class OwnParticles extends OtherParticles {
         if (positions.length > 4) throw new IllegalStateException("More positions than the copy can move along");
         var settings = commands.uniforms(SETTINGS.size(), (buffer, base) -> {
             var shift = context.shift();
-            if (context.system().program().system().space() == VFXSpace.WORLD) SETTINGS.put(buffer, base, "shift", shift.x, shift.y, shift.z);
+            if (space == VFXSpace.WORLD) SETTINGS.put(buffer, base, "shift", shift.x, shift.y, shift.z);
             SETTINGS.putInts(buffer, base, "capacity", capacity());
             int[] at = {-1, -1, -1, -1};
             System.arraycopy(positions, 0, at, 0, positions.length);
@@ -132,7 +159,8 @@ public final class OwnParticles extends OtherParticles {
 
     @Override
     public void bind(VFXDataContext context, CommandList commands, CommandList.DispatchBuilder kernel, Slots slots) {
-        if (isCopied()) kernel.storage(slots.storage(), copy(context).buffer.all(), GpuAccess.READ);
+        if (isCopied() && isGrid()) kernel.storage(slots.storage(), cells(context).buffer().all(), GpuAccess.READ);
+        else if (isCopied()) kernel.storage(slots.storage(), copy(context).buffer.all(), GpuAccess.READ);
         else if (!isWithin()) super.bind(context, commands, kernel, slots);
     }
 }

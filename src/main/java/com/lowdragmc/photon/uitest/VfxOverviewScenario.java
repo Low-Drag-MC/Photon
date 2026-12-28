@@ -342,7 +342,7 @@ public class VfxOverviewScenario implements UIScenario {
 
     /** A value still being typed counts, whatever is done next. */
     private static void typedAndGone(ScenarioBuilder s) {
-        s.click("a module", ctx -> row(ctx, "dust", "Gusts"), 0)
+        s.step("fit it in", ctx -> view(ctx).fitGraphChildren()).ticks(2).click("a module", ctx -> row(ctx, "dust", "Gusts"), 0)
                 .frames(3)
                 .click("its frequency", ctx -> field(ctx, "vfx.port.frequency"), 0)
                 .key(GLFW.GLFW_KEY_A, GLFW.GLFW_MOD_CONTROL)

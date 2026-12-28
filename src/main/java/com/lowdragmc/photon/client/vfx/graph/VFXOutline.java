@@ -43,6 +43,11 @@ public final class VFXOutline {
         public String name() {
             return VFXContext.of(initialize) instanceof InitializeContext context ? context.name() : "";
         }
+
+        /** Whether its particles are the cells of a grid, which nothing spawns. */
+        public boolean isGrid() {
+            return VFXContext.of(initialize) instanceof InitializeContext context && context.isGrid();
+        }
     }
 
     private final List<Emitter> emitters = new ArrayList<>();

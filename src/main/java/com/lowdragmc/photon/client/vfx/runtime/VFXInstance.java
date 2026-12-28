@@ -428,7 +428,9 @@ public final class VFXInstance implements AutoCloseable {
         if (systems.all.isEmpty() || resetPending || systems.events.hasMail()) return false;
         for (var system : systems.all) {
             boolean stopped = stoppedAfter >= 0 && system.stepsSeen >= stoppedAfter;
-            if (system.alive > 0 || system.stepsSeen <= busyUntil || !(system.finished || stopped)) return false;
+            // the cells of a grid only end with it
+            boolean left = system.alive > 0 && system.program.system().grid() == null;
+            if (left || system.stepsSeen <= busyUntil || !(system.finished || stopped)) return false;
             // its last particles may have asked for births that only come with the next step
             if (system.program.system().looped() && system.bornSince) return false;
         }

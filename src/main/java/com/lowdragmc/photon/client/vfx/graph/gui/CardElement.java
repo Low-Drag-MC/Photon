@@ -133,7 +133,8 @@ final class CardElement extends NodeElement {
     private Component facts() {
         if (group != null) return places();
         if (!(VFXContext.of(getModel()) instanceof InitializeContext initialize)) return Component.empty();
-        return Component.literal(initialize.capacity() + " · ").append(Component.translatable(VFXSpace.label(initialize.space().id())));
+        var grid = initialize.grid();
+        return Component.literal((grid == null ? initialize.capacity() : grid.x() + "×" + grid.y() + "×" + grid.z()) + " · ").append(Component.translatable(VFXSpace.label(initialize.space().id())));
     }
 
     /** Where the group can be used, unless that is anywhere. */

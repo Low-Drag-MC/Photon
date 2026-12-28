@@ -161,6 +161,24 @@ uniform samplerBuffer PhotonData;
 uniform samplerBuffer PhotonCustomData;
 #define PHOTON_CUSTOM_TEXELS 4
 
+#elif defined(SURFACE_INSTANCE)
+
+// one instance per quad between four neighbouring points of a sheet (SurfaceRenderer). aPos = which of them, 0 or 1
+// along both ways. The points are shared, 3 texels each: pos+light / color / uv.
+layout(location = 0) in vec2 aPos;
+
+layout(location = 1) in ivec3 iCell;  // (the first of the four, points in a row, rows: below zero for a sheet that faces the other way)
+
+uniform samplerBuffer PhotonPoints;
+// the records are those of tiles, one for each point: what a material reads runs evenly from one to the next
+uniform samplerBuffer PhotonData;
+uniform int PhotonDataTexels;
+#define PHOTON_DATA_TEXELS PhotonDataTexels
+
+// one record per point — stride MIRRORED FROM AdditionalGPUDataSetting.MAX_CUSTOM_DATA
+uniform samplerBuffer PhotonCustomData;
+#define PHOTON_CUSTOM_TEXELS 4
+
 #elif defined(BEAM_INSTANCE)
 
 // one instance per beam; aPos.x in {0,1} selects start/end, aPos.y in {-1,+1} the width side
@@ -208,6 +226,10 @@ uniform int PhotonUvAnimMask;
 #define PHOTON_RECORD_INDEX (gl_VertexID / max(PhotonVertsPerParticle, 1))
 #elif defined(PARTICLE_MODEL_INSTANCE)
 #define PHOTON_RECORD_INDEX (gl_InstanceID + PhotonInstanceBase)
+#elif defined(SURFACE_INSTANCE)
+// the other way round for a sheet that faces the other way, or its front would count as its back
+#define PHOTON_CORNER ivec2(iCell.z < 0 ? aPos.yx : aPos)
+#define PHOTON_RECORD_INDEX (iCell.x + PHOTON_CORNER.x + PHOTON_CORNER.y * iCell.y)
 #else
 #define PHOTON_RECORD_INDEX gl_InstanceID
 #endif
@@ -538,6 +560,28 @@ ParticleData getParticleData() {
     // v runs the way that is a quarter turn on from the normal, for the rim of a tube and for a plane alike
     data.Tangent = vec4(tDir, photon_handedness(data.Normal, tDir, up.xyz * aNormal.x - side.xyz * aNormal.y));
 
+#elif defined(SURFACE_INSTANCE)
+
+    int c = PHOTON_RECORD_INDEX;
+    ivec2 at = ivec2(c % iCell.y, c / iCell.y);
+    int left = at.x > 0 ? c - 1 : c, right = at.x < iCell.y - 1 ? c + 1 : c;
+    int above = at.y > 0 ? c - iCell.y : c, below = at.y < abs(iCell.z) - 1 ? c + iCell.y : c;
+    vec4 here = texelFetch(PhotonPoints, c * 3);
+    data.Position = here.xyz;
+    data.Color = texelFetch(PhotonPoints, c * 3 + 1);
+    data.UV = texelFetch(PhotonPoints, c * 3 + 2).xy;
+    int light = int(here.w + 0.5);
+    data.LightUV = ivec2(light & 0xFFFF, (light >> 16) & 0xFFFF);
+    vec3 across = texelFetch(PhotonPoints, right * 3).xyz - texelFetch(PhotonPoints, left * 3).xyz;
+    vec3 down = texelFetch(PhotonPoints, below * 3).xyz - texelFetch(PhotonPoints, above * 3).xyz;
+    vec3 face = cross(down, across) * (iCell.z < 0 ? -1.0 : 1.0);
+    data.Normal = dot(face, face) > 1.0e-30 ? normalize(face) : vec3(0.0, 1.0, 0.0);
+    // which of the two ways u and v run along
+    vec2 uvAcross = texelFetch(PhotonPoints, right * 3 + 2).xy - texelFetch(PhotonPoints, left * 3 + 2).xy;
+    vec2 uvDown = texelFetch(PhotonPoints, below * 3 + 2).xy - texelFetch(PhotonPoints, above * 3 + 2).xy;
+    vec3 tDir = photon_safe_tangent(across * uvAcross.x + down * uvDown.x, data.Normal);
+    data.Tangent = vec4(tDir, photon_handedness(data.Normal, tDir, across * uvAcross.y + down * uvDown.y));
+
 #elif defined(BEAM_INSTANCE)
 
     vec3 beamDir = iEnd - iStart.xyz;
@@ -655,12 +699,12 @@ mat4 photon_worldToObject() {
 // ---------------------------------------------------------------------------
 #if defined(PARTICLE_INSTANCE) || defined(PARTICLE_MODEL_INSTANCE) || defined(TRAIL_INSTANCE) \
  || defined(ARA_TRAIL_INSTANCE) || defined(ARA_TRAIL_TUBE_INSTANCE) || defined(RIBBON_SHAPE_INSTANCE) \
- || defined(BEAM_INSTANCE) \
+ || defined(BEAM_INSTANCE) || defined(SURFACE_INSTANCE) \
  || defined(PHOTON_CPU_DATA)
 #define PHOTON_DATA_SLOT(slot) texelFetch(PhotonData, PHOTON_RECORD_INDEX * PHOTON_DATA_TEXELS + (slot))
 #endif
 
-#if defined(PARTICLE_INSTANCE) || defined(PARTICLE_MODEL_INSTANCE) || defined(PHOTON_CPU_DATA)
+#if defined(PARTICLE_INSTANCE) || defined(PARTICLE_MODEL_INSTANCE) || defined(SURFACE_INSTANCE) || defined(PHOTON_CPU_DATA)
 
 float photon_data_random()          { return PHOTON_DATA_SLOT(0).x; }
 float photon_data_t()               { return PHOTON_DATA_SLOT(0).y; }
@@ -812,7 +856,7 @@ vec2 photon_next_uv() { return getParticleData().UV; }
 // ---------------------------------------------------------------------------
 #if defined(PARTICLE_INSTANCE) || defined(PARTICLE_MODEL_INSTANCE) || defined(TRAIL_INSTANCE) \
  || defined(ARA_TRAIL_INSTANCE) || defined(ARA_TRAIL_TUBE_INSTANCE) || defined(RIBBON_SHAPE_INSTANCE) \
- || defined(BEAM_INSTANCE) \
+ || defined(BEAM_INSTANCE) || defined(SURFACE_INSTANCE) \
  || defined(PHOTON_CPU_DATA)
 vec4 photon_custom_data(int i) {
     return (i < 0 || i >= PHOTON_CUSTOM_TEXELS) ? vec4(0.0)

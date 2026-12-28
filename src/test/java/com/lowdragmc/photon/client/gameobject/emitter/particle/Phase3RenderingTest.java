@@ -342,7 +342,7 @@ class Phase3RenderingTest {
                 Phase3RenderingTest.class.getResourceAsStream("/assets/photon/shaders/include/particle.glsl"))) {
             glsl = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
-        int start = glsl.indexOf("#if defined(PARTICLE_INSTANCE) || defined(PARTICLE_MODEL_INSTANCE) || defined(PHOTON_CPU_DATA)");
+        int start = glsl.indexOf("#if defined(PARTICLE_INSTANCE) || defined(PARTICLE_MODEL_INSTANCE) || defined(SURFACE_INSTANCE) || defined(PHOTON_CPU_DATA)");
         assertTrue(start >= 0);
         var tile = glsl.substring(start, glsl.indexOf("#elif", start));
         for (var channel : PhotonGpuChannels.CHANNELS) {

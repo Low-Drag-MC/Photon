@@ -29,6 +29,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
@@ -144,7 +145,7 @@ public class VFXGraph extends Graph {
         for (var node : graphModel.getNodeModels()) {
             var context = VFXContext.of(node);
             var port = node instanceof NodeModel model ? model.getInputsById().get(VFXContext.FLOW_IN) : null;
-            if (context != null && port != null && !port.isConnected()) {
+            if (context != null && port != null && !port.isConnected() && !(context instanceof InitializeContext start && start.isGrid())) {
                 logger.warning(Component.translatable("vfx.warn.not_reached", context.getDisplayName()), node);
             }
         }

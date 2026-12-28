@@ -13,10 +13,12 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshSurfaceData;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.graph.block.AbstractForceBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.AddToGridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.FlowAlongBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.ForceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.OrientBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionMeshBlock;
@@ -31,7 +33,10 @@ import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SurfaceOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.operator.CameraNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.EffectTimeNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.GridChangeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.MeshInfoNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.NoiseNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.ObjectNode;
@@ -45,7 +50,14 @@ final class CreaturePresets extends PresetBuilder {
     private static final String FATE = "customData0";
     /** How it was turned when it let go. */
     private static final String TURN = "customData1";
+    /** The light the game gives creatures, by the way they face. */
+    private static final String SHADE = "min(1.0, 0.4 + 0.6 * (max(0.0, dot(facing, normalize(vec3(0.2, 1.0, -0.7)))) + max(0.0, dot(facing, normalize(vec3(-0.2, 1.0, 0.7))))))";
     private static final String ICE = "vec3(0.25, 1.5, 2.6)", DEEP = "vec3(0.12, 0.25, 1.7)";
+
+    /** After this the creature is nothing but ink in a flow. */
+    private static final float GOES = 3.2f;
+    private static final int SAMPLES = 5;
+    private static final String SHEET = "sheet";
 
     private final boolean hides;
     private boolean known;
@@ -127,9 +139,8 @@ final class CreaturePresets extends PresetBuilder {
                 .material(new TextureMaterial(KilaTextures.WHITE), BlendMode.Preset.OPAQUE);
         code(skin.block(CustomBlock.class), "Skin", "color:VEC4 size:FLOAT age:FLOAT orientation:VEC4", """
                 vec3 facing = pv_rotate(orientation, vec3(0.0, 0.0, 1.0));
-                float shade = min(1.0, 0.4 + 0.6 * (max(0.0, dot(facing, normalize(vec3(0.2, 1.0, -0.7)))) + max(0.0, dot(facing, normalize(vec3(-0.2, 1.0, 0.7))))));
-                color.rgb *= shade;
-                """ + body);
+                color.rgb *= %s;
+                """.formatted(SHADE) + body);
     }
 
     // ---- to petals ---------------------------------------------------------------------------
@@ -235,7 +246,6 @@ final class CreaturePresets extends PresetBuilder {
     /** @param since below zero while it is not to be seen */
     private void streaks(VFXSystemBuilder system, String since, String strength) {
         var streaks = system.output(QuadOutputContext.class).material(new TextureMaterial(KilaTextures.SOFT_CIRCLE), BlendMode.Preset.ADDITIVE);
-        streaks.block(OrientBlock.class).option(OrientBlock.MODE, OrientBlock.VELOCITY);
         code(streaks.block(CustomBlock.class), "Streaks", "color:VEC4 size:FLOAT age:FLOAT lifetime:FLOAT", """
                 float strength = clamp(%s, 0.0, 1.0);
                 color = vec4(mix(%s, %s, fate.y) * (0.06 + 0.2 * strength), strength);
@@ -310,6 +320,113 @@ final class CreaturePresets extends PresetBuilder {
                 .block(CustomBlock.class).called("Its light").option(CustomBlock.SPEC, VFXSystemBuilder.spec("unused:FLOAT", "color:VEC4 age:FLOAT position:VEC3", """
                         position.y += 1.0;
                         color = vec4(0.3, 0.75, 1.0, smoothstep(0.0, %1$s, age) * (1.0 - smoothstep(%1$s, %1$s + 0.4, age)));""".formatted(to)));
+    }
+
+    // ---- to ink ------------------------------------------------------------------------------
+
+    /**
+     * How the creature looks from where the camera is, painted on a sheet between the two every step. What a flow draws
+     * out over its outline stays, and once the brushes are gone the flow has all of it.
+     */
+    static void inkDissolve(VFXGraph graph) {
+        var preset = new CreaturePresets(graph, true);
+        var skin = preset.texels("skin", "when = life = %s;".formatted(GOES));
+        preset.onTexel(skin.update(PositionMeshBlock.class));
+        preset.skin(skin, "");
+        preset.brushes();
+        preset.sheet();
+
+        var specks = preset.texels("specks", """
+                when = %1$s - 0.9 + 1.5 * luck.x;
+                life = luck.y < 0.07 ? when + 0.6 + 1.4 * luck.z : 0.0;""".formatted(GOES));
+        specks.update(TurbulenceBlock.class).input("strength", 2.4f).input("frequency", 1.4f);
+        specks.update(DragBlock.class).input("drag", 1.4f);
+        preset.letGo(specks, "velocity.y += 0.35 * pv_dt;");
+        var seen = specks.output(QuadOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
+                .material(new TextureMaterial(KilaTextures.SOFT_CIRCLE), BlendMode.Preset.ALPHA);
+        preset.code(seen.block(CustomBlock.class), "Specks", "color:VEC4 size:FLOAT age:FLOAT lifetime:FLOAT", """
+                float gone = (age - fate.x) / (lifetime - fate.x);
+                size *= age > fate.x ? 0.5 * (1.0 - gone) : 0.0;""");
+        graph.arrange();
+    }
+
+    private static VFXSystemBuilder.Node custom(VFXSystemBuilder.Node node, String name, String type) {
+        return node.option(AttributeOption.ATTRIBUTE, AttributeOption.CUSTOM).option(AttributeOption.NAME, name).option(AttributeOption.TYPE, type);
+    }
+
+    /** Where the sheet is: a little nearer than the creature, straight across the view. */
+    private void onSheet(VFXSystemBuilder.Node block, String more, String attributes, String body) {
+        block.option(CustomBlock.SPEC, VFXSystemBuilder.spec("camera:VEC3 forward:VEC3 up:VEC3 right:VEC3 middle:VEC3 " + more, attributes, """
+                vec3 there = middle - camera;
+                float far = max(dot(there, forward), 0.3), near = max(far - 0.4, 0.2);
+                vec2 mid = vec2(dot(there, right), dot(there, up)) * near / far;
+                """ + body));
+        var camera = graph.node(CameraNode.class);
+        wire(camera, "position", block, "camera");
+        for (var way : new String[]{"forward", "up", "right"}) wire(camera, way, block, way);
+        wire(info(), "center", block, "middle");
+    }
+
+    private void brushes() {
+        var brushes = graph.system().named("brushes").capacity(200_000);
+        var many = expression("texels:INT", "count:FLOAT", "count = float(texels * %1$d * %1$d);".formatted(SAMPLES)).called("Several for each texel");
+        wire(info(), "texels", many, "texels");
+        wire(many, "count", brushes.spawn(SpawnBurstBlock.class), "count");
+        brushes.start(SetAttributeBlock.Lifetime.class).input("value", GOES);
+        // or those of see-through texels would paint, too
+        onTexel(brushes.start(PositionMeshBlock.class));
+        onTexel(brushes.update(PositionMeshBlock.class)).option(PositionMeshBlock.COLOR, true);
+        var paint = brushes.update(CustomBlock.class).called("As the camera sees it");
+        onSheet(paint, "texels:INT", "position:VEC3 orientation:VEC4 size:FLOAT scale:VEC3 color:VEC4 particleId:INT weight:FLOAT", """
+                int sample_ = particleId / max(texels, 1);
+                vec2 off = (vec2(sample_ %% %1$d, sample_ / %1$d) + 0.5) / %1$d.0 - 0.5;
+                vec3 at = position + pv_rotate(orientation, vec3(off * size * scale.xy, 0.0)) - camera;
+                vec3 facing = pv_rotate(orientation, vec3(0.0, 0.0, 1.0));
+                float deep = max(dot(at, forward), 0.1);
+                // what is in front counts for far more than what it hides
+                weight = dot(facing, at) < 0.0 ? exp2(clamp((far - deep) * 24.0, -15.0, 15.0)) : 0.0;
+                position = vec3(vec2(dot(at, right), dot(at, up)) * near / deep - mid, 0.0);
+                color = vec4(color.rgb * %2$s, 1.0);""".formatted(SAMPLES, SHADE));
+        wire(info(), "texels", paint, "texels");
+        var leave = custom(brushes.update(AddToGridBlock.class).option(SystemReference.SYSTEM, SHEET), "seen", "Vec4").option(AddToGridBlock.MODE, AddToGridBlock.AVERAGE)
+                .option(AddToGridBlock.PER_SECOND, false);
+        wire(attribute("color"), "value", leave, "value");
+        wire(custom(attribute("position"), "weight", "Float"), "value", leave, "weight");
+    }
+
+    private void sheet() {
+        var sheet = graph.system().named(SHEET).grid(256, 288, 1, new Vector3f(3.2f, 3.6f, 1)).lasts(GOES + 5f);
+        var flow = sheet.update(CustomBlock.class).called("The flow").option(CustomBlock.SPEC, VFXSystemBuilder.spec("time:FLOAT", "position:VEC3 velocity:VEC3", """
+                // along the lines of one hill on top of another, so that nothing gathers anywhere
+                vec2 at = position.xy, along = vec2(0.0);
+                for (int i = 0; i < 9; i++) {
+                    float turn = float(i) * 2.399 + 0.4, wide = 3.2 * pow(1.42, float(i));
+                    vec2 way = vec2(cos(turn), sin(turn));
+                    float slope = cos(dot(at, way) * wide + time * (0.7 + 0.35 * float(i)) + float(i) * 1.7) * pow(wide, -0.22);
+                    along += vec2(-way.y, way.x) * slope;
+                    at += along * 0.05;
+                }
+                float strength = 0.3 * smoothstep(0.4, 2.2, time) + 0.3 * smoothstep(%1$s - 0.4, %1$s + 1.4, time);
+                velocity = vec3((along * 0.8 + vec2(0.15, 0.75)) * strength, 0.0);""".formatted(GOES)));
+        wire(graph.node(EffectTimeNode.class), "time", flow, "time");
+        custom(sheet.update(FlowAlongBlock.class), "ink", "Vec4").option(GridChoices.FILTER, GridChoices.SHARP).option(GridChoices.BORDER, GridChoices.NOTHING);
+        var paint = sheet.update(CustomBlock.class).called("Paint and fade").option(CustomBlock.SPEC, VFXSystemBuilder.spec("time:FLOAT", "ink:VEC4 seen:VEC4 body:FLOAT", """
+                bool painted = seen.a > 0.5 && time < %1$s;
+                ink = clamp(ink, vec4(0.0), vec4(1.0));
+                ink.rgb = min(ink.rgb, ink.a);
+                ink *= exp(-(time < %1$s ? 0.75 : 0.35) * pv_dt) * max(1.0 - 0.06 * pv_dt / max(ink.a, 0.02), 0.0);
+                if (painted) ink = vec4(seen.rgb, 1.0);
+                body = painted ? 1.0 : 0.0;
+                seen = vec4(0.0);""".formatted(GOES)));
+        wire(graph.node(EffectTimeNode.class), "time", paint, "time");
+        var output = sheet.output(SurfaceOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
+                .material(new TextureMaterial(KilaTextures.WHITE), BlendMode.Preset.ALPHA);
+        var across = output.block(CustomBlock.class).called("Across the view");
+        onSheet(across, "around:FLOAT", "position:VEC3 color:VEC4 ink:VEC4 body:FLOAT", """
+                position = camera + forward * near + right * (mid.x + position.x) + up * (mid.y + position.y);
+                // the body itself is still there under it, but for its very edge
+                color = vec4(ink.rgb / max(ink.a, 0.001), smoothstep(0.02, 0.6, ink.a) * (around > 0.99 ? 1.0 - body : 1.0));""");
+        wire(custom(graph.node(GridChangeNode.class).option(GridChangeNode.CHANGE, GridChangeNode.AVERAGE), "body", "Float"), "value", across, "around");
     }
 
     // ---- shades ------------------------------------------------------------------------------
