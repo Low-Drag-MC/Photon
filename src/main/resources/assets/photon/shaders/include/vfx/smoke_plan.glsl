@@ -12,3 +12,7 @@ layout(std430, binding = 4) PS_PLAN_ACCESS buffer PS_Plan {
     uint ps_anew;
     uint ps_idle;
 };
+
+bool ps_isAnew() {
+    return ps_anew != 0u && ps_later == 0;
+}

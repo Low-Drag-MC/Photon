@@ -58,12 +58,13 @@ void main() {
     vec4 smoke = texelFetch(ps_movedSmoke, c, 0);
     vec4 low, high;
 
-    if (ps_anew == 0u) {
+    if (!ps_isAnew()) {
         ivec3 before = ivec3(ps_shift);
         vec4 was = texelFetch(ps_flow, ps_clamped(c + before), 0);
         for (int i = 0; i < 3; i++) {
             vec3 at = middle - 0.5 * ps_axis(i);
-            vec3 way = ps_velocityAt(ps_flow, at + ps_shift, ps_size) * cells;
+            vec3 there = at + ps_shift;
+            vec3 way = ps_velocityAt(ps_flow, there - ps_velocityAt(ps_flow, there, ps_size) * (0.5 * cells), ps_size) * cells;
             vec3 from = at - way + ps_shift;
             if (!ps_isWithin(from) || !ps_isWithin(at + way)) continue;
             float back = texture(ps_movedFlow, (at + way + 0.5 * ps_axis(i)) / ps_size)[i];
@@ -96,7 +97,7 @@ void main() {
         vec2 gas = 0.5 * (here + vec2(texelFetch(ps_movedFlow, other, 0).w, texelFetch(ps_movedSmoke, other, 0).a));
         float push = ps_up[i] * (ps_buoyancy * gas.x - ps_weight * gas.y) + ps_wind[i];
         push += noise[i] * clamp((abs(gas.x) + gas.y) * 4.0, 0.0, 1.0);
-        if (ps_vorticity > 0.0 && ps_anew == 0u) push += ps_vorticity * ps_cell * tightened(at + ps_shift)[i];
+        if (ps_vorticity > 0.0 && !ps_isAnew()) push += ps_vorticity * ps_cell * tightened(at + ps_shift)[i];
         vec4 pull = texture(ps_pull, at / ps_size);
         float speed = (flow[i] + ps_step * (push + pull[i])) / (1.0 + ps_step * (pull.w + ps_drag));
         int beside = solidAt(c - ivec3(ps_axis(i)));

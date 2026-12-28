@@ -36,6 +36,6 @@ void main() {
     if (ps_closed == 0) sum -= ps_expansion * ps_cell * max(texture(ps_addedHeat, (vec3(c) + 0.5) / ps_size).r, 0.0);
     imageStore(ps_divergence, c, vec4(sum, float(open), 0.0, 0.0));
     ivec3 before = c + ivec3(ps_shift);
-    bool known = ps_anew == 0u && all(greaterThanEqual(before, ivec3(0))) && all(lessThan(before, ivec3(ps_size)));
-    imageStore(ps_pressure, c, vec4(known ? texelFetch(ps_pressureBefore, before, 0).r * PS_KEPT_PRESSURE : 0.0));
+    bool known = !ps_isAnew() && all(greaterThanEqual(before, ivec3(0))) && all(lessThan(before, ivec3(ps_size)));
+    imageStore(ps_pressure, c, vec4(known ? texelFetch(ps_pressureBefore, before, 0).r * ps_keptPressure : 0.0));
 }

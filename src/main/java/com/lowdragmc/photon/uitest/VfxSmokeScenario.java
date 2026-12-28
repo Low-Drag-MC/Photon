@@ -1,8 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
-import static org.lwjgl.opengl.GL30C.*;
-
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
@@ -50,6 +47,10 @@ import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
+import static com.lowdragmc.photon.uitest.VfxSim.max;
+import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
+import static org.lwjgl.opengl.GL30C.*;
+
 /** The gas of a smoke output, in numbers. */
 @LDLRegisterClient(name = "vfx_smoke", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxSmokeScenario implements UIScenario {
@@ -65,6 +66,7 @@ public class VfxSmokeScenario implements UIScenario {
                 .step("it comes to an end", VfxSmokeScenario::ends)
                 .step("nothing goes on without any", VfxSmokeScenario::rests)
                 .step("skipping ahead", VfxSmokeScenario::catchesUp)
+                .step("at any frame rate", VfxSmokeScenario::steps)
                 .step("all ways to feed it", VfxSmokeScenario::feeds)
                 .step("others feed it, too", VfxSmokeScenario::fedByOthers)
                 .step("fire lights the smoke around it", VfxSmokeScenario::lights)
@@ -517,6 +519,33 @@ public class VfxSmokeScenario implements UIScenario {
         var compiled = VFXCompiler.compile(graph);
         ctx.check("played alone it has its gas", compiled.errors().isEmpty() && compiled.systems().size() == 2
                 && compiled.systems().stream().anyMatch(system -> system.outputs().stream().anyMatch(output -> output.smoke() != null)), "2 systems", compiled.systems().size());
+    }
+
+    /** How far hot gas gets must not hang on how many steps it takes. */
+    private static void steps(TestContext ctx) {
+        double[] expected = null;
+        for (int rate : new int[]{60, 100, 40, 25}) {
+            try (var sim = new VfxSim(graph -> {
+                var system = hot(graph);
+                set(system, SmokeOutputContext.RESOLUTION, 96);
+                set(system, SmokeOutputContext.BOX_SIZE, new Vector3f(6, 8, 6));
+                set(system, SmokeOutputContext.BOX_CENTER, new Vector3f(0, 3, 0));
+                VFXGraph.setInput(system.output, "heatRate", 8f);
+            }).step(1.0 / rate)) {
+                var grid = grid(sim.run(2));
+                var smoke = new Cells(grid.smoke());
+                var flow = new Cells(grid.flow());
+                double[] found = {smoke.sum(3) * volume(grid), smoke.center(3).y * grid.cell, flow.max(1), divergence(flow)[1]};
+                ctx.log(rate + " steps a second: " + Arrays.toString(found));
+                if (expected == null) {
+                    expected = found;
+                    continue;
+                }
+                near(ctx, rate + " steps a second: as much smoke", expected[0], found[0], expected[0] * 0.08);
+                near(ctx, "as high", expected[1], found[1], expected[1] * 0.05);
+                near(ctx, "as fast", expected[2], found[2], expected[2] * 0.05);
+            }
+        }
     }
 
     private static VfxGraphs hot(VFXGraph graph) {

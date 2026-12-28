@@ -52,9 +52,12 @@ public final class SmokeGlsl {
             .add("ps_vorticity", GlslType.FLOAT)
             .add("ps_expansion", GlslType.FLOAT)
             .add("ps_hotAt", GlslType.FLOAT)
+            .add("ps_keptPressure", GlslType.FLOAT)
             .add("ps_closed", GlslType.INT)
             // whether it begins with nothing in it
-            .add("ps_fresh", GlslType.INT);
+            .add("ps_fresh", GlslType.INT)
+            // one more turn of a step that is split
+            .add("ps_later", GlslType.INT);
 
     /** Density and heat below this are as good as none. */
     public static final float NOTHING = 0.004f;

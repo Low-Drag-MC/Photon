@@ -45,7 +45,7 @@ record SmokeKernels(ComputePipeline plan, ComputePipeline sources, ComputePipeli
         return new SmokeKernels(kernel.apply("plan", head), kernel.apply("sources", head),
                 kernel.apply("solid", head + obstacles.declare(true)), kernel.apply("move", head),
                 kernel.apply("force", SmokeGlsl.head("PS_FASTEST 200.0") + obstacles.declare(false)),
-                kernel.apply("divergence", SmokeGlsl.head("PS_KEPT_PRESSURE 0.98")), kernel.apply("relax", SmokeGlsl.head("PS_TURN 0", OVERSHOOT)),
+                kernel.apply("divergence", SmokeGlsl.head()), kernel.apply("relax", SmokeGlsl.head("PS_TURN 0", OVERSHOOT)),
                 kernel.apply("relax", SmokeGlsl.head("PS_TURN 1", OVERSHOOT)), kernel.apply("project", head), kernel.apply("swirls", head),
                 kernel.apply("light", head), kernel.apply("bricks", head),
                 kernel.apply("glow", SmokeGlsl.head("PS_TURN 0")), kernel.apply("glow", SmokeGlsl.head("PS_TURN 1")));
