@@ -15,7 +15,6 @@ import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.function.BiConsumer;
 import net.minecraft.network.chat.Component;
@@ -52,29 +51,39 @@ record VFXStructure(List<Chain> chains, List<Step<OutputEventContext>> outputEve
             if (event != null) events.add(event);
             var initialize = step(node, InitializeContext.class);
             if (initialize == null) continue;
-            var updates = updates(initialize, errors);
-            var outputs = new ArrayList<>(next(initialize, OutputContext.class));
-            for (var update : updates) {
-                outputs.addAll(next(update, OutputContext.class));
+            var line = line(initialize.model, errors);
+            var updates = new ArrayList<Step<UpdateContext>>();
+            var outputs = new ArrayList<Step<OutputContext>>();
+            for (var at : line) {
+                var update = step(at, UpdateContext.class);
+                if (update != null) updates.add(update);
+                outputs.addAll(across(at.getOutputsById().get(VFXContext.FLOW_OUT), OutputContext.class));
             }
             chains.add(new Chain(initialize, previous(initialize, SpawnContext.class), previous(initialize, EventContext.class),
-                    isTriggered(initialize), updates, List.copyOf(outputs)));
+                    isTriggered(initialize), List.copyOf(updates), List.copyOf(outputs)));
         }
         return new VFXStructure(List.copyOf(chains), List.copyOf(events));
     }
 
-    /** The Update and the stages below it, or stages alone. */
-    private static List<Step<UpdateContext>> updates(Step<InitializeContext> initialize, BiConsumer<NodeModel, Component> errors) {
-        var updates = new ArrayList<Step<UpdateContext>>();
-        var seen = new HashSet<ContextNodeModel>();
-        for (var next = next(initialize, UpdateContext.class); !next.isEmpty(); next = next(updates.getLast(), UpdateContext.class)) {
-            for (int i = 1; i < next.size(); i++) {
-                errors.accept(next.get(i).model, Component.translatable("vfx.error.second_update"));
+    /**
+     * The Initialize, then the Update and the stages below it, or stages alone. One that is switched off is passed
+     * through: what comes after it still belongs to the system.
+     */
+    private static List<ContextNodeModel> line(ContextNodeModel initialize, BiConsumer<NodeModel, Component> errors) {
+        var line = new ArrayList<>(List.of(initialize));
+        while (true) {
+            var on = new ArrayList<ContextNodeModel>();
+            var off = new ArrayList<ContextNodeModel>();
+            for (var port : connected(line.getLast().getOutputsById().get(VFXContext.FLOW_OUT))) {
+                if (port.getNodeModel() instanceof ContextNodeModel next && VFXContext.of(next) instanceof UpdateContext) {
+                    (next.getState() == ModelState.DISABLED ? off : on).add(next);
+                }
             }
-            if (!seen.add(next.getFirst().model)) break;
-            updates.add(next.getFirst());
+            for (int i = 1; i < on.size(); i++) errors.accept(on.get(i), Component.translatable("vfx.error.second_update"));
+            on.addAll(off);
+            if (on.isEmpty() || line.contains(on.getFirst())) return line;
+            line.add(on.getFirst());
         }
-        return List.copyOf(updates);
     }
 
     /** The contexts a trigger's events go to: {@link InitializeContext}s and {@link OutputEventContext}s. */
@@ -87,10 +96,6 @@ record VFXStructure(List<Chain> chains, List<Step<OutputEventContext>> outputEve
             if (TriggerBlock.isActive(port.getNodeModel())) return true;
         }
         return false;
-    }
-
-    private static <T extends VFXContext> List<Step<T>> next(Step<?> from, Class<T> type) {
-        return across(from.model.getOutputsById().get(VFXContext.FLOW_OUT), type);
     }
 
     private static <T extends VFXContext> List<Step<T>> previous(Step<?> to, Class<T> type) {

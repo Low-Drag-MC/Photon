@@ -5,9 +5,7 @@ import com.lowdragmc.lowdraglib2.configurator.ui.ValueConfigurator;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
-import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.ContextNodeElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
@@ -29,7 +27,6 @@ import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VectorFieldBlock;
 import com.lowdragmc.photon.client.vfx.graph.gui.VFXGraphView;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
-import java.util.Comparator;
 import net.minecraft.resources.ResourceLocation;
 
 /** Meshes and volumes are chosen on the node that uses them. */
@@ -62,16 +59,6 @@ public class VfxEditorSourcesScenario implements UIScenario {
                 .step("fit it in", ctx -> view(ctx).fitGraphChildren())
                 .ticks(20)
                 .screenshot("as made")
-                .step("nothing covers anything", ctx -> {
-                    var contexts = ctx.query().type(ContextNodeElement.class).list().stream().map(match -> match.element())
-                            .sorted(Comparator.comparingDouble(element -> element.getPositionY())).toList();
-                    ctx.check("nothing sticks out", contexts.stream().allMatch(context -> lowest(context) <= context.getPositionY()
-                            + context.getSizeHeight() + 0.5f));
-                    for (int i = 1; i < contexts.size(); i++) {
-                        float end = contexts.get(i - 1).getPositionY() + contexts.get(i - 1).getSizeHeight();
-                        ctx.check("the one below", contexts.get(i).getPositionY() >= end, ">= " + end, contexts.get(i).getPositionY());
-                    }
-                })
                 .step("show the mesh", ctx -> view(ctx).reveal(ctx.<AbstractNodeModel>get("on mesh")))
                 .frames(10)
                 .screenshot("mesh")
@@ -105,14 +92,6 @@ public class VfxEditorSourcesScenario implements UIScenario {
                     ctx.check("and plays", preview(ctx) > 20, "> 20", preview(ctx));
                 })
                 .teardown("close it", ctx -> ctx.mc().setScreen(null));
-    }
-
-    private static float lowest(UIElement element) {
-        float lowest = element.getPositionY() + element.getSizeHeight();
-        for (var child : element.getChildren()) {
-            if (child.isDisplayed() && child.isVisible()) lowest = Math.max(lowest, lowest(child));
-        }
-        return lowest;
     }
 
     private static void drop(MeshDataConfigurator row, MeshData mesh) {

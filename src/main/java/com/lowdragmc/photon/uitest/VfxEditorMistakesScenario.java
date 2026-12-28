@@ -9,6 +9,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
+import com.lowdragmc.lowdraglib2.uitest.ElementBounds;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
@@ -20,7 +21,6 @@ import com.lowdragmc.photon.client.vfx.graph.operator.SpawnStateNode;
 import com.lowdragmc.photon.client.vfx.graph.gui.VFXGraphView;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.util.List;
-import org.joml.Vector2f;
 
 /** What is wrong with a graph shows on the node and in the list below the canvas, which leads to the node. */
 @LDLRegisterClient(name = "vfx_editor_mistakes", group = "photon", registry = UIScenario.REGISTRY,
@@ -41,7 +41,9 @@ public class VfxEditorMistakesScenario implements UIScenario {
             graph.arrange();
             // far from the rest, so that being led there shows
             var state = graph.addNode(SpawnStateNode.class, -1500, 900);
-            graph.connect(state, "time", graph.addBlock(system.update, SetAttributeBlock.Size.class), "value");
+            var module = graph.addBlock(system.update, SetAttributeBlock.Size.class);
+            graph.connect(state, "time", module, "value");
+            ctx.put("module", module);
             ctx.put("node", state);
             return graph;
         });
@@ -60,9 +62,11 @@ public class VfxEditorMistakesScenario implements UIScenario {
                 .screenshot("led to the node")
                 .step("that leads to the node", ctx -> {
                     var element = view(ctx).getModelElement(ctx.<AbstractNodeModel>get("node"));
-                    var at = element.localToWorld(new Vector2f(element.getPositionX() + element.getSizeWidth() / 2, element.getPositionY()));
-                    float middle = view(ctx).getPositionX() + view(ctx).getSizeWidth() / 2;
-                    ctx.check("in the middle", Math.abs(at.x - middle) < 8, middle, at.x);
+                    ctx.require("it is on the canvas", element != null);
+                    var at = ElementBounds.of(element);
+                    float width = ctx.mc().getWindow().getGuiScaledWidth();
+                    ctx.check("in sight", at.x() > width * 0.15f && at.right() < width * 0.8f, "between the panels", at);
+                    ctx.check("where its module is worked on", view(ctx).getPlace() == ctx.get("module"));
                     ctx.check("and selected", view(ctx).isSelected(ctx.<AbstractNodeModel>get("node")));
                 })
                 .step("mend it", ctx -> {

@@ -4,12 +4,12 @@ import com.lowdragmc.kilagraph.rendertype.nodes.logic.ExpressionNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.port.PortOrientation;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -22,114 +22,124 @@ import java.util.Set;
 import org.joml.Vector2f;
 
 /**
- * Places the nodes of a graph that was built in code: a column per particle system, from top to bottom, and what feeds
- * its blocks on the left of it. Nothing is drawn yet, so how big a node will be is worked out from what it has; the
- * {@code vfx_arrangement} scenario holds that against the real ones.
+ * Places what a graph shows: its emitters in columns, those that others set off behind them, and for each module what
+ * is computed for it on the left of the origin. How big something is drawn is worked out from what it has; the
+ * {@code vfx_arrangement} scenario holds that against the real thing.
  */
-final class VFXArrangement {
+public final class VFXArrangement {
+    public static final float CARD_WIDTH = 170;
+    public static final float CARD_GAP = 30;
+    public static final float CARD_TITLE = 18;
+    public static final float CARD_SECTION = 13;
+    public static final float CARD_ROW = 11;
+    public static final float NODE_WIDTH = 210;
+    public static final float NODE_GAP = 40;
     private static final float ROW = 16;
-    private static final float CONTEXT_WIDTH = 210;
-    private static final float NODE_WIDTH = 210;
-    private static final float GAP = 40;
+    /** How much wider than high the emitters are laid out. */
+    private static final double SHAPE = 1.5;
     /** What the editors of these take beyond a row, while nothing is connected. */
     private static final Map<TypeHandle, Float> TALL = Map.of(VFXTypes.MESH, 80f, VFXTypes.VOLUME, 120f);
 
-    private final VFXGraph graph;
-    private final Map<ContextNodeModel, Integer> columns = new LinkedHashMap<>();
-    private final Map<AbstractNodeModel, Set<AbstractNodeModel>> feeds = new HashMap<>();
-
-    private VFXArrangement(VFXGraph graph) {
-        this.graph = graph;
+    private VFXArrangement() {
     }
 
     static void apply(VFXGraph graph) {
-        new VFXArrangement(graph).apply();
-    }
-
-    private void apply() {
-        var above = new HashMap<ContextNodeModel, Set<ContextNodeModel>>();
-        for (var wire : graph.graphModel.getWireModels()) {
-            if (!(wire.getFromPort() instanceof PortModel from) || !(wire.getToPort() instanceof PortModel to)) continue;
-            var source = ownerOf(from);
-            var target = ownerOf(to);
-            if (to.getOrientation() == PortOrientation.Vertical) {
-                if (source instanceof ContextNodeModel a && target instanceof ContextNodeModel b && from.getNodeModel() == a) {
-                    above.computeIfAbsent(b, key -> new HashSet<>()).add(a);
-                }
-            } else {
-                feeds.computeIfAbsent(target, key -> new LinkedHashSet<>()).add(source);
-            }
-        }
-        var contexts = new ArrayList<ContextNodeModel>();
-        for (var node : graph.graphModel.getNodeModels()) {
-            if (node instanceof ContextNodeModel context) contexts.add(context);
-        }
-        for (var context : contexts) {
-            if (!columns.containsKey(context)) mark(context, above, contexts, (int) columns.values().stream().distinct().count());
-        }
-
-        float left = 0;
+        var outline = VFXOutline.of(graph);
+        cards(outline);
         var placed = new HashSet<AbstractNodeModel>();
-        for (int column = 0; columns.containsValue(column); column++) {
-            int at = column;
-            var own = contexts.stream().filter(context -> columns.get(context) == at).toList();
-            int depth = own.stream().mapToInt(context -> depth(context, new HashSet<>())).max().orElse(0);
-            left += depth * (NODE_WIDTH + GAP);
-            float top = 0;
-            int across = 1;
-            var waiting = new ArrayList<>(own);
-            while (!waiting.isEmpty()) {
-                // whatever has nothing above it left to place; a loop is cut where it is first met
-                var next = waiting.stream().filter(context -> above.getOrDefault(context, Set.of()).stream().noneMatch(waiting::contains))
-                        .toList();
-                if (next.isEmpty()) next = List.of(waiting.getFirst());
-                waiting.removeAll(next);
-                across = Math.max(across, next.size());
-                float height = 0, fed = 0;
-                for (int i = 0; i < next.size(); i++) {
-                    next.get(i).setPosition(new Vector2f(left + i * (CONTEXT_WIDTH + GAP), top));
-                    height = Math.max(height, height(next.get(i)));
-                    fed += placeFeeds(next.get(i), left, top + fed, placed);
-                }
-                top += Math.max(height, fed) + GAP;
+        for (var node : graph.graphModel.getNodeModels()) {
+            if (node == null) continue;
+            var place = outline.placeOf(node);
+            if (place == node && !(node instanceof ContextNodeModel)) node.setPosition(new Vector2f());
+            if (placed.add(place)) placeFeeds(outline, place, place, 0, 0, placed);
+        }
+    }
+
+    /** Only what is computed for {@code place}. */
+    public static void apply(VFXOutline outline, AbstractNodeModel place) {
+        placeFeeds(outline, place, place, 0, 0, new HashSet<>());
+    }
+
+    // ---- emitters ----------------------------------------------------------------------------
+
+    private static void cards(VFXOutline outline) {
+        var heights = new LinkedHashMap<ContextNodeModel, Float>();
+        var shared = outline.shared();
+        for (var emitter : outline.emitters()) heights.put(emitter.initialize(), height(emitter, shared.of(emitter).size()));
+        for (var context : outline.loose()) heights.put(context, CARD_TITLE + CARD_SECTION + CARD_ROW * context.getBlockCount());
+        if (heights.isEmpty()) return;
+        var causes = causes(outline);
+        double total = heights.values().stream().mapToDouble(height -> height + CARD_GAP).sum();
+        int count = (int) Math.clamp(Math.round(Math.sqrt(SHAPE * total / (CARD_WIDTH + CARD_GAP))), 1, heights.size());
+        var ends = new float[count];
+        var columns = new HashMap<ContextNodeModel, Integer>();
+        var waiting = new LinkedHashSet<>(heights.keySet());
+        while (!waiting.isEmpty()) {
+            // whatever has nothing left that sets it off; a loop is cut where it is first met
+            var next = waiting.stream().filter(card -> causes.getOrDefault(card, Set.of()).stream().noneMatch(waiting::contains))
+                    .findFirst().orElse(waiting.getFirst());
+            waiting.remove(next);
+            int behind = causes.getOrDefault(next, Set.of()).stream().mapToInt(cause -> columns.getOrDefault(cause, -1) + 1).max().orElse(0);
+            int column = behind < count ? behind : 0;
+            for (int i = column + 1; i < count; i++) {
+                if (ends[i] < ends[column]) column = i;
             }
-            left += across * (CONTEXT_WIDTH + GAP) + GAP;
+            columns.put(next, column);
+            next.setPosition(new Vector2f(column * (CARD_WIDTH + CARD_GAP), ends[column]));
+            ends[column] += heights.get(next) + CARD_GAP;
         }
     }
 
-    private void mark(ContextNodeModel from, Map<ContextNodeModel, Set<ContextNodeModel>> above, List<ContextNodeModel> all, int column) {
-        if (columns.putIfAbsent(from, column) != null) return;
-        above.getOrDefault(from, Set.of()).forEach(context -> mark(context, above, all, column));
-        for (var context : all) {
-            if (above.getOrDefault(context, Set.of()).contains(from)) mark(context, above, all, column);
+    /** What sets off an emitter or an event for code. */
+    private static Map<ContextNodeModel, Set<ContextNodeModel>> causes(VFXOutline outline) {
+        var causes = new HashMap<ContextNodeModel, Set<ContextNodeModel>>();
+        for (var emitter : outline.emitters()) {
+            for (var section : emitter.updates()) {
+                for (var block : section.getBlocks()) {
+                    if (!TriggerBlock.is(block)) continue;
+                    for (var port : block.getOutputsById().get(TriggerBlock.EVENT).getConnectedPorts()) {
+                        if (port.getNodeModel() instanceof ContextNodeModel set && set != emitter.initialize()) {
+                            causes.computeIfAbsent(set, key -> new LinkedHashSet<>()).add(emitter.initialize());
+                        }
+                    }
+                }
+            }
         }
+        return causes;
     }
 
-    private int depth(AbstractNodeModel node, Set<AbstractNodeModel> path) {
-        if (!path.add(node)) return 0;
-        int depth = feeds.getOrDefault(node, Set.of()).stream().mapToInt(source -> 1 + depth(source, path)).max().orElse(0);
-        path.remove(node);
-        return depth;
+    private static float height(Emitter emitter, int computed) {
+        float height = CARD_TITLE + 3 + CARD_SECTION * emitter.borrowed().size() + (computed == 0 ? 0 : CARD_SECTION + CARD_ROW * computed);
+        for (var section : emitter.sections()) height += CARD_SECTION + CARD_ROW * section.getBlockCount();
+        return height;
     }
+
+    // ---- computations ------------------------------------------------------------------------
 
     /** Puts what feeds {@code target} on its left, one below the other. How far down that goes. */
-    private float placeFeeds(AbstractNodeModel target, float left, float top, Set<AbstractNodeModel> placed) {
+    private static float placeFeeds(VFXOutline outline, AbstractNodeModel place, AbstractNodeModel target, float left, float top,
+                                    Set<AbstractNodeModel> placed) {
         float height = 0;
-        for (var source : feeds.getOrDefault(target, Set.of())) {
-            if (!placed.add(source)) continue;
-            float x = left - NODE_WIDTH - GAP;
+        for (var source : VFXOutline.sources(target)) {
+            if (source == place || outline.placeOf(source) != place || !placed.add(source)) continue;
+            float x = left - NODE_WIDTH - NODE_GAP;
             source.setPosition(new Vector2f(x, top + height));
-            height += Math.max(height(source), placeFeeds(source, x, top + height, placed)) + 2 * ROW;
+            height += Math.max(height(source), placeFeeds(outline, place, source, x, top + height, placed)) + 2 * ROW;
         }
         return height;
     }
 
-    private static AbstractNodeModel ownerOf(PortModel port) {
-        var node = (AbstractNodeModel) port.getNodeModel();
-        return node instanceof BlockNodeModel block && block.getContextNodeModel() != null ? block.getContextNodeModel() : node;
+    /** Where there is room for another node among those of {@code place}. */
+    public static Vector2f room(VFXOutline outline, AbstractNodeModel place) {
+        float left = -Float.MAX_VALUE, bottom = -Float.MAX_VALUE;
+        for (var node : outline.nodesOf(place)) {
+            left = Math.max(left, node.getPosition().x);
+            bottom = Math.max(bottom, node.getPosition().y + height(node) + 2 * ROW);
+        }
+        return bottom == -Float.MAX_VALUE ? new Vector2f(-NODE_WIDTH - NODE_GAP, 0) : new Vector2f(left, bottom);
     }
 
-    private static float height(AbstractNodeModel node) {
+    public static float height(AbstractNodeModel node) {
         if (!(node instanceof NodeModel model)) return 2 * ROW;
         long inputs = model.getInputsById().values().stream().filter(port -> port.getOrientation() == PortOrientation.Horizontal).count();
         long outputs = model.getOutputsById().values().stream().filter(port -> port.getOrientation() == PortOrientation.Horizontal).count();
@@ -139,10 +149,6 @@ final class VFXArrangement {
         }
         if (node instanceof ICustomNodeModel custom && custom.getNode() instanceof VFXBlock block) height += block.extraHeight();
         if (node instanceof ICustomNodeModel custom && custom.getNode() instanceof ExpressionNode) height += CustomBlock.listHeight((int) Math.max(inputs, outputs));
-        if (node instanceof ContextNodeModel context) {
-            height += 84;
-            for (var block : context.getBlocks()) height += height(block);
-        }
         return height;
     }
 }

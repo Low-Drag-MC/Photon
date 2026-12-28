@@ -1,0 +1,179 @@
+package com.lowdragmc.photon.client.vfx.graph.gui;
+
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.CurveValue;
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.GradientValue;
+import com.lowdragmc.kilagraph.rendertype.compiler.IShaderNodeDescription;
+import com.lowdragmc.kilagraph.rendertype.nodes.logic.ExpressionNode;
+import com.lowdragmc.lowdraglib2.math.HDRColor;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
+import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
+import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.block.AbstractForceBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.block.Composition;
+import com.lowdragmc.photon.client.vfx.graph.block.Sampling;
+import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
+import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.util.Mth;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector2f;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
+
+/** What a module is set to, in a few words. */
+final class ValueText {
+    static final int VALUE = 0xFF9A9FA8;
+    static final int COMPUTED = 0xFFC792EA;
+    /** Options that say how rather than what. */
+    private static final Set<String> SECONDARY = Set.of(VFXBlock.SPACE, Composition.OPTION, SetAttributeBlock.RANDOM,
+            AbstractForceBlock.FLOW, Sampling.OPTION);
+
+    private ValueText() {
+    }
+
+    record Summary(Component text, boolean computed) {
+        static final Summary NONE = new Summary(Component.empty(), false);
+
+        int color() {
+            return computed ? COMPUTED : VALUE;
+        }
+    }
+
+    static Summary of(NodeModel node) {
+        var values = new ArrayList<PortModel>();
+        for (var port : node.getInputsByDisplayOrder()) {
+            var source = VFXOutline.sourceOf(port);
+            if (source != null) return new Summary(source(source), true);
+            if (port.getEmbeddedValue() != null && port.isConfiguratorEnabled()) values.add(port);
+        }
+        for (var port : values) {
+            if (port.getEmbeddedValue().getValue() instanceof GradientValue gradient) return new Summary(of(gradient), false);
+        }
+        var from = node.getInputsById().get("from");
+        var to = node.getInputsById().get("to");
+        if (from != null && to != null) return new Summary(Component.translatable("photon.vfx.editor.over", value(from), value(to)), false);
+        var choice = choice(node);
+        if (values.size() == 2 && values.get(0).getUniqueName().equals("a") && values.get(1).getUniqueName().equals("b")) {
+            var range = Component.translatable("photon.vfx.editor.between", value(values.get(0)), value(values.get(1)));
+            return new Summary(choice == null ? range : choice.append(" ").append(range), false);
+        }
+        if (choice != null) return new Summary(values.size() == 1 ? choice.append(" ").append(value(values.getFirst())) : choice, false);
+        return values.isEmpty() ? Summary.NONE : new Summary(value(values.getFirst()), false);
+    }
+
+    @Nullable
+    private static MutableComponent choice(NodeModel node) {
+        var shape = VFXContext.optionOf(node, ShapePorts.OPTION, String.class, "");
+        if (!shape.isEmpty()) return Component.translatable(VFXShapes.label(shape));
+        if (!(node instanceof ICustomNodeModel custom) || !(custom.getNode() instanceof IShaderNodeDescription described)) return null;
+        for (var option : node.getNodeOptions()) {
+            if (SECONDARY.contains(option.id) || described.optionChoices(option.id).isEmpty()) continue;
+            var value = option.tryGetValue(Object.class).result().orElse(null);
+            if (value instanceof String word) return described.optionChoiceLabel(option.id, word).copy();
+        }
+        return null;
+    }
+
+    /** What an input is wired to: the node, and which of its outputs when that says more. */
+    static Component source(PortModel output) {
+        var node = (AbstractNodeModel) output.getNodeModel();
+        var text = Component.literal("ƒ ").append(title(node));
+        boolean named = node instanceof ICustomNodeModel custom && custom.getNode() instanceof ExpressionNode && node.getName().isBlank();
+        return named || node instanceof NodeModel model && model.getOutputsById().size() > 1 ? text.append(" · ").append(output.getDisplayName()) : text;
+    }
+
+    /** What the user calls a node, or else what it is. */
+    static Component title(AbstractNodeModel node) {
+        if (!node.getName().isBlank()) return Component.literal(node.getName());
+        var attribute = VFXContext.optionOf(node, AttributeOption.ATTRIBUTE, String.class, "");
+        if (attribute.isEmpty()) return node.getTitle();
+        if (attribute.equals(AttributeOption.CUSTOM)) return subject(node, Component.literal(VFXContext.optionOf(node, AttributeOption.NAME, String.class, "")));
+        return subject(node, Component.translatable("vfx.attribute." + attribute));
+    }
+
+    /** The same where there is room for both. */
+    static Component heading(AbstractNodeModel node) {
+        return node.getName().isBlank() ? title(node) : Component.literal(node.getName() + " (").append(node.getTitle()).append(")");
+    }
+
+    private static Component subject(AbstractNodeModel node, Component subject) {
+        return Component.empty().append(node.getTitle()).append(" · ").append(subject);
+    }
+
+    static Component value(PortModel port) {
+        var constant = port.getEmbeddedValue();
+        return of(constant == null ? null : constant.getValue());
+    }
+
+    static Component of(@Nullable Object value) {
+        return switch (value) {
+            case null -> Component.empty();
+            case Float number -> Component.literal(number(number));
+            case Double number -> Component.literal(number(number.floatValue()));
+            case Boolean yes -> Component.translatable(yes ? "photon.vfx.editor.on" : "photon.vfx.editor.off");
+            case Vector2f v -> numbers(v.x, v.y);
+            case Vector3f v -> v.x == v.y && v.y == v.z ? Component.literal(number(v.x)) : numbers(v.x, v.y, v.z);
+            case Vector4f v -> numbers(v.x, v.y, v.z, v.w);
+            case HDRColor color -> {
+                var swatch = Component.literal("■").withColor(rgb(color.getR(), color.getG(), color.getB()));
+                yield color.getIntensity() == 1 ? swatch : Component.empty().append(swatch).append(" ×" + number(color.getIntensity()));
+            }
+            case GradientValue gradient -> {
+                var swatches = Component.empty();
+                for (int i = 0; i < 5; i++) {
+                    var at = gradient.gradient().getRGB(i / 4f);
+                    swatches.append(Component.literal("■").withColor(rgb(at.x, at.y, at.z)));
+                }
+                yield swatches;
+            }
+            case CurveValue ignored -> Component.translatable("photon.vfx.editor.curve");
+            case MeshValue mesh -> mesh(mesh.source());
+            case VolumeValue volume -> Component.translatable("photon.volume_source." + volume.source().name());
+            case Enum<?> word -> Component.literal(word.name());
+            default -> Component.literal(value instanceof Number || value instanceof String ? value.toString() : "");
+        };
+    }
+
+    private static Component mesh(IModelSource source) {
+        var path = switch (source) {
+            case ObjModelSource obj -> obj.getModelLocation().getPath();
+            case JsonModelSource json -> json.getModelLocation().getPath();
+            default -> source.name();
+        };
+        return Component.literal(path.substring(path.lastIndexOf('/') + 1));
+    }
+
+    private static int rgb(float r, float g, float b) {
+        float most = Math.max(1, Math.max(r, Math.max(g, b)));
+        return Mth.color(r / most, g / most, b / most);
+    }
+
+    private static Component numbers(float... values) {
+        var texts = new ArrayList<String>();
+        for (var value : values) texts.add(number(value));
+        return Component.literal(String.join(", ", List.copyOf(texts)));
+    }
+
+    static String number(float value) {
+        if (value == Math.rint(value) && Math.abs(value) < 1e9) return Long.toString((long) value);
+        float size = Math.abs(value);
+        var text = String.format(Locale.ROOT, size >= 100 ? "%.0f" : size >= 10 ? "%.1f" : size >= 0.1 ? "%.2f" : "%.3f", value);
+        return text.contains(".") ? text.replaceAll("\\.?0+$", "") : text;
+    }
+}

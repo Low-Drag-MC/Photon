@@ -1,14 +1,18 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
+import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.configurator.ui.HeaderConfigurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.SelectorConfigurator;
 import com.lowdragmc.lowdraglib2.editor.ui.EditorWindow;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.BlockNodeElement;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.ContextNodeElement;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphView;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -18,7 +22,9 @@ import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.gui.VFXGraphView;
@@ -32,6 +38,7 @@ import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import com.mojang.blaze3d.platform.GlStateManager;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /** The VFX graph in the real editor: the canvas, its library, and the inspector of the object playing it. */
 @LDLRegisterClient(name = "vfx_editor", group = "photon", registry = UIScenario.REGISTRY,
@@ -64,10 +71,12 @@ public class VfxEditorScenario implements UIScenario {
                     ctx.check("particles in the preview", alive > 5, "> 5", alive);
                 })
                 .step("every context and block is there", ctx -> {
-                    int contexts = ctx.query().type(ContextNodeElement.class).list().size();
-                    int blocks = ctx.query().type(BlockNodeElement.class).list().size();
-                    ctx.check("contexts", contexts == 4, 4, contexts);
-                    ctx.check("blocks", blocks == 5, 5, blocks);
+                    var view = ctx.<GraphEditorView>get("view").getCurrentView();
+                    var contexts = view.getGraph().graphModel.getNodeModels().stream().filter(ContextNodeModel.class::isInstance).map(ContextNodeModel.class::cast).toList();
+                    var blocks = contexts.stream().flatMap(context -> context.getBlocks().stream()).toList();
+                    ctx.check("contexts", contexts.size() == 4, 4, contexts.size());
+                    ctx.check("blocks", blocks.size() == 5, 5, blocks.size());
+                    ctx.check("all shown", Stream.concat(contexts.stream(), blocks.stream()).allMatch(node -> view.getModelElement(node) != null));
                 })
                 .step("select the output", ctx -> {
                     var graph = ctx.<GraphEditorView>get("view").getCurrentView();
@@ -121,12 +130,61 @@ public class VfxEditorScenario implements UIScenario {
                     editor(ctx).resourceView.selectResourceInstance(VFXGraphResource.INSTANCE);
                 })
                 .frames(5)
-                .screenshot("library")
+                .screenshot("library");
+        VfxEditing.twice(s, "one Photon brings along", ctx -> ctx.query().where(element -> element instanceof TextElement text
+                && text.getText().getString().equals("guardian")).visible().list().getLast().element());
+        s.ticks(20)
+                .screenshot("opened")
+                .step("it can only be looked at", ctx -> {
+                    var view = opened(ctx);
+                    ctx.check("read only", view.isReadOnly());
+                    ctx.check("nothing to switch it off with", ctx.query().withClass(VfxEditing.EYE).list().isEmpty());
+                    view.reveal(output(view));
+                })
+                .frames(5)
+                .screenshot("looked at")
+                .step("not even its values", ctx -> {
+                    var rows = ctx.query().type(Configurator.class).where(row -> row.getFirstAncestorOfType(VFXGraphView.class) != null).list();
+                    ctx.check("there are some", rows.size() > 3, "> 3", rows.size());
+                    var active = rows.stream().map(row -> (Configurator) row.element()).filter(row -> !(row instanceof ConfiguratorGroup) && row.isActiveInHierarchy()
+                            && !row.inlineContainer.getChildren().isEmpty() && !(row instanceof HeaderConfigurator)).map(row -> row.label.getText().getString()).toList();
+                    ctx.check("none can be changed", active.isEmpty(), "none", active);
+                })
+                .step("what one of its values is computed from", ctx -> {
+                    var view = opened(ctx);
+                    view.open(VFXOutline.of((VFXGraph) view.getGraph()).emitters().stream().flatMap(emitter -> emitter.sections().stream())
+                            .flatMap(section -> section.getBlocks().stream()).filter(block -> block.getName().equals("Homeward")).findFirst().orElseThrow());
+                })
+                .ticks(10)
+                .frames(3)
+                .screenshot("computed")
+                .step("open one that can be changed", ctx -> {
+                    var view = new GraphEditorView(VFXGraphResource.INSTANCE.getGraphViewFactory());
+                    view.loadGraph(VFXPresets.all().get("fire").get(), tag -> { });
+                    ctx.put("view", view);
+                    editor(ctx).placeView(view, () -> editor(ctx).centerWindow.getLeftTop());
+                    EditorViews.show(view);
+                })
+                .ticks(20)
+                .step("select the output", ctx -> {
+                    var view = ctx.<GraphEditorView>get("view").getCurrentView();
+                    view.reveal(output(view));
+                })
+                .frames(10)
+                .screenshot("beside the scene")
                 .teardown("close the editor", ctx -> ctx.mc().setScreen(null));
     }
 
+    private static VFXGraphView opened(TestContext ctx) {
+        return (VFXGraphView) ctx.query().type(VFXGraphView.class).visible().list().getLast().element();
+    }
+
     private static AbstractNodeModel output(TestContext ctx) {
-        return ctx.<GraphEditorView>get("view").getCurrentView().getGraph().graphModel.getNodeModels().stream()
+        return output(ctx.<GraphEditorView>get("view").getCurrentView());
+    }
+
+    private static AbstractNodeModel output(GraphView view) {
+        return view.getGraph().graphModel.getNodeModels().stream()
                 .filter(node -> VFXContext.of(node) instanceof OutputContext).findFirst().orElseThrow();
     }
 

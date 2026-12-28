@@ -1,0 +1,271 @@
+package com.lowdragmc.photon.client.vfx.graph;
+
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.WirePortalEntryModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.WirePortalExitModel;
+import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
+import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * A graph the way its editor shows it: emitters with their sections, and for every other node the one place it is worked
+ * on. That is the module or section it feeds; what feeds several of them is a <em>shared</em> computation, a place of
+ * its own. Unlike what the compiler makes of a graph, whatever is switched off is in here too.
+ */
+public final class VFXOutline {
+    /** One Initialize, with what leads to it and what follows. A context two emitters use is the first one's. */
+    public record Emitter(ContextNodeModel initialize, List<ContextNodeModel> sources, List<ContextNodeModel> updates,
+                          List<ContextNodeModel> outputs, List<ContextNodeModel> borrowed) {
+        /** All that are its own, from top to bottom. */
+        public List<ContextNodeModel> sections() {
+            var sections = new ArrayList<>(sources);
+            sections.add(initialize);
+            sections.addAll(updates);
+            sections.addAll(outputs);
+            return sections;
+        }
+
+        public String name() {
+            return VFXContext.of(initialize) instanceof InitializeContext context ? context.name() : "";
+        }
+    }
+
+    private final List<Emitter> emitters = new ArrayList<>();
+    private final List<ContextNodeModel> loose = new ArrayList<>();
+    private final Map<AbstractNodeModel, AbstractNodeModel> places = new LinkedHashMap<>();
+
+    private VFXOutline(VFXGraph graph) {
+        var contexts = new ArrayList<ContextNodeModel>();
+        var others = new ArrayList<AbstractNodeModel>();
+        for (var node : graph.graphModel.getNodeModels()) {
+            if (node instanceof ContextNodeModel context) contexts.add(context);
+            else if (node != null) others.add(node);
+        }
+        var taken = new HashSet<ContextNodeModel>();
+        for (var context : contexts) {
+            if (VFXContext.of(context) instanceof InitializeContext) emitters.add(emitter(context, taken));
+        }
+        for (var context : contexts) {
+            if (!taken.contains(context)) loose.add(context);
+        }
+        others.forEach(this::place);
+    }
+
+    public static VFXOutline of(VFXGraph graph) {
+        return new VFXOutline(graph);
+    }
+
+    private static Emitter emitter(ContextNodeModel initialize, Set<ContextNodeModel> taken) {
+        taken.add(initialize);
+        var borrowed = new ArrayList<ContextNodeModel>();
+        var sources = new ArrayList<ContextNodeModel>();
+        for (var source : joined(initialize, VFXContext.FLOW_IN)) {
+            (taken.add(source) ? sources : borrowed).add(source);
+        }
+        var updates = new ArrayList<ContextNodeModel>();
+        var outputs = new ArrayList<ContextNodeModel>();
+        var open = new ArrayList<>(List.of(initialize));
+        for (int i = 0; i < open.size(); i++) {
+            for (var next : joined(open.get(i), VFXContext.FLOW_OUT)) {
+                if (!taken.add(next)) {
+                    if (!updates.contains(next) && !outputs.contains(next)) borrowed.add(next);
+                } else if (VFXContext.of(next) instanceof OutputContext) {
+                    outputs.add(next);
+                } else if (VFXContext.of(next) instanceof UpdateContext) {
+                    updates.add(next);
+                    open.add(next);
+                } else {
+                    taken.remove(next);
+                }
+            }
+        }
+        return new Emitter(initialize, List.copyOf(sources), List.copyOf(updates), List.copyOf(outputs), List.copyOf(borrowed));
+    }
+
+    private static List<ContextNodeModel> joined(ContextNodeModel context, String flow) {
+        var port = flow.equals(VFXContext.FLOW_IN) ? context.getInputsById().get(flow) : context.getOutputsById().get(flow);
+        var found = new ArrayList<ContextNodeModel>();
+        if (port == null) return found;
+        for (var other : port.getConnectedPorts()) {
+            if (other.getNodeModel() instanceof ContextNodeModel model && model != context) found.add(model);
+        }
+        return found;
+    }
+
+    // ---- what is computed where ---------------------------------------------------------------
+
+    private AbstractNodeModel place(AbstractNodeModel node) {
+        if (node instanceof BlockNodeModel || node instanceof ContextNodeModel) return node;
+        var known = places.get(node);
+        if (known != null) return known;
+        places.put(node, node);
+        AbstractNodeModel place = null;
+        for (var consumer : consumers(node)) {
+            var at = place(consumer);
+            if (place != null && place != at) {
+                place = node;
+                break;
+            }
+            place = at;
+        }
+        if (place == null) place = node;
+        places.put(node, place);
+        return place;
+    }
+
+    private static Collection<AbstractNodeModel> consumers(AbstractNodeModel node) {
+        var consumers = new LinkedHashSet<AbstractNodeModel>();
+        if (node instanceof WirePortalEntryModel entry) {
+            for (var other : entry.getGraphModel().getNodeModels()) {
+                if (other instanceof WirePortalExitModel exit && exit.getDeclarationModel() == entry.getDeclarationModel()) consumers.add(exit);
+            }
+        }
+        for (var wire : node.getConnectedWires()) {
+            if (wire.getFromPort() != null && wire.getFromPort().getNodeModel() == node && wire.getToPort() != null
+                    && wire.getToPort().getNodeModel() instanceof AbstractNodeModel consumer) {
+                consumers.add(consumer);
+            }
+        }
+        return consumers;
+    }
+
+    public List<Emitter> emitters() {
+        return emitters;
+    }
+
+    /** The contexts no emitter has: events for code, and whatever is not joined to anything. */
+    public List<ContextNodeModel> loose() {
+        return loose;
+    }
+
+    /** The module, section or shared computation that {@code node} is part of; itself for one of those. */
+    public AbstractNodeModel placeOf(AbstractNodeModel node) {
+        return places.getOrDefault(node, node);
+    }
+
+    /** What is worked on at {@code place}, without {@code place}. */
+    public List<AbstractNodeModel> nodesOf(AbstractNodeModel place) {
+        var nodes = new ArrayList<AbstractNodeModel>();
+        places.forEach((node, at) -> {
+            if (at == place && node != place) nodes.add(node);
+        });
+        return nodes;
+    }
+
+    /** The shared computations {@code place} takes values from. */
+    public Set<AbstractNodeModel> sharedBy(AbstractNodeModel place) {
+        var shared = new LinkedHashSet<AbstractNodeModel>();
+        var nodes = nodesOf(place);
+        nodes.add(place);
+        for (var node : nodes) {
+            for (var source : sources(node)) {
+                if (source != place && placeOf(source) == source) shared.add(source);
+            }
+        }
+        return shared;
+    }
+
+    /** The nodes wired to the inputs of {@code node}. */
+    public static Set<AbstractNodeModel> sources(AbstractNodeModel node) {
+        var sources = new LinkedHashSet<AbstractNodeModel>();
+        if (node instanceof WirePortalExitModel exit) {
+            for (var other : exit.getGraphModel().getNodeModels()) {
+                if (other instanceof WirePortalEntryModel entry && entry.getDeclarationModel() == exit.getDeclarationModel()) sources.add(entry);
+            }
+        }
+        if (node instanceof NodeModel model) {
+            for (var port : model.getInputsById().values()) {
+                var source = sourceOf(port);
+                if (source != null) sources.add((AbstractNodeModel) source.getNodeModel());
+            }
+        }
+        return sources;
+    }
+
+    /** The output a value input is wired to. */
+    @Nullable
+    public static PortModel sourceOf(PortModel input) {
+        if (TypeHandles.EXECUTION_FLOW.equals(input.getDataTypeHandle())) return null;
+        for (var other : input.getConnectedPorts()) {
+            if (other.getNodeModel() instanceof AbstractNodeModel) return other;
+        }
+        return null;
+    }
+
+    /** How many modules and sections use a shared computation, directly or through others. */
+    public Map<AbstractNodeModel, Set<AbstractNodeModel>> users() {
+        var users = new LinkedHashMap<AbstractNodeModel, Set<AbstractNodeModel>>();
+        places.forEach((node, at) -> {
+            if (node == at) users.put(node, users(node, new HashSet<>()));
+        });
+        return users;
+    }
+
+    private Set<AbstractNodeModel> users(AbstractNodeModel node, Set<AbstractNodeModel> path) {
+        var users = new LinkedHashSet<AbstractNodeModel>();
+        if (!path.add(node)) return users;
+        for (var consumer : consumers(node)) {
+            if (consumer instanceof BlockNodeModel || consumer instanceof ContextNodeModel) users.add(consumer);
+            else users.addAll(users(consumer, path));
+        }
+        return users;
+    }
+
+    /**
+     * The shared computations by where they are shown.
+     *
+     * @param own    those of a single emitter
+     * @param common those of several
+     * @param unused what nothing takes a value from
+     */
+    public record Shared(Map<Emitter, List<AbstractNodeModel>> own, List<AbstractNodeModel> common, List<AbstractNodeModel> unused) {
+        public List<AbstractNodeModel> of(Emitter emitter) {
+            return own.getOrDefault(emitter, List.of());
+        }
+    }
+
+    public Shared shared() {
+        var owners = new HashMap<AbstractNodeModel, Emitter>();
+        for (var emitter : emitters) {
+            for (var section : emitter.sections()) {
+                owners.put(section, emitter);
+                for (var block : section.getBlocks()) owners.put(block, emitter);
+            }
+        }
+        var shared = new Shared(new HashMap<>(), new ArrayList<>(), new ArrayList<>());
+        users().forEach((node, users) -> {
+            if (users.isEmpty()) {
+                shared.unused.add(node);
+                return;
+            }
+            if (!computes(node)) return;
+            var by = new HashSet<Emitter>();
+            for (var user : users) by.add(owners.get(user));
+            var emitter = by.size() == 1 ? by.iterator().next() : null;
+            (emitter == null ? shared.common : shared.own.computeIfAbsent(emitter, key -> new ArrayList<>())).add(node);
+        });
+        return shared;
+    }
+
+    /** Whether there is something to work on in {@code node}, rather than a plain value that is read. */
+    public static boolean computes(AbstractNodeModel node) {
+        return node instanceof NodeModel model && model.getInputsById().values().stream()
+                .anyMatch(port -> !TypeHandles.EXECUTION_FLOW.equals(port.getDataTypeHandle()));
+    }
+}

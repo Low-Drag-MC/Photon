@@ -67,6 +67,12 @@ public final class VFXSystemBuilder {
             return this;
         }
 
+        /** Labels it in the editor. */
+        public Node called(String name) {
+            model.setName(name);
+            return this;
+        }
+
         public Node input(String id, Object value) {
             VFXGraph.setInput(model, id, value);
             return this;

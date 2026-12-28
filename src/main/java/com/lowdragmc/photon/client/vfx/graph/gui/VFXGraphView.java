@@ -1,66 +1,1117 @@
 package com.lowdragmc.photon.client.vfx.graph.gui;
 
 import com.lowdragmc.kilagraph.graph.util.KGGraphView;
+import com.lowdragmc.lowdraglib2.Platform;
+import com.lowdragmc.lowdraglib2.configurator.EditAction;
+import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.data.Horizontal;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
+import com.lowdragmc.lowdraglib2.gui.ui.utils.HistoryStack;
+import com.lowdragmc.lowdraglib2.editor.ClipboardManager;
+import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphLogger;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.DockSlot;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphChangeset;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphPanel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphView;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.NodeElement;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.ModelElement;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.GraphCommands;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.IGraphCommand;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.BlockLibraryItem;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ChangeHintList;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ContextualMenuHelpers;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.GraphElementModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.Model;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.GraphModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wiget.PlacematModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wiget.StickyNoteModel;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
+import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
+import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
+import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
+import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
+import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
+import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
+import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.FXEditor;
+import dev.vfyjxf.taffy.style.AlignItems;
+import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.TaffyDisplay;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import lombok.Getter;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector2f;
+import org.joml.Vector4f;
 
-/** The editor of a VFX graph. What is on the canvas plays beside it without being saved. */
+/**
+ * The editor of a VFX graph. It shows the emitters as cards with their sections and modules; what one module computes
+ * has a canvas of its own, which {@link #open} leads to. What is there plays beside it without being saved.
+ */
 public class VFXGraphView extends KGGraphView {
     /** Ticks without a change before the graph is built again: dragging a number changes it every frame. */
     private static final int SETTLED = 5;
+    private static final int UNDOS = 60;
+    private static final float PARAMETERS_WIDTH = 230;
+    private static final float LEGIBLE = 0.6f;
+    /** Below this there is no room for panels on both sides. */
+    private static final float NARROW = 700;
 
     @Getter
     private final VFXPreviewTool previewTool = new VFXPreviewTool();
     private final GraphPanel previewPanel;
+    final VFXParameters parameters = new VFXParameters(this);
+    private final UIElement tools = EditorParts.row(14);
+
+    @Nullable
+    private VFXOutline outline;
+    private final Map<AbstractNodeModel, GraphLogger.Level> problems = new HashMap<>();
+    /** The module, section or shared computation whose nodes are on the canvas; null for the emitters. */
+    @Nullable
+    private UUID place;
+    /** Nodes nothing used when the canvas was opened: they are not about what is worked on there. */
+    private final Set<UUID> strangers = new HashSet<>();
+    /** The one emitter that plays. */
+    @Nullable
+    private UUID alone;
+    private List<Object> shape = List.of();
+    private boolean stale;
+    /** Whether everything is to be brought into view, once it has its size. */
+    private boolean fitting;
+    private boolean roomKnown;
+    /** The scale nothing is fitted in below. */
+    private float smallest;
+    /** What is to be in the middle then instead. */
+    @Nullable
+    private UUID sought;
+    @Nullable
+    private float[] left;
     /** Ticks until the graph is built; below zero when there is nothing new. */
     private int building = -1;
+    /** The graph as the last step of the history has it. */
+    @Nullable
+    private CompoundTag recorded;
+    private boolean edited;
+    /** What was built last. */
+    @Nullable
+    private CompoundTag played;
 
     public VFXGraphView() {
+        historyStack = new HistoryStack() {
+            @Override
+            public void undo() {
+                record();
+                super.undo();
+            }
+
+            @Override
+            public void redo() {
+                record();
+                super.redo();
+            }
+        };
+        historyStack.setMaxHistoryCount(UNDOS);
         previewPanel = new GraphPanel(this, previewTool);
+        Style.defaultPipeline(previewPanel.getLayout(), layout -> layout.width(PARAMETERS_WIDTH));
         getPanelLayer().addChild(previewPanel);
         dockManager.register(previewPanel, DockSlot.BOTTOM_RIGHT);
         var corner = dockManager.getCornerPanel(DockSlot.BOTTOM_RIGHT);
-        if (corner != null) corner.selectTool(previewTool);
+        if (corner != null) {
+            corner.selectTool(previewTool);
+            Style.defaultPipeline(corner.getLayout(), layout -> layout.width(PARAMETERS_WIDTH));
+        }
+        var parametersPanel = dockManager.getCornerPanel(DockSlot.TOP_RIGHT);
+        if (parametersPanel != null) Style.defaultPipeline(parametersPanel.getLayout(), layout -> layout.width(PARAMETERS_WIDTH).height(260));
+        tools.addClass("__vfx-editor_tools__");
+        Style.defaultPipeline(tools.getLayout(), layout -> layout.flexDirection(FlexDirection.ROW).alignItems(AlignItems.CENTER).gapAll(2));
+        header.getChildren().getFirst().addChild(tools);
+        graphView.addEventListener(UIEvents.LAYOUT_CHANGED, event -> arrangePanels());
+    }
+
+    /** The panels take what room there is, until someone gives them another size. */
+    private void arrangePanels() {
+        var parameters = dockManager.getCornerPanel(DockSlot.TOP_RIGHT);
+        var preview = dockManager.getCornerPanel(DockSlot.BOTTOM_RIGHT);
+        float width = canvas.getSizeWidth();
+        if (width <= 0) return;
+        for (var panel : new GraphPanel[]{parameters, preview}) {
+            if (panel != null) Style.defaultPipeline(panel.getLayout(), layout -> layout.width(Mth.clamp(width * 0.34f, 150, PARAMETERS_WIDTH)));
+        }
+        if (!roomKnown) {
+            roomKnown = true;
+            var variables = dockManager.getCornerPanel(DockSlot.TOP_LEFT);
+            if (width < NARROW && variables != null) variables.setCollapsed(true);
+        }
+        if (parameters == null || preview == null || parameters.isCollapsed()) return;
+        float height = canvas.getSizeHeight() - (preview.isDisplayed() ? preview.getSizeHeight() : 0) - 4;
+        if (height > 100) Style.defaultPipeline(parameters.getLayout(), layout -> layout.height(height));
     }
 
     @Override
     public GraphView loadGraph(@Nullable Graph graph) {
+        outline = null;
+        place = null;
+        alone = null;
+        left = null;
+        played = null;
         super.loadGraph(graph);
         // a shader function opened from here has nothing to play
         boolean plays = graph instanceof VFXGraph;
         Style.importantPipeline(previewPanel.getLayout(), layout -> layout.display(plays ? TaffyDisplay.FLEX : TaffyDisplay.NONE));
+        for (var panel : dockManager.cornerPanels.values()) {
+            // the other preview is of colours, for the shader functions
+            var tab = panel.getToolTabs().get(preview);
+            if (tab != null) tab.setDisplay(!plays);
+            // and one that is left alone has its name above it already
+            var ours = panel.getToolTabs().get(previewTool);
+            if (ours != null) ours.setDisplay(!plays);
+        }
         building = plays ? 0 : -1;
+        fitting = plays;
+        sought = null;
+        recorded = plays ? graph.graphModel.serializeNBT(Platform.getFrozenRegistry()) : null;
+        edited = false;
+        showTools();
         return this;
+    }
+
+    @Nullable
+    private VFXGraph vfx() {
+        return getGraph() instanceof VFXGraph graph ? graph : null;
+    }
+
+    // ---- what there is -----------------------------------------------------------------------
+
+    VFXOutline outline() {
+        if (outline == null) outline = VFXOutline.of(vfx());
+        return outline;
+    }
+
+    @Nullable
+    Model model(UUID uid) {
+        return getGraph() == null ? null : getGraph().graphModel.getModel(uid);
+    }
+
+    /** The module, section or shared computation whose nodes are on the canvas; null while it shows the emitters. */
+    @Nullable
+    public AbstractNodeModel getPlace() {
+        return place != null && model(place) instanceof AbstractNodeModel node ? node : null;
+    }
+
+    /** The emitter a section belongs to. */
+    @Nullable
+    Emitter emitterOf(AbstractNodeModel node) {
+        var section = node instanceof BlockNodeModel block ? block.getContextNodeModel() : node;
+        for (var emitter : outline().emitters()) {
+            if (emitter.sections().contains(section)) return emitter;
+        }
+        return null;
+    }
+
+    Component nameOf(Emitter emitter) {
+        if (!emitter.name().isEmpty()) return Component.literal(emitter.name());
+        return Component.translatable("photon.vfx.editor.emitter", outline().emitters().indexOf(emitter) + 1);
+    }
+
+    Component ownerOf(ContextNodeModel section) {
+        var emitter = emitterOf(section);
+        return emitter == null ? Component.empty() : nameOf(emitter);
+    }
+
+    boolean isShared(AbstractNodeModel node) {
+        return outline().placeOf(node) == node && !(node instanceof BlockNodeModel) && !(node instanceof ContextNodeModel);
+    }
+
+    /** The worst there is to say about a module, section or shared computation and what is computed for it. */
+    @Nullable
+    GraphLogger.Level problemOf(AbstractNodeModel node) {
+        return problems.get(node);
     }
 
     @Override
     public void refreshGraphLogger() {
         super.refreshGraphLogger();
-        if (getGraph() instanceof VFXGraph) building = SETTLED;
+        problems.clear();
+        if (vfx() == null) return;
+        building = SETTLED;
+        edited = true;
+        for (var node : vfx().graphModel.getNodeModels()) {
+            if (node != null) problem(node);
+            if (node instanceof ContextNodeModel context) context.getBlocks().forEach(this::problem);
+        }
+    }
+
+    private void problem(AbstractNodeModel node) {
+        var level = getLoggedLevel(node);
+        if (level == null) return;
+        var at = VFXOutline.of(vfx()).placeOf(node);
+        if (problems.get(at) != GraphLogger.Level.ERROR) problems.put(at, level);
+    }
+
+    // ---- what is shown -----------------------------------------------------------------------
+
+    @Override
+    protected void buildUITree(GraphModel model) {
+        if (vfx() == null) {
+            super.buildUITree(model);
+            return;
+        }
+        model.getCurrentGraphChangeDescription().clear();
+        outline = null;
+        if (getPlace() == null) place = null;
+        if (place == null) showEmitters();
+        else showComputation(getPlace());
+        shape = shape();
+        refreshRows();
+        blackboard.doCompleteUpdate();
+    }
+
+    private void put(ModelElement element) {
+        if (addElement(element)) element.doCompleteUpdate();
+    }
+
+    private void showEmitters() {
+        var model = vfx().graphModel;
+        var shared = outline().shared();
+        for (var emitter : outline().emitters()) put(new CardElement(this, emitter, shared.of(emitter)));
+        for (var context : outline().loose()) put(new CardElement(this, context));
+        if (!shared.common().isEmpty() || !shared.unused().isEmpty()) {
+            var card = new SharedCard(this, shared.common(), shared.unused());
+            put(card);
+            float x = Float.MAX_VALUE, y = Float.MAX_VALUE;
+            for (var node : model.getNodeModels()) {
+                if (!(node instanceof ContextNodeModel) || getModelElement(node) == null) continue;
+                x = Math.min(x, node.getPosition().x);
+                y = Math.min(y, node.getPosition().y);
+            }
+            float left = x == Float.MAX_VALUE ? 0 : x, top = (y == Float.MAX_VALUE ? 0 : y) - card.height() - VFXArrangement.CARD_GAP;
+            Style.importantPipeline(card.getLayout(), layout -> layout.left(left).top(top));
+        }
+        for (var note : model.getStickyNoteModels()) createAndAddModelElement(note);
+        for (var wire : model.getWireModels()) {
+            if (wire != null && VFXEdits.isTrigger(wire) && getModelElement(wire.getFromPort()) != null && getModelElement(wire.getToPort()) != null) {
+                put(new TriggerWire(wire));
+            }
+        }
+        for (var placemat : model.getPlacematModels()) createAndAddModelElement(placemat);
+    }
+
+    private void showComputation(AbstractNodeModel place) {
+        var nodes = nodesAt(place);
+        var sources = new LinkedHashSet<>(outline().sharedBy(place));
+        float left = Float.MAX_VALUE, right = -Float.MAX_VALUE, top = Float.MAX_VALUE;
+        for (var node : nodes) {
+            createAndAddModelElement(node);
+            if (outline().placeOf(node) == node) sources.addAll(outline().sharedBy(node));
+            left = Math.min(left, node.getPosition().x);
+            right = Math.max(right, node.getPosition().x + VFXArrangement.NODE_WIDTH);
+            top = Math.min(top, node.getPosition().y);
+        }
+        nodes.forEach(sources::remove);
+        boolean module = place instanceof BlockNodeModel || place instanceof ContextNodeModel;
+        if (nodes.isEmpty()) {
+            left = right = -VFXArrangement.NODE_GAP;
+            top = 0;
+        }
+        if (module) put(new PlacedElement(this, (NodeModel) place, false, new Vector2f(right + VFXArrangement.NODE_GAP, top)));
+        else createAndAddModelElement(place);
+        for (var source : sources) {
+            put(new PlacedElement(this, (NodeModel) source, true, new Vector2f(left - VFXArrangement.NODE_WIDTH, top)));
+            top += PlacedElement.sourceHeight((NodeModel) source) + 12;
+        }
+        for (var wire : vfx().graphModel.getWireModels()) {
+            if (wire != null && getModelElement(wire.getFromPort()) != null && getModelElement(wire.getToPort()) != null) createAndAddModelElement(wire);
+        }
+    }
+
+    /** The nodes to work on at {@code place}: its own, and whatever was left over since it was opened. */
+    private Set<AbstractNodeModel> nodesAt(AbstractNodeModel place) {
+        var nodes = new LinkedHashSet<>(outline().nodesOf(place));
+        outline().users().forEach((node, users) -> {
+            if (!users.isEmpty() || node == place || strangers.contains(node.getUid())) return;
+            nodes.add(node);
+            nodes.addAll(outline().nodesOf(node));
+        });
+        return nodes;
+    }
+
+    /** What decides which elements there are; everything else changes inside of them. */
+    private List<Object> shape() {
+        var shape = new ArrayList<>();
+        var model = vfx().graphModel;
+        shape.add(place);
+        var at = getPlace();
+        if (at != null) {
+            shape.add(nodesAt(at));
+            shape.add(outline().sharedBy(at));
+            for (var node : nodesAt(at)) shape.add(outline().sharedBy(node));
+        } else {
+            for (var emitter : outline().emitters()) {
+                shape.add(emitter);
+                emitter.sections().forEach(section -> shape(section, shape));
+            }
+            outline().loose().forEach(section -> shape(section, shape));
+            shape.add(outline().users());
+            shape.addAll(model.getStickyNoteModels());
+            shape.addAll(model.getPlacematModels());
+        }
+        for (var wire : model.getWireModels()) {
+            if (wire != null) shape.add(List.of(wire, Objects.hashCode(wire.getFromPort()), Objects.hashCode(wire.getToPort())));
+        }
+        return shape;
+    }
+
+    private static void shape(ContextNodeModel section, List<Object> shape) {
+        shape.add(section);
+        shape.add(EditorParts.isOn(section));
+        for (var block : section.getBlocks()) {
+            shape.add(block);
+            shape.add(EditorParts.isOn(block));
+        }
+    }
+
+    // The elements of one model can be anywhere, or nowhere: what is there is made anew when that changes.
+
+    @Override
+    protected void deleteElementsFromChangeSet(GraphChangeset changes) {
+        if (vfx() == null) super.deleteElementsFromChangeSet(changes);
+    }
+
+    @Override
+    protected void addElementsFromChangeSet(GraphChangeset changes, List<GraphElement<?>> placemats) {
+        if (vfx() == null) super.addElementsFromChangeSet(changes, placemats);
+    }
+
+    @Override
+    protected void updateChangedModels(Map<UUID, ChangeHintList> changed, List<GraphElement<?>> placemats) {
+        if (vfx() != null) {
+            int before = outline == null ? 0 : outline.emitters().size() + outline.loose().size();
+            outline = null;
+            // there is nothing to see of a new section on the canvas of a module
+            if (place != null && before > 0 && outline().emitters().size() + outline().loose().size() > before) place = null;
+            if (!shape().equals(shape)) {
+                stale = true;
+                return;
+            }
+        }
+        super.updateChangedModels(changed, placemats);
+        refreshRows();
+    }
+
+    @Override
+    protected void updateGraphModelChanges() {
+        super.updateGraphModelChanges();
+        if (stale) rebuildGraphUI();
+    }
+
+    private void refreshRows() {
+        if (vfx() == null) return;
+        for (var element : getLayer(CardElement.NODE_LAYER).getChildren()) {
+            if (element instanceof CardElement card) card.refresh();
+            if (element instanceof SharedCard card) card.refresh();
+            if (element instanceof NodeElement node && node.getNodeTittle() != null) {
+                var title = ValueText.heading(node.getModel());
+                var label = node.getNodeTittle().getNodeTittle();
+                if (!title.equals(label.getText())) label.setText(title);
+            }
+        }
+        inspect();
+        parameters.refresh();
+    }
+
+    @Override
+    public void batchSelection(Runnable change) {
+        super.batchSelection(change);
+        inspect();
+    }
+
+    /** A node shows its parameters like a module does, not the looks a node can have. */
+    private void inspect() {
+        if (vfx() == null || getSelected().size() != 1) return;
+        var model = getSelected().iterator().next();
+        if (model instanceof ICustomNodeModel && model instanceof AbstractNodeModel node && getModelElement(node) != null && !parameters.shows(node)) parameters.show(node);
+    }
+
+    @Override
+    public void rebuildGraphUI() {
+        stale = false;
+        if (vfx() == null) {
+            super.rebuildGraphUI();
+            return;
+        }
+        var chosen = getSelected().stream().map(Model::getUid).toList();
+        float scrolled = inspector.scrollerView.verticalScroller.getValue();
+        super.rebuildGraphUI();
+        batchSelection(() -> {
+            for (var uid : chosen) {
+                var model = model(uid);
+                if (model != null && getModelElement(model) != null) addSelected(model);
+            }
+        });
+        inspector.scrollerView.verticalScroller.setValue(scrolled);
+        recorded = vfx().graphModel.serializeNBT(Platform.getFrozenRegistry());
+        showTools();
+    }
+
+    /** Shows what is computed for a module, a section or several of them. */
+    public void open(AbstractNodeModel node) {
+        if (vfx() == null || !(node instanceof NodeModel)) return;
+        if (place == null) left = new float[]{graphView.getOffsetX(), graphView.getOffsetY(), graphView.getScale()};
+        place = outline().placeOf(node).getUid();
+        strangers.clear();
+        outline().users().forEach((other, users) -> {
+            if (users.isEmpty()) strangers.add(other.getUid());
+        });
+        rebuildGraphUI();
+        var at = getPlace();
+        batchSelection(() -> {
+            clearAllSelected();
+            if (at != null) addSelected(at);
+        });
+        fitting = true;
+        sought = null;
+    }
+
+    /** Back to the emitters, with what was worked on selected. */
+    public void close() {
+        var from = getPlace();
+        if (place == null) return;
+        place = null;
+        fitting = false;
+        rebuildGraphUI();
+        if (left != null) {
+            graphView.setScale(left[2]);
+            graphView.setOffsetX(left[0]);
+            graphView.setOffsetY(left[1]);
+            graphView.centerOn(left[0] + graphView.getContentWidth() / left[2] / 2, left[1] + graphView.getContentHeight() / left[2] / 2);
+        } else {
+            fitting = true;
+        }
+        batchSelection(() -> {
+            clearAllSelected();
+            if (from != null && getModelElement(from) != null) addSelected(from);
+        });
+    }
+
+    @Override
+    protected void registerModelElement(ModelElement element) {
+        if (element instanceof SectionRow row && row.isStandIn()) return;
+        super.registerModelElement(element);
+    }
+
+    @Override
+    protected void unregisterModelElement(ModelElement element) {
+        if (element instanceof SectionRow row && row.isStandIn()) return;
+        super.unregisterModelElement(element);
+    }
+
+    @Override
+    @Nullable
+    public Vector4f contentRectOf(@Nullable Model model) {
+        var element = getModelElement(model);
+        if (element instanceof OverviewRow<?>) return null;
+        return element instanceof PlacedElement placed ? placed.rect() : super.contentRectOf(model);
+    }
+
+    /** How much of the canvas the panels on the left and on the right cover. */
+    private float covered(DockSlot top, DockSlot bottom) {
+        float covered = 0;
+        for (var slot : List.of(top, bottom)) {
+            var panel = dockManager.getCornerPanel(slot);
+            if (panel != null && panel.isDisplayed() && !panel.isCollapsed()) covered = Math.max(covered, panel.getSizeWidth());
+        }
+        return covered;
+    }
+
+    @Override
+    public void fitGraph(float minX, float minY, float maxX, float maxY, float padding) {
+        float width = graphView.getContentWidth(), height = graphView.getContentHeight();
+        float before = covered(DockSlot.TOP_LEFT, DockSlot.BOTTOM_LEFT), after = covered(DockSlot.TOP_RIGHT, DockSlot.BOTTOM_RIGHT);
+        if (vfx() == null || width - before - after < 100) {
+            super.fitGraph(minX, minY, maxX, maxY, padding);
+            return;
+        }
+        float scale = Mth.clamp(Math.min((width - before - after) / (maxX - minX + 2 * padding), height / (maxY - minY + 2 * padding)), smallest, 1.5f);
+        graphView.setScale(scale);
+        float wide = maxX - minX + 2 * padding, high = maxY - minY + 2 * padding;
+        float roomX = (width - before - after) / scale, roomY = height / scale;
+        // the module is on the right of what is computed for it
+        float x = wide <= roomX ? (minX + maxX) / 2 : place == null ? minX - padding + roomX / 2 : maxX + padding - roomX / 2;
+        float y = high <= roomY ? (minY + maxY) / 2 : minY - padding + roomY / 2;
+        graphView.centerOn(x + (after - before) / 2 / scale, y);
+    }
+
+    /** Shows the module, section or computation that {@code model} is part of, or the node itself on its canvas. */
+    @Override
+    public void reveal(Model model) {
+        if (vfx() == null) {
+            super.reveal(model);
+            return;
+        }
+        if (getModelElement(model) == null && model instanceof AbstractNodeModel node) {
+            var at = outline().placeOf(node);
+            if (at == node || node instanceof BlockNodeModel) close();
+            else open(node);
+        }
+        var element = getModelElement(model);
+        if (element == null) return;
+        batchSelection(() -> {
+            clearAllSelected();
+            addSelected(model);
+        });
+        if (element.getSizeWidth() > 0) {
+            fitting = false;
+            if (!isInSight(element)) center(element);
+        } else {
+            fitting = true;
+            sought = model.getUid();
+        }
+    }
+
+    private boolean isInSight(ModelElement element) {
+        float scale = graphView.getScale();
+        float x = (element.getPositionX() - graphView.getContentX() - graphView.getOffsetX()) * scale;
+        float y = (element.getPositionY() - graphView.getContentY() - graphView.getOffsetY()) * scale;
+        return x >= covered(DockSlot.TOP_LEFT, DockSlot.BOTTOM_LEFT) && y >= 0
+                && x + element.getSizeWidth() * scale <= graphView.getContentWidth() - covered(DockSlot.TOP_RIGHT, DockSlot.BOTTOM_RIGHT)
+                && y + element.getSizeHeight() * scale <= graphView.getContentHeight();
+    }
+
+    /** Puts it in the middle of what the panels leave free. */
+    private void center(ModelElement element) {
+        float aside = (covered(DockSlot.TOP_RIGHT, DockSlot.BOTTOM_RIGHT) - covered(DockSlot.TOP_LEFT, DockSlot.BOTTOM_LEFT)) / 2 / graphView.getScale();
+        graphView.centerOn(element.getPositionX() + element.getSizeWidth() / 2f - graphView.getContentX() + aside,
+                element.getPositionY() + element.getSizeHeight() / 2f - graphView.getContentY());
+    }
+
+    @Override
+    protected UIElement createGraphLogRow(GraphLogger.Entry entry) {
+        var row = super.createGraphLogRow(entry);
+        if (vfx() != null && entry.context() instanceof AbstractNodeModel node && getModelElement(node) == null) {
+            row.addEventListener(UIEvents.MOUSE_DOWN, event -> {
+                reveal(node);
+                event.stopPropagation();
+            });
+        }
+        return row;
+    }
+
+    // ---- selecting ---------------------------------------------------------------------------
+
+    void pick(ModelElement element, UIEvent event) {
+        var model = element.getModel();
+        if (model == null || !element.allowGraphMouseDown(event)) return;
+        batchSelection(() -> {
+            boolean several = event.isCtrlDown() && getSelected().stream().allMatch(other -> other.getClass() == model.getClass());
+            if (several && isSelected(model)) {
+                removeSelected(model);
+                return;
+            }
+            if (!several && (event.button == 0 || !isSelected(model))) clearAllSelected();
+            addSelected(model);
+        });
+    }
+
+    @Override
+    public void onGraphElementMouseDown(ModelElement element, UIEvent event) {
+        if (vfx() != null && element.allowGraphMouseDown(event)) {
+            // rows do not move with what is dragged
+            batchSelection(() -> List.copyOf(getSelected()).stream()
+                    .filter(model -> getModelElement(model) instanceof OverviewRow<?> || getModelElement(model) instanceof PlacedElement)
+                    .forEach(this::removeSelected));
+        }
+        super.onGraphElementMouseDown(element, event);
+    }
+
+    private <T> List<T> selected(Class<T> type) {
+        return getSelected().stream().filter(type::isInstance).map(type::cast).toList();
+    }
+
+    /** The selected emitters. */
+    private List<Emitter> selectedEmitters() {
+        return outline().emitters().stream().filter(emitter -> isSelected(emitter.initialize())).toList();
+    }
+
+    // ---- changing ----------------------------------------------------------------------------
+
+    /** Makes a change as one step of the history. */
+    void edit(String name, Runnable change) {
+        dispatchCommand(new GraphEdit(name, change));
+        outline = null;
+    }
+
+    /** Makes a change to the graph as one step of the history. */
+    public void edit(Runnable change) {
+        edit("photon.vfx.editor.values", change);
+    }
+
+    private VFXEdits edits() {
+        return new VFXEdits(vfx());
+    }
+
+    @Override
+    public boolean dispatchCommand(IGraphCommand command) {
+        if (vfx() == null) return super.dispatchCommand(command);
+        record();
+        boolean done = super.dispatchCommand(command);
+        if (done && vfx() != null) recorded = vfx().graphModel.serializeNBT(Platform.getFrozenRegistry());
+        edited = false;
+        return done;
+    }
+
+    /** Values are written right into the graph while they are being changed: makes a step of the history of that. */
+    private void record() {
+        if (!edited || recorded == null || vfx() == null) return;
+        edited = false;
+        var before = recorded;
+        var after = vfx().graphModel.serializeNBT(Platform.getFrozenRegistry());
+        if (after.equals(before)) return;
+        recorded = after;
+        historyStack.pushHistory(Component.translatable("photon.vfx.editor.values"), EditAction.of(() -> restore(after), () -> restore(before)), null, false);
+    }
+
+    private void restore(CompoundTag tag) {
+        vfx().graphModel.deserializeNBT(Platform.getFrozenRegistry(), tag);
+        rebuildGraphUI();
+    }
+
+    void setOn(AbstractNodeModel node, boolean on) {
+        edit(on ? "photon.vfx.editor.switch_on" : "photon.vfx.editor.switch_off", () -> node.setState(on ? ModelState.ENABLED : ModelState.DISABLED));
+    }
+
+    void addModule(ContextNodeModel section, int index, float x, float y) {
+        itemLibrary.showBlocksForContext(x, y, section, item -> {
+            if (!(item instanceof BlockLibraryItem block)) return;
+            var added = new BlockNodeModel[1];
+            edit("photon.vfx.editor.add_module", () -> added[0] = edits().add(section, block.getBlockClass(), index));
+            choose(added[0]);
+        });
+        itemLibrary.title.setText("photon.vfx.editor.add_module");
+        ModuleList.show(itemLibrary, section);
+    }
+
+    /** Selects something the next tick will show. */
+    private void choose(@Nullable GraphElementModel... models) {
+        rebuildGraphUI();
+        batchSelection(() -> {
+            clearAllSelected();
+            for (var model : models) {
+                if (model != null && getModelElement(model) != null) addSelected(model);
+            }
+        });
+    }
+
+    boolean takes(ContextNodeModel section, BlockNodeModel module) {
+        return VFXEdits.fits(module, section);
+    }
+
+    /** Puts a module that was dragged before the one at {@code index}, or a copy of it. */
+    void drop(BlockNodeModel module, ContextNodeModel section, int index, boolean copy) {
+        if (!takes(section, module) || isReadOnly()) return;
+        var moved = new BlockNodeModel[1];
+        edit(copy ? "graph.duplicate" : "photon.vfx.editor.move", () -> {
+            if (copy) moved[0] = edits().pasteModules(edits().copyModules(List.of(module)), section, index).getFirst();
+            else moved[0] = edits().move(module, section, index);
+        });
+        choose(moved[0]);
+    }
+
+    /** What can be added to an emitter. */
+    TreeBuilder.Menu sectionMenu(Emitter emitter) {
+        var menu = TreeBuilder.Menu.start();
+        addable(menu, emitter, SpawnContext.class);
+        addable(menu, emitter, EventContext.class);
+        if (emitter.updates().stream().allMatch(section -> VFXContext.of(section) instanceof SimulationStageContext)) addable(menu, emitter, UpdateContext.class);
+        addable(menu, emitter, SimulationStageContext.class);
+        menu.crossLine();
+        for (var output : List.of(QuadOutputContext.class, MeshOutputContext.class, RibbonOutputContext.class, LightOutputContext.class)) addable(menu, emitter, output);
+        return menu;
+    }
+
+    private void addable(TreeBuilder.Menu menu, Emitter emitter, Class<? extends VFXContext> type) {
+        menu.leaf(EditorParts.nameOf(type), () -> {
+            var added = new ContextNodeModel[1];
+            edit("photon.vfx.editor.add_section", () -> added[0] = edits().add(emitter, type));
+            choose(added[0]);
+        });
+    }
+
+    /** The emitters a context that belongs to none could go to. */
+    TreeBuilder.Menu attachMenu(ContextNodeModel loose) {
+        var menu = TreeBuilder.Menu.start();
+        for (var emitter : outline().emitters()) {
+            menu.leaf(nameOf(emitter), () -> edit("photon.vfx.editor.attach", () -> edits().attach(emitter, loose)));
+        }
+        return menu;
+    }
+
+    private void addEmitters(TreeBuilder.Menu menu, Supplier<Vector2f> at) {
+        menu.leaf(Icons.ADD, "photon.vfx.editor.empty_emitter", () -> addEmitter(at.get(), graph -> {
+            var system = graph.system().named(edits().freeName(""));
+            system.spawner();
+            system.output(QuadOutputContext.class);
+        }));
+        menu.crossLine();
+        VFXPresets.all().forEach((name, preset) -> menu.branch(Component.literal(name), branch -> {
+            var graph = preset.get();
+            for (var emitter : VFXOutline.of(graph).emitters()) {
+                branch.leaf(Component.literal(emitter.name().isEmpty() ? name : emitter.name()), () -> {
+                    var copy = new VFXEdits(graph).copy(List.of(emitter));
+                    paste(copy, at.get(), emitter.name().isEmpty() ? name : emitter.name());
+                });
+            }
+        }));
+    }
+
+    private void addEmitter(Vector2f at, Consumer<VFXGraph> build) {
+        var before = new HashSet<>(outline().emitters().stream().map(Emitter::initialize).toList());
+        edit("photon.vfx.editor.add_emitter", () -> build.accept(vfx()));
+        var added = outline().emitters().stream().map(Emitter::initialize).filter(initialize -> !before.contains(initialize)).findFirst().orElse(null);
+        if (added != null) added.setPosition(room(at));
+        choose(added);
+    }
+
+    private void paste(VFXEdits.Copy copy, @Nullable Vector2f at, @Nullable String name) {
+        var pasted = new ArrayList<ContextNodeModel>();
+        edit("graph.paste", () -> pasted.addAll(edits().pasteEmitters(copy, at == null ? null : room(at), name)));
+        choose(pasted.toArray(GraphElementModel[]::new));
+    }
+
+    /** The first place from {@code at} to the right where a card has room. */
+    private Vector2f room(Vector2f at) {
+        var place = new Vector2f(at);
+        boolean moved = true;
+        while (moved) {
+            moved = false;
+            for (var element : getLayer(CardElement.NODE_LAYER).getChildren()) {
+                if (!(element instanceof CardElement card)) continue;
+                var other = card.getModel().getPosition();
+                if (Math.abs(other.x - place.x) < VFXArrangement.CARD_WIDTH && other.y < place.y + 120 && place.y < other.y + card.getSizeHeight()) {
+                    place.x = other.x + VFXArrangement.CARD_WIDTH + VFXArrangement.CARD_GAP;
+                    moved = true;
+                }
+            }
+        }
+        return place;
+    }
+
+    private Vector2f middle() {
+        return new Vector2f(graphView.getOffsetX() + graphView.getContentWidth() / graphView.getScale() / 2 - VFXArrangement.CARD_WIDTH / 2,
+                graphView.getOffsetY() + graphView.getContentHeight() / graphView.getScale() / 4);
+    }
+
+    /** Lays out the emitters, or the nodes on the canvas of a module. */
+    public void arrange() {
+        var at = getPlace();
+        edit("photon.vfx.editor.arrange", () -> {
+            if (at == null) vfx().arrange();
+            else VFXArrangement.apply(VFXOutline.of(vfx()), at);
+        });
+        rebuildGraphUI();
+        fitting = true;
+    }
+
+    // ---- the usual keys ----------------------------------------------------------------------
+
+    @Override
+    public void deleteSelectedElements(Predicate<GraphElementModel> filter) {
+        if (vfx() == null || isReadOnly()) {
+            super.deleteSelectedElements(filter);
+            return;
+        }
+        if (place != null) {
+            super.deleteSelectedElements(filter.and(model -> !(getModelElement(model) instanceof PlacedElement) && !model.getUid().equals(place)));
+            return;
+        }
+        var chosen = selected(GraphElementModel.class).stream().filter(filter).toList();
+        if (chosen.isEmpty()) return;
+        edit("graph.delete", () -> edits().remove(chosen));
+    }
+
+    @Override
+    public void cutSelectedElements() {
+        if (vfx() == null) {
+            super.cutSelectedElements();
+            return;
+        }
+        copySelectedElements();
+        // only what was copied
+        var emitters = place == null ? selectedEmitters().stream().map(Emitter::initialize).toList() : List.of();
+        var modules = place == null ? selected(BlockNodeModel.class) : List.of();
+        if (!emitters.isEmpty()) deleteSelectedElements(emitters::contains);
+        else if (!modules.isEmpty()) deleteSelectedElements(modules::contains);
+        else deleteSelectedElements();
+    }
+
+    @Override
+    public void copySelectedElements() {
+        if (vfx() == null) {
+            super.copySelectedElements();
+            return;
+        }
+        var copy = place == null ? copySelection() : null;
+        if (copy != null) ClipboardManager.INSTANCE.copyDirect(copy);
+        else if (selectOwn()) super.copySelectedElements();
+    }
+
+    /** Leaves out what is on the canvas of a module without being a node there. False when that is all there is. */
+    private boolean selectOwn() {
+        var placed = getSelected().stream().filter(model -> getModelElement(model) instanceof PlacedElement).toList();
+        if (placed.size() == getSelected().size()) return false;
+        batchSelection(() -> placed.forEach(this::removeSelected));
+        return true;
+    }
+
+    @Nullable
+    private VFXEdits.Copy copySelection() {
+        var emitters = selectedEmitters();
+        if (!emitters.isEmpty()) return edits().copy(emitters);
+        var modules = selected(BlockNodeModel.class);
+        return modules.isEmpty() ? null : edits().copyModules(modules);
+    }
+
+    @Nullable
+    private static VFXEdits.Copy copied() {
+        if (ClipboardManager.INSTANCE.getClipboardType() != VFXEdits.Copy.class) return null;
+        return ClipboardManager.INSTANCE.paste() instanceof VFXEdits.Copy copy ? copy : null;
+    }
+
+    @Override
+    public void pasteElements() {
+        var copy = vfx() == null ? null : copied();
+        if (copy == null) {
+            super.pasteElements();
+            return;
+        }
+        var ui = getModularUI();
+        put(copy, ui == null ? middle() : getContentViewContainer().worldToLocalLayoutOffset(new Vector2f(ui.getLastMouseX(), ui.getLastMouseY())));
+    }
+
+    @Override
+    public void pasteElementsAt(@Nullable Vector2f at) {
+        var copy = vfx() == null ? null : copied();
+        if (copy == null) super.pasteElementsAt(at);
+        else put(copy, at == null ? middle() : at);
+    }
+
+    @Override
+    public void duplicateSelectedElements() {
+        var emitters = vfx() == null || place != null ? List.<Emitter>of() : selectedEmitters();
+        var modules = vfx() == null || place != null ? List.<BlockNodeModel>of() : selected(BlockNodeModel.class);
+        if (!emitters.isEmpty()) {
+            put(edits().copy(emitters), new Vector2f(emitters.getFirst().initialize().getPosition()));
+        } else if (modules.isEmpty()) {
+            if (vfx() == null || selectOwn()) super.duplicateSelectedElements();
+        } else if (!isReadOnly()) {
+            var sections = new LinkedHashMap<ContextNodeModel, List<BlockNodeModel>>();
+            for (var module : modules) sections.computeIfAbsent(module.getContextNodeModel(), section -> new ArrayList<>()).add(module);
+            var added = new ArrayList<BlockNodeModel>();
+            edit("graph.duplicate", () -> sections.forEach((section, own) -> {
+                int last = own.stream().mapToInt(section::indexOf).max().orElse(-1);
+                added.addAll(edits().pasteModules(edits().copyModules(own), section, last + 1));
+            }));
+            choose(added.toArray(GraphElementModel[]::new));
+        }
+    }
+
+    private void put(VFXEdits.Copy copy, Vector2f at) {
+        if (isReadOnly() || place != null) return;
+        if (copy.emitters()) {
+            paste(copy, at, null);
+            return;
+        }
+        // behind the module that is selected, or at the end of the section that is
+        var modules = selected(BlockNodeModel.class);
+        var section = !modules.isEmpty() ? modules.getLast().getContextNodeModel() : selected(ContextNodeModel.class).stream().findFirst().orElse(null);
+        if (section == null) return;
+        int index = modules.isEmpty() ? -1 : section.indexOf(modules.getLast()) + 1;
+        var pasted = new ArrayList<BlockNodeModel>();
+        edit("graph.paste", () -> pasted.addAll(edits().pasteModules(copy, section, index)));
+        choose(pasted.toArray(GraphElementModel[]::new));
+    }
+
+    // ---- menus -------------------------------------------------------------------------------
+
+    @Override
+    protected TreeBuilder.Menu createMenu(float x, float y) {
+        if (vfx() == null || isReadOnly()) return super.createMenu(x, y);
+        var at = getContentViewContainer().worldToLocalLayoutOffset(new Vector2f(x, y));
+        if (place != null) {
+            var menu = super.createMenu(x, y).remove("graph.auto_layout").remove(ContextualMenuHelpers.CREATE_STICKY_NOTE_ITEM.getName())
+                    .remove(ContextualMenuHelpers.CREATE_PLACEMAT_ITEM.getName());
+            menu.crossLine();
+            return menu.leaf("photon.vfx.editor.arrange", this::arrange).leaf("photon.vfx.editor.back", this::close);
+        }
+        var menu = TreeBuilder.Menu.start();
+        var modules = selected(BlockNodeModel.class);
+        var emitters = selectedEmitters();
+        var section = selected(ContextNodeModel.class).stream().filter(model -> emitterOf(model) != null).findFirst().orElse(null);
+        if (!modules.isEmpty()) {
+            if (modules.size() == 1) menu.leaf("photon.vfx.editor.open", () -> open(modules.getFirst()));
+        } else if (!emitters.isEmpty()) {
+            var emitter = emitters.getFirst();
+            if (emitters.size() == 1) {
+                menu.branch("photon.vfx.editor.add_section", branch -> {
+                    for (var child : sectionMenu(emitter).build().getChildren()) {
+                        if (child.getContent() == null) branch.crossLine();
+                        else branch.leaf(child.getKey().getB(), child.getContent());
+                    }
+                });
+                boolean only = emitter.initialize().getUid().equals(alone);
+                menu.leaf(only ? Icons.CHECK : com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture.EMPTY, "photon.vfx.editor.alone", () -> playAlone(only ? null : emitter));
+            }
+        } else if (section != null) {
+            menu.leaf("photon.vfx.editor.add_module", () -> addModule(section, -1, x, y));
+            menu.leaf("photon.vfx.editor.open", () -> open(section));
+            var emitter = emitterOf(section);
+            if (VFXEdits.canMove(emitter, section, -1)) menu.leaf("graph.move_block_up", () -> edit("photon.vfx.editor.move", () -> edits().move(emitter, section, -1)));
+            if (VFXEdits.canMove(emitter, section, 1)) menu.leaf("graph.move_block_down", () -> edit("photon.vfx.editor.move", () -> edits().move(emitter, section, 1)));
+        }
+        if (!getSelected().isEmpty()) {
+            menu.crossLine();
+            if (!modules.isEmpty() || !emitters.isEmpty()) {
+                menu.leaf("graph.cut", this::cutSelectedElements).leaf("graph.copy", this::copySelectedElements).leaf("graph.duplicate", this::duplicateSelectedElements);
+            }
+            menu.leaf("graph.delete", () -> deleteSelectedElements());
+        }
+        var copy = copied();
+        if (copy != null && (copy.emitters() || !modules.isEmpty() || section != null)) menu.leaf("graph.paste", () -> put(copy, at));
+        menu.crossLine();
+        menu.branch("photon.vfx.editor.add_emitter", branch -> addEmitters(branch, () -> at));
+        menu.leaf(ContextualMenuHelpers.CREATE_STICKY_NOTE_ITEM.getName(), () -> dispatchCommand(new GraphCommands.CreateStickyNoteCommand(at)));
+        menu.leaf(ContextualMenuHelpers.CREATE_PLACEMAT_ITEM.getName(),
+                () -> dispatchCommand(new GraphCommands.CreatePlacematCommand("Placemat", at, new Vector2f(200, 150))));
+        menu.crossLine();
+        return menu.leaf("photon.vfx.editor.arrange", this::arrange);
+    }
+
+    private void showTools() {
+        tools.clearAllChildren();
+        if (vfx() == null) return;
+        var at = getPlace();
+        if (at != null) {
+            tools.addChild(tool("photon.vfx.editor.back", event -> close()));
+            var emitter = emitterOf(at);
+            var where = Component.empty();
+            if (emitter != null) where.append(nameOf(emitter)).append(" ▸ ");
+            if (at instanceof BlockNodeModel block && block.getContextNodeModel() != null) where.append(SectionRow.title(block.getContextNodeModel())).append(" ▸ ");
+            tools.addChild(EditorParts.text(where.append(at instanceof ContextNodeModel section ? SectionRow.title(section) : ValueText.title(at)), EditorParts.TEXT));
+        } else if (!isReadOnly()) {
+            tools.addChild(tool("photon.vfx.editor.add_emitter", event -> {
+                var menu = TreeBuilder.Menu.start();
+                addEmitters(menu, this::middle);
+                EditorParts.open(this, menu, event.x, event.y);
+            }));
+            tools.addChild(tool("photon.vfx.editor.arrange", event -> arrange()));
+        }
+    }
+
+    private static Button tool(String text, Consumer<UIEvent> click) {
+        var button = new Button();
+        button.setText(text).setOnClick(click::accept);
+        button.textStyle(style -> style.adaptiveWidth(true));
+        return button;
+    }
+
+    // ---- playing -----------------------------------------------------------------------------
+
+    /** Plays only {@code emitter} beside the canvas, or all of them for null. */
+    void playAlone(@Nullable Emitter emitter) {
+        alone = emitter == null ? null : emitter.initialize().getUid();
+        building = 0;
+    }
+
+    /** The graph as it plays: whoever sets off the one that plays alone is there too, unseen. */
+    private VFXGraph played() {
+        if (alone == null || !(model(alone) instanceof ContextNodeModel)) return vfx();
+        var copy = new VFXGraph(false);
+        copy.graphModel.deserializeNBT(Platform.getFrozenRegistry(), vfx().graphModel.serializeNBT(Platform.getFrozenRegistry()));
+        VFXEdits.playOnly(copy, alone);
+        return copy;
+    }
+
+    /** Nothing has a size, or is where it belongs, before the first frame it is on. */
+    private boolean isLaidOut() {
+        var graph = getGraph();
+        return graph != null && graph.graphModel.getNodeModels().stream().map(this::getModelElement)
+                .anyMatch(element -> element != null && element.getSizeWidth() > 0);
+    }
+
+    /** A saved graph without where its nodes are, which makes no difference to how it plays. */
+    private static CompoundTag withoutPlaces(CompoundTag graph) {
+        for (var node : graph.getCompound("_additional").getList("nodes", Tag.TAG_COMPOUND)) ((CompoundTag) node).remove("position");
+        return graph;
     }
 
     @Override
     public void screenTick() {
         super.screenTick();
-        if (building < 0 || building-- > 0 || !(getGraph() instanceof VFXGraph graph)) return;
-        var entry = VFXPrograms.build(graph);
+        if (fitting && isLaidOut()) {
+            fitting = false;
+            var element = sought == null ? null : getModelElement(model(sought));
+            sought = null;
+            if (element == null) {
+                // what is too large to be read as a whole shows where it starts
+                smallest = LEGIBLE;
+                fitGraphChildren();
+                smallest = 0;
+            } else {
+                center(element);
+            }
+        }
+        var graph = vfx();
+        if (building < 0 || building-- > 0 || graph == null) return;
+        record();
+        var next = played();
+        var tag = withoutPlaces(next.graphModel.serializeNBT(Platform.getFrozenRegistry()));
+        if (tag.equals(played)) return;
+        played = tag;
+        var entry = VFXPrograms.build(next);
         // a node's mistake is on the canvas already; what the driver has to say only comes out here
         boolean works = entry.program().problems().isEmpty();
         graph.setBuildProblems(works || !entry.program().compiled().errors().isEmpty() ? List.of() : entry.program().problems());
-        super.refreshGraphLogger();
+        refreshGraphLogger();
+        building = -1;
+        edited = false;
         if (works) previewTool.show(entry, config());
     }
 

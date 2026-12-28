@@ -77,7 +77,7 @@ final class GuardianPreset {
         var hours = preset.expression("time:FLOAT", "bolts:FLOAT flames:FLOAT", """
                 float t = mod(time, 20.0);
                 bolts = t > 7.8 && t < 15.0 ? %d.0 : 0.0;
-                flames = t > 6.8 && t < 15.4 ? 5200.0 : 0.0;""".formatted(BOLT_POINTS * 3));
+                flames = t > 6.8 && t < 15.4 ? 5200.0 : 0.0;""".formatted(BOLT_POINTS * 3)).called("When what burns");
         preset.wire(preset.clock, "time", hours, "time");
         preset.dust();
         preset.flames(hours);
@@ -102,7 +102,7 @@ final class GuardianPreset {
                 storm = 1.0 - built + again;
                 float loose = fallen * (1.0 - again);
                 gusts = 9.0 * storm + 7.0 * loose * (1.0 - smoothstep(16.8, 17.6, t));
-                gravity = vec3(home.x * 2.0, -15.0, home.z * 2.0 + 1.0) * loose;""");
+                gravity = vec3(home.x * 2.0, -15.0, home.z * 2.0 + 1.0) * loose;""").called("Stage");
         wire(clock, "time", phase, "time");
         wire(home, "position", phase, "home");
         wire(luck, "value", phase, "luck");
@@ -121,19 +121,19 @@ final class GuardianPreset {
                 vec2 out2 = position.xz / away;
                 float spin = 12.0 / (1.0 + 0.3 * radius);
                 wind = vec3(-out2.y * spin, (height - 0.4 - position.y) * 1.6, out2.x * spin);
-                wind.xz += out2 * (radius - away) * 3.5;""");
+                wind.xz += out2 * (radius - away) * 3.5;""").called("Funnel");
         wire(position, "value", funnel, "position");
         wire(luck, "value", funnel, "luck");
-        var whirl = dust.update(ForceBlock.class).option(AbstractForceBlock.FLOW, AbstractForceBlock.WIND);
+        var whirl = dust.update(ForceBlock.class).called("Whirl").option(AbstractForceBlock.FLOW, AbstractForceBlock.WIND);
         wire(funnel, "wind", whirl, "force");
         wire(times(phase, "storm", 3.5f), "out", whirl, "drag");
-        var gusts = dust.update(TurbulenceBlock.class).input("frequency", 0.55f).input("octaves", 2);
+        var gusts = dust.update(TurbulenceBlock.class).called("Gusts").input("frequency", 0.55f).input("octaves", 2);
         wire(times(phase, "gusts", 1f), "out", gusts, "strength");
 
         var homeward = graph.node(SubtractNode.class);
         wire(home, "position", homeward, "a");
         wire(position, "value", homeward, "b");
-        var pull = dust.update(ForceBlock.class).option(AbstractForceBlock.FLOW, AbstractForceBlock.WIND);
+        var pull = dust.update(ForceBlock.class).called("Homeward").option(AbstractForceBlock.FLOW, AbstractForceBlock.WIND);
         wire(times(homeward, "out", 6f), "out", pull, "force");
         wire(times(phase, "hold", 13f), "out", pull, "drag");
 
@@ -142,21 +142,21 @@ final class GuardianPreset {
                 float close = found ? clamp(1.0 - near / 0.9, 0.0, 1.0) : 0.0;
                 vec3 away = position - center;
                 away.y *= 0.5;
-                push = (away / max(length(away), 1e-3) * 90.0 + going * 30.0) * close * close;""");
+                push = (away / max(length(away), 1e-3) * 90.0 + going * 30.0) * close * close;""").called("Out of the way");
         wire(visitor, "found", shove, "found");
         wire(visitor, "center", shove, "center");
         wire(visitor, "size", shove, "body");
         wire(visitor, "velocity", shove, "going");
         wire(visitor, "distance", shove, "near");
         wire(position, "value", shove, "position");
-        wire(shove, "push", dust.update(ForceBlock.class), "force");
+        wire(shove, "push", dust.update(ForceBlock.class).called("Pushed by who walks in"), "force");
 
-        wire(phase, "gravity", dust.update(GravityBlock.class), "force");
+        wire(phase, "gravity", dust.update(GravityBlock.class).called("Collapse"), "force");
         dust.update(CollideBodiesBlock.Entities.class).option(EntityOptions.WHO, EntityOptions.LIVING)
                 .input("bounce", 0.2f).input("friction", 0.1f);
         dust.update(CollideBlocksBlock.class).input("bounce", 0.3f).input("friction", 0.35f);
 
-        var drift = expression("home:VEC3 time:FLOAT", "at:VEC3", "at = home + vec3(0.0, -0.14 * time, 0.0);");
+        var drift = expression("home:VEC3 time:FLOAT", "at:VEC3", "at = home + vec3(0.0, -0.14 * time, 0.0);").called("Drifting up");
         wire(home, "position", drift, "home");
         wire(clock, "time", drift, "time");
         var cracks = graph.node(NoiseNode.class).input("frequency", 1.1f).input("octaves", 2);
@@ -164,7 +164,7 @@ final class GuardianPreset {
         var grains = dust.output(QuadOutputContext.class).option(OutputContext.CULL, true)
                 .look(setting -> setting.setLayer(RendererSetting.Layer.Opaque))
                 .material(disc(), BlendMode.Preset.OPAQUE);
-        var look = grains.block(CustomBlock.class).option(CustomBlock.SPEC, spec(
+        var look = grains.block(CustomBlock.class).called("Stone, storm or embers").option(CustomBlock.SPEC, spec(
                 "home:VEC3 normal:VEC3 eye:VEC3 at:VEC3 going:VEC3 crack:FLOAT time:FLOAT hold:FLOAT luck:VEC3", "color:VEC4 size:FLOAT", """
                 vec3 view = normalize(eye - at);
                 float lit = 0.22 + 0.78 * max(dot(normal, normalize(vec3(0.5, 0.8, 0.6))), 0.0);
@@ -220,7 +220,7 @@ final class GuardianPreset {
                 seed = fract(sin(vec3(bolt %% 4093) * vec3(12.9898, 78.233, 37.719) + vec3(1.0, 2.0, 3.0)) * 43758.5453);
                 grain = int(seed.x * %3$d.0);
                 grit = seed * 60.0 + vec3(along * 2.6, 0.0, 0.0);
-                life = 0.09 + 0.12 * seed.y;""".formatted(BOLT_POINTS, BOLT_POINTS - 1, GRAINS));
+                life = 0.09 + 0.12 * seed.y;""".formatted(BOLT_POINTS, BOLT_POINTS - 1, GRAINS)).called("Which bolt");
         wire(attribute("particleId"), "value", share, "id");
         var from = graph.node(OtherParticleNode.class).option(OtherParticleNode.SYSTEM, "dust").option(AttributeOption.ATTRIBUTE, "position");
         wire(share, "grain", from, "index");
@@ -233,7 +233,7 @@ final class GuardianPreset {
                 vec2 ground = from.xz * (1.3 + seed.y) + (seed.yz - 0.5) * 2.5;
                 vec3 to = found && near < 4.5 ? center + (seed.zxy - 0.5) * body : vec3(ground.x, -0.48, ground.y);
                 float bend = sin(along * 3.14159) * (0.05 + 0.022 * length(to - from));
-                at = mix(from, to, along) + jags * bend;""");
+                at = mix(from, to, along) + jags * bend;""").called("Along the bolt");
         wire(from, "value", bolt, "from");
         wire(visitor, "found", bolt, "found");
         wire(visitor, "center", bolt, "center");
@@ -262,7 +262,7 @@ final class GuardianPreset {
                 .input("center", new Vector3f(0, GROUND + 0.06f, 0));
         var outward = expression("position:VEC3 luck:VEC3", "velocity:VEC3", """
                 vec2 away = position.xz / max(length(position.xz), 1e-3);
-                velocity = vec3(away * (7.0 + 2.5 * luck.x * luck.x), 0.1 + luck.y * luck.y * 1.8).xzy;""");
+                velocity = vec3(away * (7.0 + 2.5 * luck.x * luck.x), 0.1 + luck.y * luck.y * 1.8).xzy;""").called("Outward");
         wire(attribute("position"), "value", outward, "position");
         wire(graph.node(RandomNode.class).option("type", "Vec3"), "value", outward, "luck");
         wire(outward, "velocity", wave.start(SetAttributeBlock.Velocity.class), "value");
