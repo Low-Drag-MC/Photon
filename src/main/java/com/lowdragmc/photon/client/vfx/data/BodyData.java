@@ -10,12 +10,14 @@ import com.lowdragmc.photon.client.gpu.GpuDevice;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import org.joml.Matrix3f;
@@ -29,8 +31,9 @@ import org.joml.Vector3f;
  *
  * @param range how far from the effect entities are looked for, in blocks
  * @param mine  whether the entity the effect belongs to is one of them
+ * @param order what entities are sorted by
  */
-public record BodyData(Source source, float range, boolean mine) implements VFXData {
+public record BodyData(Source source, float range, boolean mine, Order order) implements VFXData {
     public static final BodyData COLLIDERS = new BodyData(Source.COLLIDERS, 0, false);
     /** Of each kind at once. */
     public static final int MOST = 64;
@@ -38,7 +41,23 @@ public record BodyData(Source source, float range, boolean mine) implements VFXD
     private static final int BYTES = 64;
 
     public enum Source {
-        COLLIDERS, ENTITIES, LIVING, PLAYERS
+        COLLIDERS, ENTITIES, LIVING, MOBS, PLAYERS
+    }
+
+    public enum Order {
+        ANY,
+        /** By how far from the effect they are. */
+        NEAREST,
+        /** Each is the closest to the one before it that is left. */
+        CHAIN
+    }
+
+    public BodyData(Source source, float range, boolean mine) {
+        this(source, range, mine, Order.ANY);
+    }
+
+    public BodyData inOrder(Order order) {
+        return new BodyData(source, range, mine, order);
     }
 
     private record Body(Vector3f center, int shape, Quaternionf turn, Vector3f extent, float radius, Vector3f velocity, int kind) {
@@ -60,7 +79,7 @@ public record BodyData(Source source, float range, boolean mine) implements VFXD
 
     @Override
     public int hashCode() {
-        return (source.name().hashCode() * 31 + Float.hashCode(range)) * 31 + Boolean.hashCode(mine);
+        return ((source.name().hashCode() * 31 + Float.hashCode(range)) * 31 + Boolean.hashCode(mine)) * 31 + order.name().hashCode();
     }
 
     @Override
@@ -161,6 +180,17 @@ public record BodyData(Source source, float range, boolean mine) implements VFXD
         return new Vector3f((float) (x - origin.x - mx * back), (float) (y - origin.y - my * back), (float) (z - origin.z - mz * back));
     }
 
+    private static void chain(List<Entity> entities) {
+        for (int i = 1; i < entities.size(); i++) {
+            var last = entities.get(i - 1);
+            int next = i;
+            for (int j = i + 1; j < entities.size(); j++) {
+                if (entities.get(j).distanceToSqr(last) < entities.get(next).distanceToSqr(last)) next = j;
+            }
+            Collections.swap(entities, i, next);
+        }
+    }
+
     private List<Body> entities(VFXDataContext context, float ahead) {
         var level = context.level();
         if (level == null) return List.of();
@@ -171,13 +201,15 @@ public record BodyData(Source source, float range, boolean mine) implements VFXD
         var found = level.getEntities((Entity) null, around, entity -> entity.isAlive() && !entity.isSpectator() && (mine || entity != owner)
                 && switch (source) {
             case LIVING -> entity instanceof LivingEntity;
+            case MOBS -> entity instanceof Mob;
             case PLAYERS -> entity instanceof Player;
             default -> true;
         });
-        if (found.size() > MOST) {
+        if (found.size() > MOST || order != Order.ANY) {
             found.sort(Comparator.comparingDouble(entity -> entity.distanceToSqr(place.x, place.y, place.z)));
-            found = found.subList(0, MOST);
+            found = found.subList(0, Math.min(found.size(), MOST));
         }
+        if (order == Order.CHAIN) chain(found);
         var bodies = new ArrayList<Body>();
         for (var entity : found) {
             var box = entity.getBoundingBox();

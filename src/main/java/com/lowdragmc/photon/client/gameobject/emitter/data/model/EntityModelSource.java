@@ -1,0 +1,158 @@
+package com.lowdragmc.photon.client.gameobject.emitter.data.model;
+
+import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigNumber;
+import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
+import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
+import com.lowdragmc.photon.client.vfx.runtime.HiddenEntities;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3d;
+
+import java.lang.ref.WeakReference;
+import java.util.Comparator;
+import java.util.Objects;
+
+/**
+ * What an entity looks like. VFX graphs follow the entity itself, pose, textures and all ({@link #find}); whatever
+ * only knows meshes gets the {@link #figure}, standing still.
+ */
+@OnlyIn(Dist.CLIENT)
+@LDLRegisterClient(name = "entity_model", registry = "photon:model_source")
+public final class EntityModelSource implements IModelSource {
+    public enum Whose {
+        Owner, Living, Players, All, Nobody
+    }
+
+    @Configurable(name = "EntityModelSource.whose", tips = "photon.model_source.entity_model.whose.tips")
+    private Whose whose = Whose.Owner;
+    @Configurable(name = "EntityModelSource.range", tips = "photon.model_source.entity_model.range.tips")
+    @ConfigNumber(range = {0, 256}, wheel = 1)
+    private float range = 16;
+    @Configurable(name = "EntityModelSource.layers", tips = "photon.model_source.entity_model.layers.tips")
+    private boolean layers = true;
+    @Configurable(name = "EntityModelSource.hides", tips = "photon.model_source.entity_model.hides.tips")
+    private boolean hides;
+    @Configurable(name = "EntityModelSource.standIn", tips = "photon.model_source.entity_model.standIn.tips")
+    private boolean standIn = true;
+    @Configurable(name = "EntityModelSource.figure", tips = "photon.model_source.entity_model.figure.tips")
+    private EntityType<?> figure = EntityType.PLAYER;
+    @Nullable
+    private final WeakReference<Entity> given;
+
+    public EntityModelSource() {
+        given = null;
+    }
+
+    /** That one, whoever has the effect. Cannot be saved. */
+    public EntityModelSource(Entity entity) {
+        given = new WeakReference<>(entity);
+        standIn = false;
+    }
+
+    public EntityModelSource(Whose whose, float range, EntityType<?> figure) {
+        this();
+        this.whose = whose;
+        this.range = range;
+        this.figure = figure;
+    }
+
+    public EntityModelSource setLayers(boolean layers) {
+        this.layers = layers;
+        return this;
+    }
+
+    public EntityModelSource setHides(boolean hides) {
+        this.hides = hides;
+        return this;
+    }
+
+    public EntityModelSource setStandIn(boolean standIn) {
+        this.standIn = standIn;
+        return this;
+    }
+
+    public Whose whose() {
+        return whose;
+    }
+
+    /** The entity as it is now, for an effect of {@code owner} at {@code place}. Null when there is none. */
+    @Nullable
+    public EntityForm find(@Nullable Level level, @Nullable Entity owner, Vector3d place) {
+        var entity = given != null ? given.get() : switch (whose) {
+            case Owner -> owner;
+            case Nobody -> null;
+            default -> nearest(level, owner, place);
+        };
+        if (entity == null) return null;
+        if (hides) HiddenEntities.hide(entity);
+        return EntityForm.of(entity, layers);
+    }
+
+    @Nullable
+    private Entity nearest(@Nullable Level level, @Nullable Entity owner, Vector3d place) {
+        if (level == null) return null;
+        var around = new AABB(place.x, place.y, place.z, place.x, place.y, place.z).inflate(range);
+        return level.getEntities(owner, around, entity -> entity.isAlive() && !entity.isSpectator() && switch (whose) {
+            case Living -> entity instanceof LivingEntity;
+            case Players -> entity instanceof Player;
+            default -> true;
+        }).stream().min(Comparator.comparingDouble(entity -> entity.distanceToSqr(place.x, place.y, place.z))).orElse(null);
+    }
+
+    /** What stands where the effect is while there is no entity. Null when nothing is to. */
+    @Nullable
+    public EntityForm figure() {
+        return standIn ? EntityForm.figure(figure, layers) : null;
+    }
+
+    @Override
+    public PhotonMesh getMesh() {
+        var form = EntityForm.figure(figure, layers);
+        return form == null ? PhotonMesh.EMPTY : form.mesh();
+    }
+
+    @Override
+    public EntityModelSource asEntityModel() {
+        return this;
+    }
+
+    @Override
+    public void invalidate() {
+        EntityForm.clear();
+    }
+
+    @Override
+    public IModelSource copy() {
+        var copy = given == null || given.get() == null ? new EntityModelSource() : new EntityModelSource(given.get());
+        copy.whose = whose;
+        copy.range = range;
+        copy.layers = layers;
+        copy.hides = hides;
+        copy.standIn = standIn;
+        copy.figure = figure;
+        return copy;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof EntityModelSource other && whose == other.whose && range == other.range && layers == other.layers
+                && hides == other.hides && standIn == other.standIn && figure == other.figure && entity() == other.entity();
+    }
+
+    @Nullable
+    private Entity entity() {
+        return given == null ? null : given.get();
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(whose, range, layers, hides, standIn, figure);
+    }
+}

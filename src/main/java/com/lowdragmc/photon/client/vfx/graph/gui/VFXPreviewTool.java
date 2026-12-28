@@ -4,14 +4,12 @@ import com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
-import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Scene;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.GUIContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.IGraphTool;
 import com.lowdragmc.lowdraglib2.utils.virtuallevel.TrackedDummyWorld;
 import com.lowdragmc.photon.client.FXSceneOptions;
-import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.collision.CollisionWorld;
 import com.lowdragmc.photon.client.fx.FX;
@@ -33,6 +31,7 @@ import lombok.Setter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Blocks;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -52,13 +51,15 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
     enum Motion {
         STILL, CIRCLE, TO_AND_FRO, TURNING;
 
-        private void apply(IFXObject object, float seconds) {
+        /** Where it is after so many seconds. */
+        private Vector3f apply(IFXObject object, float seconds) {
             var at = new Vector3f(CENTER);
             float angle = seconds * Mth.TWO_PI / 3;
             if (this == CIRCLE) at.add(1.5f * Mth.sin(angle), 0, 1.5f * Mth.cos(angle));
             if (this == TO_AND_FRO) at.add(2 * Mth.sin(angle), 0, 0);
             object.updatePos(at);
             object.updateRotation(new Quaternionf().rotationY(this == TURNING || this == CIRCLE ? angle : 0));
+            return at;
         }
     }
 
@@ -71,7 +72,14 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
             super.tickInternal();
         }
     };
-    private final FXProjectEffectExecutor executor = new FXProjectEffectExecutor(level);
+    private final PreviewCreatures creatures = new PreviewCreatures(level);
+    private final FXProjectEffectExecutor executor = new FXProjectEffectExecutor(level) {
+        @Override
+        @Nullable
+        public Entity owner() {
+            return creatures.owner();
+        }
+    };
     private final List<BlockPos> blocks = new ArrayList<>();
     private final Scene scene = new Scene();
     private final Label count = new Label();
@@ -125,7 +133,9 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
 
         @Override
         public void updateFrame(float partialTicks) {
-            if (runtime != null) motion.apply(runtime.root, Math.max(0, age - (1 - partialTicks) * rate) / 20);
+            if (runtime != null) {
+                creatures.follow(motion.apply(runtime.root, Math.max(0, age - (1 - partialTicks) * rate) / 20), motion == Motion.CIRCLE || motion == Motion.TO_AND_FRO);
+            }
             super.updateFrame(partialTicks);
         }
     }
@@ -303,6 +313,15 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
     public void setBright(boolean bright) {
         this.bright = bright;
         Style.importantPipeline(scene.getStyle(), style -> style.backgroundTexture(bright ? new ColorRectTexture(0xFFB8C4D4) : IGuiTexture.EMPTY));
+    }
+
+    PreviewCreatures.Who getCreatures() {
+        return creatures.who();
+    }
+
+    void setCreatures(PreviewCreatures.Who who) {
+        creatures.invite(who);
+        playAnew(paused ? seconds() : 0);
     }
 
     public void useAnotherSeed() {

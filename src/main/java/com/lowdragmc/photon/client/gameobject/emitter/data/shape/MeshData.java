@@ -492,6 +492,21 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
     public void drawLineFrames(PoseStack poseStack) {
         var edges = getEdges();
         if (edges.isEmpty()) return;
+        // the preview shows a single block, which a creature or a building would not fit in
+        var low = new Vector3f(Float.MAX_VALUE);
+        var high = new Vector3f(-Float.MAX_VALUE);
+        for (var vertex : getVertices()) {
+            low.min(vertex);
+            high.max(vertex);
+        }
+        var size = high.sub(low, new Vector3f());
+        float fit = 1 / Math.max(1, Math.max(size.x, Math.max(size.y, size.z)));
+        if (fit < 1) {
+            var center = low.add(high).mul(0.5f);
+            poseStack.translate(0.5f - center.x * fit, 0.5f - center.y * fit, 0.5f - center.z * fit);
+            poseStack.scale(fit, fit, fit);
+            poseStack.translate(-0.5f, -0.5f, -0.5f);
+        }
         var tessellator = Tesselator.getInstance();
         var pose = poseStack.last();
         var mat = pose.pose();
@@ -503,7 +518,8 @@ public final class MeshData implements INBTSerializable<CompoundTag>, IConfigura
         RenderSystem.disableCull();
         RenderSystem.setShader(GameRenderer::getRendertypeLinesShader);
         var buffer = tessellator.begin(VertexFormat.Mode.LINES, DefaultVertexFormat.POSITION_COLOR_NORMAL);
-        RenderSystem.lineWidth(10);
+        // the finer the mesh, the finer its lines
+        RenderSystem.lineWidth(Math.clamp(10 * (float) Math.sqrt(40f / edges.size()), 1.5f, 10));
 
         for (var edge : edges) {
             var a = edge.a;

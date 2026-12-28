@@ -8,26 +8,17 @@ import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.overLife;
 import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.puffs;
 import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.texture;
 
-import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.CurveValue;
-import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.GradientValue;
-import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
-import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
-import com.lowdragmc.lowdraglib2.math.curve.ExplicitCubicBezierCurve2;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlockTextureSheetMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.CustomShaderMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.graph.block.AbstractForceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.AttractBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CarriedBySmokeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
@@ -58,12 +49,10 @@ import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.resources.ResourceLocation;
-import org.joml.Vector2f;
 import org.joml.Vector3f;
 
 /** The graphs Photon brings along, built in code so that they follow changes to the nodes. */
@@ -86,6 +75,12 @@ public final class VFXPresets {
         BUILDERS.put("lidar", LidarPreset::build);
         BUILDERS.put("anemones", RopesPreset::anemones);
         BUILDERS.put("strand_curtain", RopesPreset::curtain);
+        BUILDERS.put("stone_patterns", StonesPreset::patterns);
+        BUILDERS.put("chain_lightning", LightningPreset::chain);
+        BUILDERS.put("gommage", CreaturePresets::gommage);
+        BUILDERS.put("teleport_out", CreaturePresets::teleportOut);
+        BUILDERS.put("teleport_in", CreaturePresets::teleportIn);
+        BUILDERS.put("afterimage", CreaturePresets::afterimage);
         BUILDERS.put("smoke", VFXPresets::smoke);
         BUILDERS.put("burning_gas", VFXPresets::burningGas);
     }

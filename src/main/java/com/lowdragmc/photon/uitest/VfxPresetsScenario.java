@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
@@ -7,6 +8,7 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
@@ -41,6 +43,13 @@ public class VfxPresetsScenario implements UIScenario {
     @Override
     public void define(ScenarioBuilder s) {
         s.step("no shader pack", ctx -> LightTestConfig.selectShaderPack(null))
+                .step("each is the same once it was saved", ctx -> VFXPresets.all().forEach((name, preset) -> {
+                    var registry = Platform.getFrozenRegistry();
+                    var saved = preset.get().graphModel.serializeNBT(registry);
+                    var graph = new VFXGraph(false);
+                    graph.graphModel.deserializeNBT(registry, saved);
+                    ctx.check(name, saved.equals(graph.graphModel.serializeNBT(registry)));
+                }))
                 .step("look ahead", ctx -> ctx.requirePlayer().setXRot(-5)).frames(10);
         for (var name : VFXPresets.all().keySet()) {
             var view = VIEWS.getOrDefault(name, new View(5, 0.5, 30, NIGHT));
@@ -68,7 +77,9 @@ public class VfxPresetsScenario implements UIScenario {
         var problems = VFXPrograms.get(BuiltinResourceProvider.TYPE.createFullPath(name)).program().problems();
         ctx.check(name + " builds", problems.isEmpty(), List.of(), problems);
         var emitter = VfxTest.playing();
-        ctx.check(name + " has particles", emitter.instance() != null && emitter.instance().alive() > 0);
+        // shades of something that does not move are not to be seen
+        boolean some = !name.equals("afterimage");
+        ctx.check(name + (some ? " has particles" : " waits"), emitter.instance() != null && emitter.instance().alive() > 0 == some);
         ctx.log(name + ": " + emitter.instance().alive() + " alive");
         var systems = emitter.instance().systems();
         for (int i = 0; i < systems.size(); i++) {

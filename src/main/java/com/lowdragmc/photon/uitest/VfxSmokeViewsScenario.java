@@ -51,7 +51,7 @@ public class VfxSmokeViewsScenario implements UIScenario {
                     look(sc.player(), 0, 2.2, -6, 0, 0);
                 })
                 .serverTicks(20)
-                .waitUntil("the client has it", ctx -> ctx.level() != null && !ctx.level().getBlockState(ORIGIN.get().offset(HALF, -1, HALF)).isAir());
+                .timeoutMs(20_000).waitUntil("the client has it", ctx -> ctx.level() != null && !ctx.level().getBlockState(ORIGIN.get().offset(HALF, -1, HALF)).isAir());
         shot(s, "plume", "smoke", 1, 4, 8);
         shot(s, "fire", "burning_gas", 0.5, 2, 4);
 

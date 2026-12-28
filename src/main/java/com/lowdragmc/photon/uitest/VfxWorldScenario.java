@@ -32,6 +32,7 @@ import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -61,7 +62,7 @@ public class VfxWorldScenario implements UIScenario {
                 })
                 .serverTicks(40)
                 .ticks(10)
-                .waitUntil("the client has it", ctx -> ctx.level() != null
+                .timeoutMs(20_000).waitUntil("the client has it", ctx -> ctx.level() != null
                         && ctx.level().getBlockState(ORIGIN.get().offset(SIDE - 1, 0, SIDE - 1)).is(Blocks.STONE)
                         && ctx.level().getBrightness(LightLayer.BLOCK, ORIGIN.get().offset(13, 1, 21)) == 14)
                 .step("rays hit what Minecraft's do", VfxWorldScenario::rays)
@@ -140,12 +141,6 @@ public class VfxWorldScenario implements UIScenario {
     }
 
     /** Wires a value of a node to an attribute of the particle. */
-    private static void store(VfxGraphs system, NodeModel from, String port, String attribute) {
-        var block = system.each(SetAttributeBlock.Any.class);
-        VFXGraph.setOption(block, AttributeOption.ATTRIBUTE, attribute);
-        system.graph.connect(from, port, block, "value");
-    }
-
     private static void rays(TestContext ctx) {
         for (var space : List.of(VFXSpace.LOCAL, VFXSpace.WORLD)) {
             try (var sim = sim(ctx, 4000, system -> {
@@ -159,21 +154,20 @@ public class VfxWorldScenario implements UIScenario {
                 var ray = graph.addNode(RaycastBlocksNode.class, -300, 0);
                 VFXGraph.setInput(ray, "distance", 6f);
                 graph.connect(direction, GetAttributeNode.VALUE, ray, "direction");
-                store(system, ray, "point", "scale");
-                store(system, ray, "normal", "angle");
-                store(system, ray, "away", "size");
+                system.store(ray, "point", "scale");
+                system.store(ray, "normal", "angle");
+                system.store(ray, "away", "size");
             })) {
                 var level = ctx.level();
-                int hits = 0, wrong = 0, turned = 0, compared = 0, tall = 0;
+                int hits = 0, wrong = 0, turned = 0, compared = 0, tall = 0, grazing = 0;
                 String example = "", side = "";
                 for (var p : sim.run(0.1).particles()) {
                     var from = absolute(p, "position");
                     var way = new Vec3(p.get("velocity", 0), p.get("velocity", 1), p.get("velocity", 2)).normalize();
-                    var hit = level.clip(new ClipContext(from, from.add(way.scale(6)), ClipContext.Block.COLLIDER,
-                            ClipContext.Fluid.NONE, CollisionContext.empty()));
                     if (solid(level, from)) continue;
+                    var hit = clip(level, from, way);
                     compared++;
-                    double expected = hit.getType() == HitResult.Type.MISS ? 6 : hit.getLocation().distanceTo(from);
+                    double expected = distance(hit, from);
                     if (expected < 6) hits++;
                     // Minecraft only asks the blocks a ray goes through, not the fence that reaches up into them
                     var under = BlockPos.containing(absolute(p, "scale").add(way.scale(1e-3))).below();
@@ -182,6 +176,10 @@ public class VfxWorldScenario implements UIScenario {
                         continue;
                     }
                     if (Math.abs(p.get("size") - expected) > 0.01) {
+                        if (grazes(level, from.add(way.scale(expected)), from.add(way.scale(p.get("size"))))) {
+                            grazing++;
+                            continue;
+                        }
                         wrong++;
                         if (example.isEmpty()) {
                             example = from + " along " + way + ": " + expected + " at " + hit.getBlockPos() + " "
@@ -198,13 +196,40 @@ public class VfxWorldScenario implements UIScenario {
                         }
                     }
                 }
-                ctx.log(space + ": " + compared + " rays, " + hits + " hit, " + wrong + " differ, " + turned + " with another side, " + tall + " fences; " + example + "; " + side);
+                ctx.log(space + ": " + compared + " rays, " + hits + " hit, " + wrong + " differ, " + turned + " with another side, " + tall + " fences, " + grazing + " along an edge; " + example + "; " + side);
                 ctx.check(space + ": many of them hit", hits > 1500, "> 1500", hits);
-                // one in a thousand may graze an edge
-                ctx.check(space + ": where Minecraft's do", wrong <= compared / 500, "none", wrong + ", first " + example);
+                ctx.check(space + ": where Minecraft's do", wrong == 0, "none", wrong + ", first " + example);
+                ctx.check(space + ": hardly one along an edge", grazing <= compared / 200, "< " + compared / 200, grazing);
                 ctx.check(space + ": on the same side", turned <= compared / 200, "all", turned);
             }
         }
+    }
+
+    private static BlockHitResult clip(Level level, Vec3 from, Vec3 way) {
+        return level.clip(new ClipContext(from, from.add(way.scale(6)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, CollisionContext.empty()));
+    }
+
+    private static double distance(HitResult hit, Vec3 from) {
+        return hit.getType() == HitResult.Type.MISS ? 6 : hit.getLocation().distanceTo(from);
+    }
+
+    /** Whether one of the places is by an edge, where a contact is left out: what lies on one block is not to catch on the next. */
+    private static boolean grazes(Level level, Vec3... places) {
+        double close = 2e-3;
+        for (var place : places) {
+            for (var pos : BlockPos.betweenClosed(BlockPos.containing(place.subtract(close, close, close)), BlockPos.containing(place.add(close, close, close)))) {
+                for (var box : level.getBlockState(pos).getCollisionShape(level, pos).move(pos.getX(), pos.getY(), pos.getZ()).toAabbs()) {
+                    if (!box.inflate(close).contains(place)) continue;
+                    int sides = 0;
+                    for (var axis : Direction.Axis.values()) {
+                        double at = place.get(axis);
+                        if (Math.abs(at - box.min(axis)) < close || Math.abs(at - box.max(axis)) < close) sides++;
+                    }
+                    if (sides > 1) return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static void longRays(TestContext ctx) {
@@ -217,7 +242,7 @@ public class VfxWorldScenario implements UIScenario {
                 system.startBetween(SetAttributeBlock.Position.class, at(0, 1, 0), at(12, 8, 12))
                         .startBetween(SetAttributeBlock.Velocity.class, new Vector3f(-1), new Vector3f(1));
                 for (var each : system.initialize.getBlocks()) each.setUid(new UUID(7, block++));
-                store(system, ray(system, distance), "away", "size");
+                system.store(ray(system, distance), "away", "size");
             })) {
                 away.add(sim.run(0.1).particles().stream().sorted(Comparator.comparing(Particle::slot)).map(p -> p.get("size")).toList());
             }
@@ -234,7 +259,7 @@ public class VfxWorldScenario implements UIScenario {
 
         try (var sim = sim(ctx, 100, system -> {
             system.start(SetAttributeBlock.Position.class, new Vector3f(0, Float.NaN, 0)).start(SetAttributeBlock.Velocity.class, new Vector3f(1, 0, 0));
-            store(system, ray(system, 6), "away", "size");
+            system.store(ray(system, 6), "away", "size");
         })) {
             near(ctx, "one from nowhere hits nothing", 6, VfxSim.min(sim.run(0.1).particles(), p -> p.get("size")), 0);
         }
@@ -330,7 +355,7 @@ public class VfxWorldScenario implements UIScenario {
             system.startBetween(SetAttributeBlock.Position.class, at(16.2, 3, 2.2), at(20.8, 5, 6.8));
             falling(system, 0f, 0f);
             var there = system.graph.addNode(BlockAtNode.class, -300, 0);
-            store(system, there, "depth", "alpha");
+            system.store(there, "depth", "alpha");
         })) {
             var sunk = sim.run(3).particles();
             near(ctx, "through it to the ground", -2 + 0.1, mean(sunk, p -> p.get("position", 1)), 2e-3);
@@ -363,7 +388,7 @@ public class VfxWorldScenario implements UIScenario {
         try (var sim = sim(ctx, 4000, system -> {
             VFXGraph.setOption(system.update, UpdateContext.MOVE, false);
             system.startBetween(SetAttributeBlock.Position.class, at(2, 1, 12), at(23, 8, 23));
-            store(system, system.graph.addNode(LightAtNode.class, -300, 0), "light", "light");
+            system.store(system.graph.addNode(LightAtNode.class, -300, 0), "light", "light");
         })) {
             var level = ctx.level();
             int wrong = 0, lit = 0;

@@ -205,9 +205,17 @@ public class FlipbookScenario implements UIScenario {
                 ctx.check("grey in " + i, middle[0] > 0.2f && Math.abs(middle[0] - middle[2]) < 0.1f, "as red as blue", Arrays.toString(middle));
                 ctx.check("nothing beside it in " + i, at(baker.getImage(), 64, 2, i, -1.9f, -1.9f)[3] == 0);
             }
-            float before = at(baker.getImage(), 64, 2, 0, 0, 0.5f)[3], after = at(baker.getImage(), 64, 2, 1, 0, 0.5f)[3];
-            ctx.check("it rises", after > before + 0.3f, "more farther up", before + " then " + after);
+            float before = top(baker.getImage(), 0), after = top(baker.getImage(), 1);
+            ctx.check("it rises", after > before + 0.2f, "0.2 blocks or more", before + " then " + after);
         }
+    }
+
+    /** How far above the middle the smoke in picture {@code i} reaches. */
+    private static float top(NativeImage image, int i) {
+        for (float y = 1.95f; y > -2; y -= 0.0625f) {
+            for (float x = -1.95f; x < 2; x += 0.0625f) if (at(image, 64, 2, i, x, y)[3] > 0.3f) return y;
+        }
+        return -2;
     }
 
     // ---- eyes --------------------------------------------------------------------------------

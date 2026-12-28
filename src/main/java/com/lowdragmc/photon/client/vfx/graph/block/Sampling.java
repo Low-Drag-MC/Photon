@@ -9,6 +9,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefi
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import java.util.List;
+import org.jetbrains.annotations.Nullable;
 
 public final class Sampling {
     public static final String OPTION = "sampling";
@@ -27,12 +28,30 @@ public final class Sampling {
         return block.option(OPTION, String.class, RANDOM);
     }
 
+    /** @param whole whether a sequence goes over all there is to pick from, whatever its number */
+    static void ports(VFXBlock block, IPortDefinitionContext context, boolean whole) {
+        if (!whole && SEQUENCE.equals(of(block))) context.addInputPort("count", TypeHandles.INT).withDefaultValue(32);
+    }
+
     static void ports(VFXBlock block, IPortDefinitionContext context) {
-        if (SEQUENCE.equals(of(block))) context.addInputPort("count", TypeHandles.INT).withDefaultValue(32);
+        ports(block, context, false);
+    }
+
+    /** The middle of the share of each, so that rounding does not make it that of another. */
+    public static ShaderExpr inTurn(ShaderCompileContext ctx, VFXScope vfx, String whole) {
+        var count = ctx.temp(GlslType.INT, "max(" + whole + ", 1)");
+        return ctx.temp(GlslType.VEC3, "vec3((float(uint(" + vfx.read(VFXAttributes.PARTICLE_ID) + ") % uint(" + count + ")) + 0.5) / float("
+                + count + "), 0.5, 1.0)");
     }
 
     /** Three numbers in 0..1 for the particle, the first of which decides most. */
     static ShaderExpr numbers(VFXBlock block, ShaderCompileContext ctx, VFXScope vfx) {
+        return numbers(block, ctx, vfx, null);
+    }
+
+    /** @param whole how many places there are, when a sequence goes over all of them */
+    static ShaderExpr numbers(VFXBlock block, ShaderCompileContext ctx, VFXScope vfx, @Nullable String whole) {
+        if (whole != null && SEQUENCE.equals(of(block))) return inTurn(ctx, vfx, whole);
         return ctx.temp(GlslType.VEC3, switch (of(block)) {
             case EVEN -> "pv_even(uint(" + vfx.read(VFXAttributes.PARTICLE_ID) + "))";
             case SEQUENCE -> {

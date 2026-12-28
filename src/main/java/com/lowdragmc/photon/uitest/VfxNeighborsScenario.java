@@ -1,6 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -56,12 +55,6 @@ public class VfxNeighborsScenario implements UIScenario {
         return new Vector3f(p.get(attribute, 0), p.get(attribute, 1), p.get(attribute, 2));
     }
 
-    private static void store(VfxGraphs system, NodeModel from, String port, String attribute) {
-        var block = system.each(SetAttributeBlock.Any.class);
-        VFXGraph.setOption(block, AttributeOption.ATTRIBUTE, attribute);
-        system.graph.connect(from, port, block, "value");
-    }
-
     /** @param radius the same for all, or 0 to have each particle's size as its radius, up to {@code own} */
     private static void near(TestContext ctx, String what, String space, float radius, float own) {
         try (var sim = sim(1500, system -> {
@@ -78,12 +71,12 @@ public class VfxNeighborsScenario implements UIScenario {
                 VFXGraph.setOption(get, AttributeOption.ATTRIBUTE, "size");
                 system.graph.connect(get, "value", node, NeighborsNode.RADIUS);
             }
-            store(system, node, "count", "customData0");
-            store(system, node, "center", "customData1");
-            store(system, node, "velocity", "customData2");
-            store(system, node, "nearest", "customData3");
-            store(system, node, "distance", "angle");
-            store(system, node, "away", "pivot");
+            system.store(node, "count", "customData0");
+            system.store(node, "center", "customData1");
+            system.store(node, "velocity", "customData2");
+            system.store(node, "nearest", "customData3");
+            system.store(node, "distance", "angle");
+            system.store(node, "away", "pivot");
         })) {
             sim.at(new Matrix4f().translate(3, 0, 0), new Vector3d(1000, 64, -1000)).run(4 * STEP);
             // far enough for the origin positions are counted from to be another
@@ -153,7 +146,7 @@ public class VfxNeighborsScenario implements UIScenario {
             system.startBetween(SetAttributeBlock.Position.class, new Vector3f(-0.5f), new Vector3f(0.5f));
             var node = system.graph.addNode(NeighborsNode.class, -300, 0);
             VFXGraph.setInput(node, NeighborsNode.MOST, 7);
-            store(system, node, "count", "customData0");
+            system.store(node, "count", "customData0");
         })) {
             var particles = sim.run(3 * STEP).particles();
             near(ctx, "never more", 7, max(particles, p -> p.get("customData0")), 0);
@@ -238,7 +231,7 @@ public class VfxNeighborsScenario implements UIScenario {
             system.startBetween(SetAttributeBlock.Position.class, new Vector3f(-1), new Vector3f(1));
             var node = system.graph.addNode(NeighborsNode.class, -300, 0);
             VFXGraph.setInput(node, NeighborsNode.RADIUS, 0.4f);
-            store(system, node, "count", "customData0");
+            system.store(node, "count", "customData0");
         })) {
             double before = VfxSim.mean(sim.run(3 * STEP).particles(), p -> p.get("customData0"));
             VFXPrograms.reload();

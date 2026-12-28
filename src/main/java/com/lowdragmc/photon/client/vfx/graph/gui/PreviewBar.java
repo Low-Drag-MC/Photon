@@ -103,6 +103,11 @@ public final class PreviewBar extends UIElement {
                 choice(branch, Component.translatable("photon.vfx.preview.motion." + motion.name().toLowerCase(Locale.ROOT)), preview.getMotion() == motion, () -> preview.setMotion(motion));
             }
         });
+        menu.branch("photon.vfx.preview.creatures", branch -> {
+            for (var who : PreviewCreatures.Who.values()) {
+                choice(branch, Component.translatable("photon.vfx.preview.creatures." + who.name().toLowerCase(Locale.ROOT)), preview.getCreatures() == who, () -> preview.setCreatures(who));
+            }
+        });
         menu.crossLine();
         toggle(menu, "photon.vfx.preview.starting_over", preview.isStartingOver(), preview::setStartingOver);
         toggle(menu, "photon.vfx.preview.floor", preview.isFloor(), preview::setFloor);

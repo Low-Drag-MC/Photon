@@ -16,6 +16,10 @@ import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.gui.VFXPreviewTool;
 import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
 /** The preview can be taken to any moment, and what it plays in be chosen. */
@@ -109,6 +113,29 @@ public class VfxEditorPreviewScenario implements UIScenario {
                 .screenshot("sent")
                 .step("it was heard", ctx -> ctx.check("some", alive(ctx) > 0, "> 0", alive(ctx)));
         s.teardown("close that", ctx -> ctx.mc().setScreen(null));
+
+        VfxEditing.open(s, "chain_lightning", StylesheetManager.ORE_MERGED);
+        options(s, "photon.vfx.preview.creatures", text("photon.vfx.preview.creatures.around"));
+        s.waitUntil("it has begun", ctx -> preview(ctx).instance() != null && preview(ctx).seconds() > 0.6f)
+                .screenshot("creatures around it")
+                .step("three of them", ctx -> equal(ctx, "creatures", 3, creatures(ctx).size()));
+        options(s, "photon.vfx.preview.creatures", text("photon.vfx.preview.creatures.owner"));
+        options(s, "photon.vfx.preview.motion", text("photon.vfx.preview.motion.circle"));
+        s.waitUntil("again", ctx -> preview(ctx).instance() != null && preview(ctx).seconds() > 0.8f)
+                .screenshot("one has it")
+                .step("the owner goes along", ctx -> {
+                    var owner = preview(ctx).instance().host().owner();
+                    ctx.check("someone", owner != null);
+                    if (owner == null) return;
+                    near(ctx, "from the middle", 1.5f, (float) owner.position().distanceTo(new Vec3(0.5, 1, 0.5)), 0.02f);
+                    equal(ctx, "creatures", 4, creatures(ctx).size());
+                });
+        options(s, "photon.vfx.preview.creatures", text("photon.vfx.preview.creatures.nobody"));
+        s.ticks(3).step("they are gone", ctx -> {
+            equal(ctx, "creatures", 0, creatures(ctx).size());
+            ctx.check("nobody has it", preview(ctx).instance().host().owner() == null);
+        });
+        s.teardown("close the last", ctx -> ctx.mc().setScreen(null));
     }
 
     private static void sought(ScenarioBuilder s, float seconds) {
@@ -129,6 +156,10 @@ public class VfxEditorPreviewScenario implements UIScenario {
 
     private static void near(TestContext ctx, String what, float expected, float actual, float tolerance) {
         ctx.check(what, Math.abs(expected - actual) <= tolerance, expected, actual);
+    }
+
+    private static List<Mob> creatures(TestContext ctx) {
+        return preview(ctx).instance().host().level().getEntitiesOfClass(Mob.class, new AABB(BlockPos.ZERO).inflate(8));
     }
 
     private static int alive(TestContext ctx) {

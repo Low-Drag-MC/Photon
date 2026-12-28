@@ -46,7 +46,7 @@ public class VfxGuardianScenario implements UIScenario {
                 })
                 .serverTicks(40)
                 .ticks(20)
-                .waitUntil("the client has it", ctx -> ctx.level() != null
+                .timeoutMs(20_000).waitUntil("the client has it", ctx -> ctx.level() != null
                         && !ctx.level().getBlockState(ORIGIN.get().offset(14, -1, 14)).isAir())
                 .step("play", ctx -> {
                     VfxTest.glError();

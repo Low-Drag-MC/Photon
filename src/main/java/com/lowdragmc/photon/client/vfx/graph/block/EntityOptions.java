@@ -13,6 +13,8 @@ public final class EntityOptions {
     public static final String OWNER = "owner";
     public static final String ALL = "All";
     public static final String LIVING = "Living";
+    /** The living that are not players. */
+    public static final String MOBS = "Mobs";
     public static final String PLAYERS = "Players";
 
     public interface Choice {
@@ -23,7 +25,7 @@ public final class EntityOptions {
     }
 
     public static void define(IOptionDefinitionContext context, Choice choice) {
-        choice.add(context, WHO, List.of(ALL, LIVING, PLAYERS));
+        choice.add(context, WHO, List.of(ALL, LIVING, MOBS, PLAYERS));
         context.addOption(RANGE, TypeHandles.FLOAT).withDefaultValue(16f).build();
         context.addOption(OWNER, TypeHandles.BOOL).withDefaultValue(false).build();
     }
@@ -31,6 +33,7 @@ public final class EntityOptions {
     public static BodyData read(AbstractNodeModel node) {
         var source = switch (VFXContext.optionOf(node, WHO, String.class, ALL)) {
             case LIVING -> BodyData.Source.LIVING;
+            case MOBS -> BodyData.Source.MOBS;
             case PLAYERS -> BodyData.Source.PLAYERS;
             default -> BodyData.Source.ENTITIES;
         };

@@ -10,16 +10,21 @@ import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
 import com.lowdragmc.photon.client.vfx.graph.block.*;
+import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.ToDoubleFunction;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+
 
 /** What each block does to particles, compared with what it says it does. */
 @LDLRegisterClient(name = "vfx_blocks", group = "photon", registry = UIScenario.REGISTRY,
@@ -327,11 +332,40 @@ public class VfxBlocksScenario implements UIScenario {
         });
         near(ctx, "own code changes attributes", 4, mean(own, p -> p.get("velocity", 1)), 1e-3);
         near(ctx, "and makes its own", 6, mean(own, p -> p.get("size")), 1e-3);
+        customSpaces(ctx);
 
         var frames = updated(1, 10, system -> {
             system.start(SetAttributeBlock.Lifetime.class, 4f);
             VFXGraph.setInput(system.each(FlipbookBlock.class), "frames", 16f);
         });
         near(ctx, "a flipbook over the life", 16 * 0.95 / 4, mean(frames, p -> p.get("texIndex")), 0.01);
+    }
+
+    /** In an object that is turned a quarter about y and twice as large, at (103, 0, 0) of the world. */
+    private static void customSpaces(TestContext ctx) {
+        var pose = new Matrix4f().translation(3, 0, 0).rotateY((float) Math.PI / 2).scale(2);
+        for (var simulated : List.of(VFXSpace.LOCAL, VFXSpace.WORLD)) {
+            // where the code puts them, and which way: one along x of the space it is written in
+            var expected = Map.of(CustomBlock.SIMULATED, new float[] {1, 0, 0, 1, 0, 0},
+                    VFXSpace.LOCAL.id(), simulated == VFXSpace.LOCAL ? new float[] {1, 0, 0, 1, 0, 0} : new float[] {3, 0, -2, 0, 0, -2},
+                    VFXSpace.WORLD.id(), simulated == VFXSpace.LOCAL ? new float[] {0, 0, -51, 0, 0, 0.5f} : new float[] {-99, 0, 0, 1, 0, 0});
+            expected.forEach((space, wanted) -> {
+                try (var sim = new VfxSim(graph -> {
+                    var system = new VfxGraphs(graph).burst(4).space(simulated.id()).start(SetAttributeBlock.Lifetime.class, 9f);
+                    VFXGraph.setOption(system.update, UpdateContext.MOVE, false);
+                    var block = graph.addBlock(system.initialize, CustomBlock.class);
+                    VFXGraph.setOption(block, CustomBlock.SPACE, space);
+                    VFXGraph.setOption(block, CustomBlock.SPEC, VFXSystemBuilder.spec("unused:FLOAT", "position:VEC3 velocity:VEC3 size:FLOAT",
+                            "position = vec3(1.0, 0.0, 0.0); velocity = vec3(1.0, 0.0, 0.0); size = 0.5;"));
+                })) {
+                    var particle = sim.at(pose, new Vector3d(100, 0, 0)).run(0.05).particles().getFirst();
+                    var got = new float[6];
+                    for (int i = 0; i < 6; i++) got[i] = particle.get(i < 3 ? "position" : "velocity", i % 3);
+                    boolean same = particle.get("size") == 0.5f;
+                    for (int i = 0; i < 6; i++) same &= Math.abs(got[i] - wanted[i]) < 1e-3;
+                    ctx.check("own code in " + space + ", simulated in " + simulated.id(), same, Arrays.toString(wanted), Arrays.toString(got));
+                }
+            });
+        }
     }
 }

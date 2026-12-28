@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.kilagraph.rendertype.nodes.logic.ExpressionNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.port.PortOrientation;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
@@ -41,7 +42,8 @@ public final class VFXArrangement {
     /** How much wider than high the emitters are laid out. */
     private static final double SHAPE = 1.5;
     /** What the editors of these take beyond a row, while nothing is connected. */
-    private static final Map<TypeHandle, Float> TALL = Map.of(VFXTypes.MESH, 80f, VFXTypes.VOLUME, 120f);
+    private static final Map<TypeHandle, Float> TALL = Map.of(VFXTypes.MESH, 80f, VFXTypes.VOLUME, 120f, VFXTypes.LIST, 24f);
+    private static final Map<TypeHandle, Float> WIDE = Map.of(RenderTypeGraphTypes.VEC4, 60f, VFXTypes.LIST, 100f);
 
     private VFXArrangement() {
     }
@@ -154,7 +156,13 @@ public final class VFXArrangement {
     /** A long name makes a node wider. */
     private static float width(AbstractNodeModel node) {
         int letters = node.getTitle().getString().length() + (node instanceof NodeModel model ? model.getName().length() : 0);
-        return Math.max(NODE_WIDTH, 50 + 6 * letters);
+        float width = NODE_WIDTH;
+        if (node instanceof NodeModel model) {
+            for (var port : model.getInputsById().values()) {
+                if (!port.isConnected()) width = Math.max(width, NODE_WIDTH + WIDE.getOrDefault(port.getDataTypeHandle(), 0f));
+            }
+        }
+        return Math.max(width, 50 + 6 * letters);
     }
 
     public static float height(AbstractNodeModel node) {

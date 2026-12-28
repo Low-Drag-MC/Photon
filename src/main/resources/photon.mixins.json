@@ -6,6 +6,7 @@
   "plugin": "com.lowdragmc.photon.core.mixins.PhotonMixinPlugin",
   "client": [
     "ClientLevelMixin",
+    "EntityRenderDispatcherMixin",
     "GameRendererMixin",
     "MinecraftMixin",
     "ParticleEngineMixin",
@@ -14,6 +15,9 @@
     "accessor.FilePackResourcesAccessor",
     "accessor.LightTextureAccessor",
     "accessor.ParticleEngineAccessor",
+    "accessor.RenderTypeAccessors$State",
+    "accessor.RenderTypeAccessors$Texture",
+    "accessor.RenderTypeAccessors$Type",
     "accessor.SharedZipFileAccessAccessor",
     "iris.BlendOverrideAccessors$BlendModeOverrideAccessor",
     "iris.BlendOverrideAccessors$BufferBlendOverrideAccessor",

@@ -16,6 +16,7 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.Problem;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
@@ -32,6 +33,8 @@ import net.minecraft.network.chat.Component;
 @NodeAttribute(name = "vfx_custom", group = "vfx_block", graphTypes = VFXGraph.class, priority = 1)
 public class CustomBlock extends VFXBlock {
     public static final String SPEC = "spec";
+    /** Where places, ways and turns are given to the code. */
+    public static final String SIMULATED = "As Simulated";
     private static final ExpressionSpec INITIAL = new ExpressionSpec(List.of(new PortSpec("strength", "FLOAT")),
             List.of(new PortSpec("velocity", "VEC3")), "velocity += strength * sin(velocity.zxy);");
 
@@ -40,6 +43,7 @@ public class CustomBlock extends VFXBlock {
         context.addOption(SPEC, TypeHandles.STRING).withDefaultValue(ExpressionNode.toJson(INITIAL))
                 .withDisplayName(Component.empty())
                 .withConfigurable((value, type) -> ExpressionConfigurator.build(value)).build();
+        choice(context, SPACE, List.of(SIMULATED, VFXSpace.LOCAL.id(), VFXSpace.WORLD.id()));
     }
 
     private ExpressionSpec spec() {
@@ -95,6 +99,8 @@ public class CustomBlock extends VFXBlock {
         var arguments = new ArrayList<String>();
         var after = new ArrayList<String>();
         var names = new LinkedHashSet<String>();
+        var given = option(SPACE, String.class, SIMULATED);
+        var space = given.equals(SIMULATED) ? vfx.space() : VFXSpace.of(given);
         for (var port : spec().inputs()) {
             var type = type(port);
             if (!isName(port.name()) || !names.add(port.name()) || type.components() == 0) continue;
@@ -111,9 +117,10 @@ public class CustomBlock extends VFXBlock {
             var attribute = known != null ? known : VFXAttribute.custom(port.name(), type);
             parameters.add("inout " + type.glsl() + " " + port.name());
             // through a variable: part of a vector cannot be passed for changing
-            var value = ctx.temp(type, vfx.read(attribute).code());
+            boolean converted = !given.equals(SIMULATED) && attribute.meaning() != VFXAttribute.Meaning.PLAIN;
+            var value = ctx.temp(type, (converted ? vfx.fromSimulation(vfx.read(attribute), attribute.meaning(), space) : vfx.read(attribute)).code());
             arguments.add(value.code());
-            after.add(vfx.write(attribute) + " = " + value + ";");
+            after.add(vfx.write(attribute) + " = " + (converted ? vfx.toSimulation(value, attribute.meaning(), space) : value) + ";");
         }
         if (!isClosed(spec().body())) {
             ctx.error(Component.translatable("vfx.error.braces"));

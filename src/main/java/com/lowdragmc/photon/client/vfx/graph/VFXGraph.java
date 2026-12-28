@@ -4,6 +4,7 @@ import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.kilagraph.rendertype.ShaderFunctionGraph;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderNode;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderStage;
+import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphLogger;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphNodeRegistry;
@@ -40,6 +41,7 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
 
 /**
  * A GPU effect: one or more particle systems, each a chain of {@link VFXContext contexts} joined top to bottom, whose
@@ -206,7 +208,8 @@ public class VFXGraph extends Graph {
         var model = node.getInputsById().get(port);
         var constant = model == null ? null : model.getEmbeddedValue();
         if (constant == null) throw new IllegalArgumentException("No input '" + port + "' on " + node);
-        constant.setValue(value);
+        // anything else than its own type could not be saved
+        constant.setValue(value instanceof Vector4f plain && constant.getValue() instanceof HDRColor ? new HDRColor(plain, 1) : value);
     }
 
     public void connect(NodeModel from, String output, NodeModel to, String input) {
@@ -221,6 +224,15 @@ public class VFXGraph extends Graph {
     public void expose(String name, TypeHandle type, Object initial, NodeModel to, String input) {
         var declaration = (VariableDeclarationModelBase) graphModel.createVariable(name, type, initial, VariableKind.LOCAL);
         declaration.setScope(VariableScope.EXPOSED);
+        read(declaration, to, input);
+    }
+
+    /** One that was {@link #expose exposed} before. */
+    public void read(String variable, NodeModel to, String input) {
+        read(graphModel.getGraphVariableModels().stream().filter(each -> each.getName().equals(variable)).findFirst().orElseThrow(), to, input);
+    }
+
+    private void read(VariableDeclarationModelBase declaration, NodeModel to, String input) {
         graphModel.createWire(to.getInputsById().get(input),
                 graphModel.createVariableNode(declaration, new Vector2f(), null, null).getOutputPort());
     }

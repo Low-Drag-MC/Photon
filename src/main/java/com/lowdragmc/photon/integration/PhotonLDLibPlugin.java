@@ -10,6 +10,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.IShape;
+import com.lowdragmc.photon.client.vfx.data.ListValue;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupRef;
@@ -57,6 +58,11 @@ public class PhotonLDLibPlugin implements ILDLibPlugin {
             AccessorRegistries.registerAccessor(CustomDirectAccessor.builder(VolumeValue.class)
                     .codec(VolumeValue.CODEC)
                     .streamCodec(ByteBufCodecs.fromCodec(VolumeValue.CODEC))
+                    .copyMark(value -> value)
+                    .build());
+            AccessorRegistries.registerAccessor(CustomDirectAccessor.builder(ListValue.class)
+                    .codec(ListValue.CODEC)
+                    .streamCodec(ByteBufCodecs.fromCodec(ListValue.CODEC))
                     .copyMark(value -> value)
                     .build());
             AccessorRegistries.registerAccessor(CustomDirectAccessor.builder(GroupRef.class)

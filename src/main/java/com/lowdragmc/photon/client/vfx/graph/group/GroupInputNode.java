@@ -39,6 +39,7 @@ public class GroupInputNode extends VFXOperator {
         HANDLES.put("Texture", RenderTypeGraphTypes.SAMPLER2D);
         HANDLES.put("Mesh", VFXTypes.MESH);
         HANDLES.put("Volume", VFXTypes.VOLUME);
+        HANDLES.put("List", VFXTypes.LIST);
     }
 
     public static final List<String> TYPES = List.copyOf(HANDLES.keySet());

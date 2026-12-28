@@ -94,6 +94,13 @@ final class VfxGraphs {
         return block;
     }
 
+    /** Every step, what the node gives into the attribute. */
+    void store(NodeModel from, String port, String attribute) {
+        var block = each(SetAttributeBlock.Any.class);
+        VFXGraph.setOption(block, AttributeOption.ATTRIBUTE, attribute);
+        graph.connect(from, port, block, "value");
+    }
+
     VfxGraphs inherit(String attribute) {
         VFXGraph.setOption(graph.addBlock(initialize, InheritBlock.class), AttributeOption.ATTRIBUTE, attribute);
         return this;

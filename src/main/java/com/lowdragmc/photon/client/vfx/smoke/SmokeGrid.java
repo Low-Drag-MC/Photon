@@ -57,15 +57,18 @@ public final class SmokeGrid implements AutoCloseable {
     /**
      * What there was a few frames ago.
      *
+     * @param at  {@link #clock} by then
      * @param low the first block of {@code BRICK} cells a side with anything in it; {@code high} the last
      */
-    private record Report(float smoke, float heat, int[] low, int[] high) {
+    private record Report(double at, float smoke, float heat, int[] low, int[] high) {
         boolean isEmpty() {
             return smoke <= SmokeGlsl.NOTHING && heat <= SmokeGlsl.NOTHING;
         }
     }
 
     private static final int BRICK = 4;
+    /** In seconds. */
+    private static final double RECENT = 0.25;
     /** How often in a step the light of the fire goes on to the next bricks. */
     private static final int GLOW_ROUNDS = 3;
 
@@ -91,6 +94,8 @@ public final class SmokeGrid implements AutoCloseable {
     private final GpuBuffer splats, plan;
 
     private boolean fresh = true;
+    /** How long it has run since it was empty. */
+    private double clock;
     private float waiting;
     private float idle;
     /** The world position of its first corner; of a local one, from the effect. */
@@ -187,6 +192,7 @@ public final class SmokeGrid implements AutoCloseable {
     /** Empties it with the next step. */
     public void reset() {
         fresh = true;
+        clock = 0;
         waiting = 0;
         idle = 0;
         report = null;
@@ -202,6 +208,7 @@ public final class SmokeGrid implements AutoCloseable {
      */
     public List<Runnable> advance(CommandList commands, VFXScheduler.Recorder recorder, VFXInstance instance, VFXInstance.SystemState system,
                                   float seconds, float time, VFXPose pose) {
+        clock += seconds;
         waiting += seconds;
         idle = sources.stream().anyMatch(source -> source.system.alive() > 0) ? 0 : idle + seconds;
         if (waiting < shortestStep(instance.distance()) - 1e-4f) return List.of();
@@ -384,6 +391,7 @@ public final class SmokeGrid implements AutoCloseable {
 
     /** Asks what is in it by now, once what is in the list is done. */
     public void look(CommandList commands, BooleanSupplier stillCurrent) {
+        double at = clock;
         commands.readback(plan.slice(REPORT, REPORT_BYTES), data -> {
             if (!stillCurrent.getAsBoolean()) return;
             var low = new int[3];
@@ -392,12 +400,19 @@ public final class SmokeGrid implements AutoCloseable {
                 low[i] = data.getInt(8 + i * 4);
                 high[i] = data.getInt(20 + i * 4);
             }
-            report = new Report(data.getFloat(0), data.getFloat(4), low, high);
+            report = new Report(at, data.getFloat(0), data.getFloat(4), low, high);
         });
+    }
+
+    /** The latest, unless so much time went by at once that there may be something else now. */
+    @Nullable
+    private Report recent() {
+        return report == null || clock - report.at > RECENT ? null : report;
     }
 
     /** Whether there is anything to see, going by what the GPU has reported. Also before it has. */
     public boolean isVisible() {
+        var report = recent();
         return !fresh && (report == null || !report.isEmpty());
     }
 
@@ -405,6 +420,7 @@ public final class SmokeGrid implements AutoCloseable {
     @Nullable
     public AABB box(VFXPose now) {
         if (!isVisible()) return null;
+        var report = recent();
         if (report == null || report.high[0] < 0) return whole(now);
         // by the time the next report is there it will have gone further
         return around(new Vector3f(report.low[0] - 1, report.low[1] - 1, report.low[2] - 1).mul(BRICK).max(new Vector3f()),

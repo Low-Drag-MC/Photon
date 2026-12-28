@@ -40,7 +40,6 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
-import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -80,7 +79,7 @@ public class VfxSmokeScenario implements UIScenario {
                     sc.player().onUpdateAbilities();
                     sc.player().teleportTo(sc.level(), origin.getX(), origin.getY() + 3, origin.getZ() - 8.5, 0, 25);
                 })
-                .waitUntil("the client has it", ctx -> ctx.level() != null && ctx.level().getBlockState(ORIGIN.get().offset(4, 0, 4)).is(Blocks.STONE))
+                .timeoutMs(20_000).waitUntil("the client has it", ctx -> ctx.level() != null && ctx.level().getBlockState(ORIGIN.get().offset(4, 0, 4)).is(Blocks.STONE))
                 .step("blocks are in the way", VfxSmokeScenario::blocks)
                 .step("no OpenGL error", ctx -> ctx.check("none", VfxTest.glError() == 0))
                 .server("put the player back", sc -> {

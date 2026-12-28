@@ -1,23 +1,16 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
-import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
-import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.GradientValue;
-import com.lowdragmc.kilagraph.rendertype.nodes.logic.ExpressionNode;
-import com.lowdragmc.kilagraph.rendertype.nodes.math.basic.MultiplyNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.basic.SubtractNode;
-import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.CustomShaderMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.graph.block.AbstractForceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
-import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBodiesBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
@@ -39,12 +32,10 @@ import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.CameraNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.CurlNoiseNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.EffectTimeNode;
-import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.MeshPointNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.NearestEntityNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.NoiseNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.OtherParticleNode;
-import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import org.joml.Vector3f;
 

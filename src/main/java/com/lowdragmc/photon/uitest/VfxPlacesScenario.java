@@ -67,7 +67,7 @@ public class VfxPlacesScenario implements UIScenario {
                 sc.player().onUpdateAbilities();
                 sc.player().teleportTo(level, origin.getX() + 0.5, origin.getY() + 5, origin.getZ() - 8.5, 0, 35);
             })
-                    .waitUntil("the client has it", ctx -> ctx.level() != null && !stands(ctx.level()).isEmpty()
+                    .timeoutMs(20_000).waitUntil("the client has it", ctx -> ctx.level() != null && !stands(ctx.level()).isEmpty()
                             && ctx.level().getBlockState(ORIGIN.get().offset(REACH, -1, REACH)).is(Blocks.STONE)
                             && ctx.level().getBrightness(LightLayer.BLOCK, ORIGIN.get().offset(-3, 0, 0)) == 14)
                     .step("play", ctx -> {

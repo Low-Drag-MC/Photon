@@ -1,10 +1,13 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.lowdraglib2.configurator.ui.ArrayConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.configurator.ui.RegistrySearchComponent;
 import com.lowdragmc.lowdraglib2.configurator.ui.SelectorConfigurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.ValueConfigurator;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
@@ -14,9 +17,11 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshDataConfigurator;
+import com.lowdragmc.photon.client.vfx.data.ListValue;
 import com.lowdragmc.photon.client.vfx.data.SourceValue;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.data.volume.FileVolumeSource;
@@ -26,8 +31,12 @@ import com.lowdragmc.photon.client.vfx.graph.block.PositionMeshBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VectorFieldBlock;
 import com.lowdragmc.photon.client.vfx.graph.gui.VFXGraphView;
+import com.lowdragmc.photon.client.vfx.graph.operator.ListItemNode;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
+import java.util.List;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
+import org.joml.Vector4f;
 
 /** Meshes and volumes are chosen on the node that uses them. */
 @LDLRegisterClient(name = "vfx_editor_sources", group = "photon", registry = UIScenario.REGISTRY,
@@ -38,6 +47,7 @@ public class VfxEditorSourcesScenario implements UIScenario {
         options.tags("photon", "editor").requiresWorld(true);
     }
 
+    @SuppressWarnings("unchecked")
     @Override
     public void define(ScenarioBuilder s) {
         s.openModularUI("a graph with a mesh and a volume", ctx -> {
@@ -46,6 +56,9 @@ public class VfxEditorSourcesScenario implements UIScenario {
                             .start(SetAttributeBlock.Size.class, 0.05f);
                     ctx.put("on mesh", graph.addBlock(system.initialize, PositionMeshBlock.class));
                     ctx.put("in field", system.each(VectorFieldBlock.class));
+                    var item = graph.addNode(ListItemNode.class, 0, 0);
+                    graph.connect(item, "vector", graph.addBlock(system.initialize, SetAttributeBlock.Position.class), "value");
+                    ctx.put("item", item);
                     graph.arrange();
                     var view = new GraphEditorView(VFXGraphResource.INSTANCE.getGraphViewFactory());
                     view.layout(layout -> layout.widthPercent(100).heightPercent(100));
@@ -75,6 +88,28 @@ public class VfxEditorSourcesScenario implements UIScenario {
                     ctx.check("a sphere", value instanceof MeshValue mesh && mesh.source() instanceof ObjModelSource, "obj", describe(value));
                     ctx.check("and plays", preview(ctx) > 20, "> 20", preview(ctx));
                 })
+                .step("a creature instead", ctx -> {
+                    var kinds = ctx.query().type(SelectorConfigurator.class)
+                            .where(row -> "obj_model".equals(((SelectorConfigurator<?>) row).selector.getValue())).list();
+                    ctx.require("a row for the kind of mesh", !kinds.isEmpty());
+                    choose((SelectorConfigurator<?>) kinds.getFirst().element(), "entity_model");
+                })
+                .ticks(20)
+                .screenshot("a creature")
+                .step("the one with the effect, and a player for now", ctx -> {
+                    var value = value(ctx, "on mesh", "mesh");
+                    ctx.check("a player", value instanceof MeshValue mesh && mesh.source().asEntityModel() instanceof EntityModelSource entity
+                            && entity.whose() == EntityModelSource.Whose.Owner, "owner", describe(value));
+                    ctx.check("and plays", preview(ctx) > 20, "> 20", preview(ctx));
+                    var type = (RegistrySearchComponent<EntityType<?>>) ctx.query().type(RegistrySearchComponent.EntityType.class).list().getFirst().element();
+                    type.searchComponent.setSelected(EntityType.CREEPER, true);
+                })
+                .ticks(20)
+                .screenshot("a creeper")
+                .step("the graph has that kind", ctx -> {
+                    var value = value(ctx, "on mesh", "mesh");
+                    ctx.check("a creeper", describe(value).contains("minecraft:creeper"), "creeper", describe(value));
+                })
                 .step("show the volume", ctx -> view(ctx).reveal(ctx.<AbstractNodeModel>get("in field")))
                 .frames(10)
                 .screenshot("volume")
@@ -91,7 +126,37 @@ public class VfxEditorSourcesScenario implements UIScenario {
                     ctx.check("a file", value instanceof VolumeValue volume && volume.source() instanceof FileVolumeSource, "file", describe(value));
                     ctx.check("and plays", preview(ctx) > 20, "> 20", preview(ctx));
                 })
+                .step("show the list", ctx -> view(ctx).reveal(ctx.<AbstractNodeModel>get("item")))
+                .frames(10)
+                .step("it is empty", ctx -> ctx.check("no items", ListValue.EMPTY.equals(value(ctx, "item", "list")), ListValue.EMPTY, value(ctx, "item", "list")))
+                .click("add an item", ctx -> rows(ctx).addButton, 0)
+                .frames(5)
+                .click("and another", ctx -> rows(ctx).addButton, 0)
+                .frames(5)
+                .step("change the second", ctx -> {
+                    var fields = ctx.query().type(TextField.class).where(rows(ctx)::isAncestorOf).list();
+                    ctx.require("four numbers each", fields.size() == 8);
+                    ((TextField) fields.get(5).element()).setText("2.5");
+                })
+                .ticks(20)
+                .screenshot("a list")
+                .step("the graph has them", ctx -> {
+                    var wanted = new ListValue(List.of(new Vector4f(), new Vector4f(0, 2.5f, 0, 1)));
+                    ctx.check("two", wanted.equals(value(ctx, "item", "list")), wanted, value(ctx, "item", "list"));
+                    ctx.check("and plays", preview(ctx) > 20, "> 20", preview(ctx));
+                    var shown = ctx.query().type(ArrayConfiguratorGroup.class).list();
+                    ctx.check("on the node and in the inspector", shown.size() == 2, 2, shown.size());
+                    for (var rows : shown) {
+                        var fields = ctx.query().type(TextField.class).where(((ArrayConfiguratorGroup<?>) rows.element())::isAncestorOf).list();
+                        ctx.check("both show them", fields.size() == 8 && ((TextField) fields.get(5).element()).getText().equals("2.5"), 8, fields.size());
+                    }
+                })
                 .teardown("close it", ctx -> ctx.mc().setScreen(null));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ArrayConfiguratorGroup<Vector4f> rows(TestContext ctx) {
+        return (ArrayConfiguratorGroup<Vector4f>) ctx.query().type(ArrayConfiguratorGroup.class).list().getFirst().element();
     }
 
     private static void drop(MeshDataConfigurator row, MeshData mesh) {

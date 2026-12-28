@@ -120,6 +120,12 @@ public final class ResourceMeshSource implements IModelSource {
         return forward(IModelSource::asMultiMesh, null);
     }
 
+    @Override
+    @Nullable
+    public EntityModelSource asEntityModel() {
+        return forward(IModelSource::asEntityModel, null);
+    }
+
     /**
      * ⚠️ Every capability of the referenced source has to be forwarded, not just the geometry. Dropping
      * this one left the draw on the non-VAT shader variant with no per-particle frames uploaded, so an

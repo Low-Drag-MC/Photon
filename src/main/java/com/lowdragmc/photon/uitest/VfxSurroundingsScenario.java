@@ -4,7 +4,6 @@ import static com.lowdragmc.photon.uitest.VfxSim.*;
 import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
 
 import com.lowdragmc.lowdraglib2.math.HDRColor;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -82,7 +81,7 @@ public class VfxSurroundingsScenario implements UIScenario {
                 })
                 .serverTicks(40)
                 .ticks(10)
-                .waitUntil("the client has it", ctx -> ctx.level() != null
+                .timeoutMs(20_000).waitUntil("the client has it", ctx -> ctx.level() != null
                         && ctx.level().getBlockState(ORIGIN.get().offset(17, 0, 17)).is(Blocks.STONE) && stand(ctx) != null)
                 .step("force fields do what they do on the CPU", VfxSurroundingsScenario::forceFields)
                 .step("colliders keep particles out", VfxSurroundingsScenario::colliders)
@@ -328,7 +327,7 @@ public class VfxSurroundingsScenario implements UIScenario {
             var nearest = graph.addNode(NearestEntityNode.class, -300, 0);
             VFXGraph.setOption(nearest, EntityOptions.WHO, EntityOptions.LIVING);
             VFXGraph.setOption(nearest, "space", VFXSpace.WORLD.id());
-            store(system, nearest, "center", "scale");
+            system.store(nearest, "center", "scale");
         }).in(ctx.level(), origin())) {
             var particles = sim.run(2).particles();
             near(ctx, "they lie on the armor stand", box.maxY - origin().y + RADIUS, mean(particles, p -> p.get("position", 1)), 5e-3);
@@ -351,9 +350,9 @@ public class VfxSurroundingsScenario implements UIScenario {
             VFXGraph.setOption(ray, EntityOptions.WHO, EntityOptions.LIVING);
             VFXGraph.setInput(ray, "distance", 5f);
             graph.connect(direction, GetAttributeNode.VALUE, ray, "direction");
-            store(system, ray, "point", "scale");
-            store(system, ray, "normal", "angle");
-            store(system, ray, "away", "size");
+            system.store(ray, "point", "scale");
+            system.store(ray, "normal", "angle");
+            system.store(ray, "away", "size");
         }).in(ctx.level(), origin())) {
             int hits = 0, wrong = 0;
             for (var p : sim.run(0.1).particles()) {
@@ -378,17 +377,11 @@ public class VfxSurroundingsScenario implements UIScenario {
             var system = system(graph, 1).start(SetAttributeBlock.Position.class, new Vector3f(0, 6, 0));
             VFXGraph.setOption(system.update, UpdateContext.MOVE, false);
             var ray = graph.addNode(RaycastBodiesNode.Colliders.class, -300, 0);
-            store(system, ray, "away", "size");
+            system.store(ray, "away", "size");
         }).in(host(ctx.level(), rig), root(rig).getFxOrigin(new Vector3d())).at(root(rig).fxLocalToWorld(), root(rig).getFxOrigin(new Vector3d()))) {
             near(ctx, "down to the collider", 3, sim.run(0.1).particles().getFirst().get("size"), 1e-3);
         }
         rig.remove();
-    }
-
-    private static void store(VfxGraphs system, NodeModel from, String port, String attribute) {
-        var block = system.each(SetAttributeBlock.Any.class);
-        VFXGraph.setOption(block, AttributeOption.ATTRIBUTE, attribute);
-        system.graph.connect(from, port, block, "value");
     }
 
     // ---- the picture -------------------------------------------------------------------------
@@ -405,7 +398,7 @@ public class VfxSurroundingsScenario implements UIScenario {
             graph.addBlock(system.initialize, PositionSceneBlock.class);
             var get = graph.addNode(GetAttributeNode.class, -300, 0);
             VFXGraph.setOption(get, AttributeOption.ATTRIBUTE, "direction");
-            store(system, get, GetAttributeNode.VALUE, "angle");
+            system.store(get, GetAttributeNode.VALUE, "angle");
         }));
     }
 

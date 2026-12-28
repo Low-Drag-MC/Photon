@@ -8,6 +8,8 @@ import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.fx.EntityEffectExecutor;
 import com.lowdragmc.photon.client.fx.FX;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
+import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import java.util.List;
 import java.util.Map;
@@ -31,15 +33,18 @@ import net.minecraft.world.phys.Vec3;
 @LDLRegisterClient(name = "vfx_targets", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxTargetsScenario implements UIScenario {
     private static final AtomicReference<BlockPos> ORIGIN = new AtomicReference<>();
+    /** {@code -Dphoton.vfx.targets=anemones,curtain} for some of them alone. */
+    private static final String WANTED = "photon.vfx.targets";
     private static final int WIDE = 14, LONG = 30, HIGH = 14;
 
     @Override
     public void define(ScenarioBuilder s) {
-        s.step("no shader pack", ctx -> LightTestConfig.selectShaderPack(null));
-        // -Dphoton.vfx.targets=anemones,curtain for some of them alone
-        var wanted = List.of(System.getProperty("photon.vfx.targets", "").split(","));
-        Map.<String, Consumer<ScenarioBuilder>>of("missiles", VfxTargetsScenario::missiles, "lidar", VfxTargetsScenario::lidar,
-                "anemones", VfxTargetsScenario::anemones, "curtain", VfxTargetsScenario::curtain).forEach((name, scene) -> {
+        var pack = System.getProperty("photon.vfx.pack", "");
+        s.step("shader pack " + pack, ctx -> LightTestConfig.selectShaderPack(pack.isEmpty() ? null : pack)).ticks(pack.isEmpty() ? 0 : 100);
+        var wanted = List.of(System.getProperty(WANTED, "").split(","));
+        Map.<String, Consumer<ScenarioBuilder>>of("stones", VfxTargetsScenario::stones, "lightning", VfxTargetsScenario::lightning, "missiles", VfxTargetsScenario::missiles, "lidar", VfxTargetsScenario::lidar,
+                "anemones", VfxTargetsScenario::anemones, "curtain", VfxTargetsScenario::curtain,
+                "gommage", VfxTargetsScenario::gommage, "teleport", VfxTargetsScenario::teleport, "afterimage", VfxTargetsScenario::afterimage).forEach((name, scene) -> {
             if (wanted.contains("") || wanted.contains(name)) scene.accept(s);
         });
         s.step("no OpenGL error", ctx -> ctx.check("none", VfxTest.glError() == 0))
@@ -96,7 +101,7 @@ public class VfxTargetsScenario implements UIScenario {
             sc.level().setDayTime(18000);
             build.accept(sc.level());
             look(sc.player(), at(from.x, from.y, from.z), at(to.x, to.y, to.z));
-        }).serverTicks(30).ticks(20).waitUntil("the client has it", ctx -> ctx.level() != null
+        }).serverTicks(30).ticks(20).timeoutMs(20_000).waitUntil("the client has it", ctx -> ctx.level() != null
                 && !ctx.level().getBlockState(ORIGIN.get().offset(0, -1, 0)).isAir());
     }
 
@@ -193,6 +198,134 @@ public class VfxTargetsScenario implements UIScenario {
             if (i % 3 == 0) s.screenshot("curtain_walk%02d".formatted(i));
         }
         s.ticks(30).screenshot("curtain_after").step("stop", ctx -> VfxTest.stop());
+    }
+
+    // ---- 33 ----------------------------------------------------------------------------------
+
+    private static void stones(ScenarioBuilder s) {
+        build(s, "a dark floor", level -> {
+            for (int x = -WIDE; x <= WIDE; x++) for (int z = -WIDE; z <= WIDE; z++) set(level, ORIGIN.get().offset(x, -1, z), Blocks.BLACK_CONCRETE.defaultBlockState());
+            for (int x = -9; x <= 9; x += 6) for (int z = -9; z <= 9; z += 6) {
+                set(level, ORIGIN.get().offset(x, 5, z), Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 15));
+            }
+        }, new Vec3(0, 11, 0.05), new Vec3(0, 0, 0));
+        builds(s, "stone_patterns");
+        s.step("play them", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("stone_patterns"))));
+        // the later patterns only for one who asks for this scene
+        for (var moment : System.getProperty(WANTED, "").isEmpty() ? new float[]{1f, 3f, 8.8f, 10.5f} : new float[]{1f, 3f, 8.8f, 10.5f, 17.8f, 26.8f, 35.8f}) {
+            s.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                    .screenshot("stones_%04.1f".formatted(moment));
+            if (moment == 8.8f) {
+                s.server("look closely", sc -> look(sc.player(), at(2.2, 1.75, 2.2), at(0.9, 0, 0.5))).ticks(6).screenshot("stones_close");
+                s.server("look down again", sc -> look(sc.player(), at(0, 11, 0.05), at(0, 0, 0)));
+            }
+        }
+        s.step("stop", ctx -> VfxTest.stop());
+    }
+
+    // ---- 35 ----------------------------------------------------------------------------------
+
+    private static void lightning(ScenarioBuilder s) {
+        stage(s, EntityType.WANDERING_TRADER, 2, new Vec3(-3.5, 5.5, 7.5), new Vec3(1, 0.4, 0));
+        s.server("more of them", sc -> {
+            stand(sc.level(), EntityType.VILLAGER, 3.4, 2.6, 130);
+            stand(sc.level(), EntityType.HORSE, 6.4, -2.4, 60);
+            stand(sc.level(), EntityType.VILLAGER, 1.8, -4.6, -30);
+        });
+        builds(s, "chain_lightning");
+        s.step("cast it", ctx -> VfxTest.play(ctx, ORIGIN.get().offset(-4, 1, 1), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("chain_lightning"))));
+        for (var moment : new float[]{0.16f, 0.3f, 0.6f, 1f, 1.35f, 1.8f}) {
+            s.waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                    .screenshot("lightning_%04.2f".formatted(moment));
+        }
+        s.server("look closely", sc -> look(sc.player(), at(4.2, 2, 6.2), at(2.8, 0.9, 2))).waitUntil("the next one", ctx -> VfxTest.playing().instance().clock() >= 3.2f)
+                .screenshot("lightning_close");
+        s.step("stop", ctx -> VfxTest.stop());
+    }
+
+    // ---- 26, 27, 28 --------------------------------------------------------------------------
+
+    private static void stage(ScenarioBuilder s, EntityType<? extends Mob> type, int light, Vec3 from, Vec3 to) {
+        build(s, "a stage", level -> {
+            for (int x = -WIDE; x <= WIDE; x++) for (int z = -WIDE; z <= WIDE; z++) {
+                set(level, ORIGIN.get().offset(x, -1, z), ((x + z & 1) == 0 ? Blocks.POLISHED_DEEPSLATE : Blocks.DEEPSLATE_TILES).defaultBlockState());
+                if (x == -WIDE || z == -WIDE) for (int y = 0; y < 6; y++) set(level, ORIGIN.get().offset(x, y, z), Blocks.DEEPSLATE_BRICKS.defaultBlockState());
+            }
+            for (int x = -9; x <= 9; x += 6) for (int z = -9; z <= 9; z += 6) {
+                set(level, ORIGIN.get().offset(x, 4, z), Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, light));
+            }
+            stand(level, type, 0, 0, 20);
+        }, from, to);
+        s.waitUntil("someone is there", ctx -> someone(ctx) != null);
+    }
+
+    private static Entity someone(TestContext ctx) {
+        return ctx.level().getEntities(null, new AABB(ORIGIN.get()).inflate(48)).stream().filter(Mob.class::isInstance).findFirst().orElse(null);
+    }
+
+    private static void playOn(ScenarioBuilder s, String name) {
+        s.step("play " + name, ctx -> {
+            var fx = new FX();
+            fx.getFxData().objects().add(VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath(name)));
+            var executor = new EntityEffectExecutor(fx, ctx.level(), someone(ctx), EntityEffectExecutor.AutoRotate.NONE);
+            executor.start();
+            ctx.put("effect", executor);
+        });
+    }
+
+    private static VFXInstance instance(TestContext ctx) {
+        return ctx.<EntityEffectExecutor>get("effect").getRuntime().getObjects().values().stream()
+                .filter(VFXEmitter.class::isInstance).map(VFXEmitter.class::cast).findFirst().orElseThrow().instance();
+    }
+
+    private static void moments(ScenarioBuilder s, String name, float... moments) {
+        for (var moment : moments) {
+            s.waitUntil(moment + " s into it", ctx -> instance(ctx) != null && instance(ctx).clock() >= moment).screenshot(name + "_%03.1f".formatted(moment));
+        }
+    }
+
+    private static void stopIt(ScenarioBuilder s) {
+        s.step("stop it", ctx -> ctx.<EntityEffectExecutor>get("effect").getRuntime().destroy(true)).ticks(3);
+    }
+
+    private static void gommage(ScenarioBuilder s) {
+        stage(s, EntityType.VILLAGER, 15, new Vec3(-0.9, 1.5, 2.7), new Vec3(0.7, 1.45, 0));
+        builds(s, "gommage");
+        s.screenshot("gommage_before");
+        playOn(s, "gommage");
+        moments(s, "gommage", 0.3f, 1f, 1.8f, 2.6f, 3.4f, 4.2f, 5.2f, 6.5f);
+        stopIt(s);
+    }
+
+    private static void teleport(ScenarioBuilder s) {
+        stage(s, EntityType.WANDERING_TRADER, 12, new Vec3(-0.8, 1.7, 3.8), new Vec3(0.1, 1.5, 0));
+        builds(s, "teleport_out");
+        builds(s, "teleport_in");
+        playOn(s, "teleport_out");
+        moments(s, "teleport_out", 0.2f, 0.5f, 0.8f, 1.1f, 1.4f, 1.8f);
+        stopIt(s);
+        playOn(s, "teleport_in");
+        moments(s, "teleport_in", 0.2f, 0.5f, 0.8f, 1.1f, 1.4f, 1.8f);
+        stopIt(s);
+    }
+
+    private static void afterimage(ScenarioBuilder s) {
+        stage(s, EntityType.HORSE, 11, new Vec3(0, 2.2, 5.6), new Vec3(0, 0.9, 0));
+        builds(s, "afterimage");
+        playOn(s, "afterimage");
+        for (int i = 0; i <= 48; i++) {
+            double turn = i * 0.13;
+            s.server("run", sc -> sc.level().getEntitiesOfClass(Mob.class, new AABB(ORIGIN.get()).inflate(48)).forEach(mob -> {
+                var at = at(Math.sin(turn) * 4, 0, Math.cos(turn * 2) * 1.5);
+                var way = at.subtract(mob.position());
+                float yaw = (float) Math.toDegrees(Math.atan2(-way.x, way.z));
+                mob.moveTo(at.x, at.y, at.z, yaw, 0);
+                mob.setYHeadRot(yaw);
+                mob.setYBodyRot(yaw);
+            })).ticks(1);
+            if (i % 8 == 7) s.screenshot("afterimage_%02d".formatted(i));
+        }
+        stopIt(s);
     }
 
     // ---- 42 ----------------------------------------------------------------------------------

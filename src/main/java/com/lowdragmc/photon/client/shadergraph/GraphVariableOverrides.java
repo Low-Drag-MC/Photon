@@ -7,6 +7,7 @@ import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.IFieldValueConfigurable;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
+import com.lowdragmc.photon.client.vfx.data.ListValue;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
 import com.lowdragmc.photon.gui.editor.OverriddenRow;
@@ -142,6 +143,7 @@ public final class GraphVariableOverrides {
                     typed("hdr_color", HDRColor.CODEC.encodeStart(NbtOps.INSTANCE, hdr).result().orElse(null));
             case MeshValue mesh -> typed("mesh", mesh.tag());
             case VolumeValue volume -> typed("volume", volume.tag());
+            case ListValue list -> typed("list", ListValue.CODEC.encodeStart(NbtOps.INSTANCE, list).result().orElse(null));
             default -> null;
         };
     }
@@ -167,6 +169,7 @@ public final class GraphVariableOverrides {
                         .result().orElse(null);
                 case "mesh" -> MeshValue.CODEC.parse(NbtOps.INSTANCE, compound.get("data")).result().orElse(null);
                 case "volume" -> VolumeValue.CODEC.parse(NbtOps.INSTANCE, compound.get("data")).result().orElse(null);
+                case "list" -> ListValue.CODEC.parse(NbtOps.INSTANCE, compound.get("data")).result().orElse(null);
                 case "hdr_color" -> HDRColor.CODEC.parse(NbtOps.INSTANCE, compound.get("data"))
                         .result().orElse(null);
                 default -> null;

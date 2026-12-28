@@ -105,12 +105,6 @@ public class VfxMeshesScenario implements UIScenario {
         return particles.stream().filter(of).count() / (double) particles.size();
     }
 
-    private static void store(VfxGraphs system, NodeModel from, String port, String attribute) {
-        var block = system.each(SetAttributeBlock.Any.class);
-        VFXGraph.setOption(block, AttributeOption.ATTRIBUTE, attribute);
-        system.graph.connect(from, port, block, "value");
-    }
-
     // ---- meshes ------------------------------------------------------------------------------
 
     private static List<Particle> placed(MeshValue mesh, String place, String sampling, Consumer<NodeModel> with) {
@@ -227,9 +221,9 @@ public class VfxMeshesScenario implements UIScenario {
                 var node = system.graph.addNode(MeshPointNode.class, -300, 0);
                 VFXGraph.setInput(node, "part", picked);
                 system.graph.expose("shape", VFXTypes.MESH, CUBE, node, "mesh");
-                store(system, node, "position", "position");
-                store(system, node, "uv", "customData0");
-                store(system, node, "color", "customData1");
+                system.store(node, "position", "position");
+                system.store(node, "uv", "customData0");
+                system.store(node, "color", "customData1");
             })) {
                 sim.instance.set("shape", source(twoParts(), new long[1], new float[1]));
                 var particles = sim.run(0.1).particles();
@@ -285,7 +279,7 @@ public class VfxMeshesScenario implements UIScenario {
             VFXGraph.setInput(node, "volume", volume);
             var get = system.graph.addNode(GetAttributeNode.class, -600, 0);
             system.graph.connect(get, "value", node, "position");
-            store(system, node, "distance", "customData0");
+            system.store(node, "distance", "customData0");
         });
         near(ctx, name + ": as far as it is", 0, max(particles, p -> Math.abs(p.get("customData0") - wanted.applyAsDouble(vector(p, "position")))), within);
         ctx.check(name + ": inside where it is", particles.stream().allMatch(p -> {
@@ -364,7 +358,7 @@ public class VfxMeshesScenario implements UIScenario {
                 VFXGraph.setInput(node, "volume", volume);
                 // the .vf fills one block
                 if (volume == SLOPE) VFXGraph.setInput(node, "size", new Vector3f(2));
-                store(system, node, "value", "customData0");
+                system.store(node, "value", "customData0");
             });
             near(ctx, volume == FLOW ? "a .fga" : volume == TURNED ? "one with z up" : "a .vf", 0, max(particles, p -> {
                 var at = vector(p, "position");

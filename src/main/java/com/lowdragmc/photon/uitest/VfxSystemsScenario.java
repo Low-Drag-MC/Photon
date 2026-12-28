@@ -182,12 +182,6 @@ public class VfxSystemsScenario implements UIScenario {
         return node;
     }
 
-    private static void store(VfxGraphs system, NodeModel from, String port, String attribute) {
-        var block = system.each(SetAttributeBlock.Any.class);
-        VFXGraph.setOption(block, AttributeOption.ATTRIBUTE, attribute);
-        system.graph.connect(from, port, block, "value");
-    }
-
     /**
      * Every particle writes down what the one with its number has in the other system.
      *
@@ -213,9 +207,9 @@ public class VfxSystemsScenario implements UIScenario {
                 var velocity = other(graph, name, "velocity", VFXSpace.WORLD);
                 graph.connect(id, "value", position, "index");
                 graph.connect(id, "value", velocity, "index");
-                store(systems[i], position, "value", "customData0");
-                store(systems[i], velocity, "value", "customData1");
-                store(systems[i], position, "count", "customData2");
+                systems[i].store(position, "value", "customData0");
+                systems[i].store(velocity, "value", "customData1");
+                systems[i].store(position, "count", "customData2");
             }
         }).step(STEP)) {
             var turn = new Matrix4f().rotateY(0.7f).scale(1.5f);
@@ -287,8 +281,8 @@ public class VfxSystemsScenario implements UIScenario {
                 var found = other(graph, "leaders", attribute, VFXSpace.LOCAL);
                 VFXGraph.setOption(found, OtherParticleNode.BY, OtherParticleNode.HANDLE);
                 graph.connect(handle, "value", found, "handle");
-                store(followers, found, "value", attribute.equals("position") ? "position" : "customData2");
-                if (attribute.equals("position")) store(followers, found, "exists", "customData3");
+                followers.store(found, "value", attribute.equals("position") ? "position" : "customData2");
+                if (attribute.equals("position")) followers.store(found, "exists", "customData3");
             }
         }).step(STEP)) {
             sim.run(3);

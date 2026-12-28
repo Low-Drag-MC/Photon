@@ -9,9 +9,11 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
+import com.lowdragmc.photon.client.vfx.data.ListValue;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
@@ -156,12 +158,14 @@ final class ValueText {
             case CurveValue ignored -> Component.translatable("photon.vfx.editor.curve");
             case MeshValue mesh -> mesh(mesh.source());
             case VolumeValue volume -> Component.translatable("photon.volume_source." + volume.source().name());
+            case ListValue list -> Component.translatable("photon.vfx.editor.items", list.items().size());
             case Enum<?> word -> Component.literal(word.name());
             default -> Component.literal(value instanceof Number || value instanceof String ? value.toString() : "");
         };
     }
 
     private static Component mesh(IModelSource source) {
+        if (source instanceof EntityModelSource entity) return Component.translatable("photon.vfx.editor.model_of." + entity.whose().name().toLowerCase(Locale.ROOT));
         var path = switch (source) {
             case ObjModelSource obj -> obj.getModelLocation().getPath();
             case JsonModelSource json -> json.getModelLocation().getPath();

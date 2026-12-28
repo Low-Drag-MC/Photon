@@ -100,6 +100,12 @@ public interface IModelSource extends IConfigurable, IPersistedSerializable, ILD
         return null;
     }
 
+    /** The source this one is, or stands for, when what it looks like depends on who asks. */
+    @Nullable
+    default EntityModelSource asEntityModel() {
+        return null;
+    }
+
     /** Report the work the first draw would otherwise wait for. Called on the render thread. */
     default void preload(PreloadContext context) {
         context.onRenderThread(() -> {

@@ -132,6 +132,7 @@ public final class VFXSystemBuilder {
             return look(setting -> {
                 var slot = new MaterialSetting(material);
                 slot.setBlend(blend.create());
+                slot.setDepthMask(blend == BlendMode.Preset.OPAQUE);
                 setting.getMaterials().clear();
                 setting.getMaterials().add(slot);
             });
