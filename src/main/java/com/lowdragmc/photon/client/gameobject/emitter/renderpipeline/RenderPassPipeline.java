@@ -886,9 +886,8 @@ public class RenderPassPipeline extends BufferBuilder {
         // No shader pack: DRAW_TARGET is a working copy of the frame, so the write-back can replace.
         var mainTarget = UISurface.currentTarget();
         DRAW_TARGET.copyColorFrom(mainTarget);
-        if (!DRAW_TARGET.hasOtherAttachedDepthTexture() || DRAW_TARGET.getAttachedDepthTexture() != mainTarget.getDepthTextureId()) {
-            DRAW_TARGET.attachDepthBuffer(mainTarget);
-        }
+        // always: the name of a freed texture is given out again, so the same name does not mean the same depth
+        DRAW_TARGET.attachDepthBuffer(mainTarget);
         // this path owns the attachment now; the pack path must re-attach when it takes over again
         attachedDepthTexture = -1;
         DRAW_TARGET.bindWrite(false);
