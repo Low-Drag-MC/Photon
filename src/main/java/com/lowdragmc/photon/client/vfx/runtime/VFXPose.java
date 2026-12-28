@@ -46,7 +46,7 @@ public record VFXPose(Matrix4f localToWorld, Vector3d origin) {
     }
 
     /** What to add to a position counted from {@code from} to have it counted from {@code to}. */
-    static Vector3f offset(Vector3d from, Vector3d to) {
+    public static Vector3f offset(Vector3d from, Vector3d to) {
         return new Vector3f((float) (from.x - to.x), (float) (from.y - to.y), (float) (from.z - to.z));
     }
 

@@ -5,6 +5,7 @@ import com.lowdragmc.kilagraph.rendertype.compiler.SamplerDefault;
 import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.AutoCloseCleaner;
+import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.gpu.GpuSlice;
@@ -47,6 +48,8 @@ public final class VFXInstance implements AutoCloseable {
         private int stepsSeen;
         private int born;
         private boolean bornSince;
+        /** {@link KernelInterface#LIMIT} as it was last set. */
+        private int limit;
         private final Map<Object, AutoCloseable> extras = new HashMap<>();
 
         private SystemState(GpuDevice device, VFXProgram.SystemProgram program) {
@@ -96,6 +99,22 @@ public final class VFXInstance implements AutoCloseable {
             bornSince = false;
         }
 
+        int alive() {
+            return alive;
+        }
+
+        void limit(CommandList commands, long most) {
+            int wanted = most >= program.system().capacity() ? 0 : (int) most + 1;
+            if (wanted == limit) return;
+            limit = wanted;
+            commands.fill(state.slice(KernelInterface.LIMIT, 4), wanted);
+        }
+
+        /** After a kernel cleared its state. */
+        void wasReset() {
+            limit = 0;
+        }
+
         /** Something a data interface keeps for this system, made on first use and closed with it. */
         @SuppressWarnings("unchecked")
         public <T extends AutoCloseable> T extra(Object key, Supplier<T> create) {
@@ -121,9 +140,10 @@ public final class VFXInstance implements AutoCloseable {
      * @param index  counts from the last reset
      * @param values what the variables were set to for it
      * @param silent whether nobody is told what the particles report in it
+     * @param detail the share of its births it gets
      */
     record Step(float duration, float time, VFXPose pose, VFXPose previous, Vector3f shift, Vector3f velocity,
-                boolean spawning, int index, Map<String, Object> values, boolean silent) {
+                boolean spawning, int index, Map<String, Object> values, boolean silent, float detail) {
     }
 
     private final VFXProgram program;
@@ -148,6 +168,8 @@ public final class VFXInstance implements AutoCloseable {
     /** Seconds every step takes, 0 to have them follow whoever asks for time to pass. */
     private double fixedStep;
     private boolean silent;
+    private float detail = 1;
+    private double distance;
     private int stoppedAfter = -1;
     /** The step in which what code sent last is born. */
     private int busyUntil;
@@ -238,6 +260,20 @@ public final class VFXInstance implements AutoCloseable {
         this.silent = silent;
     }
 
+    /** The share of the births its graph asks for that it gets from here on. */
+    public void setDetail(float detail) {
+        this.detail = detail;
+    }
+
+    /** From the camera: with more particles about than the player allows for, the farthest effects go short first. */
+    public void setDistance(double distance) {
+        this.distance = distance;
+    }
+
+    double distance() {
+        return distance;
+    }
+
     /**
      * Moves the effect on to {@code time} seconds after its reset, where it will be at {@code pose}. In between it is
      * on the straight way there from where it was. A time already reached changes nothing.
@@ -285,7 +321,7 @@ public final class VFXInstance implements AutoCloseable {
             var velocity = after.localToWorld().getTranslation(new Vector3f())
                     .sub(before.localToWorld().getTranslation(new Vector3f())).div((float) duration);
             steps.add(new Step((float) duration, (float) (start + duration * i), after, before,
-                    i == 1 ? shift : new Vector3f(), velocity, spawning, stepCount++, values(), silent));
+                    i == 1 ? shift : new Vector3f(), velocity, spawning, stepCount++, values(), silent, detail));
             before = after;
         }
         this.pose = before;
@@ -350,6 +386,7 @@ public final class VFXInstance implements AutoCloseable {
                 systems.all.add(new SystemState(device, system));
             }
             systems.events.allocate(device);
+            VFXBudget.add(this);
         } catch (RuntimeException e) {
             systems.close();
             throw e;
@@ -429,6 +466,7 @@ public final class VFXInstance implements AutoCloseable {
         steps.clear();
         listeners.clear();
         host = VFXHost.NOWHERE;
+        VFXBudget.remove(this);
         systems.close();
     }
 }

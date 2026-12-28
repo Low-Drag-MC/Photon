@@ -12,6 +12,7 @@ import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import com.lowdragmc.photon.client.vfx.graph.gui.SourceValueConfigurators;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import java.util.List;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Turns living particles into something to draw, once per frame and view. Its blocks change what is drawn, never the
@@ -23,6 +24,10 @@ public abstract class OutputContext extends VFXContext {
     public static final String LIGHTING = "lighting";
     public static final String SORT = "sort";
     public static final String CULL = "cull";
+    /** Particles are drawn from here on, in blocks from the camera. */
+    public static final String NEAREST = "minDistance";
+    /** Up to here; 0 for however far. */
+    public static final String FARTHEST = "maxDistance";
     /** An {@link OutputLook}. */
     public static final String LOOK = "look";
 
@@ -54,6 +59,8 @@ public abstract class OutputContext extends VFXContext {
         nameAndLight(context);
         choices.add(context, SORT, SORTS);
         context.addOption(CULL, TypeHandles.BOOL).withDefaultValue(false).build();
+        context.addOption(NEAREST, TypeHandles.FLOAT).withDefaultValue(0f).build();
+        context.addOption(FARTHEST, TypeHandles.FLOAT).withDefaultValue(0f).build();
     }
 
     @Override
@@ -96,5 +103,13 @@ public abstract class OutputContext extends VFXContext {
 
     public boolean culls() {
         return option(CULL, Boolean.class, false);
+    }
+
+    /** Null for however near or far. */
+    @Nullable
+    public CompiledVFX.Range range() {
+        float nearest = Math.max(option(NEAREST, Float.class, 0f), 0);
+        float farthest = option(FARTHEST, Float.class, 0f);
+        return nearest <= 0 && farthest <= 0 ? null : new CompiledVFX.Range(nearest, farthest > 0 ? farthest : CompiledVFX.Range.ENDLESS);
     }
 }

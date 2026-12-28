@@ -39,6 +39,15 @@ public final class OutputGlsl {
     public record Variant(long channels, boolean custom, boolean ordered) {
     }
 
+    /** Which particles have one of several meshes. */
+    public enum Pick {
+        ALL,
+        /** Those with its index or, if nothing sets that, with the luck for it. */
+        SHARE,
+        /** Those that take up as much of the picture as it is for. */
+        SIZE
+    }
+
     private OutputGlsl() {
     }
 
@@ -186,6 +195,44 @@ public final class OutputGlsl {
         return sb.toString();
     }
 
+    /** Not drawn: a kernel that finds out how far the particles reach, blocks of the output included. */
+    public static String boundsProgram(CompiledVFX.Output output) {
+        return output.kernel().glsl().replace(DECLARATIONS, """
+                layout(std430, binding = 4) buffer PV_Bounds {
+                    uint pv_drawArguments[2];
+                    float pv_boundsReach;
+                    uint pv_boundsUnused;
+                    int pv_low[3];
+                    int pv_high[3];
+                };
+                #define PV_COUNT pv_alive
+                #define PV_SLOT(n) pv_lists[PV_CAPACITY * (1u + pv_list) + (n)]
+                // whole numbers in the order of the floats, and back
+                int pv_ordered(float f) {
+                    int bits = floatBitsToInt(f);
+                    return bits ^ ((bits >> 31) & 0x7FFFFFFF);
+                }
+                """ + (output.ribbon() == null ? "" : RibbonGlsl.sectionDeclarations(output.ribbon())))
+                .replace(EXPANSION, """
+                    vec3 pv_extent = abs(p_size * p_scale);
+                    float pv_radius = max(pv_extent.x, max(pv_extent.y, pv_extent.z)) * (pv_boundsReach + length(p_pivot));
+                    // also leaves out what is not a number
+                    if (p_alive && pv_radius < 1e6 && all(lessThan(abs(p_position), vec3(1e6)))) {
+                        for (int i = 0; i < 3; i++) {
+                            int low = pv_ordered(p_position[i] - pv_radius);
+                            int high = pv_ordered(p_position[i] + pv_radius);
+                            if (low < pv_low[i]) atomicMin(pv_low[i], low);
+                            if (high > pv_high[i]) atomicMax(pv_high[i], high);
+                        }
+                    }
+                """);
+    }
+
+    /** One of a kernel's whole numbers in the order of the floats. */
+    public static float unordered(int bits) {
+        return Float.intBitsToFloat(bits ^ ((bits >> 31) & 0x7FFFFFFF));
+    }
+
     private static String light(CompiledVFX.Output output) {
         return switch (output.lighting()) {
             case OutputContext.LIGHT_OBJECT -> "pv_objectLight";
@@ -284,12 +331,12 @@ public final class OutputGlsl {
      * comes first, and the particle's slot.
      *
      * @param sort  one of {@link OutputContext}'s orders, resolved: never {@link OutputContext#SORT_AUTO}
-     * @param picks whether only the particles with one of several meshes are wanted
+     * @param pick  which of the particles are wanted
      */
-    public static String orderProgram(CompiledVFX.ParticleSystem system, String sort, boolean culls, boolean picks) {
+    public static String orderProgram(CompiledVFX.ParticleSystem system, String sort, boolean culls, Pick pick) {
         var layout = system.layout();
         var sb = new StringBuilder("#version 430\nlayout(local_size_x = ").append(KernelInterface.GROUP_SIZE)
-                .append(") in;\n").append(picks ? "#moj_import <" + KernelInterface.COMMON + ">\n" : "")
+                .append(") in;\n").append(pick == Pick.SHARE ? "#moj_import <" + KernelInterface.COMMON + ">\n" : "")
                 .append(KernelInterface.capacity(system.capacity()))
                 .append(KernelInterface.STATE_DECLARATION).append(KernelInterface.PARTICLE_BUFFERS)
                 .append(KernelInterface.VIEW.declare("PV_View", KernelInterface.VIEW_BINDING)).append(ORDER_BUFFER);
@@ -304,7 +351,7 @@ public final class OutputGlsl {
                     .append(layout.has(attribute) ? layout.load("pv_attributes", "pv_at", attribute) : attribute.initial())
                     .append(";\n");
         }
-        if (picks) {
+        if (pick == Pick.SHARE) {
             // what % does below zero is up to the driver
             sb.append(layout.has(MESH_INDEX) ? """
                         int pv_wanted = p_meshIndex >= 0 ? p_meshIndex % pv_meshes : pv_meshes - 1 - (-1 - p_meshIndex) % pv_meshes;
@@ -314,13 +361,25 @@ public final class OutputGlsl {
                         if (pv_luck < pv_meshFrom || pv_luck >= pv_meshTo) return;
                     """);
         }
-        sb.append("    vec3 pv_center = (pv_toCamera * vec4(p_position, 1.0)).xyz;\n");
+        sb.append("""
+                    vec3 pv_center = (pv_toCamera * vec4(p_position, 1.0)).xyz;
+                    float pv_away = length(pv_center);
+                    if (pv_away < pv_nearest || pv_away >= pv_farthest) return;
+                    vec3 pv_reach = abs(p_size * p_scale * pv_spaceScale);
+                    mat4 pv_rows = transpose(pv_clip);
+                """);
+        if (pick == Pick.SIZE) {
+            // where there is no perspective, the distance makes no difference
+            sb.append("""
+                        float pv_height = pv_firstReach * max(pv_reach.x, max(pv_reach.y, pv_reach.z)) * length(pv_rows[1].xyz)
+                                / max(pv_rows[3].w + length(pv_rows[3].xyz) * pv_away, 1e-6);
+                        if (pv_height < pv_meshFrom || pv_height >= pv_meshTo) return;
+                    """);
+        }
         if (culls) {
             sb.append("""
-                        vec3 pv_reach = abs(p_size * p_scale * pv_spaceScale);
                         float pv_radius = pv_modelReach * max(pv_reach.x, max(pv_reach.y, pv_reach.z))
                                 + length((pv_modelPivot - p_pivot) * pv_reach);
-                        mat4 pv_rows = transpose(pv_clip);
                         vec4 pv_at4 = vec4(pv_center, 1.0);
                         for (int side = 0; side < 5; side++) {
                             vec4 plane = side == 4 ? pv_rows[3] + pv_rows[2]

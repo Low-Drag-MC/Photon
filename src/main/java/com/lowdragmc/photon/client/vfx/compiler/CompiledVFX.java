@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector4f;
 
 /**
  * A graph as programs, independent of the graph itself.
@@ -107,13 +108,22 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
         }
     }
 
+    /** Of particles that are drawn, in blocks from the camera. */
+    public record Range(float nearest, float farthest) {
+        /** Its square is still a number. */
+        public static final float ENDLESS = 1e18f;
+    }
+
     /**
-     * @param kernel  runs the output's blocks and then what {@link OutputGlsl} adds for the materials at hand
-     * @param written attributes something gives a value; the others are what a new particle has
-     * @param look    how it is drawn, unless the playing object says otherwise
+     * @param kernel    runs the output's blocks and then what {@link OutputGlsl} adds for the materials at hand
+     * @param written   attributes something gives a value; the others are what a new particle has
+     * @param range     null for all
+     * @param meshSizes the share of the picture's height a particle takes up at least with each of several meshes; null
+     *                  for the meshes to go by weight or index
+     * @param look      how it is drawn, unless the playing object says otherwise
      */
     public record Output(UUID id, String name, Shape shape, Kernel kernel, Set<VFXAttribute> written, String lighting,
-                         String sort, boolean culls, int columns, int rows, @Nullable Ribbon ribbon,
+                         String sort, boolean culls, @Nullable Range range, int columns, int rows, @Nullable Vector4f meshSizes, @Nullable Ribbon ribbon,
                          @Nullable LightGlsl.Settings light, OutputLook look) {
     }
 

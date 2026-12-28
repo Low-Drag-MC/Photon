@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.vfx.graph.context;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import com.lowdragmc.photon.client.vfx.compiler.VFXStage;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
@@ -13,6 +14,17 @@ public class SpawnContext extends VFXContext {
     public static final String LOOPS = "loops";
     public static final String DELAY_BEFORE = "delayBefore";
     public static final String DELAY_AFTER = "delayAfter";
+    /** Whether an effect that is far away may have fewer of these particles. */
+    public static final String THINS = "thins";
+
+    public boolean thins() {
+        return option(THINS, Boolean.class, true);
+    }
+
+    @Override
+    public void onDefineOptions(IOptionDefinitionContext context) {
+        context.addOption(THINS, TypeHandles.BOOL).withDefaultValue(true).build();
+    }
 
     @Override
     public void onDefinePorts(IPortDefinitionContext context) {

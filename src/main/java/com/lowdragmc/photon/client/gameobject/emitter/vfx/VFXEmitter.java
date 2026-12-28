@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
+import com.lowdragmc.photon.PhotonConfig;
 import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.fx.FXRuntime;
@@ -22,6 +23,7 @@ import com.lowdragmc.photon.client.light.DynamicLightManager;
 import com.lowdragmc.photon.client.light.LightProvider;
 import com.lowdragmc.photon.client.light.LightSink;
 import com.lowdragmc.photon.client.vfx.render.ObjectFrame;
+import com.lowdragmc.photon.client.vfx.render.VFXBounds;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputDraw;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputLights;
 import com.lowdragmc.photon.client.vfx.runtime.VFXEvent;
@@ -31,6 +33,7 @@ import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
 import com.google.common.collect.MapMaker;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -41,6 +44,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import lombok.Getter;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -158,6 +163,10 @@ public class VFXEmitter extends Emitter {
     private float delayed;
     private final ArrayDeque<Moment> moments = new ArrayDeque<>();
     private int seenAt = VFXScheduler.frames();
+    /** From the camera it was last looked at with. */
+    private double distance;
+    @Nullable
+    private VFXBounds bounds;
     private float shownPartialTicks;
     /** Waiting for the next step: there may be no instance yet. */
     private final List<Sent> sent = new ArrayList<>();
@@ -269,6 +278,7 @@ public class VFXEmitter extends Emitter {
         if (restart) {
             restart = false;
             paused = 0;
+            if (bounds != null) bounds.clear();
             instance.reset(config.isAutoRandomSeed() ? getRandomSource().nextInt() : (int) config.getRandomSeed());
         }
         return true;
@@ -313,6 +323,8 @@ public class VFXEmitter extends Emitter {
         lights.forEach(VFXOutputLights::close);
         lights.clear();
         registerLights(null);
+        if (bounds != null) bounds.close();
+        bounds = null;
         heard.clear();
         moments.clear();
         if (instance != null) instance.close();
@@ -340,6 +352,22 @@ public class VFXEmitter extends Emitter {
         return !removed;
     }
 
+    @Override
+    public void render(VertexConsumer buffer, Camera camera, float partialTicks) {
+        look(camera);
+        super.render(buffer, camera, partialTicks);
+    }
+
+    private void look(Camera camera) {
+        var eye = camera.getPosition();
+        distance = getWorldPosition(new Vector3d()).distance(eye.x, eye.y, eye.z);
+    }
+
+    /** Too far away to be drawn: it goes on as if nobody looked. */
+    private boolean isBeyond() {
+        return config.getDetail().hides(distance);
+    }
+
     // ---- time --------------------------------------------------------------------------------
 
     @Override
@@ -350,6 +378,8 @@ public class VFXEmitter extends Emitter {
         if (removed && instance != null && isDone()) release();
         if (instance == null) return;
         boolean unseen = VFXScheduler.frames() - seenAt > UNSEEN;
+        // a level of an editor has a camera of its own, which is not at hand here
+        if (unseen && getLevel() == Minecraft.getInstance().level) look(Minecraft.getInstance().gameRenderer.getMainCamera());
         if (unseen && config.isPauseUnseen() && isLooping() && !removed && instance.clock() > 0) {
             standStill();
         } else if (unseen || moments.size() >= LONGEST_WAIT) {
@@ -389,7 +419,9 @@ public class VFXEmitter extends Emitter {
         moments.add(new Moment(time(ageF), pose(), isSpawning(), runtime.set()));
         // a replay gives no frames, and what else moves in it has to be met where it was
         if (PhotonParticleManager.isFastSimulation()) catchUp();
+        config.getCull().played(this, dt, getStartDelay() + getLifetime());
         if (isDone()) {
+            config.getCull().over(this);
             remove(false);
             release();
         }
@@ -398,7 +430,7 @@ public class VFXEmitter extends Emitter {
     @Override
     public void updateFrame(float partialTicks) {
         super.updateFrame(partialTicks);
-        if (!isActive() || !hasBegun() || moments.isEmpty() && instance.latestPose() == null) return;
+        if (!isActive() || !hasBegun() || isBeyond() || moments.isEmpty() && instance.latestPose() == null) return;
         seenAt = VFXScheduler.frames();
         shownPartialTicks = partialTicks;
         float tick = tickTotalDt;
@@ -419,12 +451,18 @@ public class VFXEmitter extends Emitter {
         runtime.feed(instance, to.values);
         instance.setStepRate(config.getStepRate());
         instance.setSilent(PhotonParticleManager.isFastSimulation());
+        instance.setDistance(distance);
+        instance.setDetail((float) (config.getDetail().births(distance) * PhotonConfig.INSTANCE.gpuParticleDensity.get()));
         for (var reaction : config.getReactions()) {
             if (heard.add(reaction.getEvent())) instance.listen(reaction.getEvent(), reported::add);
         }
         for (var event : sent) instance.send(event.event, event.count, event.position, event.values);
         sent.clear();
         instance.advance(to.time, to.pose, to.spawning);
+        if (config.getCull().isRecording() || config.getCull().isEnable() && config.getCull().isAutomatic()) {
+            if (bounds == null) bounds = new VFXBounds(instance, this::draws, box -> config.getCull().include(box, transform().scale()));
+            bounds.request();
+        }
     }
 
     // ---- events ------------------------------------------------------------------------------
@@ -572,7 +610,7 @@ public class VFXEmitter extends Emitter {
 
     @Override
     public void prepareRenderPass(RenderPassPipeline buffer) {
-        if (!isVisible() || !hasBegun() || draws.isEmpty()) return;
+        if (!isVisible() || !hasBegun() || isBeyond() || draws.isEmpty()) return;
         var position = getWorldPosition(new Vector3d());
         var frame = new ObjectFrame(pose(), new Quaternionf(transform().rotation()), new Vector3f(transform().scale()),
                 getLightColor(BlockPos.containing(position.x, position.y, position.z)), getT(shownPartialTicks), ageF + shownPartialTicks);
@@ -590,12 +628,15 @@ public class VFXEmitter extends Emitter {
     }
 
     private void submitLights(LightSink sink, float partialTicks) {
-        if (isVisible() && isActive() && hasBegun() && !isDiscarded()) lights.forEach(light -> light.submit(sink));
+        if (isVisible() && isActive() && hasBegun() && !isBeyond() && !isDiscarded()) lights.forEach(light -> light.submit(sink));
     }
 
     @Override
     @Nullable
     public AABB getCullBox(float partialTicks) {
-        return config.getCull().isEnable() ? config.getCull().getCullAABB(this, partialTicks) : null;
+        var cull = config.getCull();
+        if (!cull.isEnable()) return null;
+        if (!cull.isAutomatic() || cull.isRecording()) return cull.getCullAABB(this, partialTicks);
+        return bounds == null ? null : bounds.box(pose());
     }
 }

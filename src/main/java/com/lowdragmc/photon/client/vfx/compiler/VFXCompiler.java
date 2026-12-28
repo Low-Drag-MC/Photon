@@ -32,6 +32,7 @@ import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
@@ -518,7 +519,14 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         line("pv_loopsLeft = pv_loops > 0 ? max(float(pv_loops) - pv_loopsBefore, 0.0) : 1e9;");
         line("pv_lastMoment = 0.0;");
         line("pv_endless = false;");
+        boolean thins = spawner.context().thins();
+        if (thins) line("vec2 pv_before" + slot + " = vec2(pv_births, pv_burstCount);");
         emitBlocks(spawner, block -> true);
+        if (thins) {
+            line("pv_births = mix(pv_before" + slot + ".x, pv_births, pv_detail);");
+            // a burst never goes missing altogether
+            line("pv_burstCount = pv_before" + slot + ".y + ceil((pv_burstCount - pv_before" + slot + ".y) * pv_detail - 1e-3);");
+        }
         line("pv_allDone = pv_allDone && pv_done();");
         // counted apart: the time of a spawner that never ends would run out of digits
         line("if (pv_duration >= 0.0) {");
@@ -611,8 +619,8 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                         + OutputGlsl.DECLARATIONS,
                 OutputGlsl.prologue(glsl.loads()) + ParticleKernels.keepStart(emission), OutputGlsl.EXPANSION);
         return new CompiledVFX.Output(step.model().getUid(), context.name(), context.shape(), kernel, Set.copyOf(all), context.lighting(),
-                context.sort(), culls, quad == null ? 1 : quad.columns(), quad == null ? 1 : quad.rows(),
-                ribbon, light, context.look());
+                context.sort(), culls, context.range(), quad == null ? 1 : quad.columns(), quad == null ? 1 : quad.rows(),
+                context instanceof MeshOutputContext meshes ? meshes.sizes() : null, ribbon, light, context.look());
     }
 
     private CompiledVFX.Kernel kernel(Emission emission, int groupSize, String declarations, String prologue, String epilogue) {

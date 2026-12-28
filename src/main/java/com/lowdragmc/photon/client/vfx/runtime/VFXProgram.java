@@ -113,13 +113,17 @@ public final class VFXProgram {
                     OutputGlsl.program(output, variant))).orElse(null);
         }
 
-        /** @param picks whether it is for one of several meshes */
         @Nullable
-        public ComputePipeline order(String sort, boolean culls, boolean picks) {
-            record Key(String sort, boolean culls, boolean picks) {
+        public ComputePipeline bounds(CompiledVFX.Output output) {
+            return drawing.computeIfAbsent(new Part(output, null), key -> buildLater("bounds", OutputGlsl.boundsProgram(output))).orElse(null);
+        }
+
+        @Nullable
+        public ComputePipeline order(String sort, boolean culls, OutputGlsl.Pick pick) {
+            record Key(String sort, boolean culls, OutputGlsl.Pick pick) {
             }
-            return drawing.computeIfAbsent(new Key(sort, culls, picks), key -> buildLater("order " + sort,
-                    OutputGlsl.orderProgram(system, sort, culls, picks))).orElse(null);
+            return drawing.computeIfAbsent(new Key(sort, culls, pick), key -> buildLater("order " + sort,
+                    OutputGlsl.orderProgram(system, sort, culls, pick))).orElse(null);
         }
 
         @Nullable

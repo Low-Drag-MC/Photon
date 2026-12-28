@@ -15,7 +15,6 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.syncdata.IPersistedSerializable;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
-import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.EventReaction;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.SoundReaction;
 import com.lowdragmc.photon.client.shadergraph.GraphVariableOverrides;
@@ -75,10 +74,12 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
     @ConfigNumber(range = {0, 240}, wheel = 10)
     protected float stepRate = 0;
     @Configurable(name = "RendererSetting.cull", subConfigurable = true, tips = "photon.emitter.config.renderer.cull")
-    protected final RendererSetting.Cull cull = new RendererSetting.Cull();
+    protected final VFXCull cull = new VFXCull();
     @Setter
     @Configurable(name = "VFXConfig.pauseUnseen", tips = "photon.vfx.config.pauseUnseen")
     protected boolean pauseUnseen = false;
+    @Configurable(name = "VFXConfig.detail", subConfigurable = true, tips = "photon.vfx.config.detail")
+    protected final DistanceDetail detail = new DistanceDetail();
 
     private final GraphVariableOverrides variables = new GraphVariableOverrides();
     /** By the output's node; one that is not in the graph right now is kept, it may come back. */

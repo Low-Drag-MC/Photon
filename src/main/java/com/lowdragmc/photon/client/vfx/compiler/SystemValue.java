@@ -10,6 +10,8 @@ public enum SystemValue {
     STEP_TIME("pv_stepTime", GlslType.FLOAT),
     STEP_INDEX("pv_stepIndex", GlslType.INT),
     SEED("pv_systemSeed", GlslType.INT),
+    /** The share of its births the effect gets: 1 up close, less from afar. */
+    DETAIL("pv_detail", GlslType.FLOAT),
     /** The playing object's, in blocks a second along the world's axes. */
     OBJECT_VELOCITY("pv_objectVelocity", GlslType.VEC3);
 

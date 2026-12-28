@@ -1,12 +1,41 @@
 package com.lowdragmc.photon.client.vfx.graph.context;
 
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import java.util.List;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector4f;
 
 /** Which mesh is part of its look, like the material. */
 @NodeAttribute(name = "vfx_output_mesh", group = "vfx_context", graphTypes = VFXGraph.class, priority = 69)
 public class MeshOutputContext extends OutputContext {
+    /** How particles choose among the meshes of a model that has several. */
+    public static final String MESH_BY = "meshBy";
+    public static final String WEIGHT = "Weight";
+    public static final String SCREEN_SIZE = "Screen Size";
+    /** The share of the picture's height a particle takes up at least with the first mesh, the second.. */
+    public static final String SIZES = "meshSizes";
+    private static final Vector4f DEFAULT_SIZES = new Vector4f(0.1f, 0.03f, 0.01f, 0);
+
+    @Override
+    public void onDefineOptions(IOptionDefinitionContext context) {
+        super.onDefineOptions(context);
+        choices.add(context, MESH_BY, List.of(WEIGHT, SCREEN_SIZE));
+        if (goBySize()) context.addOption(SIZES, RenderTypeGraphTypes.VEC4).withDefaultValue(new Vector4f(DEFAULT_SIZES)).build();
+    }
+
+    private boolean goBySize() {
+        return option(MESH_BY, String.class, WEIGHT).equals(SCREEN_SIZE);
+    }
+
+    @Nullable
+    public Vector4f sizes() {
+        return goBySize() ? new Vector4f(option(SIZES, Vector4f.class, DEFAULT_SIZES)) : null;
+    }
+
     @Override
     public CompiledVFX.Shape shape() {
         return CompiledVFX.Shape.MESH;

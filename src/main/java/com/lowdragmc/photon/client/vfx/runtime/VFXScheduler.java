@@ -164,6 +164,7 @@ public final class VFXScheduler {
                 if (instance.resetPending) reset(commands, instance);
             });
         }
+        VFXBudget.share(commands);
         for (var instance : instances) {
             var next = instance.steps.peek();
             if (next == null) continue;
@@ -216,6 +217,7 @@ public final class VFXScheduler {
             commands.kernel(system.program().reset).storage(LISTS, system.lists.all(), GpuAccess.WRITE)
                     .storage(STATE, system.state.all(), GpuAccess.WRITE)
                     .dispatch((Math.max(capacity, words) + GROUP_SIZE - 1) / GROUP_SIZE);
+            system.wasReset();
         }
     }
 
@@ -410,6 +412,7 @@ public final class VFXScheduler {
             STEP.putInts(buffer, base, "pv_systemSeed", instance.seed());
             STEP.putInts(buffer, base, "pv_stepIndex", step.index());
             STEP.putInts(buffer, base, "pv_spawning", step.spawning() ? 1 : 0);
+            STEP.put(buffer, base, "pv_detail", step.detail());
         }
 
         private static void put(ByteBuffer buffer, int base, String name, Matrix4f matrix) {

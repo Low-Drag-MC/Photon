@@ -215,14 +215,14 @@ public class VfxGroupsScenario implements UIScenario {
             var given = new GroupEdits(graph).create("given", new Vector2f());
             var number = input(graph, "number", "Float", 0f);
             graph.connect(number, GroupInputNode.VALUE, setting(graph, given.model(), "size"), "value");
-            graph.connect(number, GroupInputNode.VALUE, setting(graph, given.model(), "lifetime"), "value");
+            graph.connect(number, GroupInputNode.VALUE, setting(graph, given.model(), "texIndex"), "value");
             graph.connect(graph.addNode(RandomNode.class, 0, 0), "value", use(given, system.initialize), "number");
             // so that they are kept
             graph.connect(attribute(graph, "mass"), GetAttributeNode.VALUE, setting(graph, system.update, "mass"), "value");
         }, 0.05);
         var it = particles.getFirst();
         ctx.check("another for every use", Math.abs(it.get("color", 3) - it.get("mass")) > 1e-5, "two numbers", it.get("color", 3) + " and " + it.get("mass"));
-        near(ctx, "but one that is given is one", it.get("size"), it.get("lifetime"));
+        near(ctx, "but one that is given is one", it.get("size"), it.get("texIndex"));
     }
 
     private static NodeModel attribute(VFXGraph graph, String name) {

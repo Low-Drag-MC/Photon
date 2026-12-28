@@ -93,11 +93,16 @@ public final class RibbonGlsl {
                 """).toString();
     }
 
+    /** What an output with a section of its own works out for each particle. */
+    static String sectionDeclarations(CompiledVFX.Ribbon ribbon) {
+        return ribbon.section() == null ? "" : "vec3 pv_facing = vec3(0.0);\nfloat pv_twist = 0.0;\n";
+    }
+
     static String pointDeclarations(CompiledVFX.Ribbon ribbon) {
         return """
                 layout(std430, binding = 3) writeonly buffer PV_Points { uint pv_points[]; };
                 layout(std430, binding = 4) buffer PV_DrawArguments { uint pv_drawArguments[]; };
-                """ + (ribbon.section() == null ? "" : "vec3 pv_facing = vec3(0.0);\nfloat pv_twist = 0.0;\n") + ORDER_BUFFER + """
+                """ + sectionDeclarations(ribbon) + ORDER_BUFFER + """
                 #define PV_COUNT pv_visible
                 #define PV_SLOT(n) pv_order[n].z
                 """;

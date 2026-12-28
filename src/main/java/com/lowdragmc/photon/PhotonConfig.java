@@ -79,6 +79,11 @@ public class PhotonConfig {
     public final ModConfigSpec.ConfigValue<Boolean> collisionParallel;
     public final ModConfigSpec.ConfigValue<Integer> collisionSectionCacheLimit;
 
+    /** Of the births VFX graphs ask for, the share they get. */
+    public final ModConfigSpec.ConfigValue<Double> gpuParticleDensity;
+    /** The most particles of VFX graphs alive at once, over all effects. */
+    public final ModConfigSpec.ConfigValue<Integer> gpuParticleBudget;
+
     private PhotonConfig(ModConfigSpec.Builder builder) {
         enableBloom = builder.define("enable_bloom", true);
         bloomMipLevel = builder.defineInRange("bloom_mip_level", 5, 2, 10);
@@ -131,6 +136,15 @@ public class PhotonConfig {
         collisionSectionCacheLimit = collision(builder, "section_cache_limit")
                 .defineInRange("section_cache_limit", 4096, 64, 16384);
         builder.pop();
+
+        builder.push("gpu_particles");
+        gpuParticleDensity = gpuParticles(builder, "density").defineInRange("density", 1.0, 0.05, 1.0);
+        gpuParticleBudget = gpuParticles(builder, "budget").defineInRange("budget", 2_000_000, 1_000, 100_000_000);
+        builder.pop();
+    }
+
+    private static ModConfigSpec.Builder gpuParticles(ModConfigSpec.Builder builder, String key) {
+        return builder.translation("photon.configuration.gpu_particles." + key);
     }
 
     private static ModConfigSpec.Builder collision(ModConfigSpec.Builder builder, String key) {

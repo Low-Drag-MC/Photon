@@ -51,6 +51,7 @@ public final class KernelInterface {
     public static final int FINISHED = 64;
     public static final int STEPS = 68;
     public static final int NEXT_ID = 44;
+    public static final int LIMIT = 76;
     public static final int STATE_HEADER = 80;
     /** The slot the fraction of a birth left over from the last step is in; spawners' own follow. */
     static final int BIRTH_SLOT = 0;
@@ -68,7 +69,9 @@ public final class KernelInterface {
             .add("pv_objectVelocity", GlslType.VEC3)
             .add("pv_systemSeed", GlslType.INT)
             .add("pv_stepIndex", GlslType.INT)
-            .add("pv_spawning", GlslType.INT);
+            .add("pv_spawning", GlslType.INT)
+            // the share of its births the effect gets, less than one when it is far away
+            .add("pv_detail", GlslType.FLOAT);
 
     /** One output seen from one camera. Everything is in world axes from the camera on unless it says otherwise. */
     public static final Std140Layout VIEW = new Std140Layout()
@@ -86,12 +89,17 @@ public final class KernelInterface {
             // the farthest a vertex of it is from its middle
             .add("pv_modelReach", GlslType.FLOAT)
             .add("pv_objectRotation", GlslType.VEC4)
+            // of particles, from the camera
+            .add("pv_nearest", GlslType.FLOAT)
+            .add("pv_farthest", GlslType.FLOAT)
             // which of several meshes, and which particles have it: see MeshShare
             .add("pv_meshes", GlslType.INT)
             .add("pv_mesh", GlslType.INT)
             .add("pv_meshFrom", GlslType.FLOAT)
             .add("pv_meshTo", GlslType.FLOAT)
-            .add("pv_meshSeed", GlslType.INT);
+            .add("pv_meshSeed", GlslType.INT)
+            // what the size of a particle is told by, whichever of the meshes it has
+            .add("pv_firstReach", GlslType.FLOAT);
 
     static final String COMMON = "photon:vfx/common.glsl";
 
@@ -129,7 +137,8 @@ public final class KernelInterface {
                 uint pv_steps;
                 // births that no trigger asked for: the first ones
                 uint pv_spawned;
-                uint pv_unused0;
+                // 0 for as many as there is room for, otherwise one more than may be alive
+                uint pv_limit;
                 float pv_slots[];
             };
             """;

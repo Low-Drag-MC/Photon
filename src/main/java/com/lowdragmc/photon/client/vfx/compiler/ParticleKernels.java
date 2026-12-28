@@ -129,15 +129,16 @@ final class ParticleKernels {
                     float pv_phase = pv_slots[0];
                     float pv_due = pv_phase + pv_births;
                     uint pv_free = pv_dead;
-                    pv_bursts = min(uint(pv_burstCount), pv_free);
-                    uint pv_new = pv_bursts + min(uint(pv_due), pv_free - pv_bursts);
+                    uint pv_room = pv_limit == 0u ? pv_free : min(pv_free, pv_limit - 1u - min(pv_before, pv_limit - 1u));
+                    pv_bursts = min(uint(pv_burstCount), pv_room);
+                    uint pv_new = pv_bursts + min(uint(pv_due), pv_room - pv_bursts);
                     pv_slots[0] = fract(pv_due);
                     pv_birthPhase = pv_phase;
                     pv_birthSpacing = pv_births > 0.0 ? 1.0 / pv_births : 0.0;
                     pv_spawned = pv_new;
                     uint pv_called = 0u;
                 """ + (queue == null ? "" : QueueGlsl.empty(queue)) + """
-                    pv_new += min(pv_called, pv_free - pv_new);
+                    pv_new += min(pv_called, pv_room - pv_new);
                     pv_dead = pv_free - pv_new;
                     pv_firstId = pv_nextId;
                     pv_nextId += pv_new;

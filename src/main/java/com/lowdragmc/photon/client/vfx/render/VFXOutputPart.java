@@ -72,7 +72,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     }
 
     /** From the middle of a cube of size one to its corner. */
-    private static final float HALF_DIAGONAL = 0.87f;
+    static final float HALF_DIAGONAL = 0.87f;
 
     private final VFXOutputDraw draw;
     private final VFXInstance instance;
@@ -140,7 +140,8 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     /** Asks for the instances of the particles that are its share. */
     void request() {
         ready = false;
-        if (share.isLucky() || system.system().layout().has(VFXAttributes.MESH_INDEX)) VFXScheduler.afterSteps(this);
+        boolean indexed = pick() == OutputGlsl.Pick.SHARE && system.system().layout().has(VFXAttributes.MESH_INDEX);
+        if (share.isLucky() || indexed) VFXScheduler.afterSteps(this);
     }
 
     @Nullable
@@ -168,9 +169,13 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         }
     }
 
+    private OutputGlsl.Pick pick() {
+        return share.isAll() ? OutputGlsl.Pick.ALL : output.meshSizes() != null ? OutputGlsl.Pick.SIZE : OutputGlsl.Pick.SHARE;
+    }
+
     @Nullable
     private ComputePipeline orderKernel() {
-        return system.order(sort(), output.culls(), !share.isAll());
+        return system.order(sort(), output.culls(), pick());
     }
 
     @Override
@@ -307,7 +312,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         if (animation != null) channels |= ANIMATION_CHANNELS;
         channels &= PhotonGpuChannels.supportedMask(kind);
         variant = new OutputGlsl.Variant(channels, custom,
-                output.ribbon() != null || output.culls() || !share.isAll() || !sort().equals(OutputContext.SORT_OFF));
+                output.ribbon() != null || output.culls() || output.range() != null || !share.isAll() || !sort().equals(OutputContext.SORT_OFF));
         source.dataTexels = OutputGlsl.recordTexels(output, channels);
         source.customTexels = custom ? 4 : 0;
         return meshAttributes;
@@ -378,6 +383,9 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         VIEW.put(buffer, base, "pv_objectT", frame.t());
         put(buffer, base, "pv_modelPivot", isMesh() ? renderer.getModelPivot() : new Vector3f());
         VIEW.put(buffer, base, "pv_modelReach", isMesh() ? reach(source.modelSource()) : HALF_DIAGONAL);
+        var range = output.range();
+        VIEW.put(buffer, base, "pv_nearest", range == null ? 0 : range.nearest());
+        VIEW.put(buffer, base, "pv_farthest", range == null ? CompiledVFX.Range.ENDLESS : range.farthest());
         VIEW.put(buffer, base, "pv_objectAge", frame.age());
         VIEW.put(buffer, base, "pv_objectPosition", (float) (origin.x + at.x), (float) (origin.y + at.y), (float) (origin.z + at.z));
         put(buffer, base, "pv_objectRotation", frame.rotation());
@@ -386,12 +394,24 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         VIEW.put(buffer, base, "pv_meshFrom", share.from());
         VIEW.put(buffer, base, "pv_meshTo", share.to());
         VIEW.putInts(buffer, base, "pv_meshSeed", instance.seed());
+        if (pick() == OutputGlsl.Pick.SIZE) VIEW.put(buffer, base, "pv_firstReach", meshReach(renderer.getModelSource()));
     }
 
     /** The farthest a vertex gets from the middle of the model; out of all bounds for one that moves by itself. */
     private static float reach(IModelSource model) {
-        boolean moves = model.asDynamic() != null || model.vertexAnimation() != null;
-        return moves ? 1e6f : model.getMesh().reach();
+        return moves(model) ? 1e6f : model.getMesh().reach();
+    }
+
+    private static boolean moves(IModelSource model) {
+        return model.asDynamic() != null || model.vertexAnimation() != null;
+    }
+
+    /** The same as a guess, going by what a model that moves looks like at rest. Of several meshes, of the first. */
+    static float meshReach(IModelSource model) {
+        var several = model.asMultiMesh();
+        if (several != null) model = several.meshAt(0);
+        float reach = model.getMesh().reach();
+        return moves(model) ? Math.max(reach, HALF_DIAGONAL) : reach;
     }
 
     private static void put(ByteBuffer buffer, int base, String name, Matrix4f value) {
