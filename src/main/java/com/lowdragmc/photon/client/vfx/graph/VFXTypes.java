@@ -7,6 +7,7 @@ import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupRef;
+import com.lowdragmc.photon.client.vfx.graph.inherit.EmitterLink;
 import com.lowdragmc.photon.client.vfx.graph.gui.SourceValueConfigurators;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import java.util.List;
@@ -23,6 +24,9 @@ public final class VFXTypes {
     /** Only an option of the blocks that use one. */
     public static final TypeHandle GROUP = TypeHandleHelpers.customType(GroupRef.class, "PHOTON_MODULE_GROUP", "Module Group");
 
+    /** Only an option of what an emitter starts with. */
+    public static final TypeHandle LINK = TypeHandleHelpers.customType(EmitterLink.class, "PHOTON_EMITTER_LINK", "Parent Emitter");
+
     static {
         TypeHandleHelpers.setCustomDefaultValue(MESH, MeshValue::defaultValue);
         TypeHandleHelpers.setCustomColor(MESH, 0xFF7FC97F);
@@ -32,6 +36,7 @@ public final class VFXTypes {
         TypeHandleHelpers.setCustomConfigurable(VOLUME, (value, type) -> SourceValueConfigurators.volume(value));
         TypeHandleHelpers.setCustomDefaultValue(LOOK, OutputLook::defaultValue);
         TypeHandleHelpers.setCustomDefaultValue(GROUP, () -> GroupRef.NONE);
+        TypeHandleHelpers.setCustomDefaultValue(LINK, () -> EmitterLink.NONE);
     }
 
     public static final List<TypeHandle> VARIABLES = Stream.concat(RenderTypeGraphTypes.VARIABLE_SUPPORT_TYPES.stream(),

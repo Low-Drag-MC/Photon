@@ -62,6 +62,11 @@ final class VFXParameters {
         shape = shape(node);
         var emitter = view.emitterOf(node);
         if (emitter != null && emitter.initialize() == node) {
+            if (EmitterParents.isFollowing(emitter)) {
+                var row = new Configurator("photon.vfx.inherit.parent");
+                row.addInlineChild(view.parents.tag(emitter));
+                rows.addConfigurator(row);
+            }
             settings.add(rows, (NodeModel) node);
             for (var section : emitter.sections()) {
                 rows.addConfigurator(settings.fold(SectionRow.title(section), section, "section", true, group -> {
@@ -88,6 +93,7 @@ final class VFXParameters {
         var sections = emitter != null && emitter.initialize() == node ? emitter.sections()
                 : node instanceof ContextNodeModel section ? List.of(section) : List.<ContextNodeModel>of();
         if (sections.isEmpty()) SettingRows.shape(node, shape);
+        if (emitter != null && emitter.initialize() == node) shape.add(EmitterParents.isFollowing(emitter));
         for (var section : sections) {
             SettingRows.shape(section, shape);
             for (var block : section.getBlocks()) SettingRows.shape(block, shape);
@@ -100,6 +106,7 @@ final class VFXParameters {
             var row = settings.fold(ValueText.title(module), module, "module", false, inner -> settings.add(inner, module));
             if (!EditorParts.isOn(module)) row.label.textStyle(style -> style.textColor(EditorParts.FAINT));
             row.lineContainer.addChild(EditorParts.eye(view, module));
+            view.parents.mark(row, module, null);
             group.addConfigurator(row);
         }
         if (section.getSupportBlockClasses().isEmpty() || view.isReadOnly()) return;

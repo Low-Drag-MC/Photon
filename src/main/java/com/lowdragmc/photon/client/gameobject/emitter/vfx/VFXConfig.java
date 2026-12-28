@@ -165,9 +165,9 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
         var graphRow = new Configurator("photon.vfx.config.graph");
         graphRow.setTips("photon.vfx.config.graph.tips");
         var select = new Button();
-        select.setText(getGraph().getResourceName(), false);
+        select.setText(VFXGraphResource.nameOf(getGraph()));
         select.setOnClick(event -> showGraphSelector(event.currentElement.getModularUI(), event.x, event.y, () -> {
-            select.setText(getGraph().getResourceName(), false);
+            select.setText(VFXGraphResource.nameOf(getGraph()));
             graphRow.notifyChanges();
         }));
         select.layout(layout -> layout.alignSelf(AlignItems.CENTER));
@@ -191,7 +191,7 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
             var entry = VFXPrograms.get(getGraph());
             int count = entry == null ? 0 : entry.program().problems().size();
             if (shownRevision[0] != revision) {
-                select.setText(getGraph().getResourceName(), false);
+                select.setText(VFXGraphResource.nameOf(getGraph()));
                 reacting.removeAllConfigurators();
                 reacting.addConfigurator(reactionList());
             } else if (entry == shown[0] && count == problemCount[0] && entry != null) {

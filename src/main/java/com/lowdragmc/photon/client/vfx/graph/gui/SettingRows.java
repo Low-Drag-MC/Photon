@@ -6,11 +6,11 @@ import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.data.Horizontal;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -32,7 +32,7 @@ final class SettingRows {
 
     static boolean any(NodeModel node) {
         return node.getNodeOptions().stream().anyMatch(option -> option.getPortModel().isConfiguratorEnabled())
-                || node.getInputsByDisplayOrder().stream().anyMatch(input -> !TypeHandles.EXECUTION_FLOW.equals(input.getDataTypeHandle()));
+                || node.getInputsByDisplayOrder().stream().anyMatch(VFXOutline::isValue);
     }
 
     /** What decides which rows there are; values change in the rows themselves. */
@@ -67,17 +67,21 @@ final class SettingRows {
     }
 
     private void add(ConfiguratorGroup group, NodeModel node, int depth) {
-        for (var option : node.getNodeOptions()) constant(group, option.getPortModel(), null);
+        for (var option : node.getNodeOptions()) constant(group, option.getPortModel(), null, depth == 0 ? Inheritance.option(option.id) : null);
         for (var input : node.getInputsByDisplayOrder()) {
-            if (TypeHandles.EXECUTION_FLOW.equals(input.getDataTypeHandle())) continue;
+            if (!VFXOutline.isValue(input)) continue;
             var source = VFXOutline.sourceOf(input);
-            if (source == null) constant(group, input, source(input));
-            else fed(group, input, source, depth);
+            var setting = depth == 0 ? Inheritance.input(input.getUniqueName()) : null;
+            if (source == null) constant(group, input, source(input), setting);
+            else fed(group, input, source, depth, setting);
         }
     }
 
-    /** @param extra goes at the end of the line */
-    private void constant(ConfiguratorGroup group, PortModel port, @Nullable UIElement extra) {
+    /**
+     * @param extra   goes at the end of the line
+     * @param setting what an emitter that inherits knows it by; null inside of what is computed for one
+     */
+    private void constant(ConfiguratorGroup group, PortModel port, @Nullable UIElement extra, @Nullable String setting) {
         var made = new ConfiguratorGroup();
         port.buildConfigurator(made);
         if (made.getConfigurators().isEmpty() && extra != null) made.addConfigurator(new Configurator());
@@ -87,11 +91,12 @@ final class SettingRows {
             row.setActive(!view.isReadOnly());
             if (first && extra != null) row.lineContainer.addChild(extra);
             first = false;
+            if (setting != null) view.parents.mark(row, (NodeModel) port.getNodeModel(), setting);
             group.addConfigurator(row);
         }
     }
 
-    private void fed(ConfiguratorGroup group, PortModel input, PortModel source, int depth) {
+    private void fed(ConfiguratorGroup group, PortModel input, PortModel source, int depth, @Nullable String setting) {
         var node = (AbstractNodeModel) source.getNodeModel();
         boolean shared = view.isShared(node);
         var label = Component.empty().append(input.getDisplayName()).append("  ")
@@ -112,6 +117,7 @@ final class SettingRows {
             row.addInlineChild(text);
         }
         row.lineContainer.addChild(source(input));
+        if (setting != null) view.parents.mark(row, (NodeModel) input.getNodeModel(), setting);
         group.addConfigurator(row);
     }
 

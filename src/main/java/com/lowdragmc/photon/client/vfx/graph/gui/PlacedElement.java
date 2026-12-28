@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.NodeOptionsInspector;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.NodeTitleElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.PortContainerElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import org.joml.Vector2f;
 import org.joml.Vector4f;
 
@@ -49,7 +50,7 @@ final class PlacedElement extends NodeElement {
         parts.add(nodeTittle = new NodeTitleElement(node));
         if (!source) parts.add(nodeOptionContainer = new NodeOptionsInspector(node));
         parts.add(portContainerElement = new InOutPortContainerElement(node, PortContainerElement.HORIZONTAL_PORT_FILTER
-                .and(port -> !TypeHandles.EXECUTION_FLOW.equals(port.getDataTypeHandle()))
+                .and(VFXOutline::isValue)
                 .and(source ? PortContainerElement.OUTPUT_PORT_FILTER : port -> true)));
     }
 

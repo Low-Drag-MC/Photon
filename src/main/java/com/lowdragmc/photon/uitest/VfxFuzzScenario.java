@@ -55,7 +55,7 @@ public class VfxFuzzScenario implements UIScenario {
     private static final List<Class<? extends OutputContext>> OUTPUTS = List.of(QuadOutputContext.class, MeshOutputContext.class,
             RibbonOutputContext.class, LightOutputContext.class);
 
-    private static long number(String name, long otherwise) {
+    static long number(String name, long otherwise) {
         var value = System.getenv(name);
         return value == null ? otherwise : Long.parseLong(value);
     }
@@ -147,7 +147,7 @@ public class VfxFuzzScenario implements UIScenario {
         }
     }
 
-    private static VFXGraph build(Random random) {
+    static VFXGraph build(Random random) {
         var graph = new VFXGraph(false);
         var values = new ArrayList<Class<? extends Node>>();
         var blocks = new ArrayList<Class<? extends VFXBlock>>();
@@ -213,7 +213,7 @@ public class VfxFuzzScenario implements UIScenario {
     }
 
     /** Some of its options get another value. */
-    private static void choose(Random random, NodeModel node) {
+    static void choose(Random random, NodeModel node) {
         var custom = node instanceof ICustomNodeModel model ? model.getNode() : null;
         // setting one can take others away
         for (var id : node.getNodeOptions().stream().map(option -> option.getId()).toList()) {
@@ -228,7 +228,7 @@ public class VfxFuzzScenario implements UIScenario {
     }
 
     /** Some of its inputs get a wire from one of {@code sources}. */
-    private static void wire(VFXGraph graph, Random random, NodeModel node, List<NodeModel> sources) {
+    static void wire(VFXGraph graph, Random random, NodeModel node, List<NodeModel> sources) {
         for (var input : List.copyOf(node.getInputsByDisplayOrder())) {
             if (input.getOrientation() == PortOrientation.Vertical || random.nextInt(5) < 2) continue;
             var fitting = sources.stream().flatMap(source -> source.getOutputsByDisplayOrder().stream())

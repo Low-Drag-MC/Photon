@@ -8,7 +8,9 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefi
 import com.lowdragmc.photon.client.vfx.compiler.VFXStage;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
+import com.lowdragmc.photon.client.vfx.graph.inherit.EmitterLink;
 import net.minecraft.util.Mth;
 
 @NodeAttribute(name = "vfx_initialize", group = "vfx_context", graphTypes = VFXGraph.class, priority = 90)
@@ -17,6 +19,8 @@ public class InitializeContext extends VFXContext {
     public static final String NAME = "name";
     public static final String CAPACITY = "capacity";
     public static final String SPACE = "space";
+    /** The emitter of the library this one follows, see {@code Inheritance}. */
+    public static final String PARENT = "parent";
     /** What the 65535 work groups of one dispatch reach, rounded. */
     public static final int MAX_CAPACITY = 4_000_000;
 
@@ -25,6 +29,7 @@ public class InitializeContext extends VFXContext {
         context.addOption(NAME, TypeHandles.STRING).withDefaultValue("").build();
         context.addOption(CAPACITY, TypeHandles.INT).withDefaultValue(1024).build();
         choices.add(context, SPACE, VFXSpace.IDS, VFXSpace::label);
+        context.addOption(PARENT, VFXTypes.LINK).withDefaultValue(EmitterLink.NONE).withoutConfigurator().build();
     }
 
     @Override
@@ -46,6 +51,10 @@ public class InitializeContext extends VFXContext {
 
     public String name() {
         return option(NAME, String.class, "").strip();
+    }
+
+    public EmitterLink link() {
+        return option(PARENT, EmitterLink.class, EmitterLink.NONE);
     }
 
     public int capacity() {

@@ -15,14 +15,18 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.gui.VFXGraphView;
+import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
+import org.joml.Vector2f;
 
 /** The graphs Photon brings along, opened: none of their nodes lies on another one. */
 @LDLRegisterClient(name = "vfx_arrangement", group = "photon", registry = UIScenario.REGISTRY,
@@ -44,8 +48,26 @@ public class VfxArrangementScenario implements UIScenario {
                 })
                 .awaitScreen(ModularUIScreen.class)
                 .awaitModularUI();
-        VFXPresets.all().forEach((name, graph) -> s
-                .step("open " + name, ctx -> ctx.<GraphEditorView>get("view").loadGraph(graph.get(), tag -> { }))
+        VFXPresets.all().forEach((name, graph) -> arranged(s, name, graph));
+        arranged(s, "inherited", VfxArrangementScenario::inherited);
+        s.teardown("close", ctx -> {
+            VfxTest.clean();
+            ctx.mc().setScreen(null);
+        });
+    }
+
+    /** Emitters that all have the line for a parent. */
+    private static VFXGraph inherited() {
+        var graph = new VFXGraph(false);
+        for (var parent : Inheritance.parentsIn(VfxTest.save("arranged", VFXPresets.all().get("guardian").get()))) {
+            new Inheritance(graph).inherit(parent, new Vector2f());
+        }
+        VFXArrangement.apply(graph, card -> 0);
+        return graph;
+    }
+
+    private static void arranged(ScenarioBuilder s, String name, Supplier<VFXGraph> graph) {
+        s.step("open " + name, ctx -> ctx.<GraphEditorView>get("view").loadGraph(graph.get(), tag -> { }))
                 .frames(5)
                 .screenshot("arrangement_" + name)
                 .step("nothing covers anything in " + name, ctx -> {
@@ -55,8 +77,7 @@ public class VfxArrangementScenario implements UIScenario {
                     ctx.put("places", new ArrayDeque<>(places(ctx)));
                 })
                 .step("nor on the canvas of a module", ctx -> modules(ctx, name))
-                .timeoutMs(60_000));
-        s.teardown("close", ctx -> ctx.mc().setScreen(null));
+                .timeoutMs(60_000);
     }
 
     /** Everything that has nodes of its own. */

@@ -52,6 +52,7 @@ abstract class OverviewRow<T extends AbstractNodeModel> extends GraphElement<T> 
     @Nullable
     private ConfiguratorGroup settings;
     private List<Object> shape = List.of();
+    private int mark;
 
     protected OverviewRow(VFXGraphView view, T model) {
         super(model);
@@ -181,7 +182,8 @@ abstract class OverviewRow<T extends AbstractNodeModel> extends GraphElement<T> 
         Style.defaultPipeline(value.getTextStyle(), style -> style.textColor(set.color()));
         EditorParts.setStyle(value, "__vfx-editor_computed__", set.computed());
         EditorParts.setStyle(line, "__vfx-editor_off__", !isInUse());
-        Style.defaultPipeline(line.getStyle(), style -> style.opacity(isInUse() ? 1 : 0.4f));
+        mark = view.parents.markOf(getModel());
+        Style.defaultPipeline(line.getStyle(), style -> style.opacity(isInUse() ? 1 : 0.4f).tooltips(view.parents.explain(getModel())));
         if (settings != null && !shape.equals(shape())) fill();
     }
 
@@ -245,6 +247,7 @@ abstract class OverviewRow<T extends AbstractNodeModel> extends GraphElement<T> 
         int fill = isSelected() ? 0xAA2F6FB8 : line.isSelfOrChildHover() ? 0x18FFFFFF : 0;
         if (fill != 0) DrawerHelper.drawSolidRect(context.graphics, x, y, width, height, fill);
         var level = view.problemOf(getModel());
-        if (level != null) DrawerHelper.drawSolidRect(context.graphics, x, y, 1.5f, height, level == GraphLogger.Level.ERROR ? 0xFFFF4040 : 0xFFE0B020);
+        int bar = level == null ? mark : level == GraphLogger.Level.ERROR ? 0xFFFF4040 : 0xFFE0B020;
+        if (bar != 0) DrawerHelper.drawSolidRect(context.graphics, x, y, 1.5f, height, bar);
     }
 }

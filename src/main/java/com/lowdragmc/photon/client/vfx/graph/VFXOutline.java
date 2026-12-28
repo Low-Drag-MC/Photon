@@ -73,6 +73,11 @@ public final class VFXOutline {
         return new VFXOutline(graph);
     }
 
+    /** The emitter of {@code initialize} as if there was no other: nothing of it is borrowed. */
+    public static Emitter alone(ContextNodeModel initialize) {
+        return emitter(initialize, new HashSet<>());
+    }
+
     private static Emitter emitter(ContextNodeModel initialize, Set<ContextNodeModel> taken) {
         taken.add(initialize);
         var borrowed = new ArrayList<ContextNodeModel>();
@@ -211,7 +216,7 @@ public final class VFXOutline {
 
     @Nullable
     public static PortModel sourceOf(PortModel input) {
-        if (TypeHandles.EXECUTION_FLOW.equals(input.getDataTypeHandle())) return null;
+        if (!isValue(input)) return null;
         for (var other : input.getConnectedPorts()) {
             if (other.getNodeModel() instanceof AbstractNodeModel) return other;
         }
@@ -286,7 +291,11 @@ public final class VFXOutline {
 
     /** Whether there is something to work on in {@code node}, rather than a plain value that is read. */
     public static boolean computes(AbstractNodeModel node) {
-        return node instanceof NodeModel model && model.getInputsById().values().stream()
-                .anyMatch(port -> !TypeHandles.EXECUTION_FLOW.equals(port.getDataTypeHandle()));
+        return node instanceof NodeModel model && model.getInputsById().values().stream().anyMatch(VFXOutline::isValue);
+    }
+
+    /** Whether values go through {@code port}, rather than the flow from one section to the next. */
+    public static boolean isValue(PortModel port) {
+        return !TypeHandles.EXECUTION_FLOW.equals(port.getDataTypeHandle());
     }
 }

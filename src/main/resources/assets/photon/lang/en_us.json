@@ -4093,5 +4093,26 @@
   "photon.vfx.table.close": "Close",
   "photon.vfx.config.particles": "Particles",
   "photon.vfx.config.particles.tips": "Opens a table with what every particle of the playing effect carries.",
-  "photon.vfx.config.particles.count": "%s alive"
+  "photon.vfx.config.particles.count": "%s alive",
+
+  "photon.vfx.inherit": "Parent",
+  "photon.vfx.inherit.parent": "Inherits From",
+  "photon.vfx.inherit.new": "Inherit From",
+  "photon.vfx.inherit.none": "The library has no emitter",
+  "photon.vfx.inherit.open": "Open Parent",
+  "photon.vfx.inherit.change": "Change Parent",
+  "photon.vfx.inherit.release": "Stop Inheriting",
+  "photon.vfx.inherit.publish": "Save to Library as Parent",
+  "photon.vfx.inherit.revert": "Revert to Parent",
+  "photon.vfx.inherit.revert_all": "Revert All",
+  "photon.vfx.inherit.restore": "Restore",
+  "photon.vfx.inherit.count": "%s changed",
+  "photon.vfx.inherit.missing": "%s is missing",
+  "photon.vfx.inherit.missing.tips": "The library no longer has this emitter. This one goes on as it is; it can be given another parent.",
+  "photon.vfx.inherit.tips": "This emitter takes over whatever changes in that one, except for what was changed here: that has a blue bar, and what is only here a green one. Double-click to open the parent.",
+  "photon.vfx.inherit.changed": "Not as in the parent: %s",
+  "photon.vfx.inherit.added": "Only here, not in the parent",
+  "photon.vfx.inherit.state": "On/Off",
+  "photon.vfx.inherit.name": "Label",
+  "photon.vfx.inherit.order": "Order"
 }

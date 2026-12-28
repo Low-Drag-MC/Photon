@@ -13,6 +13,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups.Group;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
+import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,7 +36,7 @@ final class ModuleList {
             this.group = group;
             setIcon(Icons.FOLDER);
             setDisplayName(group.path() == null ? group.ref().label()
-                    : Component.empty().append(group.ref().label()).append(Component.literal("  " + group.path().getResourceName()).withColor(EditorParts.FAINT)));
+                    : Component.empty().append(group.ref().label()).append(Component.literal("  ").append(VFXGraphResource.nameOf(group.path())).withColor(EditorParts.FAINT)));
             setSearchableName(group.name());
         }
     }

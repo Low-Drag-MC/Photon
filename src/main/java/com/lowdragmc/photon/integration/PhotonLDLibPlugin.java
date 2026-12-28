@@ -13,6 +13,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.shape.IShape;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupRef;
+import com.lowdragmc.photon.client.vfx.graph.inherit.EmitterLink;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import net.minecraft.network.codec.ByteBufCodecs;
 
@@ -61,6 +62,11 @@ public class PhotonLDLibPlugin implements ILDLibPlugin {
             AccessorRegistries.registerAccessor(CustomDirectAccessor.builder(GroupRef.class)
                     .codec(GroupRef.CODEC)
                     .streamCodec(ByteBufCodecs.fromCodec(GroupRef.CODEC))
+                    .copyMark(value -> value)
+                    .build());
+            AccessorRegistries.registerAccessor(CustomDirectAccessor.builder(EmitterLink.class)
+                    .codec(EmitterLink.CODEC)
+                    .streamCodec(ByteBufCodecs.fromCodec(EmitterLink.CODEC))
                     .copyMark(value -> value)
                     .build());
             AccessorRegistries.registerAccessor(CustomDirectAccessor.builder(OutputLook.class)

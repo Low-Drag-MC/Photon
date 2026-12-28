@@ -18,6 +18,8 @@ import com.lowdragmc.photon.client.vfx.graph.gui.VFXGraphView;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.Nullable;
 
 public class VFXGraphResource extends GraphResource<VFXGraph> {
@@ -34,6 +36,16 @@ public class VFXGraphResource extends GraphResource<VFXGraph> {
     /** Told the path of every graph clicked until the next call: a selector dialog only reports the graph itself. */
     public void setPathSelectListener(@Nullable Consumer<IResourcePath> listener) {
         pathSelectListener = listener;
+    }
+
+    /** For a list: without where it is kept, and in words where it comes with Photon. */
+    public static Component nameOf(IResourcePath path) {
+        var name = path.getResourceName();
+        if (path.getType() == BuiltinResourceProvider.TYPE) {
+            name = name.substring(name.indexOf(':') + 1);
+            if (VFXPresets.all().containsKey(name)) return Component.translatable("photon.vfx.preset." + name);
+        }
+        return Component.literal(StringUtils.removeEnd(name, "." + INSTANCE.getName()));
     }
 
     @Override

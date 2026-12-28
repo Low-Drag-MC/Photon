@@ -4093,5 +4093,26 @@
   "photon.vfx.table.close": "关闭",
   "photon.vfx.config.particles": "粒子",
   "photon.vfx.config.particles.tips": "打开一张表，显示正在播放的特效中每个粒子携带的数据。",
-  "photon.vfx.config.particles.count": "存活 %s 个"
+  "photon.vfx.config.particles.count": "存活 %s 个",
+
+  "photon.vfx.inherit": "父发射器",
+  "photon.vfx.inherit.parent": "继承自",
+  "photon.vfx.inherit.new": "继承资源库中的",
+  "photon.vfx.inherit.none": "资源库里没有发射器",
+  "photon.vfx.inherit.open": "打开父发射器",
+  "photon.vfx.inherit.change": "更换父发射器",
+  "photon.vfx.inherit.release": "断开继承",
+  "photon.vfx.inherit.publish": "存到资源库作为父发射器",
+  "photon.vfx.inherit.revert": "还原成父发射器的",
+  "photon.vfx.inherit.revert_all": "全部还原",
+  "photon.vfx.inherit.restore": "恢复已删除的",
+  "photon.vfx.inherit.count": "%s 处不同",
+  "photon.vfx.inherit.missing": "找不到 %s",
+  "photon.vfx.inherit.missing.tips": "资源库里已经没有这个发射器了。这里的保持原样，可以给它更换父发射器。",
+  "photon.vfx.inherit.tips": "父发射器的改动会自动同步到这里，在这里改过的除外：改过的带蓝条，这里新加的带绿条。双击可打开父发射器。",
+  "photon.vfx.inherit.changed": "与父发射器不同：%s",
+  "photon.vfx.inherit.added": "父发射器里没有，是这里加的",
+  "photon.vfx.inherit.state": "启用状态",
+  "photon.vfx.inherit.name": "备注名",
+  "photon.vfx.inherit.order": "顺序"
 }

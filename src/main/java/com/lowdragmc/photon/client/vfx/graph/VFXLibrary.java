@@ -6,10 +6,13 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResource;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.IGraphReferenceResolver;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import com.lowdragmc.photon.gui.editor.resource.PhotonShaderFunctionGraphResource;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.nbt.CompoundTag;
 import org.jetbrains.annotations.Nullable;
 
@@ -19,19 +22,25 @@ public final class VFXLibrary {
     /**
      * @param source    what it was read from; the library hands out another tag once it is saved again
      * @param functions the shader functions in it the same way, null for one that is missing
+     * @param followed  the graphs with emitters that some of it follow, null for one that is missing
      * @param problem   why it does not load; the graph is empty then
      */
-    public record Saved(CompoundTag source, Map<IResourcePath, CompoundTag> functions, VFXGraph graph, @Nullable String problem) {
+    public record Saved(CompoundTag source, Map<IResourcePath, CompoundTag> functions, Map<IResourcePath, Saved> followed, VFXGraph graph, @Nullable String problem) {
         private boolean isCurrent(CompoundTag tag) {
             if (source != tag) return false;
             for (var function : functions.entrySet()) {
                 if (Functions.saved(function.getKey()) != function.getValue()) return false;
+            }
+            for (var parent : followed.entrySet()) {
+                if (get(parent.getKey()) != parent.getValue()) return false;
             }
             return true;
         }
     }
 
     private static final Map<IResourcePath, Saved> CACHE = new HashMap<>();
+    /** Being read: emitters that follow each other in a circle stop here. */
+    private static final Set<IResourcePath> OPEN = new HashSet<>();
 
     private VFXLibrary() {
     }
@@ -39,6 +48,7 @@ public final class VFXLibrary {
     /** Null when there is none. */
     @Nullable
     public static Saved get(IResourcePath path) {
+        if (OPEN.contains(path)) return null;
         var tag = tag(path);
         if (tag == null) {
             CACHE.remove(path);
@@ -47,11 +57,20 @@ public final class VFXLibrary {
         var saved = CACHE.get(path);
         if (saved != null && saved.isCurrent(tag)) return saved;
         var functions = new Functions();
+        var followed = new HashMap<IResourcePath, Saved>();
+        OPEN.add(path);
         try {
-            saved = new Saved(tag, functions.used, VFXGraphResource.INSTANCE.deserializeGraphResource(tag, functions), null);
+            var graph = VFXGraphResource.INSTANCE.deserializeGraphResource(tag, functions);
+            for (var parent : Inheritance.followedBy(graph)) {
+                if (!OPEN.contains(parent)) followed.put(parent, get(parent));
+            }
+            if (!followed.isEmpty()) new Inheritance(graph).sync();
+            saved = new Saved(tag, functions.used, followed, graph, null);
         } catch (RuntimeException e) {
             Photon.LOGGER.error("VFX graph {} does not load", path, e);
-            saved = new Saved(tag, functions.used, new VFXGraph(false), String.valueOf(e.getMessage()));
+            saved = new Saved(tag, functions.used, followed, new VFXGraph(false), String.valueOf(e.getMessage()));
+        } finally {
+            OPEN.remove(path);
         }
         CACHE.keySet().removeIf(cached -> tag(cached) == null);
         CACHE.put(path, saved);

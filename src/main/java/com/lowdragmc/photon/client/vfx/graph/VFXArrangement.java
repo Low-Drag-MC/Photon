@@ -13,6 +13,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupContext;
+import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -119,6 +120,7 @@ public final class VFXArrangement {
 
     private static float height(Emitter emitter) {
         float height = CARD_TITLE + 3 + CARD_SECTION * emitter.borrowed().size();
+        if (Inheritance.linkOf(emitter.initialize()).exists()) height += CARD_ROW;
         for (var section : emitter.sections()) height += CARD_SECTION + CARD_ROW * section.getBlockCount();
         return height;
     }

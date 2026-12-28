@@ -28,11 +28,13 @@ import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.data.volume.FileVolumeSource;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXLibrary;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionMeshBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VectorFieldBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
+import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputSetting;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
@@ -97,6 +99,8 @@ public class VfxPackScenario implements UIScenario {
                 .step("as it was made", ctx -> {
                     var emitter = VfxTest.playing();
                     var entry = VFXPrograms.get(emitter.getConfig().getGraph());
+                    var followed = Inheritance.followedBy(VFXLibrary.get(emitter.getConfig().getGraph()).graph());
+                    ctx.check("its parent", followed.size() == 1 && !Inheritance.parentsIn(followed.iterator().next()).isEmpty(), "in the pack", followed);
                     ctx.check("its graph", entry != null && entry.program().problems().isEmpty(), "builds", entry == null ? null : entry.program().problems());
                     var particles = VfxSim.particles(emitter.instance(), 0);
                     ctx.check("as many", particles.size() == 40, 40, particles.size());
@@ -161,7 +165,11 @@ public class VfxPackScenario implements UIScenario {
         look.getMaterials().clear();
         look.getMaterials().add(new MaterialSetting(new UIResourceMaterial(ctx.<FilePath>get("material"))));
         VFXGraph.setOption(system.output, "look", new OutputLook(look));
-        var emitter = VfxTest.emitter(library(VFXGraphResource.INSTANCE, "", VFXGraphResource.INSTANCE.serializeGraphResource(graph)));
+        // which another one follows
+        var parent = library(VFXGraphResource.INSTANCE, "_parent", VFXGraphResource.INSTANCE.serializeGraphResource(graph));
+        var child = new VFXGraph(false);
+        new Inheritance(child).inherit(Inheritance.parentsIn(parent).getFirst(), new Vector2f());
+        var emitter = VfxTest.emitter(library(VFXGraphResource.INSTANCE, "", VFXGraphResource.INSTANCE.serializeGraphResource(child)));
         emitter.getConfig().getReactions().add(new EventReaction("anything", new EffectReaction(ctx.<ResourceLocation>get("other"))));
         var fx = new FX();
         fx.getFxData().objects().add(emitter);
@@ -172,8 +180,8 @@ public class VfxPackScenario implements UIScenario {
         for (var file : List.of(MODEL, VOLUME, TEXTURE, FXHelper.fileLocation(ctx.get("other")))) {
             ctx.check("it holds " + file.getPath(), inside.contains("/assets/" + file.getNamespace() + "/" + file.getPath()));
         }
-        // one more graph for its module group
-        Map.of("vfx_graph", 2, "material", 1, "mesh", 1).forEach((kind, number) -> {
+        // one more graph for its parent, and one for the module group of that
+        Map.of("vfx_graph", 3, "material", 1, "mesh", 1).forEach((kind, number) -> {
             long count = inside.stream().filter(entry -> entry.startsWith("/assets/photon_fx/" + kind + "/")).count();
             ctx.check("and " + number + " " + kind, count == number, number, count);
         });

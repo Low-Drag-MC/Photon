@@ -116,6 +116,7 @@ public class VfxLangScenario implements UIScenario {
 
     private void look(String name, NodeModel model, Map<String, Object> seen) {
         for (var option : model.getNodeOptions()) {
+            if (!option.getPortModel().isConfiguratorEnabled()) continue;
             title(option.getDisplayName());
             need("kg.node." + name + ".option." + option.getId() + ".tooltip", "what an option does");
             put(seen, "option " + option.getId(), String.join("|", choices(model, option.getId())));

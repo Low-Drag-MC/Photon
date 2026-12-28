@@ -29,6 +29,7 @@ import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupRef;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups.Group;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
+import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -121,6 +122,11 @@ public final class VFXEdits {
     public static boolean canMove(Emitter emitter, ContextNodeModel stage, int by) {
         int from = emitter.updates().indexOf(stage), to = from + by;
         return from >= 0 && to >= 0 && to < emitter.updates().size() && isStage(stage) && isStage(emitter.updates().get(to));
+    }
+
+    /** Puts all the updates and outputs there are in the order given. */
+    public void order(Emitter emitter, List<ContextNodeModel> updates, List<ContextNodeModel> outputs) {
+        chain(emitter.initialize(), updates, outputs);
     }
 
     private static boolean isStage(ContextNodeModel section) {
@@ -269,7 +275,7 @@ public final class VFXEdits {
     }
 
     /** Also deletes what nothing uses any more because of {@code change}; what was unused before stays. */
-    private void pruning(Runnable change) {
+    public void pruning(Runnable change) {
         var before = unused();
         change.run();
         var after = unused();
@@ -522,6 +528,10 @@ public final class VFXEdits {
             VFXGraph.setOption(section, GroupContext.NAME, freeGroupName(name));
         }
         settleGroups(made.values(), copy.groups, from);
+        for (var node : made.values()) {
+            var link = Inheritance.linkOf(node);
+            if (link.exists()) VFXGraph.setOption((ContextNodeModel) node, InitializeContext.PARENT, link.copied(made));
+        }
         for (var entry : copy.triggers) {
             var link = (CompoundTag) entry;
             if (!(model.getModel(link.getUUID("to")) instanceof ContextNodeModel set) || !TriggerBlock.is(made.get(link.getUUID("from")))) continue;

@@ -103,6 +103,11 @@ final class CardElement extends NodeElement {
             title.addChild(EditorParts.eye(view, getModel()));
         }
         addChild(title);
+        if (emitter != null && EmitterParents.isFollowing(emitter)) {
+            var parent = view.parents.tag(emitter);
+            Style.defaultPipeline(parent.getLayout(), layout -> layout.paddingHorizontal(3));
+            addChild(parent);
+        }
         for (var part : parts) {
             if (part == flowIn) continue;
             if (!inputs.isEmpty() && part.getModel() == inputs.getFirst()) addChild(EditorParts.heading("photon.vfx.editor.inputs", Kind.GROUP));
