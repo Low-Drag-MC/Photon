@@ -29,14 +29,19 @@ public abstract class AbstractForceBlock extends VFXBlock {
 
     /** @param vector the push, in simulation space */
     protected final void push(ShaderCompileContext ctx, VFXScope vfx, String vector) {
-        var velocity = vfx.read(VFXAttributes.VELOCITY);
-        var target = vfx.write(VFXAttributes.VELOCITY);
         if (isWind()) {
-            ctx.line(target + " += (" + vector + " - " + velocity + ") * (1.0 - exp(-max(" + ctx.input("drag") + ", 0.0) * "
-                    + vfx.deltaTime() + " / " + mass(vfx) + "));");
+            drift(ctx, vfx, vector);
         } else {
-            ctx.line(target + " += " + vector + " * (" + vfx.deltaTime() + " / " + mass(vfx) + ");");
+            vfx.read(VFXAttributes.VELOCITY);
+            ctx.line(vfx.write(VFXAttributes.VELOCITY) + " += " + vector + " * (" + vfx.deltaTime() + " / " + mass(vfx) + ");");
         }
+    }
+
+    /** Has the particle take on a velocity, the faster the higher the {@code drag} input is. */
+    protected static void drift(ShaderCompileContext ctx, VFXScope vfx, String wind) {
+        var velocity = vfx.read(VFXAttributes.VELOCITY);
+        ctx.line(vfx.write(VFXAttributes.VELOCITY) + " += (" + wind + " - " + velocity + ") * (1.0 - exp(-max(" + ctx.input("drag") + ", 0.0) * "
+                + vfx.deltaTime() + " / " + mass(vfx) + "));");
     }
 
     /** 1 at the middle to 0 at the {@code radius} input, by the {@code falloff} power; 1 everywhere without a radius. */

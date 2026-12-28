@@ -23,6 +23,7 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope.Firing;
 import com.lowdragmc.photon.client.vfx.compiler.VFXStructure.Chain;
 import com.lowdragmc.photon.client.vfx.compiler.VFXStructure.Step;
+import com.lowdragmc.photon.client.vfx.data.SmokeData;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.VFXInput;
 import com.lowdragmc.photon.client.vfx.data.world.LightData;
@@ -37,6 +38,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
@@ -621,6 +623,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         var quad = context instanceof QuadOutputContext sheet ? sheet : null;
         var ribbon = context instanceof RibbonOutputContext band ? new CompiledVFX.Ribbon(band.connect(), band.texture(), band.section()) : null;
         var light = context instanceof LightOutputContext lights ? lights.settings() : null;
+        var smoke = context instanceof SmokeOutputContext gas ? gas.settings() : null;
         if (context.lighting().equals(OutputContext.LIGHT_WORLD)) emission.data.add(LightData.INSTANCE);
         var world = simulationToWorld(new ShaderExpr(VFXAttributes.POSITION.variable(), GlslType.VEC3), Meaning.POSITION);
         var kernel = kernel(emission, GROUP_SIZE,
@@ -630,7 +633,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                 OutputGlsl.prologue(glsl.loads()) + ParticleKernels.keepStart(emission), OutputGlsl.EXPANSION);
         return new CompiledVFX.Output(step.model().getUid(), context.name(), context.shape(), kernel, Set.copyOf(all), context.lighting(),
                 context.sort(), culls, context.range(), quad == null ? 1 : quad.columns(), quad == null ? 1 : quad.rows(),
-                context instanceof MeshOutputContext meshes ? meshes.sizes() : null, ribbon, light, context.look());
+                context instanceof MeshOutputContext meshes ? meshes.sizes() : null, ribbon, light, smoke, context.look());
     }
 
     private CompiledVFX.Kernel kernel(Emission emission, int groupSize, String declarations, String prologue, String epilogue) {
@@ -884,6 +887,21 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             return other;
         }
         return null;
+    }
+
+    @Override
+    @Nullable
+    public SmokeData smoke(String name) {
+        int found = -1;
+        for (int i = 0; i < chains.size(); i++) {
+            var chain = chains.get(i);
+            if (chain.outputs().stream().noneMatch(output -> output.context() instanceof SmokeOutputContext)) continue;
+            if (name.isEmpty() ? found < 0 || i == systemIndex : chain.initialize().context().name().equals(name)) found = i;
+        }
+        if (found < 0) return null;
+        var smoke = new SmokeData(found);
+        use(smoke);
+        return smoke;
     }
 
     @Override

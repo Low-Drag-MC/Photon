@@ -32,7 +32,8 @@ import org.joml.Vector3f;
  */
 public record BodyData(Source source, float range, boolean mine) implements VFXData {
     public static final BodyData COLLIDERS = new BodyData(Source.COLLIDERS, 0, false);
-    private static final int MOST = 64;
+    /** Of each kind at once. */
+    public static final int MOST = 64;
     private static final int HEADER = 16;
     private static final int BYTES = 64;
 

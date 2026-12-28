@@ -51,6 +51,12 @@ public abstract class VFXContext extends ContextNode implements IShaderNodeDescr
                 .withOrientation(PortOrientation.Vertical).withConnectorUI(PortConnectorUI.FLOW).build();
     }
 
+    /** What an option is shown under with others like it, where there are many of them; null for by itself. */
+    @Nullable
+    public String section(String option) {
+        return null;
+    }
+
     public <T> T option(String id, Class<T> type, T fallback) {
         return optionOf(this.getNodeModel(), id, type, fallback);
     }

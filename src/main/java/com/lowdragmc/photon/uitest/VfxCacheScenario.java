@@ -15,6 +15,7 @@ import com.lowdragmc.photon.client.bake.Rehearsal;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
+import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.vfx.cache.CacheFile;
 import com.lowdragmc.photon.client.vfx.cache.CacheLibrary;
 import com.lowdragmc.photon.client.vfx.cache.CacheRecorder.Settings;
@@ -29,6 +30,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.OtherParticleNode;
@@ -37,6 +39,7 @@ import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
+import com.lowdragmc.photon.client.vfx.smoke.SmokeGrid;
 import com.lowdragmc.photon.uitest.VfxSim.Particle;
 import java.io.File;
 import java.io.IOException;
@@ -46,6 +49,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -109,6 +113,7 @@ public class VfxCacheScenario implements UIScenario {
                 .step("one system follows another", VfxCacheScenario::handles)
                 .step("events", VfxCacheScenario::events)
                 .step("what cannot be recorded", VfxCacheScenario::problems)
+                .step("smoke goes along", VfxCacheScenario::smoke)
                 .step("skipped to in the editor", VfxCacheScenario::skipped)
                 .step("no mistakes", ctx -> ctx.check("in OpenGL", VfxTest.glError() == 0, 0, VfxTest.glError()));
 
@@ -325,6 +330,39 @@ public class VfxCacheScenario implements UIScenario {
                 });
             }
         }
+    }
+
+    /** It is not recorded, but what feeds it is. */
+    private static void smoke(TestContext ctx) {
+        for (float lifetime : new float[]{0.4f, 100}) {
+            var graph = VfxTest.graph("cache_smoke", g -> {
+                var system = VfxSmokeScenario.calm(g).start(SetAttributeBlock.Lifetime.class, lifetime);
+                VfxSmokeScenario.set(system, SmokeOutputContext.DISSIPATION, 5f);
+                VfxSmokeScenario.set(system, SmokeOutputContext.COOLING, 5f);
+            });
+            var cache = record(ctx, emitter(graph), new Settings(0, 12, RATE, false));
+            try (var player = new Player(graph, cache)) {
+                double most = 0;
+                for (int i = 1; i <= 24; i++) {
+                    player.at(i * 0.025);
+                    most = Math.max(most, new VfxSmokeScenario.Cells(smokeOf(player).smoke()).sum(3));
+                }
+                Objects.requireNonNull(GpuDevice.get()).finishReadbacks();
+                ctx.check("fed by particles that live for " + lifetime, most > 100, "> 100", most);
+                player.at(0.65);
+                Objects.requireNonNull(GpuDevice.get()).finishReadbacks();
+                boolean stays = lifetime < 1;
+                ctx.check(stays ? "it is still there when they are gone" : "it ends with them", player.instance.isOver() != stays, !stays, player.instance.isOver());
+                for (int i = 27; i <= 100; i++) player.at(i * 0.025);
+                Objects.requireNonNull(GpuDevice.get()).finishReadbacks();
+                ctx.check("then all is over", player.instance.isOver());
+            }
+        }
+    }
+
+    private static SmokeGrid smokeOf(Player player) {
+        var system = player.instance.systems().getFirst();
+        return system.smoke(system.program().system().outputs().getFirst());
     }
 
     private static void stopped(TestContext ctx) {

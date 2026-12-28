@@ -11,6 +11,7 @@ import com.lowdragmc.photon.client.gpu.ComputePipeline;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.gpu.GpuLimits;
+import com.lowdragmc.photon.client.gpu.GpuRange;
 import com.lowdragmc.photon.client.gpu.GpuSlice;
 import com.lowdragmc.photon.client.gpu.GpuTexture;
 import com.lowdragmc.photon.client.gpu.GpuVolume;
@@ -25,7 +26,7 @@ public final class GlDevice implements GpuDevice {
     /** Everything a buffer written by a kernel can be used as next. */
     private static final int BARRIERS = GL_SHADER_STORAGE_BARRIER_BIT | GL_UNIFORM_BARRIER_BIT | GL_COMMAND_BARRIER_BIT
             | GL_BUFFER_UPDATE_BARRIER_BIT | GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT | GL_ELEMENT_ARRAY_BARRIER_BIT
-            | GL_TEXTURE_FETCH_BARRIER_BIT;
+            | GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT;
 
     @Nullable
     private static GlDevice instance;
@@ -67,7 +68,7 @@ public final class GlDevice implements GpuDevice {
         var caps = GL.getCapabilities();
         // a 3.2 context (no early loading window) still has them as extensions on the drivers that matter
         if (!(caps.OpenGL43 || caps.GL_ARB_compute_shader && caps.GL_ARB_shader_storage_buffer_object
-                && caps.GL_ARB_clear_buffer_object && caps.GL_ARB_shading_language_420pack
+                && caps.GL_ARB_clear_buffer_object && caps.GL_ARB_shading_language_420pack && caps.GL_ARB_shader_image_load_store
                 && caps.GL_ARB_program_interface_query)) {
             unsupported = "OpenGL 4.3 (compute shaders), this is " + glGetString(GL_VERSION);
         } else {
@@ -98,7 +99,13 @@ public final class GlDevice implements GpuDevice {
 
     @Override
     public GpuVolume createVolume(String label, int width, int height, int depth, int channels, FloatBuffer values) {
-        return new GlVolume(label, width, height, depth, channels, values);
+        return new GlVolume(label, channels == 1 ? GpuVolume.Format.R32F : channels == 2 ? GpuVolume.Format.RG16F : GpuVolume.Format.RGBA16F,
+                width, height, depth, values);
+    }
+
+    @Override
+    public GpuVolume createVolume(String label, GpuVolume.Format format, int width, int height, int depth) {
+        return new GlVolume(label, format, width, height, depth, null);
     }
 
     /** A buffer a drawing backend owns, for kernels to fill. Closing the result does not delete it. */
@@ -180,10 +187,16 @@ public final class GlDevice implements GpuDevice {
         for (var command : list.commands()) try {
             switch (command) {
                 case CommandList.Dispatch dispatch -> {
-                    var reads = new ArrayList<GpuSlice>();
-                    var writes = new ArrayList<GpuSlice>();
+                    var reads = new ArrayList<GpuRange>();
+                    var writes = new ArrayList<GpuRange>();
                     for (var storage : dispatch.storages()) {
                         (storage.access().writes() ? writes : reads).add(storage.slice());
+                    }
+                    for (var image : dispatch.images()) {
+                        (image.access().writes() ? writes : reads).add(image.volume());
+                    }
+                    for (var sampled : dispatch.textures()) {
+                        if (sampled.volume() != null) reads.add(sampled.volume());
                     }
                     if (dispatch.indirect() != null) reads.add(dispatch.indirect());
                     if (hazards.access(reads, writes)) barrier();
@@ -268,6 +281,23 @@ public final class GlDevice implements GpuDevice {
             glBindTexture(sampled.texture().volume() ? GL_TEXTURE_3D : GL_TEXTURE_2D, sampled.texture().id());
             glBindSampler(sampled.slot(), sampler(sampled.texture()));
         }
+        for (var image : dispatch.images()) {
+            var volume = (GlVolume) image.volume();
+            glBindImageTexture(image.unit(), volume.id(), 0, true, 0, switch (image.access()) {
+                case READ -> GL_READ_ONLY;
+                case WRITE -> GL_WRITE_ONLY;
+                case READ_WRITE -> GL_READ_WRITE;
+            }, GlVolume.format(volume.format()));
+        }
+    }
+
+    /** Has the next draw find {@code texture} in {@code slot}, one of {@link #FIRST_TEXTURE_SLOT} and up. */
+    public void bindForDrawing(int slot, GpuTexture texture) {
+        int active = glGetInteger(GL_ACTIVE_TEXTURE);
+        glActiveTexture(GL_TEXTURE0 + slot);
+        glBindTexture(texture.volume() ? GL_TEXTURE_3D : GL_TEXTURE_2D, texture.id());
+        glBindSampler(slot, sampler(texture));
+        glActiveTexture(active);
     }
 
     private int sampler(GpuTexture texture) {

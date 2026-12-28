@@ -19,7 +19,11 @@ public final class CommandList {
     public record Storage(int binding, GpuSlice slice, GpuAccess access) {
     }
 
-    public record Sampled(int slot, GpuTexture texture) {
+    /** @param volume what the texture is of, if kernels write to it; null for one that stays as it is */
+    public record Sampled(int slot, GpuTexture texture, @Nullable GpuVolume volume) {
+    }
+
+    public record Image(int unit, GpuVolume volume, GpuAccess access) {
     }
 
     public record Uniform(int binding, int offset, int size) {
@@ -27,7 +31,7 @@ public final class CommandList {
 
     /** @param indirect three uints with the group counts; null to use {@code x, y, z} */
     public record Dispatch(ComputePipeline pipeline, List<Storage> storages, List<Uniform> uniforms,
-                           List<Sampled> textures, int x, int y, int z, @Nullable GpuSlice indirect) implements Command {
+                           List<Sampled> textures, List<Image> images, int x, int y, int z, @Nullable GpuSlice indirect) implements Command {
     }
 
     public record Upload(GpuSlice target, ByteBuffer data) implements Command {
@@ -145,6 +149,7 @@ public final class CommandList {
         private final List<Storage> storages = new ArrayList<>();
         private final List<Uniform> uniforms = new ArrayList<>(2);
         private final List<Sampled> textures = new ArrayList<>(0);
+        private final List<Image> images = new ArrayList<>(0);
 
         private DispatchBuilder(ComputePipeline pipeline) {
             this.pipeline = pipeline;
@@ -161,16 +166,31 @@ public final class CommandList {
         }
 
         public DispatchBuilder texture(int slot, GpuTexture texture) {
-            textures.add(new Sampled(slot, texture));
+            textures.add(new Sampled(slot, texture, null));
+            return this;
+        }
+
+        /** A volume that kernels write to, to look up here. Outside of it is what is at its edge. */
+        public DispatchBuilder volume(int slot, GpuVolume volume, boolean linear) {
+            textures.add(new Sampled(slot, volume.sampled(linear, false), volume));
+            return this;
+        }
+
+        public DispatchBuilder image(int unit, GpuVolume volume, GpuAccess access) {
+            images.add(new Image(unit, volume, access));
             return this;
         }
 
         public void dispatch(int x) {
-            if (x > 0) commands.add(new Dispatch(pipeline, storages, uniforms, textures, x, 1, 1, null));
+            dispatch(x, 1, 1);
+        }
+
+        public void dispatch(int x, int y, int z) {
+            if (x > 0 && y > 0 && z > 0) commands.add(new Dispatch(pipeline, storages, uniforms, textures, images, x, y, z, null));
         }
 
         public void dispatchIndirect(GpuSlice arguments) {
-            commands.add(new Dispatch(pipeline, storages, uniforms, textures, 0, 0, 0, arguments));
+            commands.add(new Dispatch(pipeline, storages, uniforms, textures, images, 0, 0, 0, arguments));
         }
     }
 }

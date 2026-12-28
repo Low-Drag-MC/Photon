@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.vfx.compiler;
 
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
+import com.lowdragmc.photon.client.vfx.data.SmokeData;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.VFXInput;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
@@ -98,6 +99,10 @@ public interface VFXScope {
     /** Another particle system of the graph, by the name its Initialize has. Null when none has it but maybe this one. */
     @Nullable
     OtherParticles other(String system);
+
+    /** The gas that a system feeds, by the same name; without one that of this system, or else of any. Null when there is none. */
+    @Nullable
+    SmokeData smoke(String system);
 
     void use(VFXData data);
 

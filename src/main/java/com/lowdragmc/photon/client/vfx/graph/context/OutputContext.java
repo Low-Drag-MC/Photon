@@ -48,8 +48,12 @@ public abstract class OutputContext extends VFXContext {
             List.of(SORT_AUTO, SORT_OFF, SORT_FAR_FIRST, SORT_NEAR_FIRST, SORT_OLD_FIRST, SORT_YOUNG_FIRST);
 
     protected final void nameAndLight(IOptionDefinitionContext context) {
+        nameAndLight(context, LIGHTS);
+    }
+
+    protected final void nameAndLight(IOptionDefinitionContext context, List<String> lights) {
         context.addOption(NAME, TypeHandles.STRING).withDefaultValue("").build();
-        choices.add(context, LIGHTING, LIGHTS);
+        choices.add(context, LIGHTING, lights);
         context.addOption(LOOK, VFXTypes.LOOK).withDefaultValue(OutputLook.defaultValue()).showInInspectorOnly()
                 .withConfigurable((value, type) -> SourceValueConfigurators.look(value, shape())).build();
     }

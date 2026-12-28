@@ -6,16 +6,16 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Which buffer ranges commands since the last barrier read and wrote. A command needs a barrier in front of it when it
+ * What memory commands since the last barrier read and wrote. A command needs a barrier in front of it when it
  * reads what one of them wrote, or writes what one of them read or wrote.
  */
 public final class HazardTracker {
-    // by buffer: the same stage of many effects goes side by side, each with buffers of its own
-    private final Map<GpuBuffer, List<GpuSlice>> written = new IdentityHashMap<>();
-    private final Map<GpuBuffer, List<GpuSlice>> read = new IdentityHashMap<>();
+    // by resource: the same stage of many effects goes side by side, each with resources of its own
+    private final Map<Object, List<GpuRange>> written = new IdentityHashMap<>();
+    private final Map<Object, List<GpuRange>> read = new IdentityHashMap<>();
 
     /** Notes a command's accesses; true when it needs a barrier first, after which only its own are outstanding. */
-    public boolean access(List<GpuSlice> reads, List<GpuSlice> writes) {
+    public boolean access(List<? extends GpuRange> reads, List<? extends GpuRange> writes) {
         boolean hazard = conflicts(reads, writes);
         if (hazard) reset();
         note(reads, read);
@@ -23,7 +23,7 @@ public final class HazardTracker {
         return hazard;
     }
 
-    public boolean conflicts(List<GpuSlice> reads, List<GpuSlice> writes) {
+    public boolean conflicts(List<? extends GpuRange> reads, List<? extends GpuRange> writes) {
         return overlaps(reads, written) || overlaps(writes, written) || overlaps(writes, read);
     }
 
@@ -36,14 +36,14 @@ public final class HazardTracker {
         return !written.isEmpty();
     }
 
-    private static void note(List<GpuSlice> slices, Map<GpuBuffer, List<GpuSlice>> among) {
-        for (var slice : slices) among.computeIfAbsent(slice.buffer(), buffer -> new ArrayList<>(2)).add(slice);
+    private static void note(List<? extends GpuRange> ranges, Map<Object, List<GpuRange>> among) {
+        for (var range : ranges) among.computeIfAbsent(range.resource(), resource -> new ArrayList<>(2)).add(range);
     }
 
-    private static boolean overlaps(List<GpuSlice> slices, Map<GpuBuffer, List<GpuSlice>> among) {
-        for (var slice : slices) {
-            for (var other : among.getOrDefault(slice.buffer(), List.of())) {
-                if (slice.overlaps(other)) return true;
+    private static boolean overlaps(List<? extends GpuRange> ranges, Map<Object, List<GpuRange>> among) {
+        for (var range : ranges) {
+            for (var other : among.getOrDefault(range.resource(), List.of())) {
+                if (range.overlaps(other)) return true;
             }
         }
         return false;

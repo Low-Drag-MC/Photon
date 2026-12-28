@@ -57,6 +57,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
@@ -949,7 +950,7 @@ public class VFXGraphView extends KGGraphView {
         if (VFXEdits.takesUpdate(emitter)) addable(menu, emitter, UpdateContext.class);
         addable(menu, emitter, SimulationStageContext.class);
         menu.crossLine();
-        for (var output : List.of(QuadOutputContext.class, MeshOutputContext.class, RibbonOutputContext.class, LightOutputContext.class)) addable(menu, emitter, output);
+        for (var output : List.of(QuadOutputContext.class, MeshOutputContext.class, RibbonOutputContext.class, LightOutputContext.class, SmokeOutputContext.class)) addable(menu, emitter, output);
         return menu;
     }
 

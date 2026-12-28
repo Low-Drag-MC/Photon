@@ -120,6 +120,16 @@ public final class VFXProgram {
             return drawing.computeIfAbsent(new Part(output, null), key -> buildLater("bounds", OutputGlsl.boundsProgram(output))).orElse(null);
         }
 
+        /**
+         * One of someone else's, built when first asked for.
+         *
+         * @param key what it is known by next time
+         */
+        @Nullable
+        public ComputePipeline kernel(String key, String name, Source source) {
+            return drawing.computeIfAbsent(key, any -> buildLater(name, source)).orElse(null);
+        }
+
         /** For {@link VFXProbe}. */
         @Nullable
         ComputePipeline gather(int rows) {
@@ -216,7 +226,7 @@ public final class VFXProgram {
         return kernels.get(device, name, glsl);
     }
 
-    private interface Source {
+    public interface Source {
         String glsl() throws ComputeCompileException;
     }
 

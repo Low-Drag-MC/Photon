@@ -121,7 +121,7 @@ final class VfxEditing {
     /** Nothing on the screen is the key of a text that is missing. */
     static void translated(TestContext ctx) {
         var keys = ctx.query().type(TextElement.class).visible().list().stream().map(found -> ((TextElement) found.element()).getText().getString())
-                .filter(text -> text.matches("(photon|vfx|VFX\\w+)(\\.\\w+)+")).toList();
+                .filter(text -> text.matches("(photon|vfx|VFX\\w+)(\\.\\w+)+|vfx_\\w+")).toList();
         ctx.check("every text is there", keys.isEmpty(), List.of(), keys);
     }
 

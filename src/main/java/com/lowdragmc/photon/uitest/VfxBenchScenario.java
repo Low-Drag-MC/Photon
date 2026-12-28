@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
+import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.data.EmissionSetting;
@@ -15,12 +16,14 @@ import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TurbulenceBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.joml.Vector3f;
+import org.lwjgl.opengl.GL11C;
 
 /** What a frame costs with many particles, on the CPU and on the GPU. Only measures; nothing here can fail by being slow. */
 @LDLRegisterClient(name = "vfx_bench", group = "photon_bench", registry = UIScenario.REGISTRY,
@@ -65,11 +68,37 @@ public class VfxBenchScenario implements UIScenario {
                         () -> VfxTest.emitter(VfxTest.path("bench" + count + sort)));
             }
         }
+        for (int cells : new int[]{48, 64, 96, 128}) {
+            s.step("the gas of " + cells, ctx -> gas(ctx, cells)).frames(5);
+            measure(s, "smoke of " + cells, () -> VfxTest.emitter(VfxTest.graph("bench_smoke" + cells, graph -> smoke(graph, cells))));
+        }
         s.teardown("clean up", ctx -> {
             NeoForge.EVENT_BUS.unregister(COUNTER);
             VfxTest.clean();
             LightTestConfig.restore();
         });
+    }
+
+    private static void smoke(VFXGraph graph, int cells) {
+        var system = VfxSmokeScenario.calm(graph);
+        VfxSmokeScenario.set(system, SmokeOutputContext.BOX_SIZE, new Vector3f(6));
+        VfxSmokeScenario.set(system, SmokeOutputContext.RESOLUTION, cells);
+        VfxSmokeScenario.set(system, SmokeOutputContext.DISSIPATION, 0.5f);
+        VfxSmokeScenario.set(system, SmokeOutputContext.BUOYANCY, 4f);
+        VfxSmokeScenario.set(system, SmokeOutputContext.TURBULENCE, 1f);
+        VfxSmokeScenario.set(system, SmokeOutputContext.VORTICITY, 0.5f);
+        VFXGraph.setInput(system.output, "radius", 1.5f);
+    }
+
+    private static void gas(TestContext ctx, int cells) {
+        try (var sim = new VfxSim(graph -> smoke(graph, cells)).step(0.02)) {
+            sim.run(0.5);
+            GL11C.glFinish();
+            long start = System.nanoTime();
+            for (int i = 0; i < 40; i++) sim.run(0.02);
+            GL11C.glFinish();
+            ctx.log("gas of %d^3 cells: %.2f ms a step".formatted(cells, (System.nanoTime() - start) / 40e6));
+        }
     }
 
     private static void measure(ScenarioBuilder s, String what, Supplier<IFXObject> effect) {

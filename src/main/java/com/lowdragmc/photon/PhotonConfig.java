@@ -83,6 +83,8 @@ public class PhotonConfig {
     public final ModConfigSpec.ConfigValue<Double> gpuParticleDensity;
     /** The most particles of VFX graphs alive at once, over all effects. */
     public final ModConfigSpec.ConfigValue<Integer> gpuParticleBudget;
+    /** Of the cells smoke asks for along each edge of its box, the share it gets. */
+    public final ModConfigSpec.ConfigValue<Double> gpuSmokeDetail;
 
     private PhotonConfig(ModConfigSpec.Builder builder) {
         enableBloom = builder.define("enable_bloom", true);
@@ -140,6 +142,7 @@ public class PhotonConfig {
         builder.push("gpu_particles");
         gpuParticleDensity = gpuParticles(builder, "density").defineInRange("density", 1.0, 0.05, 1.0);
         gpuParticleBudget = gpuParticles(builder, "budget").defineInRange("budget", 2_000_000, 1_000, 100_000_000);
+        gpuSmokeDetail = gpuParticles(builder, "smoke_detail").defineInRange("smoke_detail", 1.0, 0.25, 1.0);
         builder.pop();
     }
 

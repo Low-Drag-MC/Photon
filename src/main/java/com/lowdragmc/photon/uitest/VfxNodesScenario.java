@@ -21,14 +21,17 @@ import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.block.CarriedBySmokeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.OtherParticleNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.SmokeAtNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.SpawnStateNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.VFXOperator;
 import java.util.ArrayList;
@@ -88,6 +91,7 @@ public class VfxNodesScenario implements UIScenario {
                 var system = new VfxGraphs(graph);
                 // forces and collisions only do all they do to a particle that moves
                 system.burst(1).start(SetAttributeBlock.Velocity.class, new org.joml.Vector3f(1));
+                if (type == CarriedBySmokeBlock.class) new VfxGraphs(graph, SmokeOutputContext.class).burst(1);
                 var block = graph.addBlock(place.apply(system), type);
                 if (type == GroupBlock.class) GroupEdits.point((BlockNodeModel) block, new GroupEdits(graph).create("empty", new org.joml.Vector2f()));
                 set.accept(block);
@@ -111,6 +115,7 @@ public class VfxNodesScenario implements UIScenario {
                 VFXGraph.setOption(new VfxGraphs(graph).burst(1).initialize, InitializeContext.NAME, "other");
                 VFXGraph.setOption(node, OtherParticleNode.SYSTEM, "other");
             }
+            if (type == SmokeAtNode.class) new VfxGraphs(graph, SmokeOutputContext.class).burst(1);
             boolean source = node.getInputConstantsById().values().stream().anyMatch(c -> GetAttributeNode.SOURCE.equals(c.getValue()));
             if (!VFXOperator.class.isAssignableFrom(type)) {
                 // left alone, many of a shader's nodes read the uv of the mesh they draw

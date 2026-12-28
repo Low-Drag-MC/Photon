@@ -16,6 +16,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
@@ -51,6 +52,7 @@ public class FlipbookScenario implements UIScenario {
                 .step("particles of the CPU, twice", FlipbookScenario::twice)
                 .step("from other sides", FlipbookScenario::sides)
                 .step("cut to what there is", FlipbookScenario::cut)
+                .step("smoke", FlipbookScenario::smoke)
                 .step("nothing at all", ctx -> {
                     try (var baker = bake(effect(), VIEW, new Sheet(2, 2, 16, 0, 10))) {
                         ctx.check("is empty", baker.content() == null);
@@ -191,6 +193,20 @@ public class FlipbookScenario implements UIScenario {
             ctx.check("fills the picture", most > 0.9f && most < 1, "0.9 .. 1", most);
             ctx.check("in the middle", Math.abs(part[0] + part[1] - 1) < 0.05f && Math.abs(part[2] + part[3] - 1) < 0.05f, "1, 1",
                     (part[0] + part[1]) + ", " + (part[2] + part[3]));
+        }
+    }
+
+    private static void smoke(TestContext ctx) {
+        var fx = effect(VfxTest.emitter(VfxTest.save("smoke", VFXPresets.all().get("smoke").get())));
+        try (var baker = bake(fx, new View(new Vector3f(0, 1, 0), 180, 0, 4), new Sheet(2, 1, 64, 20, 20))) {
+            for (int i = 0; i < 2; i++) {
+                var middle = at(baker.getImage(), 64, 2, i, 0, -0.5f);
+                ctx.check("covers what is behind it in " + i, middle[3] > 0.2f, "> 0.2", Arrays.toString(middle));
+                ctx.check("grey in " + i, middle[0] > 0.2f && Math.abs(middle[0] - middle[2]) < 0.1f, "as red as blue", Arrays.toString(middle));
+                ctx.check("nothing beside it in " + i, at(baker.getImage(), 64, 2, i, -1.9f, -1.9f)[3] == 0);
+            }
+            float before = at(baker.getImage(), 64, 2, 0, 0, 0.5f)[3], after = at(baker.getImage(), 64, 2, 1, 0, 0.5f)[3];
+            ctx.check("it rises", after > before + 0.3f, "more farther up", before + " then " + after);
         }
     }
 

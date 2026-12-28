@@ -4,13 +4,16 @@ import com.lowdragmc.kilagraph.rendertype.compiler.GlslFormat;
 import com.lowdragmc.kilagraph.rendertype.compiler.SamplerDefault;
 import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.PhotonConfig;
 import com.lowdragmc.photon.client.AutoCloseCleaner;
 import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.gpu.GpuSlice;
 import com.lowdragmc.photon.client.vfx.cache.CacheLibrary;
+import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.KernelInterface;
+import com.lowdragmc.photon.client.vfx.smoke.SmokeGrid;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -52,14 +55,25 @@ public final class VFXInstance implements AutoCloseable {
         /** {@link KernelInterface#LIMIT} as it was last set. */
         private int limit;
         private final Map<Object, AutoCloseable> extras = new HashMap<>();
+        private final List<SmokeGrid> smokes = new ArrayList<>(0);
 
-        private SystemState(GpuDevice device, VFXProgram.SystemProgram program) {
+        /** @param smokeDetail see {@link SmokeGrid#create} */
+        private SystemState(GpuDevice device, VFXProgram.SystemProgram program, float smokeDetail) {
             this.program = program;
             var system = program.system();
             long capacity = system.capacity();
             attributes = device.createBuffer("vfx attributes", capacity * Math.max(1, system.layout().stride()) * 4);
             lists = device.createBuffer("vfx lists", capacity * 3 * 4);
             state = device.createBuffer("vfx state", KernelInterface.STATE_HEADER + system.slots() * 4L);
+            try {
+                for (var output : system.outputs()) {
+                    var smoke = output.smoke() == null ? null : SmokeGrid.create(device, program, output, smokeDetail);
+                    if (smoke != null) smokes.add(smoke);
+                }
+            } catch (RuntimeException e) {
+                close();
+                throw e;
+            }
         }
 
         public VFXProgram.SystemProgram program() {
@@ -76,6 +90,17 @@ public final class VFXInstance implements AutoCloseable {
 
         public GpuBuffer state() {
             return state;
+        }
+
+        /** Those of its outputs that have one. */
+        public List<SmokeGrid> smokes() {
+            return smokes;
+        }
+
+        /** Null when it has none, or none that runs. */
+        @Nullable
+        public SmokeGrid smoke(CompiledVFX.Output output) {
+            return smokes.stream().filter(smoke -> smoke.output() == output).findFirst().orElse(null);
         }
 
         /** Group counts that cover every living particle, with at least one. */
@@ -98,6 +123,11 @@ public final class VFXInstance implements AutoCloseable {
             stepsSeen = 0;
             born = 0;
             bornSince = false;
+            smokes.forEach(SmokeGrid::reset);
+        }
+
+        private boolean isSmoking() {
+            return smokes.stream().anyMatch(SmokeGrid::isVisible);
         }
 
         int alive() {
@@ -127,6 +157,7 @@ public final class VFXInstance implements AutoCloseable {
             attributes.close();
             lists.close();
             state.close();
+            smokes.forEach(SmokeGrid::close);
             for (var extra : extras.values()) {
                 try {
                     extra.close();
@@ -296,7 +327,7 @@ public final class VFXInstance implements AutoCloseable {
         this.distance = distance;
     }
 
-    double distance() {
+    public double distance() {
         return distance;
     }
 
@@ -388,7 +419,10 @@ public final class VFXInstance implements AutoCloseable {
     /** No particle is left and none will come, going by what the GPU has reported. */
     public boolean isOver() {
         if (broken || program.systems().isEmpty()) return true;
-        if (playback != null) return playback.isOver();
+        boolean smoking = systems.all.stream().anyMatch(SystemState::isSmoking);
+        // particles that are still there at its end are cut off, and so is what they feed
+        if (playback != null) return playback.isOver() && (!smoking || alive() > 0);
+        if (smoking) return false;
         if (systems.all.isEmpty() || resetPending || systems.events.hasMail()) return false;
         for (var system : systems.all) {
             boolean stopped = stoppedAfter >= 0 && system.stepsSeen >= stoppedAfter;
@@ -425,7 +459,7 @@ public final class VFXInstance implements AutoCloseable {
         if (!systems.all.isEmpty()) return;
         try {
             for (var system : program.systems()) {
-                systems.all.add(new SystemState(device, system));
+                systems.all.add(new SystemState(device, system, sparing ? PhotonConfig.INSTANCE.gpuSmokeDetail.get().floatValue() : 1));
             }
             systems.events.allocate(device);
             if (sparing) VFXBudget.add(this);

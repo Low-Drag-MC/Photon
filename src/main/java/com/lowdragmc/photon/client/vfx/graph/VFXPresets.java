@@ -21,6 +21,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.AbstractForceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.AttractBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.CarriedBySmokeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FlockBlock;
@@ -46,6 +47,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -72,6 +74,8 @@ public final class VFXPresets {
         BUILDERS.put("flock", VFXPresets::flock);
         BUILDERS.put("mesh_dust", VFXPresets::meshDust);
         BUILDERS.put("guardian", GuardianPreset::build);
+        BUILDERS.put("smoke", VFXPresets::smoke);
+        BUILDERS.put("burning_gas", VFXPresets::burningGas);
     }
 
     private VFXPresets() {
@@ -388,6 +392,42 @@ public final class VFXPresets {
 
     private static GradientValue gradient(int... argb) {
         return new GradientValue(new GradientColor(argb), RenderTypeGraphTypes.BlendMode.BLEND);
+    }
+
+    private static void smoke(VFXGraph graph) {
+        var puffs = graph.system().capacity(128).world();
+        puffs.spawn(SpawnRateBlock.class).input("rate", 24f);
+        puffs.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").input("radius", 0.25f);
+        puffs.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.2f, 0.8f, -0.2f), new Vector3f(0.2f, 1.6f, 0.2f));
+        puffs.start(SetAttributeBlock.Lifetime.class).onTheWay(0.3f, 0.7f);
+        puffs.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.62f, 0.6f, 0.58f, 1, 1));
+        puffs.output(SmokeOutputContext.class).input("radius", 0.35f).input("smokeRate", 3f).input("heatRate", 1.6f)
+                .option(SmokeOutputContext.DISSIPATION, 0.15f);
+    }
+
+    private static void burningGas(VFXGraph graph) {
+        var flames = graph.system().capacity(256).world();
+        flames.spawn(SpawnRateBlock.class).input("rate", 60f);
+        flames.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").input("radius", 0.45f);
+        flames.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.3f, 0.5f, -0.3f), new Vector3f(0.3f, 1.5f, 0.3f));
+        flames.start(SetAttributeBlock.Lifetime.class).onTheWay(0.1f, 0.35f);
+        flames.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.12f, 0.11f, 0.1f, 1, 1));
+        flames.output(SmokeOutputContext.class).input("radius", 0.3f).input("smokeRate", 0.9f).input("heatRate", 5f)
+                .option(SmokeOutputContext.COOLING, 1.7f).option(SmokeOutputContext.BUOYANCY, 6f).option(SmokeOutputContext.VORTICITY, 1f)
+                .option(SmokeOutputContext.HOT, new HDRColor(1, 0.62f, 0.2f, 1, 3)).option(SmokeOutputContext.COOL, new HDRColor(1, 0.2f, 0.03f, 1, 2.5f))
+                .option(SmokeOutputContext.HOT_AT, 1.2f);
+        flames.output(LightOutputContext.class).option(LightOutputContext.MOST, 2).input("range", 9f).input("intensity", 1.5f)
+                .block(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 0.5f, 0.18f, 1, 1));
+
+        var embers = graph.system().named("embers").capacity(256).world();
+        embers.spawn(SpawnRateBlock.class).input("rate", 35f);
+        embers.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").input("radius", 0.45f);
+        embers.start(SetAttributeBlock.Lifetime.class).onTheWay(0.8f, 2.6f);
+        embers.start(SetAttributeBlock.Size.class).onTheWay(0.025f, 0.055f);
+        embers.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 1, 4));
+        embers.update(CarriedBySmokeBlock.class).input("drag", 7f);
+        embers.update(TurbulenceBlock.class).input("strength", 3f).input("frequency", 1.4f).input("evolution", 1f);
+        fade(embers.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE), 0xFFFFE0A0, 0xFFFFA030, 0xFFFF5010, 0x00801000);
     }
 
     private static void fade(VFXSystemBuilder.Context output, int... argb) {

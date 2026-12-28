@@ -74,6 +74,8 @@ public class PhotonShaders {
     @Getter
     private static ShaderInstance portalShader;
     @Getter
+    private static ShaderInstance smokeShader;
+    @Getter
     private static ShaderInstance tonePatchesShader;
     @Getter
     private static ShaderInstance toneGatherShader;
@@ -210,6 +212,9 @@ public class PhotonShaders {
             registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
                             Photon.id("portal"), DefaultVertexFormat.POSITION),
                     shaderInstance -> portalShader = shaderInstance);
+            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
+                            Photon.id("smoke"), DefaultVertexFormat.POSITION),
+                    shaderInstance -> smokeShader = shaderInstance);
         } catch (IOException e) {
             throw new RuntimeException(e);
         }

@@ -8,9 +8,13 @@ import com.lowdragmc.lowdraglib2.gui.ui.data.Horizontal;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeOption;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -67,7 +71,15 @@ final class SettingRows {
     }
 
     private void add(ConfiguratorGroup group, NodeModel node, int depth) {
-        for (var option : node.getNodeOptions()) constant(group, option.getPortModel(), null, depth == 0 ? Inheritance.option(option.id) : null);
+        var context = depth == 0 ? VFXContext.of(node) : null;
+        var sections = new LinkedHashMap<String, List<NodeOption>>();
+        for (var option : node.getNodeOptions()) {
+            var section = context == null ? null : context.section(option.id);
+            if (section == null) option(group, option, depth);
+            else sections.computeIfAbsent(section, name -> new ArrayList<>()).add(option);
+        }
+        sections.forEach((name, options) -> group.addConfigurators(fold(Component.translatable("vfx.section." + name), node, name, false,
+                inner -> options.forEach(option -> option(inner, option, depth)))));
         for (var input : node.getInputsByDisplayOrder()) {
             if (!VFXOutline.isValue(input)) continue;
             var source = VFXOutline.sourceOf(input);
@@ -75,6 +87,10 @@ final class SettingRows {
             if (source == null) constant(group, input, source(input), setting);
             else fed(group, input, source, depth, setting);
         }
+    }
+
+    private void option(ConfiguratorGroup group, NodeOption option, int depth) {
+        constant(group, option.getPortModel(), null, depth == 0 ? Inheritance.option(option.id) : null);
     }
 
     /**

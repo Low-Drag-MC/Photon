@@ -54,6 +54,9 @@ public interface GpuDevice {
      */
     GpuVolume createVolume(String label, int width, int height, int depth, int channels, FloatBuffer values);
 
+    /** One with undefined contents, for kernels to fill. */
+    GpuVolume createVolume(String label, GpuVolume.Format format, int width, int height, int depth);
+
     ComputePipeline createPipeline(String label, String glsl) throws ComputeCompileException;
 
     /**

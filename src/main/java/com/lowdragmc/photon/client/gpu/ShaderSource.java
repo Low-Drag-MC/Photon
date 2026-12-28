@@ -17,6 +17,15 @@ public final class ShaderSource {
 
     /** {@code assets/<namespace>/shaders/compute/<path>.glsl} with {@code defines} right after its version. */
     public static String kernel(ResourceLocation id, String... defines) throws ComputeCompileException {
+        var sb = new StringBuilder();
+        for (var define : defines) {
+            sb.append("#define ").append(define).append('\n');
+        }
+        return kernelWith(id, sb.toString());
+    }
+
+    /** The same with whole lines of code there. */
+    public static String kernelWith(ResourceLocation id, String head) throws ComputeCompileException {
         String source;
         try {
             source = read(id.withPath("shaders/compute/" + id.getPath() + ".glsl"));
@@ -24,11 +33,7 @@ public final class ShaderSource {
             throw new ComputeCompileException(id.getPath(), String.valueOf(e), "");
         }
         int line = source.indexOf('\n') + 1;
-        var sb = new StringBuilder(source.substring(0, line));
-        for (var define : defines) {
-            sb.append("#define ").append(define).append('\n');
-        }
-        return resolve(id.getPath(), sb.append(source, line, source.length()).toString());
+        return resolve(id.getPath(), source.substring(0, line) + head + source.substring(line));
     }
 
     /**

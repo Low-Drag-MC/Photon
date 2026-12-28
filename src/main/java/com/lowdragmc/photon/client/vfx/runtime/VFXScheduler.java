@@ -22,6 +22,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -183,6 +184,7 @@ public final class VFXScheduler {
         for (var instance : instances) {
             if (instance.playback() != null) guarded(instance, () -> instance.playback().record(device, commands, recorder, instance));
         }
+        recordSmoke(commands, recorder, instances.stream().filter(instance -> instance.playback() != null).toList());
 
         while (true) {
             var turns = new ArrayList<Turn>();
@@ -206,6 +208,7 @@ public final class VFXScheduler {
                 int at = level;
                 recordStep(recorder, turns.stream().filter(turn -> turn.compiled().level() == at).toList());
             }
+            recordSmoke(commands, recorder, turns.stream().map(Turn::instance).distinct().toList());
         }
 
         for (var instance : instances) {
@@ -217,7 +220,29 @@ public final class VFXScheduler {
                 commands.readback(system.state.slice(0, STATE_HEADER), header -> {
                     if (!instance.closed && generation == instance.generation()) system.receive(header);
                 });
+                for (var smoke : system.smokes()) smoke.look(commands, () -> !instance.closed && generation == instance.generation());
             }
+        }
+    }
+
+    /** The latest step of what the particles of those effects feed. */
+    private static void recordSmoke(CommandList commands, Recorder recorder, List<VFXInstance> instances) {
+        record Rest(VFXInstance instance, Iterator<Runnable> parts) {
+        }
+        var rests = new ArrayList<Rest>();
+        for (var instance : instances) {
+            var step = instance.latest;
+            if (step == null) continue;
+            for (var system : instance.systems()) for (var smoke : system.smokes()) {
+                guarded(instance, () -> rests.add(new Rest(instance, smoke.advance(commands, recorder, instance, system, step.duration(),
+                        step.time(), step.pose(), system.alive()).iterator())));
+            }
+        }
+        while (!rests.isEmpty()) {
+            for (var rest : rests) {
+                if (rest.parts.hasNext()) guarded(rest.instance, rest.parts.next());
+            }
+            rests.removeIf(rest -> !rest.parts.hasNext());
         }
     }
 
@@ -338,13 +363,23 @@ public final class VFXScheduler {
             for (int i = 0; i < inputs.textures.size(); i++) {
                 dispatch.texture(GpuDevice.FIRST_TEXTURE_SLOT + i, inputs.textures.get(i));
             }
-            if (!kernel.data().isEmpty()) {
-                var context = context(instance, system, false);
-                for (var data : kernel.data()) {
-                    data.data().bind(context, commands, dispatch, data.slots());
+            bindData(instance, system, dispatch, kernel.data());
+            return dispatch;
+        }
+
+        /** Has {@code data} ready for {@link #bindData}. */
+        public void prepareData(VFXInstance instance, VFXInstance.SystemState system, List<CompiledVFX.Binding> data) {
+            for (var each : data) {
+                for (int round = 0; round < each.data().preparations(); round++) {
+                    each.data().prepare(round, context(instance, system, false), commands);
                 }
             }
-            return dispatch;
+        }
+
+        public void bindData(VFXInstance instance, VFXInstance.SystemState system, CommandList.DispatchBuilder dispatch, List<CompiledVFX.Binding> data) {
+            if (data.isEmpty()) return;
+            var context = context(instance, system, false);
+            for (var each : data) each.data().bind(context, commands, dispatch, each.slots());
         }
 
         /** @param unshifted whether the step has yet to move what is there along with the origin */
@@ -377,11 +412,7 @@ public final class VFXScheduler {
         public CommandList.DispatchBuilder bindOutput(VFXInstance instance, VFXInstance.SystemState system, ComputePipeline pipeline,
                                                       CompiledVFX.Kernel kernel) {
             if (instance.latest == null) return null;
-            for (var data : kernel.data()) {
-                for (int round = 0; round < data.data().preparations(); round++) {
-                    data.data().prepare(round, context(instance, system, false), commands);
-                }
-            }
+            prepareData(instance, system, kernel.data());
             return bind(instance, system, pipeline, kernel, step(instance, instance.latest), instance.values());
         }
 

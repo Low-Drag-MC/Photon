@@ -19,6 +19,22 @@ class HazardTrackerTest {
         }
     }
 
+    private record Grid(Format format, int width, int height, int depth) implements GpuVolume {
+        @Override
+        public GpuTexture sampled(boolean linear, boolean repeat) {
+            return new GpuTexture(1, linear, repeat, true);
+        }
+
+        @Override
+        public boolean isClosed() {
+            return false;
+        }
+
+        @Override
+        public void close() {
+        }
+    }
+
     // records are equal by their values: two buffers alike must still count as two
     private final GpuBuffer particles = new Block("same", 1024);
     private final GpuBuffer lists = new Block("same", 1024);
@@ -51,6 +67,16 @@ class HazardTrackerTest {
         assertFalse(tracker.access(List.of(particles.slice(256, 256)), List.of()), "touching is not overlapping");
         assertFalse(tracker.access(List.of(lists.slice(0, 256)), List.of()), "another buffer");
         assertTrue(tracker.access(List.of(particles.slice(255, 1)), List.of()));
+    }
+
+    @Test
+    void volumesAreOneRangeEach() {
+        var density = new Grid(GpuVolume.Format.RGBA16F, 8, 8, 8);
+        var other = new Grid(GpuVolume.Format.RGBA16F, 8, 8, 8);
+        assertFalse(tracker.access(List.of(particles.all()), List.of(density)));
+        assertFalse(tracker.access(List.of(other), List.of()), "alike is not the same");
+        assertTrue(tracker.access(List.of(density), List.of()));
+        assertTrue(tracker.access(List.of(), List.of(density)));
     }
 
     @Test

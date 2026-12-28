@@ -73,6 +73,7 @@ public final class VFXBounds implements VFXScheduler.FrameWork, AutoCloseable {
 
     private final VFXInstance instance;
     private final Supplier<List<VFXOutputDraw>> draws;
+    private final Supplier<List<VFXOutputSmoke>> smokes;
     private final Consumer<AABB> measured;
     private final Buffers buffers = new Buffers();
     private boolean waiting;
@@ -81,9 +82,10 @@ public final class VFXBounds implements VFXScheduler.FrameWork, AutoCloseable {
     private List<Extent> expected = List.of();
 
     /** @param measured told of each new box, from the middle of the effect as it was then */
-    public VFXBounds(VFXInstance instance, Supplier<List<VFXOutputDraw>> draws, Consumer<AABB> measured) {
+    public VFXBounds(VFXInstance instance, Supplier<List<VFXOutputDraw>> draws, Supplier<List<VFXOutputSmoke>> smokes, Consumer<AABB> measured) {
         this.instance = instance;
         this.draws = draws;
+        this.smokes = smokes;
         this.measured = measured;
         AutoCloseCleaner.registerRenderThread(this, buffers);
     }
@@ -101,8 +103,21 @@ public final class VFXBounds implements VFXScheduler.FrameWork, AutoCloseable {
         AABB box = null;
         for (var extent : expected) {
             if (extent.isEmpty()) continue;
-            var own = extent.box(now);
-            box = box == null ? own : box.minmax(own);
+            box = around(box, extent.box(now));
+        }
+        return withSmoke(box, now);
+    }
+
+    private static AABB around(@Nullable AABB box, AABB other) {
+        return box == null ? other : box.minmax(other);
+    }
+
+    @Nullable
+    private AABB withSmoke(@Nullable AABB box, VFXPose now) {
+        for (var smoke : smokes.get()) {
+            var grid = smoke.grid();
+            var own = grid == null ? null : grid.box(now);
+            if (own != null) box = around(box, own);
         }
         return box;
     }
@@ -148,7 +163,9 @@ public final class VFXBounds implements VFXScheduler.FrameWork, AutoCloseable {
                 if (--missing[0] == 0) receive(extents, pose, clock);
             });
         }
-        if (missing[0] == 0) waiting = false;
+        if (missing[0] > 0) return;
+        waiting = false;
+        measure(withSmoke(null, pose), pose);
     }
 
     private void receive(List<Extent> extents, VFXPose pose, double clock) {
@@ -162,10 +179,12 @@ public final class VFXBounds implements VFXScheduler.FrameWork, AutoCloseable {
         expected = grown;
         AABB box = null;
         for (var extent : extents) {
-            if (extent.isEmpty()) continue;
-            var own = extent.box(pose);
-            box = box == null ? own : box.minmax(own);
+            if (!extent.isEmpty()) box = around(box, extent.box(pose));
         }
+        measure(withSmoke(box, pose), pose);
+    }
+
+    private void measure(@Nullable AABB box, VFXPose pose) {
         if (box == null) return;
         var at = pose.localToWorld().getTranslation(new Vector3f());
         var origin = pose.origin();

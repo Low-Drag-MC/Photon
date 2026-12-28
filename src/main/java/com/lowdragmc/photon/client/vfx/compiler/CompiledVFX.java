@@ -10,6 +10,7 @@ import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
+import com.lowdragmc.photon.client.vfx.smoke.SmokeSettings;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -101,7 +102,7 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
     }
 
     public enum Shape {
-        QUAD, MESH, RIBBON, LIGHT;
+        QUAD, MESH, RIBBON, LIGHT, SMOKE;
 
         public boolean isDrawn() {
             return this != LIGHT;
@@ -124,7 +125,7 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
      */
     public record Output(UUID id, String name, Shape shape, Kernel kernel, Set<VFXAttribute> written, String lighting,
                          String sort, boolean culls, @Nullable Range range, int columns, int rows, @Nullable Vector4f meshSizes, @Nullable Ribbon ribbon,
-                         @Nullable LightGlsl.Settings light, OutputLook look) {
+                         @Nullable LightGlsl.Settings light, @Nullable SmokeSettings smoke, OutputLook look) {
     }
 
     /**

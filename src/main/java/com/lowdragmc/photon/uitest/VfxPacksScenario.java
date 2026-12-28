@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
@@ -175,6 +176,12 @@ public class VfxPacksScenario implements UIScenario {
             compared(s, name, "in", true);
             s.step("over the finished frame again (" + name + ")", ctx -> LightTestConfig.set(PhotonConfig.INSTANCE.fxInShaderPack, false));
         }
+        gas(s, name, "over");
+        if (pack != null) {
+            s.step("smoke inside of the pack (" + name + ")", ctx -> LightTestConfig.set(PhotonConfig.INSTANCE.fxInShaderPack, true));
+            gas(s, name, "in");
+            s.step("and over it (" + name + ")", ctx -> LightTestConfig.set(PhotonConfig.INSTANCE.fxInShaderPack, false));
+        }
         s.screenshot("vfxpack_none_" + name)
                 .step("rain on what is seen (" + name + ")", ctx -> {
                     var emitter = VfxTest.emitter(VfxTest.path("falling"));
@@ -200,6 +207,23 @@ public class VfxPacksScenario implements UIScenario {
                 })
                 .frames(20)
                 .step("no OpenGL error (" + name + ")", ctx -> ctx.check("none (" + name + ")", VfxTest.glError() == 0));
+    }
+
+    private static void gas(ScenarioBuilder s, String name, String route) {
+        var picture = "vfxpack_smoke_" + route + "_" + name;
+        var place = new Vec3(0, 2.2, 7);
+        s.step("smoke " + route + " (" + name + ")", ctx -> {
+                    play(VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("smoke")), new Vec3(-1.5, 0, 7));
+                    play(VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("burning_gas")), new Vec3(1.8, 0, 7));
+                })
+                .ticks(70)
+                .screenshot(picture)
+                .step("it is seen " + route + " (" + name + ")", ctx -> {
+                    double seen = load(ctx, picture).diff(load(ctx, "vfxpack_nothing_" + route + "_" + name), 12, square(place.add(-1.5, 0, 0), 0.6)).fraction();
+                    ctx.check("smoke can be seen " + route + " (" + name + ")", seen > 0.5, "> 0.5", seen);
+                    stop();
+                })
+                .frames(5);
     }
 
     /** CPU, GPU, and the CPU once more: how much of a difference there is between two pictures of the same. */
