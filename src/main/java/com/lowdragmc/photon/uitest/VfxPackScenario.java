@@ -24,6 +24,9 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.model.ResourceMeshSou
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.EffectReaction;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.EventReaction;
+import com.lowdragmc.photon.client.vfx.cache.CacheFile;
+import com.lowdragmc.photon.client.vfx.cache.CacheLibrary;
+import com.lowdragmc.photon.client.vfx.cache.SimulationCache;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.data.volume.FileVolumeSource;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
@@ -41,6 +44,7 @@ import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.resource.MaterialResource;
 import com.lowdragmc.photon.gui.editor.resource.MeshResource;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -67,6 +71,7 @@ public class VfxPackScenario implements UIScenario {
     private static final String PACK = "uitest_vfx";
     private static final ResourceLocation MODEL = Photon.id("models/uitest_vfx_pack.obj");
     private static final ResourceLocation VOLUME = Photon.id("volumes/uitest_vfx_pack.vf");
+    private static final ResourceLocation CACHE = Photon.id("vfx_cache/uitest_vfx_pack" + CacheFile.SUFFIX);
     private static final ResourceLocation TEXTURE = Photon.id("textures/particle/uitest_vfx_pack.png");
     private static final List<File> FILES = new ArrayList<>();
 
@@ -113,6 +118,7 @@ public class VfxPackScenario implements UIScenario {
                     ctx.check("with its material", material instanceof UIResourceMaterial reference
                             && reference.getRawMaterial() instanceof TextureMaterial textured && TEXTURE.equals(textured.getTexture()), TEXTURE, material);
                     ctx.check("and the effect its particles play", FXHelper.getFX(ctx.get("other")) != null);
+                    ctx.check("and its simulation cache", CacheLibrary.INSTANCE.get(CACHE) != null);
                 })
                 .screenshot("from the pack")
                 .teardown("take the pack away", ctx -> {
@@ -142,6 +148,9 @@ public class VfxPackScenario implements UIScenario {
         for (int i = 0; i < 8; i++) field.putFloat(3).putFloat(0).putFloat(0);
         write(asset(VOLUME), field.array());
         write(asset(TEXTURE), ctx.mc().getResourceManager().open(Photon.id("textures/particle/circle.png")).readAllBytes());
+        var cache = new ByteArrayOutputStream();
+        CacheFile.write(new SimulationCache(20, false, 0, 0, List.of(), List.of()), cache);
+        write(asset(CACHE), cache.toByteArray());
         var mesh = new MeshData(new ObjModelSource(MODEL));
         IMaterial material = new TextureMaterial(TEXTURE);
         ctx.put("mesh", library(MeshResource.INSTANCE, "", mesh));
@@ -170,6 +179,7 @@ public class VfxPackScenario implements UIScenario {
         var child = new VFXGraph(false);
         new Inheritance(child).inherit(Inheritance.parentsIn(parent).getFirst(), new Vector2f());
         var emitter = VfxTest.emitter(library(VFXGraphResource.INSTANCE, "", VFXGraphResource.INSTANCE.serializeGraphResource(child)));
+        emitter.getConfig().getCache().setFile(CACHE);
         emitter.getConfig().getReactions().add(new EventReaction("anything", new EffectReaction(ctx.<ResourceLocation>get("other"))));
         var fx = new FX();
         fx.getFxData().objects().add(emitter);
@@ -177,7 +187,7 @@ public class VfxPackScenario implements UIScenario {
         ctx.check("without a warning", result.warnings().isEmpty(), List.of(), result.warnings());
         var inside = entries();
         ctx.log(inside.toString());
-        for (var file : List.of(MODEL, VOLUME, TEXTURE, FXHelper.fileLocation(ctx.get("other")))) {
+        for (var file : List.of(MODEL, VOLUME, TEXTURE, CACHE, FXHelper.fileLocation(ctx.get("other")))) {
             ctx.check("it holds " + file.getPath(), inside.contains("/assets/" + file.getNamespace() + "/" + file.getPath()));
         }
         // one more graph for its parent, and one for the module group of that

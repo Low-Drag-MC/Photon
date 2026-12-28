@@ -121,6 +121,12 @@ public final class GlDevice implements GpuDevice {
         readbacks.poll();
     }
 
+    @Override
+    public void finishReadbacks() {
+        glFinish();
+        readbacks.poll();
+    }
+
     /** Since launch, for tests and the profiler. */
     public long barriers() {
         return barriers;

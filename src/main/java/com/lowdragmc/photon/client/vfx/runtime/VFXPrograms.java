@@ -2,6 +2,8 @@ package com.lowdragmc.photon.client.vfx.runtime;
 
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.photon.client.gpu.GpuSort;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
+import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.data.NeighborData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXLibrary.Saved;
@@ -10,6 +12,7 @@ import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import org.jetbrains.annotations.Nullable;
 
 /** The programs of the graph library. Everything playing a graph shares one; saving the graph replaces it. */
@@ -54,6 +57,11 @@ public final class VFXPrograms {
     /** For a graph that is in no library, or not as it is there. */
     public static Entry build(VFXGraph graph) {
         return new Entry(null, Map.of(), graph, VFXProgram.build(graph));
+    }
+
+    /** The same with particles that can be told apart: {@link VFXAttributes#PARTICLE_ID} is always stored. */
+    public static Entry identified(Entry entry) {
+        return new Entry(null, Map.of(), entry.graph, VFXProgram.build(VFXCompiler.compile(entry.graph, Set.of(VFXAttributes.PARTICLE_ID))));
     }
 
     /** For a resource reload: the libraries the kernels include may have changed. */

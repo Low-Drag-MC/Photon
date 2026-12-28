@@ -115,6 +115,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     private final VFXGraph graph;
     /** By system, what its updates write further down than something that asks for it: a step repeats, so it has been there. */
     private final Map<Integer, Set<VFXAttribute>> writtenLater;
+    private Set<VFXAttribute> wanted = Set.of();
     private List<Chain> chains = List.of();
     private int systemIndex;
     private Draft draft;
@@ -140,9 +141,16 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
 
     /** Never throws for what is wrong with the graph: see {@link CompiledVFX#errors}. */
     public static CompiledVFX compile(VFXGraph graph) {
+        return compile(graph, Set.of());
+    }
+
+    /** @param kept attributes to store even where nothing in the graph asks for them */
+    public static CompiledVFX compile(VFXGraph graph, Set<VFXAttribute> kept) {
         var writtenLater = new HashMap<Integer, Set<VFXAttribute>>();
         while (true) {
-            var compiled = new VFXCompiler(graph, writtenLater).compile();
+            var compiler = new VFXCompiler(graph, writtenLater);
+            compiler.wanted = kept;
+            var compiled = compiler.compile();
             if (compiled != null) return compiled;
         }
     }
@@ -178,7 +186,9 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         chains = structure.chains();
         var drafts = new ArrayList<Draft>();
         for (var chain : chains) {
-            drafts.add(emit(chain, drafts.size()));
+            var draft = emit(chain, drafts.size());
+            draft.asked.addAll(wanted);
+            drafts.add(draft);
         }
         if (hasMissed(drafts)) return null;
         var outputEvents = connect(drafts, structure.outputEvents());
@@ -298,7 +308,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                 var asked = drafts.get(other.system);
                 asked.asked.addAll(other.asked);
                 agree(asked, other.asked, draft.chain.initialize().model());
-                asked.followed |= other.followed;
+                asked.followed |= other.isFollowed();
                 other.late = stage.stage != VFXStage.OUTPUT && asked.level > draft.level;
             }));
             for (var update : draft.updates) {

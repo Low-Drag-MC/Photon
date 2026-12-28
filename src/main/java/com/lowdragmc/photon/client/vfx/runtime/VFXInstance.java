@@ -9,6 +9,7 @@ import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.gpu.GpuSlice;
+import com.lowdragmc.photon.client.vfx.cache.CacheLibrary;
 import com.lowdragmc.photon.client.vfx.compiler.KernelInterface;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
@@ -147,6 +148,8 @@ public final class VFXInstance implements AutoCloseable {
     }
 
     private final VFXProgram program;
+    @Nullable
+    private final VFXPlayback playback;
     private final Map<String, Object> values = new HashMap<>();
     private Map<String, Object> taken = Map.of();
     final ArrayDeque<Step> steps = new ArrayDeque<>();
@@ -178,6 +181,7 @@ public final class VFXInstance implements AutoCloseable {
     /** The step from which on the GPU is asked again how many particles are left. */
     private int nextLook;
     private boolean broken;
+    private boolean sparing = true;
     boolean closed;
 
     /** The buffers, apart so that they can outlive a forgotten instance by one cleaning. */
@@ -198,13 +202,34 @@ public final class VFXInstance implements AutoCloseable {
     }
 
     public VFXInstance(VFXProgram program) {
+        this(program, null);
+    }
+
+    /** @param cache what it shows instead of running the simulation; nothing that is sent or set makes a difference then */
+    public VFXInstance(VFXProgram program, @Nullable CacheLibrary.Loaded cache) {
         this.program = program;
+        this.playback = cache == null ? null : new VFXPlayback(cache);
         this.systems = new Systems(new EventBox(program.compiled()));
         AutoCloseCleaner.registerRenderThread(this, systems);
     }
 
     public VFXProgram program() {
         return program;
+    }
+
+    @Nullable
+    public CacheLibrary.Loaded cache() {
+        return playback == null ? null : playback.loaded();
+    }
+
+    @Nullable
+    VFXPlayback playback() {
+        return playback;
+    }
+
+    /** Has it get all of its particles whatever the player allows for. */
+    public void neverSpare() {
+        sparing = false;
     }
 
     public void setHost(VFXHost host) {
@@ -239,6 +264,7 @@ public final class VFXInstance implements AutoCloseable {
         generation++;
         systems.events.clear();
         systems.all.forEach(SystemState::forget);
+        if (playback != null) playback.reset();
     }
 
     public double clock() {
@@ -283,6 +309,10 @@ public final class VFXInstance implements AutoCloseable {
         if (this.pose == null) this.pose = pose;
         double total = time - clock;
         if (total <= 1e-7) return;
+        if (playback != null) {
+            show(time, pose, spawning);
+            return;
+        }
         if (stepCount == 0) beginning = time;
         int count;
         double duration, end = time;
@@ -329,6 +359,17 @@ public final class VFXInstance implements AutoCloseable {
         VFXScheduler.enqueue(this);
     }
 
+    private void show(double time, VFXPose pose, boolean spawning) {
+        var duration = (float) (time - clock);
+        var before = this.pose.from(pose.origin());
+        var velocity = pose.localToWorld().getTranslation(new Vector3f()).sub(before.localToWorld().getTranslation(new Vector3f())).div(duration);
+        latest = new Step(duration, (float) time, pose, before, new Vector3f(), velocity, spawning, stepCount++, values(), silent, detail);
+        this.pose = pose;
+        clock = time;
+        playback.moveTo(time, pose, spawning, silent);
+        VFXScheduler.enqueue(this);
+    }
+
     /** Where the last step that ran left the effect; world-space positions count from its origin. */
     @Nullable
     public VFXPose latestPose() {
@@ -347,6 +388,7 @@ public final class VFXInstance implements AutoCloseable {
     /** No particle is left and none will come, going by what the GPU has reported. */
     public boolean isOver() {
         if (broken || program.systems().isEmpty()) return true;
+        if (playback != null) return playback.isOver();
         if (systems.all.isEmpty() || resetPending || systems.events.hasMail()) return false;
         for (var system : systems.all) {
             boolean stopped = stoppedAfter >= 0 && system.stepsSeen >= stoppedAfter;
@@ -386,7 +428,7 @@ public final class VFXInstance implements AutoCloseable {
                 systems.all.add(new SystemState(device, system));
             }
             systems.events.allocate(device);
-            VFXBudget.add(this);
+            if (sparing) VFXBudget.add(this);
         } catch (RuntimeException e) {
             systems.close();
             throw e;
@@ -405,7 +447,7 @@ public final class VFXInstance implements AutoCloseable {
      * @return whether the graph has such an event
      */
     public boolean send(String event, int count, @Nullable Vector3d position, Map<String, Object> values) {
-        if (closed || !systems.events.send(event, count, position, values)) return false;
+        if (closed || playback != null || !systems.events.send(event, count, position, values)) return false;
         busyUntil = stepCount + 1;
         return true;
     }
@@ -467,6 +509,7 @@ public final class VFXInstance implements AutoCloseable {
         listeners.clear();
         host = VFXHost.NOWHERE;
         VFXBudget.remove(this);
+        VFXScheduler.forget(this);
         systems.close();
     }
 }

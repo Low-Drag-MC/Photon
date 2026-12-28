@@ -39,7 +39,8 @@ public class VfxReleaseScenario implements UIScenario {
 
     @Override
     public void define(ScenarioBuilder s) {
-        s.step("no shader pack", ctx -> LightTestConfig.selectShaderPack(null)).frames(5);
+        s.step("no shader pack", ctx -> LightTestConfig.selectShaderPack(null)).frames(5)
+                .step("record a cache", VfxCacheScenario::prepare);
         // what is made once and kept: samplers, block shapes, sorts, staging buffers
         for (int i = 0; i < 2; i++) round(s, "warm up");
         settled(s, "to begin with", false);
@@ -62,7 +63,9 @@ public class VfxReleaseScenario implements UIScenario {
                 .step("stop it", ctx -> {
                     var path = VfxTest.path(EDITED);
                     VfxTest.clean();
+                    ctx.put("playing", List.of());
                     ctx.check("no program for what is not there", VFXPrograms.get(path) == null);
+                    VfxCacheScenario.prepare(ctx);
                 });
         settled(s, "edited while playing", true);
 
@@ -89,6 +92,7 @@ public class VfxReleaseScenario implements UIScenario {
         s.step("no OpenGL error", ctx -> ctx.check("none", VfxTest.glError() == 0));
         s.teardown("clean up", ctx -> {
             VfxTest.clean();
+            VfxCacheScenario.forget();
             LightTestConfig.restore();
         });
     }
@@ -102,6 +106,7 @@ public class VfxReleaseScenario implements UIScenario {
         for (var name : VFXPresets.all().keySet()) {
             playing.add(VfxTest.play(ctx, ahead(ctx), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath(name))));
         }
+        playing.add(VfxTest.play(ctx, ahead(ctx), VfxCacheScenario.cached()));
         ctx.put("playing", playing);
     }
 

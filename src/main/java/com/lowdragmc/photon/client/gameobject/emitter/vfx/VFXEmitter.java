@@ -49,6 +49,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -144,6 +145,9 @@ public class VFXEmitter extends Emitter {
 
     @Nullable
     private VFXPrograms.Entry entry;
+    /** Played whatever the config says, to be recorded: see {@link #rehearse}. */
+    @Nullable
+    private VFXPrograms.Entry rehearsed;
     @Nullable
     private VFXInstance instance;
     /** What its poses count from. */
@@ -210,6 +214,7 @@ public class VFXEmitter extends Emitter {
     @Override
     public void preload(PreloadContext context) {
         context.onRenderThread(() -> {
+            config.getCache().preload();
             if (!resolve()) return;
             for (var draw : draws) {
                 draw.pass().preload(context, false, false);
@@ -258,15 +263,31 @@ public class VFXEmitter extends Emitter {
         return VFXPrograms.get(config.getGraph());
     }
 
+    /**
+     * From here on it simulates {@code entry} in full: without a cache, and without what is saved for the sake of
+     * performance.
+     */
+    public void rehearse(VFXPrograms.Entry entry) {
+        rehearsed = entry;
+    }
+
+    /** How far into the last tick {@code seconds} after its start are; not a number while that tick is yet to come. */
+    public float partialTicksAt(double seconds) {
+        double ahead = hasBegun() ? (time(ageF) - seconds) * 20 : -1;
+        return ahead < -1e-4 ? Float.NaN : (float) Mth.clamp(1 - ahead / tickTotalDt, 0, 1);
+    }
+
     /** Brings {@link #instance} in line with the graph as it is saved now. */
     private boolean resolve() {
-        var current = program();
-        if (current != entry || instance == null) {
-            boolean replaced = entry != null && current != entry;
+        var current = rehearsed != null ? rehearsed : program();
+        var cache = rehearsed != null ? null : config.getCache().load();
+        if (current != entry || instance == null || cache != instance.cache()) {
+            boolean replaced = entry != null && (current != entry || instance != null);
             release();
             entry = current;
             if (current == null || current.program().systems().isEmpty()) return false;
-            instance = new VFXInstance(current.program());
+            instance = new VFXInstance(current.program(), cache);
+            if (rehearsed != null) instance.neverSpare();
             PLAYING.add(this);
             instance.setHost(new Host());
             for (var event : listeners.entrySet()) {
@@ -347,7 +368,7 @@ public class VFXEmitter extends Emitter {
     }
 
     private double time(float age) {
-        return Math.max(0, age - startedAt + config.getPrewarm()) / 20.0 - paused;
+        return Math.max(0, age - startedAt + (rehearsed != null ? 0 : config.getPrewarm())) / 20.0 - paused;
     }
 
     private VFXPose pose() {
@@ -374,7 +395,7 @@ public class VFXEmitter extends Emitter {
 
     /** Too far away to be drawn: it goes on as if nobody looked. */
     private boolean isBeyond() {
-        return config.getDetail().hides(distance);
+        return rehearsed == null && config.getDetail().hides(distance);
     }
 
     // ---- time --------------------------------------------------------------------------------
@@ -389,7 +410,7 @@ public class VFXEmitter extends Emitter {
         boolean unseen = VFXScheduler.frames() - seenAt > UNSEEN;
         // a level of an editor has a camera of its own, which is not at hand here
         if (unseen && getLevel() == Minecraft.getInstance().level) look(Minecraft.getInstance().gameRenderer.getMainCamera());
-        if (unseen && config.isPauseUnseen() && isLooping() && !removed && instance.clock() > 0) {
+        if (unseen && config.isPauseUnseen() && rehearsed == null && isLooping() && !removed && instance.clock() > 0) {
             standStill();
         } else if (unseen || moments.size() >= LONGEST_WAIT) {
             // nobody looks any more: the simulation has to come along without a frame to lead it. Many ticks alone are
@@ -461,7 +482,7 @@ public class VFXEmitter extends Emitter {
         instance.setStepRate(config.getStepRate());
         instance.setSilent(PhotonParticleManager.isFastSimulation());
         instance.setDistance(distance);
-        instance.setDetail((float) (config.getDetail().births(distance) * PhotonConfig.INSTANCE.gpuParticleDensity.get()));
+        instance.setDetail(rehearsed != null ? 1 : (float) (config.getDetail().births(distance) * PhotonConfig.INSTANCE.gpuParticleDensity.get()));
         for (var reaction : config.getReactions()) {
             if (heard.add(reaction.getEvent())) instance.listen(reaction.getEvent(), reported::add);
         }

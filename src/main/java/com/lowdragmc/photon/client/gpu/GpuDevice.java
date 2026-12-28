@@ -64,4 +64,7 @@ public interface GpuDevice {
 
     /** Delivers the {@link CommandList#readback} results that have arrived since. Never waits. */
     void pollReadbacks();
+
+    /** Delivers all of them, for work that may wait. */
+    void finishReadbacks();
 }

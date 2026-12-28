@@ -165,7 +165,7 @@ final class EventBox implements AutoCloseable {
         }
     }
 
-    private static void tell(List<Consumer<VFXEvent>> listeners, VFXEvent event) {
+    static void tell(List<Consumer<VFXEvent>> listeners, VFXEvent event) {
         for (var listener : List.copyOf(listeners)) {
             try {
                 listener.accept(event);

@@ -9,9 +9,11 @@ import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.gpu.ComputePipeline;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.gpu.ShaderSource;
+import com.lowdragmc.photon.client.vfx.cache.RowLayout;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.KernelInterface;
 import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
+import com.lowdragmc.photon.client.vfx.compiler.PlaybackGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.Problem;
 import com.lowdragmc.photon.client.vfx.compiler.RibbonGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
@@ -126,6 +128,11 @@ public final class VFXProgram {
         }
 
         @Nullable
+        ComputePipeline playback(RowLayout rows) {
+            return drawing.computeIfAbsent(new Part(rows, null), key -> buildLater("playback", PlaybackGlsl.program(system, rows))).orElse(null);
+        }
+
+        @Nullable
         public ComputePipeline order(String sort, boolean culls, OutputGlsl.Pick pick) {
             record Key(String sort, boolean culls, OutputGlsl.Pick pick) {
             }
@@ -159,7 +166,11 @@ public final class VFXProgram {
 
     /** Never throws: a program that did not build has {@link #problems} and no systems. */
     public static VFXProgram build(VFXGraph graph) {
-        var program = new VFXProgram(VFXCompiler.compile(graph));
+        return build(VFXCompiler.compile(graph));
+    }
+
+    public static VFXProgram build(CompiledVFX compiled) {
+        var program = new VFXProgram(compiled);
         for (StageError error : program.compiled.errors()) {
             program.problems.add(Problem.of(error));
         }

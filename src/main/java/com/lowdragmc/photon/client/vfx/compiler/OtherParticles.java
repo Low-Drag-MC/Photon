@@ -24,7 +24,7 @@ public final class OtherParticles implements VFXData {
     private final VFXSpace space;
     private final int capacity;
     final Set<VFXAttribute> asked = new LinkedHashSet<>();
-    boolean followed;
+    private boolean followed;
     // settled once every stage of every system is emitted
     AttributeLayout layout;
     /** Whether the other system has yet to take the step this one is in. */
@@ -35,6 +35,11 @@ public final class OtherParticles implements VFXData {
         this.system = system;
         this.space = space;
         this.capacity = capacity;
+    }
+
+    /** Whether it looks for particles by their handles. */
+    public boolean isFollowed() {
+        return followed;
     }
 
     private String name() {

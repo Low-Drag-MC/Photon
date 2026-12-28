@@ -13,6 +13,7 @@ import com.lowdragmc.photon.client.gpu.GpuAccess;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.gpu.GpuSort;
 import com.lowdragmc.photon.client.gpu.GpuTexture;
+import com.lowdragmc.photon.client.vfx.cache.CacheLibrary;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.data.VFXDataContext;
 import com.lowdragmc.photon.client.vfx.data.VFXScene;
@@ -74,6 +75,7 @@ public final class VFXScheduler {
     public static void frameBegins() {
         frames++;
         GpuDevice.pollExisting();
+        CacheLibrary.INSTANCE.sweep();
     }
 
     /** Frames since launch, to tell whether one passed that left something out. */
@@ -83,6 +85,10 @@ public final class VFXScheduler {
 
     static void enqueue(VFXInstance instance) {
         pending.add(instance);
+    }
+
+    static void forget(VFXInstance instance) {
+        pending.remove(instance);
     }
 
     /** Adds work to the next {@link #flush}, after all steps. */
@@ -105,6 +111,9 @@ public final class VFXScheduler {
         var device = GpuDevice.get();
         // first of all: who hears of something may end an effect or start one
         if (device != null) device.pollReadbacks();
+        for (var instance : List.copyOf(pending)) {
+            if (instance.playback() != null && !instance.closed) instance.playback().tell(instance);
+        }
         var instances = pending.stream().filter(instance -> !instance.closed).toList();
         var work = List.copyOf(frameWork);
         pending.clear();
@@ -169,6 +178,10 @@ public final class VFXScheduler {
             var next = instance.steps.peek();
             if (next == null) continue;
             guarded(instance, () -> instance.events().deliver(device, commands, instance.program(), next.pose()));
+        }
+
+        for (var instance : instances) {
+            if (instance.playback() != null) guarded(instance, () -> instance.playback().record(device, commands, recorder, instance));
         }
 
         while (true) {

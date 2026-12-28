@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.fx.fxpack;
 
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.vfx.cache.CacheFile;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.packs.FilePackResources;
@@ -512,16 +513,16 @@ public final class FXPacks {
     }
 
     /**
-     * Whether a plain string in an fx tree is a raw asset location the pack has to carry: a texture, a volume or a
-     * runtime-parsed model file ({@code IModelSource}'s file-backed implementations address their file by
-     * a location that KEEPS its extension, which is exactly what makes them recognisable here). Model
+     * Whether a plain string in an fx tree is a raw asset location the pack has to carry: a texture, a volume, a
+     * simulation cache or a runtime-parsed model file ({@code IModelSource}'s file-backed implementations address
+     * their file by a location that KEEPS its extension, which is exactly what makes them recognisable here). Model
      * {@code .json} is deliberately absent — those are addressed without an extension and resolve through
      * the bakery, so there is nothing to match on.
      */
     static boolean isPackableAsset(String value) {
         return value.endsWith(".png") || value.endsWith(".obj")
                 || value.endsWith(".glb") || value.endsWith(".gltf")
-                || value.endsWith(".vf") || value.endsWith(".fga");
+                || value.endsWith(".vf") || value.endsWith(".fga") || value.endsWith(CacheFile.SUFFIX);
     }
 
     private static void markString(String value, FileSystem zip, Set<String> referenced, Set<String> visited) {

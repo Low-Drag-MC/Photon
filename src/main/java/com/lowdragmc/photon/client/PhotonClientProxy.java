@@ -6,6 +6,7 @@ import com.lowdragmc.photon.client.fx.FXHelper;
 import com.lowdragmc.photon.client.fx.FXPreloader;
 import com.lowdragmc.photon.client.fx.fxpack.FXPacks;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMeshCache;
+import com.lowdragmc.photon.client.vfx.cache.CacheLibrary;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeCache;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.ShapeTextureCache;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
@@ -51,6 +52,7 @@ public class PhotonClientProxy extends PhotonCommonProxy {
     public void registerReloadListeners(RegisterClientReloadListenersEvent event) {
         event.registerReloadListener(PhotonMeshCache.INSTANCE);
         event.registerReloadListener(VolumeCache.INSTANCE);
+        event.registerReloadListener(CacheLibrary.INSTANCE);
         // both the loaded effects and the list of loadable ones are answers about the packs, so a reload
         // (a pack toggled, an .fxpack mounted, F3+T) is exactly when they stop being true
         event.registerReloadListener((ResourceManagerReloadListener) manager -> {

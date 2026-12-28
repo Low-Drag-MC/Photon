@@ -82,6 +82,8 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
     protected boolean pauseUnseen = false;
     @Configurable(name = "VFXConfig.detail", subConfigurable = true, tips = "photon.vfx.config.detail")
     protected final DistanceDetail detail = new DistanceDetail();
+    @Configurable(name = "VFXConfig.cache", subConfigurable = true, tips = "photon.vfx.config.cache")
+    protected final CacheSetting cache = new CacheSetting(this);
 
     private final GraphVariableOverrides variables = new GraphVariableOverrides();
     /** By the output's node; one that is not in the graph right now is kept, it may come back. */
