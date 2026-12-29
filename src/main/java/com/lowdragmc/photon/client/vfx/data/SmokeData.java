@@ -63,7 +63,7 @@ public record SmokeData(int system) implements VFXData {
 
     @Override
     public void bind(VFXDataContext context, CommandList commands, CommandList.DispatchBuilder kernel, Slots slots) {
-        var grid = context.instance().systems().get(system).smokes().stream().findFirst().filter(SmokeGrid::isVisible).orElse(null);
+        var grid = context.instance().systems().get(system).smokes().stream().findFirst().map(SmokeGrid::shown).filter(SmokeGrid::isVisible).orElse(null);
         var block = block();
         kernel.uniform(slots.uniform(), commands.uniforms(block.size(), (buffer, base) -> {
             if (grid == null) return;

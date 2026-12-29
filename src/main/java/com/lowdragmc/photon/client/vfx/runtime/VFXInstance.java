@@ -56,6 +56,9 @@ public final class VFXInstance implements AutoCloseable {
         private int limit;
         @Nullable
         private VFXMeter meter;
+        /** For {@link SmokeBudget}, of an effect that nobody else measures. */
+        @Nullable
+        private VFXMeter smokeMeter;
         private final Map<Object, AutoCloseable> extras = new HashMap<>();
         private final List<SmokeGrid> smokes = new ArrayList<>(0);
 
@@ -99,7 +102,22 @@ public final class VFXInstance implements AutoCloseable {
         /** Null while nobody wants to know. */
         @Nullable
         public VFXMeter meter() {
-            return meter;
+            return meter == null && smokeMeter != null && SmokeBudget.isTimed() ? smokeMeter : meter;
+        }
+
+        /** What a frame of its smoke takes the graphics card, in milliseconds, with its particles. */
+        double smokeMillis() {
+            return smokeMeter == null || meter != null ? 0 : smokeMeter.recent();
+        }
+
+        /** Whether that changed anything. */
+        boolean resizeSmoke(GpuDevice device, float detail) {
+            for (int i = 0; i < smokes.size(); i++) {
+                var other = smokes.get(i).resized(device, detail);
+                if (other == smokes.set(i, other)) continue;
+                return true;
+            }
+            return false;
         }
 
         /** Those of its outputs that have one. */
@@ -110,7 +128,7 @@ public final class VFXInstance implements AutoCloseable {
         /** Null when it has none, or none that runs. */
         @Nullable
         public SmokeGrid smoke(CompiledVFX.Output output) {
-            return smokes.stream().filter(smoke -> smoke.output() == output).findFirst().orElse(null);
+            return smokes.stream().filter(smoke -> smoke.output() == output).findFirst().map(SmokeGrid::shown).orElse(null);
         }
 
         /** Group counts that cover every living particle, with at least one. */
@@ -495,14 +513,16 @@ public final class VFXInstance implements AutoCloseable {
         if (!systems.all.isEmpty()) return;
         try {
             for (var system : program.systems()) {
-                systems.all.add(new SystemState(device, system, sparing ? PhotonConfig.INSTANCE.gpuSmokeDetail.get().floatValue() : 1));
+                systems.all.add(new SystemState(device, system, sparing ? SmokeBudget.detail() : 1));
             }
             for (var system : systems.all) for (var output : system.program.system().outputs()) {
                 if (output.feeds() >= 0) systems.all.get(output.feeds()).smokes.stream().findFirst().ifPresent(smoke -> smoke.feed(system, output));
             }
             setMeasured(measured);
             systems.events.allocate(device);
-            if (sparing) VFXBudget.add(this);
+            if (!sparing) return;
+            VFXBudget.add(this);
+            for (var system : systems.all) if (!system.smokes.isEmpty()) system.smokeMeter = new VFXMeter(0.75);
         } catch (RuntimeException e) {
             systems.close();
             throw e;

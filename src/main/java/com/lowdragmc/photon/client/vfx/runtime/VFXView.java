@@ -12,8 +12,8 @@ import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11C;
 
 /**
- * What a frame is seen from. Steps nobody watches get the last one there was, so that what depends on the camera does
- * not jump.
+ * What a frame is seen from. Steps nobody watches get that of the frame before, so that what depends on the camera does
+ * not jump, or the player's when there was none lately.
  *
  * @param clip     from world axes, counted from the camera, to clip space
  * @param viewport width and height in pixels
@@ -21,13 +21,20 @@ import org.lwjgl.opengl.GL11C;
 public record VFXView(Vec3 position, Quaternionf rotation, Matrix4f clip, int width, int height) {
     @Nullable
     private static VFXView last;
+    private static int seen;
 
     /** While {@code camera}'s frame is being drawn, with its projection in place. */
     static VFXView of(@Nullable Camera camera) {
         if (camera == null) {
-            if (last != null) return last;
+            if (last != null && VFXScheduler.frames() - seen <= 1) return last;
             camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+            if (last != null) {
+                var turn = new Quaternionf(camera.rotation());
+                var projection = new Matrix4f(last.clip).rotate(last.rotation);
+                return new VFXView(camera.getPosition(), turn, projection.rotate(new Quaternionf(turn).conjugate()), last.width, last.height);
+            }
         }
+        seen = VFXScheduler.frames();
         var rotation = new Quaternionf(camera.rotation());
         var clip = new Matrix4f(RenderSystem.getProjectionMatrix()).rotate(new Quaternionf(rotation).conjugate());
         var viewport = new int[4];

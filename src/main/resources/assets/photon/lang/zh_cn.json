@@ -4219,7 +4219,7 @@
   "vfx.section.detail": "细节与湍流",
   "vfx.section.shading": "明暗与发光",
   "photon.configuration.gpu_particles.smoke_detail": "烟雾精细度",
-  "photon.configuration.gpu_particles.smoke_detail.tooltip": "模拟的烟雾和火焰沿盒子每条边使用多少比例的网格。设为一半时显存只要八分之一，耗时也少得多，但看起来更柔和。已经在播放的特效不受影响。",
+  "photon.configuration.gpu_particles.smoke_detail.tooltip": "模拟的烟雾和火焰沿盒子每条边使用多少比例的网格。设为一半时显存只要八分之一，耗时也少得多，但看起来更柔和。",
   "photon.vfx.preset.smoke": "烟柱（体积）",
   "photon.vfx.preset.burning_gas": "燃烧的气体（体积）",
   "vfx_output_smoke": "烟雾输出",
@@ -6177,5 +6177,9 @@
   "kg.node.vfx_spawn.option.runs.tooltip.Without End": "特效播放多久就生成多久。",
   "kg.node.vfx_spawn.option.runs.tooltip.Once": "生成一段时间，之后不再生成。",
   "kg.node.vfx_spawn.option.runs.tooltip.Again and Again": "生成一段时间，停一会儿，如此不断重复。",
-  "kg.node.vfx_spawn.option.runs.tooltip.Several Times": "重复指定的次数。"
+  "kg.node.vfx_spawn.option.runs.tooltip.Several Times": "重复指定的次数。",
+
+  "photon.vfx.editor.empty": "这个特效还没有发射器。",
+  "photon.configuration.gpu_particles.smoke_time": "烟雾耗时上限",
+  "photon.configuration.gpu_particles.smoke_time.tooltip": "所有模拟烟雾每帧最多占用显卡多少毫秒。超过时自动降低精细度，有余量时再恢复。0 表示不限制。"
 }

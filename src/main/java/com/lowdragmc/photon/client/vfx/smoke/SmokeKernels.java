@@ -16,7 +16,7 @@ import org.jetbrains.annotations.Nullable;
 record SmokeKernels(ComputePipeline plan, ComputePipeline sources, ComputePipeline solid, ComputePipeline move,
                     ComputePipeline force, ComputePipeline divergence, ComputePipeline relaxEven, ComputePipeline relaxOdd,
                     ComputePipeline project, ComputePipeline swirls, ComputePipeline light, ComputePipeline bricks,
-                    ComputePipeline glowEven, ComputePipeline glowOdd) {
+                    ComputePipeline glowEven, ComputePipeline glowOdd, ComputePipeline resize) {
     private static final OutputGlsl.Variant VARIANT = new OutputGlsl.Variant(0, false, false);
     /** Over-relaxation: how far the pressure goes towards what its neighbours ask for. */
     private static final String OVERSHOOT = "PS_OVERSHOOT 1.75";
@@ -60,11 +60,11 @@ record SmokeKernels(ComputePipeline plan, ComputePipeline sources, ComputePipeli
                 kernel.apply("divergence", SmokeGlsl.head()), kernel.apply("relax", SmokeGlsl.head("PS_TURN 0", OVERSHOOT)),
                 kernel.apply("relax", SmokeGlsl.head("PS_TURN 1", OVERSHOOT)), kernel.apply("project", head), kernel.apply("swirls", head),
                 kernel.apply("light", head), kernel.apply("bricks", head),
-                kernel.apply("glow", SmokeGlsl.head("PS_TURN 0")), kernel.apply("glow", SmokeGlsl.head("PS_TURN 1")));
+                kernel.apply("glow", SmokeGlsl.head("PS_TURN 0")), kernel.apply("glow", SmokeGlsl.head("PS_TURN 1")), kernel.apply("resize", head));
     }
 
     private Stream<ComputePipeline> each() {
-        return Stream.of(plan, sources, solid, move, force, divergence, relaxEven, relaxOdd, project, swirls, light, bricks, glowEven, glowOdd);
+        return Stream.of(plan, sources, solid, move, force, divergence, relaxEven, relaxOdd, project, swirls, light, bricks, glowEven, glowOdd, resize);
     }
 
     private static String key(String name, String head) {

@@ -4219,7 +4219,7 @@
   "vfx.section.detail": "Swirls",
   "vfx.section.shading": "Light and Glow",
   "photon.configuration.gpu_particles.smoke_detail": "Smoke detail",
-  "photon.configuration.gpu_particles.smoke_detail.tooltip": "The share of their cells, along each side of the box, that simulated smoke and fire get. At one half they need an eighth of the memory and much less time, and look softer. Effects that already play keep what they have.",
+  "photon.configuration.gpu_particles.smoke_detail.tooltip": "The share of their cells, along each side of the box, that simulated smoke and fire get. At one half they need an eighth of the memory and much less time, and look softer.",
   "photon.vfx.preset.smoke": "Smoke Column (volumetric)",
   "photon.vfx.preset.burning_gas": "Burning Gas (volumetric)",
   "vfx_output_smoke": "Smoke Output",
@@ -6177,5 +6177,9 @@
   "kg.node.vfx_spawn.option.runs.tooltip.Without End": "For as long as the effect plays.",
   "kg.node.vfx_spawn.option.runs.tooltip.Once": "For a while, and then no more.",
   "kg.node.vfx_spawn.option.runs.tooltip.Again and Again": "For a while, then a pause, and so on without end.",
-  "kg.node.vfx_spawn.option.runs.tooltip.Several Times": "As often as you say."
+  "kg.node.vfx_spawn.option.runs.tooltip.Several Times": "As often as you say.",
+
+  "photon.vfx.editor.empty": "This effect has no emitter yet.",
+  "photon.configuration.gpu_particles.smoke_time": "Smoke time",
+  "photon.configuration.gpu_particles.smoke_time.tooltip": "How many milliseconds of each frame all simulated smoke together may take your graphics card. When it needs longer it gets less detail by itself, and more again when there is time. 0 for no limit."
 }

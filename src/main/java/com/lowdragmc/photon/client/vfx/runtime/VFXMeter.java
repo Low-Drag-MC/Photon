@@ -8,21 +8,37 @@ import java.util.function.LongConsumer;
 /** What one system costs the GPU in a frame. Its work overlaps with that of others: they are close, not exact. */
 public final class VFXMeter {
     private static final double KEPT = 0.92;
+    /** Frames after which what was measured says nothing about now. */
+    private static final int RECENT = 60;
 
+    private final double kept;
     private final Share simulation = new Share(), drawing = new Share();
 
-    private static final class Share {
+    VFXMeter() {
+        this(KEPT);
+    }
+
+    /** @param kept how much of the number is still that of the frames before, after each that is measured */
+    VFXMeter(double kept) {
+        this.kept = kept;
+    }
+
+    private final class Share {
         private int frame = -1;
         private double sum;
         private double smoothed = -1;
 
         private void add(int frame, double millis) {
             if (frame != this.frame) {
-                if (this.frame >= 0) smoothed = smoothed < 0 ? sum : smoothed * KEPT + sum * (1 - KEPT);
+                if (this.frame >= 0) smoothed = smoothed < 0 ? sum : smoothed * kept + sum * (1 - kept);
                 this.frame = frame;
                 sum = 0;
             }
             sum += millis;
+        }
+
+        private double recent() {
+            return frame >= 0 && VFXScheduler.frames() - frame <= RECENT ? Math.max(smoothed, 0) : 0;
         }
     }
 
@@ -34,6 +50,11 @@ public final class VFXMeter {
     /** Milliseconds to order, write out and draw what is seen of it. */
     public double drawing() {
         return drawing.smoothed;
+    }
+
+    /** Of all of it lately. */
+    double recent() {
+        return simulation.recent() + drawing.recent();
     }
 
     void steps(CommandList commands, Runnable work) {

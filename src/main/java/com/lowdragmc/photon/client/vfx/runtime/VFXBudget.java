@@ -26,9 +26,13 @@ final class VFXBudget {
         HOLDING.remove(instance);
     }
 
+    static List<VFXInstance> all() {
+        return HOLDING.stream().filter(instance -> !instance.isBroken()).toList();
+    }
+
     static void share(CommandList commands) {
         long left = PhotonConfig.INSTANCE.gpuParticleBudget.get();
-        var all = HOLDING.stream().filter(instance -> !instance.isBroken()).toList();
+        var all = all();
         if (capacity(all) > left) {
             all = all.stream().sorted(Comparator.comparingDouble(VFXInstance::distance)).toList();
         } else {

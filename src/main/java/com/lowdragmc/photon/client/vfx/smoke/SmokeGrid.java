@@ -107,6 +107,9 @@ public final class SmokeGrid implements AutoCloseable {
     private final long[] cornerCell = new long[3];
     @Nullable
     private Report report;
+    /** The one of other cells whose content it takes over with its first step. */
+    @Nullable
+    private SmokeGrid before;
 
     /** @param detail the share of the cells its settings ask for along each edge */
     private SmokeGrid(GpuDevice device, VFXProgram.SystemProgram program, CompiledVFX.Output output, SmokeKernels kernels, float detail) {
@@ -117,8 +120,7 @@ public final class SmokeGrid implements AutoCloseable {
         var box = settings().box();
         this.obstacles = SmokeGlsl.Obstacles.of(box);
         var size = box.size();
-        double edge = Math.max(size.x, Math.max(size.y, size.z)) / Math.max(box.cells() * detail, 8);
-        cell = (float) Math.max(edge, Math.cbrt((double) size.x * size.y * size.z / MOST_CELLS));
+        cell = cell(box, detail);
         width = cells(size.x);
         height = cells(size.y);
         depth = cells(size.z);
@@ -146,6 +148,35 @@ public final class SmokeGrid implements AutoCloseable {
             close();
             throw e;
         }
+    }
+
+    private static float cell(SmokeSettings.Box box, float detail) {
+        var size = box.size();
+        double edge = Math.max(size.x, Math.max(size.y, size.z)) / Math.max(box.cells() * detail, 8);
+        return (float) Math.max(edge, Math.cbrt((double) size.x * size.y * size.z / MOST_CELLS));
+    }
+
+    /**
+     * One with other cells that goes on with what is in this one, and closes it once it has that.
+     *
+     * @return this one when that would change next to nothing
+     */
+    public SmokeGrid resized(GpuDevice device, float detail) {
+        float wanted = cell(settings().box(), detail);
+        if (before != null || Math.abs(wanted / cell - 1) < 0.05f) return this;
+        var next = new SmokeGrid(device, program, output, kernels, detail);
+        next.sources.addAll(sources);
+        next.clock = clock;
+        next.waiting = waiting;
+        next.idle = idle;
+        next.fresh = fresh;
+        next.before = this;
+        return next;
+    }
+
+    /** What there is to see and to ask for a value now. */
+    public SmokeGrid shown() {
+        return before == null ? this : before;
     }
 
     /** Null when its kernels do not build. */
@@ -225,17 +256,33 @@ public final class SmokeGrid implements AutoCloseable {
         if (waiting < shortestStep(instance.distance()) - 1e-4f) return List.of();
         float shortest = shortestStep(instance.distance()), whole = Math.min(waiting, LONGEST_STEP);
         waiting = 0;
+        var other = before;
+        before = null;
+        boolean goesOn = other != null && !fresh;
         // the gas of a long step would lag behind that of short ones
         int turns = Math.max(1, Mth.ceil(whole / (2 * shortest) - 0.01f));
         float step = whole / turns;
         var shift = place(pose);
+        if (other != null) {
+            commands.closeAfter(other);
+            shift = new Vector3f();
+            fresh = !goesOn;
+        }
+        // where its corner is in the cells of the other one, which has not come along with the effect for this step yet
+        var offset = goesOn ? new Vector3d(corner).sub(other.corner).div(other.cell).get(new Vector3f()) : new Vector3f();
+        float ratio = goesOn ? cell / other.cell : 1;
+        var moved = shift;
         var grids = new UniformRange[turns];
         for (int i = 0; i < turns; i++) {
             boolean later = i > 0;
             // what it has to push in a step goes with the length of the step
-            float kept = fresh && !later ? 0 : (float) Math.pow(KEPT_PRESSURE, step * USUAL_STEPS) * (later ? 1 : step / stepBefore);
+            float kept = (fresh || goesOn) && !later ? 0 : (float) Math.pow(KEPT_PRESSURE, step * USUAL_STEPS) * (later ? 1 : step / stepBefore);
             float at = time - whole + step * (i + 1);
-            grids[i] = commands.uniforms(SmokeGlsl.GRID.size(), (buffer, base) -> write(buffer, base, instance, pose, step, at, later ? new Vector3f() : shift, kept, later));
+            grids[i] = commands.uniforms(SmokeGlsl.GRID.size(), (buffer, base) -> {
+                write(buffer, base, instance, pose, step, at, later ? new Vector3f() : moved, kept, later);
+                put(buffer, base, "ps_before", offset);
+                SmokeGlsl.GRID.put(buffer, base, "ps_ratio", ratio);
+            });
         }
         stepBefore = step;
         fresh = false;
@@ -256,8 +303,15 @@ public final class SmokeGrid implements AutoCloseable {
                         .storage(SmokeGlsl.SPLATS, splats.all(), GpuAccess.READ_WRITE).dispatchIndirect(from.groups());
             }
         });
+        GpuVolume firstFlow = flow, firstSmoke = smoke, firstPressure = pressure;
+        if (goesOn) parts.add(() -> commands.copy(other.plan.all(), plan.all()));
         parts.add(() -> kernel(commands, kernels.plan(), grid).storage(SmokeGlsl.SPLATS, plan.all(), GpuAccess.READ_WRITE)
                 .storage(SmokeGlsl.SPLATS + 1, splats.all(), GpuAccess.READ).dispatch(1));
+        if (goesOn) {
+            parts.add(() -> kernel(commands, kernels.resize(), grid).volume(TEXTURES, other.flow, true).volume(TEXTURES + 1, other.smoke, true)
+                    .image(0, firstFlow, GpuAccess.WRITE).image(1, firstSmoke, GpuAccess.WRITE).image(2, swirls, GpuAccess.WRITE)
+                    .image(3, firstPressure, GpuAccess.WRITE).dispatchIndirect(groups(0)));
+        }
         parts.add(() -> {
             var solids = kernel(commands, kernels.solid(), grid).image(0, solid, GpuAccess.WRITE);
             recorder.bindData(instance, system, solids, obstacles.data(true));
@@ -537,6 +591,8 @@ public final class SmokeGrid implements AutoCloseable {
 
     @Override
     public void close() {
+        if (before != null) before.close();
+        before = null;
         for (var resource : owned) {
             try {
                 resource.close();

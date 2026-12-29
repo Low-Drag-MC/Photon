@@ -207,6 +207,7 @@ public final class VFXScheduler {
             });
         }
         VFXBudget.share(commands);
+        SmokeBudget.judge(device, VFXBudget.all());
         for (var instance : instances) {
             var next = instance.steps.peek();
             if (next == null) continue;
@@ -252,7 +253,7 @@ public final class VFXScheduler {
                 commands.readback(system.state.slice(0, STATE_HEADER), header -> {
                     if (!instance.closed && generation == instance.generation()) system.receive(header);
                 });
-                for (var smoke : system.smokes()) smoke.look(commands, () -> !instance.closed && generation == instance.generation());
+                for (var smoke : system.smokes()) smoke.shown().look(commands, () -> !instance.closed && generation == instance.generation());
             }
         }
     }
