@@ -56,6 +56,17 @@ public final class PreviewSettings {
         of("black_hole").from(4, 20, 45, 20);
         of("incinerator_beam").from(5, 1.6f, 11, 20, 14);
         of("polygon_swap").from(2.2f, 4, 45, 8);
+        of("holy_swords").from(2, 19, 45, 32);
+        of("breaking_shield").from(2, 17, 35, 22);
+        of("water_storm").from(4.5f, 22, 45, 28);
+        of("water_slash").from(1.6f, 10, 25, 22);
+        of("great_sword").from(2.4f, 8.5f, 62, 12);
+        of("spark_portal").from(2.2f, 7, 78, 6);
+        of("spirit_serpent").from(3.4f, 15, 20, 12);
+        of("ward_orb").from(2.4f, 10, 25, 18);
+        of("impact_frames").from(2.1f, 3.6f, 20, 6);
+        of("boiling_dome").from(2.5f, 12, 30, 12);
+        of("dark_whirlwind").from(3, 13, 30, 14);
         of("living_lightning").from(1.8f, 5, 45, 14);
         of("meteor_impact").from(3.5f, 22, 0, 8);
         of("cartoon_blasts").from(1.8f, 14, 45, 24);

@@ -28,14 +28,17 @@ import java.util.List;
 import java.util.function.Supplier;
 import org.joml.Vector2f;
 
-/** The graphs Photon brings along, opened: none of their nodes lies on another one. */
+/**
+ * The graphs Photon brings along, opened: none of their nodes lies on another one. All of them take many minutes:
+ * {@code -Dphoton.vfx.presets=fire,rain} opens only those.
+ */
 @LDLRegisterClient(name = "vfx_arrangement", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxArrangementScenario implements UIScenario {
 
     @Override
     public void configure(ScenarioOptions options) {
-        options.tags("photon", "editor").requiresWorld(true).scenarioTimeoutMs(300_000);
+        options.tags("photon", "editor").requiresWorld(true).scenarioTimeoutMs(1_800_000);
     }
 
     @Override
@@ -48,7 +51,10 @@ public class VfxArrangementScenario implements UIScenario {
                 })
                 .awaitScreen(ModularUIScreen.class)
                 .awaitModularUI();
-        VFXPresets.all().forEach((name, graph) -> arranged(s, name, graph));
+        var only = System.getProperty("photon.vfx.presets", "");
+        VFXPresets.all().forEach((name, graph) -> {
+            if (only.isEmpty() || List.of(only.split(",")).contains(name)) arranged(s, name, graph);
+        });
         arranged(s, "inherited", VfxArrangementScenario::inherited);
         s.teardown("close", ctx -> {
             VfxTest.clean();
@@ -76,7 +82,7 @@ public class VfxArrangementScenario implements UIScenario {
                     apart(ctx, name);
                     ctx.put("places", new ArrayDeque<>(places(ctx)));
                 })
-                .timeoutMs(60_000)
+                .timeoutMs(240_000)
                 .step("nor on the canvas of a module", ctx -> modules(ctx, name));
     }
 

@@ -91,6 +91,7 @@ public class VfxTargetsScenario implements UIScenario {
         scenes.put("floodgate", VfxTargetsScenario::floodgate);
         scenes.put("sand", VfxTargetsScenario::sand);
         VfxPiecesTargets.put(scenes);
+        VfxMagicTargets.put(scenes);
         scenes.forEach((name, scene) -> {
             if (wanted.contains("") || wanted.contains(name)) scene.accept(s);
         });

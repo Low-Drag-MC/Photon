@@ -33,7 +33,8 @@ import net.minecraft.nbt.ListTag;
 
 /**
  * Makes the pictures of what comes with Photon, for {@code textures/vfx_graph}. It checks nothing; -Dphoton.vfx.pictures
- * names some, separated by commas, each with {@code :4.5} for the moment at 4.5 seconds.
+ * names some, separated by commas, each with {@code :4.5} for the moment at 4.5 seconds. A name given again is another
+ * picture, to choose a moment.
  */
 @LDLRegisterClient(name = "vfx_pictures", group = "photon_tools", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
@@ -71,8 +72,14 @@ public class VfxPicturesScenario implements UIScenario {
         }));
         var chosen = System.getProperty("photon.vfx.pictures");
         if (chosen != null) {
-            for (var one : chosen.split(",")) moments.put(one.split(":")[0], one.contains(":") ? Float.parseFloat(one.split(":")[1]) : 0);
-            graphs.keySet().retainAll(moments.keySet());
+            var all = new LinkedHashMap<>(graphs);
+            graphs.clear();
+            for (var one : chosen.split(",")) {
+                var name = one.split(":")[0];
+                var key = graphs.containsKey(name) ? one.replace(':', '_') : name;
+                graphs.put(key, all.get(name));
+                moments.put(key, one.contains(":") ? Float.parseFloat(one.split(":")[1]) : 0);
+            }
         }
         var names = new ArrayList<>(graphs.keySet());
         for (int i = 0; i < names.size(); i += AT_ONCE) {

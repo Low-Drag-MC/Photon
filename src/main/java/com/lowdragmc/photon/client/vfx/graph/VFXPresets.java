@@ -125,7 +125,6 @@ public final class VFXPresets {
         creatures.put("living_lightning", LivingLightningPreset::build);
         var magic = group("magic");
         magic.put("guardian", GuardianPreset::build);
-        magic.put("hammer_strike", HammerPreset::build);
         magic.put("chain_lightning", LightningPreset::chain);
         magic.put("smoke_portal", PortalPreset::build);
         magic.put("reactive_smoke", ReactiveSmokePreset::build);
@@ -134,6 +133,19 @@ public final class VFXPresets {
         magic.put("frost_prison", FrostPrisonPreset::build);
         magic.put("black_hole", BlackHolePreset::build);
         magic.put("incinerator_beam", IncineratorPreset::build);
+        magic.put("holy_swords", HolySwordsPreset::build);
+        magic.put("breaking_shield", ShieldPreset::build);
+        magic.put("water_storm", WaterStormPreset::build);
+        magic.put("spark_portal", SparkPortalPreset::build);
+        magic.put("spirit_serpent", SerpentPreset::build);
+        magic.put("ward_orb", WardPreset::build);
+        magic.put("boiling_dome", VoidPreset::dome);
+        magic.put("dark_whirlwind", VoidPreset::whirlwind);
+        var melee = group("melee");
+        melee.put("hammer_strike", HammerPreset::build);
+        melee.put("great_sword", GreatSwordPreset::build);
+        melee.put("water_slash", WaterSlashPreset::build);
+        melee.put("impact_frames", ImpactFramesPreset::build);
         var tech = group("tech");
         tech.put("lidar", LidarPreset::build);
         tech.put("laser_smoke", LaserPreset::build);
