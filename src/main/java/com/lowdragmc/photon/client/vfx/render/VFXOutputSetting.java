@@ -67,6 +67,9 @@ public class VFXOutputSetting extends RendererSetting implements IConfigurable, 
         public final RuntimeValue<Boolean> useBlockUV;
         public final RuntimeValue<Boolean> tangent;
         public final RuntimeValue<Vector3f> modelPivot;
+        /** What the graph has it draw, whatever its model is. */
+        @Nullable
+        private IModelSource given;
 
         private Runtime(VFXOutputSetting config) {
             super(config);
@@ -82,7 +85,11 @@ public class VFXOutputSetting extends RendererSetting implements IConfigurable, 
         }
 
         public IModelSource getModelSource() {
-            return getModel().getSource();
+            return given != null ? given : getModel().getSource();
+        }
+
+        void give(@Nullable IModelSource model) {
+            given = model;
         }
 
         /** Whether the materials show what is on the model by itself. */
@@ -147,8 +154,9 @@ public class VFXOutputSetting extends RendererSetting implements IConfigurable, 
         if (tag.contains("model")) model = new MeshData(tag.getCompound("model"));
     }
 
-    public void buildConfigurator(ConfiguratorGroup father, CompiledVFX.Shape shape) {
-        if (shape == CompiledVFX.Shape.MESH) buildMeshConfigurator(father);
+    /** @param given whether the graph says which mesh it is */
+    public void buildConfigurator(ConfiguratorGroup father, CompiledVFX.Shape shape, boolean given) {
+        if (shape == CompiledVFX.Shape.MESH) buildMeshConfigurator(father, given);
         var staging = new ConfiguratorGroup();
         IConfigurable.super.buildConfigurator(staging);
         for (var row : List.copyOf(staging.getConfigurators())) {
@@ -159,9 +167,9 @@ public class VFXOutputSetting extends RendererSetting implements IConfigurable, 
         }
     }
 
-    private void buildMeshConfigurator(ConfiguratorGroup father) {
+    private void buildMeshConfigurator(ConfiguratorGroup father, boolean given) {
+        if (!given) father.addConfigurator(new MeshDataConfigurator("ParticleRendererSetting.model", this::getModel, this::setModel, new MeshData(), true));
         father.addConfigurators(
-                new MeshDataConfigurator("ParticleRendererSetting.model", this::getModel, this::setModel, new MeshData(), true),
                 new BooleanConfigurator("ParticleRendererSetting.shade", this::isShade, this::setShade, true, true)
                         .setTips("photon.emitter.config.renderer.renderMode.model.shade"),
                 new BooleanConfigurator("ParticleRendererSetting.useBlockUV", this::isUseBlockUV, this::setUseBlockUV, true, true)

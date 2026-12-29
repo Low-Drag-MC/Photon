@@ -55,7 +55,7 @@ public abstract class OutputContext extends VFXContext {
         context.addOption(NAME, TypeHandles.STRING).withDefaultValue("").build();
         choices.add(context, LIGHTING, lights);
         context.addOption(LOOK, VFXTypes.LOOK).withDefaultValue(OutputLook.defaultValue()).showInInspectorOnly()
-                .withConfigurable((value, type) -> SourceValueConfigurators.look(value, shape())).build();
+                .withConfigurable((value, type) -> SourceValueConfigurators.look(value, shape(), isGivenMesh())).build();
     }
 
     @Override
@@ -73,6 +73,11 @@ public abstract class OutputContext extends VFXContext {
     }
 
     public abstract CompiledVFX.Shape shape();
+
+    /** Whether an input says what it draws, not its look. */
+    protected boolean isGivenMesh() {
+        return false;
+    }
 
     public final OutputLook look() {
         return option(LOOK, OutputLook.class, OutputLook.defaultValue());

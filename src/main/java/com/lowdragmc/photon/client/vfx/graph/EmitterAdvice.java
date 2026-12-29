@@ -1,15 +1,23 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
+import com.lowdragmc.kilagraph.graph.exec.EvaluationEnvironment;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphLogger;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.IVariableNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.BrokenModelSource;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
+import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.block.AddToGridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.FlipbookBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PositionPieceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
@@ -25,6 +33,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
+import org.jetbrains.annotations.Nullable;
 
 /** What works as it is made and is hardly meant that way. Says nothing where it would have to guess. */
 final class EmitterAdvice {
@@ -76,13 +85,23 @@ final class EmitterAdvice {
                 var event = ((NodeModel) block).getOutputsById().get(TriggerBlock.EVENT);
                 if (event != null && !event.isConnected()) logger.warning(Component.translatable("vfx.warn.no_target"), block);
             }
+            if (VFXContext.of(section) instanceof OutputContext output && output.shape().isDrawn() && isOpaqueWithoutDepth(output)) {
+                logger.warning(Component.translatable("vfx.warn.no_depth"), section);
+            }
             if (VFXContext.of(section) instanceof SpawnContext && !emitter.isGrid() && blocks(section).isEmpty()) {
                 logger.warning(Component.translatable("vfx.warn.no_births"), section);
             }
         }
         boolean drawn = sections.stream().anyMatch(section -> VFXContext.of(section) instanceof OutputContext);
         if (!drawn && !acts && !isRead(emitter)) logger.warning(Component.translatable("vfx.warn.no_output"), emitter.initialize());
-        if (!emitter.isGrid()) room(emitter, sections);
+        if (emitter.isGrid()) return;
+        room(emitter, sections);
+        pieces(emitter, sections);
+    }
+
+    private static boolean isOpaqueWithoutDepth(OutputContext output) {
+        return output.look().source().getMaterials().stream().anyMatch(slot -> BlendMode.Preset.of(slot.getEffectiveBlendMode()) == BlendMode.Preset.OPAQUE
+                && slot.isEffectiveDepthTest() && !slot.isEffectiveDepthMask());
     }
 
     /** Whether something of the graph asks for its particles by its name. */
@@ -123,6 +142,34 @@ final class EmitterAdvice {
         float wanted = Float.isNaN(steady) ? burst : Float.isNaN(burst) ? steady : Math.max(burst, steady);
         int room = ((InitializeContext) VFXContext.of(emitter.initialize())).capacity();
         if (wanted > room * SPARE) logger.warning(Component.translatable("vfx.warn.no_room", Mth.ceil(wanted), room), emitter.initialize());
+    }
+
+    /** Whether each piece of a mesh has a particle, as far as the numbers are plain. */
+    private void pieces(Emitter emitter, List<ContextNodeModel> sections) {
+        var blocks = sections.stream().flatMap(section -> blocks(section).stream()).toList();
+        var place = blocks.stream().filter(block -> VFXGraph.nodeOf(block) instanceof PositionPieceBlock pieces && pieces.isInTurn()).findFirst().orElse(null);
+        if (place == null || !(mesh(place) instanceof BrokenModelSource broken)) return;
+        int room = ((InitializeContext) VFXContext.of(emitter.initialize())).capacity();
+        if (broken.pieces() > room) {
+            logger.warning(Component.translatable("vfx.warn.no_room_for_pieces", broken.pieces(), room), emitter.initialize());
+            return;
+        }
+        var births = sections.stream().filter(section -> VFXContext.of(section) instanceof SpawnContext).flatMap(section -> blocks(section).stream()).toList();
+        if (births.size() != 1 || !(VFXGraph.nodeOf(births.getFirst()) instanceof SpawnBurstBlock)) return;
+        float count = number(births.getFirst(), "count");
+        if (count < broken.pieces()) logger.warning(Component.translatable("vfx.warn.few_pieces", broken.pieces(), Mth.floor(count)), births.getFirst());
+    }
+
+    @Nullable
+    private static IModelSource mesh(NodeModel node) {
+        var port = node.getInputsById().get("mesh");
+        if (port == null) return null;
+        Object value = null;
+        if (!port.isConnected()) value = port.getEmbeddedValue() == null ? null : port.getEmbeddedValue().getValue();
+        else if (port.getFirstConnectedPort() instanceof PortModel source && source.getNodeModel() instanceof IVariableNode variable && variable.getVariable() != null) {
+            value = EvaluationEnvironment.defaultValueOf(variable.getVariable());
+        }
+        return value instanceof MeshValue mesh ? mesh.source() : null;
     }
 
     private static float lifetime(NodeModel block) {

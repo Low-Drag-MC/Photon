@@ -4488,7 +4488,7 @@
   "kg.node.vfx_mesh_point.out.texelSize": "How wide and high a pixel of the texture is there, in blocks. 0 without a texture.",
   "vfx_mesh_info": "Mesh Info",
   "kg.node.vfx_mesh_info.tooltip": "How much of a mesh there is: its parts, its area and the box around it.",
-  "kg.node.vfx_mesh_info.note.1": "Connect Texels to the count of a Spawn Burst to have one particle per pixel.",
+  "kg.node.vfx_mesh_info.note.1": "Connect Texels or Pieces to the count of a Spawn Burst to have one particle for each.",
   "kg.node.vfx_mesh_info.in.mesh": "The mesh to use.",
   "kg.node.vfx_mesh_info.in.part": "The number of the part of the mesh to use. -1 for the whole mesh.",
   "kg.node.vfx_mesh_info.option.space.tooltip": "Where Center and Size are measured.",
@@ -6789,5 +6789,15 @@
   "vfx_follow_source.keywords": "parent, attach, child, sub emitter, stick, orbit",
 
   "photon.library.surface.own": "The Model's Own",
-  "photon.library.texture.own": "The Model's Own"
+  "photon.library.texture.own": "The Model's Own",
+
+  "vfx.warn.no_room_for_pieces": "The mesh falls into %s pieces, but there is only room for %s: raise its Capacity",
+  "vfx.warn.few_pieces": "The mesh falls into %s pieces, but only %s of them are born: connect Pieces of Mesh Info to the count",
+  "vfx.warn.no_depth": "Its material is opaque but does not write depth, so what is behind can cover what is in front: turn on Depth Write",
+  "photon.vfx.template.breaking": "Breaking Apart",
+  "photon.vfx.template.breaking.tip": "A model that falls to pieces. The variable Mesh says which: a block, a creature, a model file.",
+  "photon.vfx.template.breaking.keywords": "fracture, shatter, destruction, pieces, collapse",
+  "vfx.port.pieces": "Pieces",
+  "kg.node.vfx_output_mesh.in.mesh": "Another mesh than the model of its look, so that a variable can say which.",
+  "kg.node.vfx_mesh_info.out.pieces": "How many pieces it falls into: as many as Position: Pieces of a Mesh needs."
 }

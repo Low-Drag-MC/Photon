@@ -45,6 +45,11 @@ public class PositionPieceBlock extends VFXBlock {
         Placement.ports(context);
     }
 
+    /** Whether the first particle is the first piece, and so on. */
+    public boolean isInTurn() {
+        return which().equals(IN_TURN);
+    }
+
     private String which() {
         return option(WHICH, String.class, IN_TURN);
     }

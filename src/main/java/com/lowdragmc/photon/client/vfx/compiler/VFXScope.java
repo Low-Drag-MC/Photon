@@ -131,6 +131,9 @@ public interface VFXScope {
     /** A mesh or a volume given to the node being compiled. {@link VFXData} makes it readable. */
     VFXInput object(String port);
 
+    /** Has the output at hand draw this mesh, whatever its look says. */
+    void draws(VFXInput mesh);
+
     /** A particle system of the graph, by the name its Initialize has. Null when none has it. */
     @Nullable
     OtherParticles other(String system);

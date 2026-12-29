@@ -40,6 +40,7 @@ import net.minecraft.nbt.ListTag;
 public class VfxPicturesScenario implements UIScenario {
     private static final int AT_ONCE = 6, SECONDS = 9;
     private static final Map<String, ListTag> TEMPLATES = Map.of(
+            "breaking", PreviewSettings.camera(0.5f, 1.1f, 0.5f, 2.6f, 45, 16),
             "falling", PreviewSettings.camera(0.5f, 2.5f, 0.5f, 4, 45, 5),
             "fluid", PreviewSettings.camera(0.5f, 3, 0.5f, 6, 45, 10),
             "swirl", PreviewSettings.camera(0.5f, 1.5f, 0.5f, 5, 45, 22),

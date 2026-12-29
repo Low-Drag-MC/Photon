@@ -6,6 +6,7 @@ import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
+import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXProgram;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -44,6 +45,11 @@ public final class VFXOutputDraw implements IParticle, Measured, AutoCloseable {
         this.renderer = renderer;
         this.pass = new VFXOutputPass(renderer, output);
         this.owner = owner;
+        settleModel();
+    }
+
+    private void settleModel() {
+        renderer.give(output.mesh() == null ? null : MeshValue.of(output.mesh(), instance));
     }
 
     @Override
@@ -96,6 +102,7 @@ public final class VFXOutputDraw implements IParticle, Measured, AutoCloseable {
 
     /** Has as many parts as there are meshes by now. */
     private void share() {
+        settleModel();
         var several = output.shape() == CompiledVFX.Shape.MESH && !output.pieces() ? renderer.getModelSource().asMultiMesh() : null;
         var shares = several == null ? List.of(MeshShare.ALL)
                 : output.meshSizes() != null ? MeshShare.bySize(several.meshCount(), output.meshSizes()) : MeshShare.of(several);

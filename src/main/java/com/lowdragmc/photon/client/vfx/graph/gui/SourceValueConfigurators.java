@@ -143,10 +143,11 @@ public final class SourceValueConfigurators {
         });
     }
 
-    public static IConfigurable look(IFieldValueConfigurable value, CompiledVFX.Shape shape) {
+    /** @param given whether the graph says which mesh it is */
+    public static IConfigurable look(IFieldValueConfigurable value, CompiledVFX.Shape shape, boolean given) {
         return IConfigurable.create(group -> {
             var rows = new Edited<>(value, now -> (now instanceof OutputLook look ? look : OutputLook.defaultValue()).copy(), OutputLook::new)
-                    .rows("photon.vfx.look", (look, inner) -> look.buildConfigurator(inner, shape));
+                    .rows("photon.vfx.look", (look, inner) -> look.buildConfigurator(inner, shape, given));
             rows.setTips("photon.vfx.look.tips");
             group.addConfigurator(rows);
         });

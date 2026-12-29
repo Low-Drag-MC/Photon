@@ -5,6 +5,7 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope.Firing;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
+import com.lowdragmc.photon.client.vfx.data.VFXInput;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -46,6 +47,9 @@ final class Emission {
     final List<Trigger> triggers = new ArrayList<>();
     /** The system whose gas it feeds from outside, or -1. */
     int feeds = -1;
+    /** What it draws instead of the model of its look. */
+    @Nullable
+    VFXInput mesh;
     /** Columns and rows of the sheet of pictures one of its modules plays. */
     @Nullable
     Vector2i sheet;

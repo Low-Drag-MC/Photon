@@ -259,7 +259,7 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
                 var row = new ConfiguratorGroup(output.name().isEmpty() ? label(output.shape()) : output.name(), false);
                 var own = outputs.get(output.id());
                 var edited = own != null ? own : output.look().copy();
-                edited.buildConfigurator(row, output.shape());
+                edited.buildConfigurator(row, output.shape(), output.mesh() != null);
                 row.addEventListener(Configurator.CHANGE_EVENT, event -> outputs.putIfAbsent(output.id(), edited));
                 OverriddenRow.attach(row, () -> outputs.containsKey(output.id()), () -> {
                     outputs.remove(output.id());

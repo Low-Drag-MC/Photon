@@ -1,6 +1,5 @@
 package com.lowdragmc.photon.client.vfx.data.mesh;
 
-import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.MeshPieces;
 import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.GpuAccess;
@@ -62,11 +61,7 @@ public record PieceData(VFXInput mesh) implements VFXData {
     }
 
     MeshPieces pieces(VFXDataContext context) {
-        var given = mesh.of(context.instance(), Object.class, MeshValue.defaultValue());
-        // code may give the source itself, one that cannot be saved
-        var source = given instanceof IModelSource own ? own
-                : (given instanceof MeshValue value ? value : MeshValue.defaultValue()).source();
-        return MeshPieces.of(context.instance().taken(source).getMesh());
+        return MeshPieces.of(context.instance().taken(MeshValue.of(mesh, context.instance())).getMesh());
     }
 
     @Override

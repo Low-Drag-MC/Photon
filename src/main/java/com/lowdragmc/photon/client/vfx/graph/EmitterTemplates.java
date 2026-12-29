@@ -3,26 +3,30 @@ package com.lowdragmc.photon.client.vfx.graph;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.CurveValue;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.vfx.graph.block.Contact;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlockTextureSheetMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.BrokenModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.graph.block.AbstractForceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.ComeToRestBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.JaggedBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.LiquidFoamBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.JaggedBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillInBlocksBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.LiquidBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.LiquidFoamBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.OrientBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PathBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionMeshBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PositionPieceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.Sampling;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
@@ -41,15 +45,16 @@ import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.operator.MeshInfoNode;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
-import java.util.function.Consumer;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Vector3f;
 
-/** Emitters to start one's own from: small, of modules only, and nothing in them needs another emitter. */
+/** Emitters to start one's own from: small, hardly more than modules, and nothing in them needs another emitter. */
 public final class EmitterTemplates {
     private static final Map<String, Consumer<VFXSystemBuilder>> ALL = new LinkedHashMap<>();
 
@@ -63,6 +68,7 @@ public final class EmitterTemplates {
         ALL.put("falling", EmitterTemplates::falling);
         ALL.put("swirl", EmitterTemplates::swirl);
         ALL.put("debris", EmitterTemplates::debris);
+        ALL.put("breaking", EmitterTemplates::breaking);
         ALL.put("glow", EmitterTemplates::glow);
         ALL.put("ring", EmitterTemplates::ring);
         ALL.put("trail", EmitterTemplates::trail);
@@ -211,6 +217,28 @@ public final class EmitterTemplates {
         });
         output.material(BlockTextureSheetMaterial.INSTANCE, BlendMode.Preset.OPAQUE);
         PresetBuilder.overLife(output, "size", 1f, 0f, 0.8f);
+    }
+
+    private static void breaking(VFXSystemBuilder system) {
+        var graph = system.graph();
+        var model = new BrokenModelSource(new JsonModelSource(ResourceLocation.withDefaultNamespace("block/bookshelf")), 60);
+        var burst = system.world().capacity(1024).spawn(SpawnBurstBlock.class);
+        var place = system.start(PositionPieceBlock.class).input("center", new Vector3f(0, 0.5f, 0));
+        system.start(SpeedBlock.class).input("min", 0.4f).input("max", 2.6f);
+        system.start(SetAttributeBlock.AngularVelocity.class).between(new Vector3f(-240), new Vector3f(240));
+        system.start(SetAttributeBlock.Lifetime.class).onTheWay(3f, 5f);
+        system.update(GravityBlock.class);
+        system.update(CollideBlocksBlock.class).option(Contact.RADIUS, Contact.BOX).input("bounce", 0.25f).input("friction", 0.4f);
+        system.update(ComeToRestBlock.class);
+        var output = system.output(MeshOutputContext.class).option(MeshOutputContext.MESH_BY, MeshOutputContext.PIECE)
+                .option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).material(MaterialLibrary.get("surface:own"), BlendMode.Preset.OPAQUE);
+        PresetBuilder.overLife(output, "size", 1f, 0f, 0.85f);
+
+        var mesh = graph.expose("mesh", VFXTypes.MESH, new MeshValue(model), place.model(), "mesh");
+        graph.read(mesh, output.model(), MeshOutputContext.MESH);
+        var info = graph.node(MeshInfoNode.class);
+        graph.read(mesh, info.model(), "mesh");
+        graph.connect(info.model(), MeshInfoNode.PIECES, burst.model(), "count");
     }
 
     private static void glow(VFXSystemBuilder system) {

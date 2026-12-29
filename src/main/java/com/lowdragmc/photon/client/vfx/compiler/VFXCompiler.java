@@ -804,7 +804,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                 OutputGlsl.prologue(glsl.loads()) + ParticleKernels.keepStart(emission), OutputGlsl.EXPANSION);
         return new CompiledVFX.Output(step.model().getUid(), context.name(), context.shape(), kernel, Set.copyOf(all), context.lighting(),
                 context.sort(), context.culls(), places, context.range(), sheet.x, sheet.y,
-                context instanceof MeshOutputContext meshes ? meshes.sizes() : null, context instanceof MeshOutputContext meshes && meshes.showsPieces(), ribbon, context.shape() == CompiledVFX.Shape.SURFACE ? draft.grid() : null, light, smoke, liquid, emission.feeds, context.look());
+                context instanceof MeshOutputContext meshes ? meshes.sizes() : null, context instanceof MeshOutputContext meshes && meshes.showsPieces(), ribbon, context.shape() == CompiledVFX.Shape.SURFACE ? draft.grid() : null, light, smoke, liquid, emission.feeds, emission.mesh, context.look());
     }
 
     private CompiledVFX.Kernel kernel(Emission emission, int groupSize, String declarations, String prologue, String epilogue) {
@@ -1288,6 +1288,11 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     public boolean feedSmoke(String name) {
         stage.feeds = smoking(name);
         return stage.feeds >= 0;
+    }
+
+    @Override
+    public void draws(VFXInput mesh) {
+        stage.mesh = mesh;
     }
 
     private int smoking(String name) {

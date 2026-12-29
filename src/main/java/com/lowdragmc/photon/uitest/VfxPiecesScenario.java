@@ -1,8 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxSim.max;
-import static com.lowdragmc.photon.uitest.VfxSim.min;
-
 import com.lowdragmc.kilagraph.rendertype.nodes.logic.AndNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.logic.CompareNode;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
@@ -77,6 +74,9 @@ import org.joml.Vector3f;
 import org.joml.Vector3i;
 import org.joml.Vector4f;
 
+import static com.lowdragmc.photon.uitest.VfxSim.max;
+import static com.lowdragmc.photon.uitest.VfxSim.min;
+
 /** Meshes in pieces: what cutting leaves of them, that the pieces make up the whole again, and how they come loose and lie down. */
 @LDLRegisterClient(name = "vfx_pieces", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxPiecesScenario implements UIScenario {
@@ -89,6 +89,7 @@ public class VfxPiecesScenario implements UIScenario {
                 .step("cuts a cube", VfxPiecesScenario::cube)
                 .step("cuts what is not convex", VfxPiecesScenario::shapes)
                 .step("puts the pieces back", VfxPiecesScenario::placed)
+                .step("counts them", VfxPiecesScenario::counted)
                 .step("holds together", VfxPiecesScenario::holds)
                 .step("finds the nearest", VfxPiecesScenario::nearest)
                 .step("lit where it is", VfxPiecesScenario::lit)
@@ -314,6 +315,21 @@ public class VfxPiecesScenario implements UIScenario {
                 var particles = sim.run(VfxSim.STEP).particles();
                 near(ctx, "one for each piece", count, particles.size(), 0);
                 near(ctx, "all where they belong", 0, apart(particles, model.getMesh(), place), 2e-5 * 60);
+            }
+        }
+    }
+
+    /** As many are born as the mesh has pieces, by the node that says so. */
+    private static void counted(TestContext ctx) {
+        for (int pieces : new int[]{7, 90}) {
+            var model = new BrokenModelSource(new BlocksModelSource(Blocks.STONE.defaultBlockState()), pieces);
+            try (var sim = VfxSim.keeping(graph -> {
+                var system = graph.system().capacity(200);
+                var info = graph.node(MeshInfoNode.class).input("mesh", new MeshValue(model));
+                graph.connect(info.model(), MeshInfoNode.PIECES, system.spawn(SpawnBurstBlock.class).model(), "count");
+                system.output(QuadOutputContext.class);
+            })) {
+                near(ctx, "one for each of " + pieces, model.getMesh().submeshCount(), sim.run(VfxSim.STEP).particles().size(), 0);
             }
         }
     }

@@ -5,16 +5,17 @@ import com.lowdragmc.kilagraph.rendertype.nodes.math.advanced.LengthNode;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.photon.Photon;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.BrokenModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource;
-import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
+import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
+import com.lowdragmc.photon.client.vfx.graph.EmitterTiming.Value;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
@@ -46,7 +47,6 @@ import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
 import java.util.List;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.inventory.InventoryMenu;
 import org.joml.Vector3f;
 
 /** A statue that breaks where it is hit: send the event {@code hit} with a position, and the velocity of what hit it. */
@@ -141,11 +141,12 @@ final class BreakingStatuePreset extends PresetNodes {
         put(statue.trigger(TriggerBlock.COLLISION, puffs).called("Where one lands").input("count", 2), VFXBlock.ONLY_WHEN, isLess(get("collisions"), 2f));
 
         var output = statue.output(MeshOutputContext.class).option(MeshOutputContext.MESH_BY, MeshOutputContext.PIECE)
-                .option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).material(stone(InventoryMenu.BLOCK_ATLAS), BlendMode.Preset.OPAQUE)
+                .option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).material(stone(MaterialLibrary.texture("own")), BlendMode.Preset.OPAQUE)
                 .look(look -> {
                     look.setModel(new MeshData(stone));
                     look.setShade(true);
                 });
+        graph.read(MESH, output.model(), MeshOutputContext.MESH);
         overLife(output, "size", 1, 0, 0.97f);
     }
 

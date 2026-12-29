@@ -249,10 +249,12 @@ public class VFXGraph extends Graph {
         graphModel.createWire(target, source);
     }
 
-    public void expose(String name, TypeHandle type, Object initial, NodeModel to, String input) {
+    /** @return the name it has, another one when that was taken */
+    public String expose(String name, TypeHandle type, Object initial, NodeModel to, String input) {
         var declaration = (VariableDeclarationModelBase) graphModel.createVariable(name, type, initial, VariableKind.LOCAL);
         declaration.setScope(VariableScope.EXPOSED);
         read(declaration, to, input);
+        return declaration.getName();
     }
 
     /** One that was {@link #expose exposed} before. */

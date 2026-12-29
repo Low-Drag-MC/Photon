@@ -97,6 +97,11 @@ public final class BrokenModelSource implements IModelSource {
         return source;
     }
 
+    /** How many are asked for; what is not in one piece to begin with can fall into more. */
+    public int pieces() {
+        return pieces;
+    }
+
     private BrokenModelSource of(IModelSource other) {
         var broken = new BrokenModelSource(other, pieces).setSeed(seed).setUneven(uneven).setInside(inside, brightness);
         broken.block = block;

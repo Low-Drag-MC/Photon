@@ -1,23 +1,31 @@
 package com.lowdragmc.photon.uitest;
 
 import com.lowdragmc.kilagraph.rendertype.nodes.logic.ExpressionNode;
+import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource;
-import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.MultiMeshModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
+import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
+import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshDataConfigurator;
+import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
+import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
+import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
@@ -25,12 +33,15 @@ import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputDraw;
+import com.lowdragmc.photon.client.vfx.render.VFXOutputSetting;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
 /** One output that gives its particles different meshes. */
@@ -89,6 +100,31 @@ public class VfxSeveralMeshesScenario implements UIScenario {
         s.step("draws nothing", ctx -> equal(ctx, "counts", List.of(), counts(ctx)));
         change(s, "a single mesh", new ObjModelSource(ResourceLocation.parse("photon:models/sphere.obj")));
         s.step("has all again", ctx -> equal(ctx, "counts", List.of(COUNT), counts(ctx)))
+                .frames(1);
+
+        play(s, "the graph says which", (graph, model) -> {
+            graph(false).in(graph, model);
+            var output = (NodeModel) VFXOutline.of(graph).emitters().getFirst().outputs().getFirst();
+            graph.expose("mesh", VFXTypes.MESH, new MeshValue(CUBE), output, MeshOutputContext.MESH);
+        }, several(1, 1));
+        s.step("not its look", ctx -> {
+            equal(ctx, "counts", List.of(COUNT), counts(ctx));
+            equal(ctx, "indices", CUBE.getMesh().indices().length, indices(ctx));
+            equal(ctx, "nothing else to choose there", List.of(true, false), Stream.of(false, true).map(given -> {
+                var rows = new ConfiguratorGroup();
+                new VFXOutputSetting().buildConfigurator(rows, CompiledVFX.Shape.MESH, given);
+                return rows.getConfigurators().stream().anyMatch(MeshDataConfigurator.class::isInstance);
+            }).toList());
+        });
+        give(s, "several of them", new MeshValue(several(1, 1)));
+        s.step("a half each once more", ctx -> ctx.check("about as many", counts(ctx).size() == 2 && Math.abs(counts(ctx).get(0) - 300) < 50 && counts(ctx).get(1) == COUNT - counts(ctx).get(0), "around 300", counts(ctx)));
+        give(s, "what cannot be saved", SPHERE);
+        s.step("all are balls", ctx -> {
+            equal(ctx, "counts", List.of(COUNT), counts(ctx));
+            equal(ctx, "indices", SPHERE.getMesh().indices().length, indices(ctx));
+        });
+        give(s, "nothing of its own", null);
+        s.step("what the graph has", ctx -> equal(ctx, "indices", CUBE.getMesh().indices().length, indices(ctx)))
                 .step("setting it in the output is too late", ctx -> {
                     var graph = new VFXGraph(false);
                     var system = new VfxGraphs(graph, MeshOutputContext.class);
@@ -101,6 +137,17 @@ public class VfxSeveralMeshesScenario implements UIScenario {
                     VfxTest.clean();
                     LightTestConfig.restore();
                 });
+    }
+
+    private static final IModelSource CUBE = new ObjModelSource(Photon.id("models/cube.obj")), SPHERE = new ObjModelSource(Photon.id("models/sphere.obj"));
+
+    private static void give(ScenarioBuilder s, String what, @Nullable Object mesh) {
+        s.step(what, ctx -> VfxTest.playing(ctx.get("effect")).getRuntime().setVariable("mesh", mesh)).frames(4);
+    }
+
+    /** That each particle of the first mesh takes. */
+    private static int indices(TestContext ctx) {
+        return VfxSim.read(draw(ctx).arguments(0)).getInt(0);
     }
 
     private interface Build {

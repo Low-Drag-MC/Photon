@@ -357,10 +357,7 @@ public record MeshSurfaceData(VFXInput mesh, VFXSpace space, int across) impleme
 
     @Override
     public void prepare(int round, VFXDataContext context, CommandList commands) {
-        // code may give the source itself, one that cannot be saved
-        var given = mesh.of(context.instance(), Object.class, MeshValue.defaultValue());
-        var source = given instanceof IModelSource own ? own
-                : (given instanceof MeshValue value ? value : MeshValue.defaultValue()).source();
+        var source = MeshValue.of(mesh, context.instance());
         var entity = source.asEntityModel();
         if (entity == null) {
             held(context).update(source, commands);

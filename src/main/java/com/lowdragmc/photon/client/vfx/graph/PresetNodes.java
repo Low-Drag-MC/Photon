@@ -102,7 +102,7 @@ abstract class PresetNodes extends PresetBuilder {
 
     /** The ports of sums take whatever is wired to them, but what is typed there is a number. */
     private Object whole(Object value) {
-        return value instanceof Vector3f vector ? vec3(vector.x, vector.y, vector.z) : value;
+        return value instanceof Vector3f vector ? vec3(vector.x, vector.y, vector.z) : value instanceof Integer number ? number.floatValue() : value;
     }
 
     private Value math(Class<? extends Node> type, String output, Object... inputs) {

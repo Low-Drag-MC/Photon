@@ -1,10 +1,15 @@
 package com.lowdragmc.photon.client.vfx.graph.context;
 
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
+import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
+import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import java.util.List;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector4f;
@@ -18,6 +23,8 @@ public class MeshOutputContext extends OutputContext {
     public static final String SCREEN_SIZE = "Screen Size";
     /** One part of the mesh each: that with its mesh index or, when nothing sets that, any. It fills the particle's box. */
     public static final String PIECE = "Piece";
+    /** Drawn instead of the model of its look. */
+    public static final String MESH = "mesh";
     /** The share of the picture's height a particle takes up at least with the first mesh, the second.. */
     public static final String SIZES = "meshSizes";
     private static final Vector4f DEFAULT_SIZES = new Vector4f(0.1f, 0.03f, 0.01f, 0);
@@ -27,6 +34,23 @@ public class MeshOutputContext extends OutputContext {
         super.onDefineOptions(context);
         choices.add(context, MESH_BY, List.of(WEIGHT, SCREEN_SIZE, PIECE));
         if (goBySize()) context.addOption(SIZES, RenderTypeGraphTypes.VEC4).withDefaultValue(new Vector4f(DEFAULT_SIZES)).build();
+    }
+
+    @Override
+    public void onDefinePorts(IPortDefinitionContext context) {
+        super.onDefinePorts(context);
+        context.addInputPort(MESH, VFXTypes.MESH).withoutConfigurator();
+    }
+
+    @Override
+    protected boolean isGivenMesh() {
+        var port = getNodeModel() instanceof NodeModel model ? model.getInputsById().get(MESH) : null;
+        return port != null && port.isConnected();
+    }
+
+    @Override
+    public void emit(ShaderCompileContext ctx, VFXScope vfx) {
+        if (ctx.isConnected(MESH)) vfx.draws(vfx.object(MESH));
     }
 
     private boolean goBySize() {

@@ -11,12 +11,16 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefi
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshSurfaceData;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
+import com.lowdragmc.photon.client.vfx.data.mesh.PieceData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import java.util.List;
 
 @NodeAttribute(name = "vfx_mesh_info", group = "vfx_operator/vfx_shapes", graphTypes = VFXGraph.class, priority = 6)
 public class MeshInfoNode extends VFXOperator {
+    /** How many a mesh falls into: as many as "Position (Piece)" has room for. */
+    public static final String PIECES = "pieces";
+
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         context.addOption(MeshSurfaceData.ACROSS, TypeHandles.INT).withDefaultValue(1).build();
@@ -27,7 +31,7 @@ public class MeshInfoNode extends VFXOperator {
     public void onDefinePorts(IPortDefinitionContext context) {
         context.addInputPort("mesh", VFXTypes.MESH).withDefaultValue(MeshValue.defaultValue());
         context.addInputPort("part", TypeHandles.INT).withDefaultValue(-1);
-        for (var output : List.of("texels", "faces", "vertices")) context.addOutputPort(output, TypeHandles.INT);
+        for (var output : List.of("texels", "faces", "vertices", PIECES)) context.addOutputPort(output, TypeHandles.INT);
         context.addOutputPort("area", TypeHandles.FLOAT);
         context.addOutputPort("center", RenderTypeGraphTypes.VEC3);
         context.addOutputPort("size", RenderTypeGraphTypes.VEC3);
@@ -35,6 +39,12 @@ public class MeshInfoNode extends VFXOperator {
 
     @Override
     protected void emit(ShaderCompileContext ctx, VFXScope vfx) {
+        // finding them takes a while
+        if (ctx.node().getOutputsById().get(PIECES).isConnected()) {
+            var pieces = new PieceData(vfx.object("mesh"));
+            vfx.use(pieces);
+            ctx.output(PIECES, new ShaderExpr(pieces.count(), GlslType.INT));
+        }
         var mesh = new MeshSurfaceData(vfx.object("mesh"), space(SPACE), option(MeshSurfaceData.ACROSS, Integer.class, 1));
         vfx.use(mesh);
         var part = ctx.temp(GlslType.INT, ctx.input("part").code());

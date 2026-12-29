@@ -8,20 +8,30 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.BrokenModelSource;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource;
+import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.graph.EmitterTemplates;
 import com.lowdragmc.photon.client.vfx.graph.SystemReference;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
+import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import com.lowdragmc.photon.client.vfx.graph.block.FlipbookBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillShapeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PositionPieceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.EffectTimeNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.MeshInfoNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.OtherParticleNode;
 import java.util.List;
 import java.util.Objects;
@@ -33,7 +43,7 @@ import net.minecraft.network.chat.contents.TranslatableContents;
         environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxAdviceScenario implements UIScenario {
     private static final String ROOM = "vfx.warn.no_room", OUTPUT = "vfx.warn.no_output", BIRTHS = "vfx.warn.no_births", TARGET = "vfx.warn.no_target",
-            FRAMES = "vfx.warn.no_frames";
+            FRAMES = "vfx.warn.no_frames", PIECES = "vfx.warn.few_pieces", PIECE_ROOM = "vfx.warn.no_room_for_pieces", DEPTH = "vfx.warn.no_depth";
 
     @Override
     public void configure(ScenarioOptions options) {
@@ -67,6 +77,19 @@ public class VfxAdviceScenario implements UIScenario {
                 graph.connect(graph.node(EffectTimeNode.class).model(), "time", system.spawn(SpawnRateBlock.class).model(), "rate");
             });
         });
+        s.step("a particle for each piece", ctx -> {
+            says(ctx, "thirty for forty", List.of(PIECES), graph -> broken(graph, 40, 100).spawn(SpawnBurstBlock.class));
+            says(ctx, "forty", List.of(), graph -> broken(graph, 40, 100).spawn(SpawnBurstBlock.class).input("count", 40f));
+            says(ctx, "no room", List.of(PIECE_ROOM), graph -> broken(graph, 400, 100).spawn(SpawnBurstBlock.class));
+            says(ctx, "counted", List.of(), graph -> graph.connect(graph.node(MeshInfoNode.class).model(), MeshInfoNode.PIECES,
+                    broken(graph, 40, 100).spawn(SpawnBurstBlock.class).model(), "count"));
+            says(ctx, "one at a time", List.of(), graph -> broken(graph, 40, 100).spawn(SpawnRateBlock.class));
+            says(ctx, "as a variable", List.of(PIECES), graph -> {
+                var system = emitter(graph).capacity(100);
+                system.spawn(SpawnBurstBlock.class);
+                graph.expose("mesh", VFXTypes.MESH, new MeshValue(new BrokenModelSource(new JsonModelSource(), 60)), system.start(PositionPieceBlock.class).model(), "mesh");
+            });
+        });
         s.step("something to see", ctx -> {
             says(ctx, "no output", List.of(OUTPUT), graph -> graph.system().spawn(SpawnRateBlock.class));
             says(ctx, "an output that is off", List.of(OUTPUT), graph -> {
@@ -74,6 +97,8 @@ public class VfxAdviceScenario implements UIScenario {
                 system.spawn(SpawnRateBlock.class);
                 system.output(QuadOutputContext.class).model().setState(ModelState.DISABLED);
             });
+            says(ctx, "opaque, in no order", List.of(DEPTH), graph -> opaque(graph, false));
+            says(ctx, "opaque as it should be", List.of(), graph -> opaque(graph, true));
             says(ctx, "one that is off as a whole", List.of(), graph -> {
                 emitter(graph).spawn(SpawnRateBlock.class);
                 var other = graph.system();
@@ -123,11 +148,25 @@ public class VfxAdviceScenario implements UIScenario {
             template.accept(graph.system());
             says(ctx, name, List.of(), graph);
         }));
+        s.step("or a preset", ctx -> VFXPresets.all().forEach((name, preset) -> says(ctx, name, List.of(), preset.get())));
     }
 
     private static VFXSystemBuilder emitter(VFXGraph graph) {
         var system = graph.system();
         system.output(QuadOutputContext.class);
+        return system;
+    }
+
+    private static void opaque(VFXGraph graph, boolean depth) {
+        var system = graph.system();
+        system.spawn(SpawnBurstBlock.class);
+        system.output(MeshOutputContext.class).material(MaterialLibrary.get("surface:own"), BlendMode.Preset.OPAQUE)
+                .look(look -> look.getMaterials().getFirst().setDepthMask(depth));
+    }
+
+    private static VFXSystemBuilder broken(VFXGraph graph, int pieces, int room) {
+        var system = emitter(graph).capacity(room);
+        system.start(PositionPieceBlock.class).input("mesh", new MeshValue(new BrokenModelSource(new JsonModelSource(), pieces)));
         return system;
     }
 

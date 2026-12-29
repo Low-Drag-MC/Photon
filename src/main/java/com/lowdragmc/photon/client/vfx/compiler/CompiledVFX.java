@@ -3,11 +3,12 @@ package com.lowdragmc.photon.client.vfx.compiler;
 import com.lowdragmc.kilagraph.rendertype.compiler.ComputeGraphCompiler;
 import com.lowdragmc.kilagraph.rendertype.compiler.StageError;
 import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
-import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.RibbonSection;
+import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.vfx.attribute.AttributeLayout;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
+import com.lowdragmc.photon.client.vfx.data.VFXInput;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.grid.GridShape;
@@ -176,16 +177,17 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
      * @param pieces    whether each particle is one piece of the mesh, see {@code MeshPieces}
      * @param surface   the grid whose cells it joins to a sheet
      * @param feeds     the system whose smoke it is one more source of, or -1
+     * @param mesh      what it draws instead of the model of its look
      * @param look      how it is drawn, unless the playing object says otherwise
      */
     public record Output(UUID id, String name, Shape shape, Kernel kernel, Set<VFXAttribute> written, String lighting,
                          String sort, boolean culls, boolean places, @Nullable Range range, int columns, int rows, @Nullable Vector4f meshSizes, boolean pieces, @Nullable Ribbon ribbon, @Nullable GridShape surface,
-                         @Nullable LightGlsl.Settings light, @Nullable SmokeSettings smoke, @Nullable LiquidLook liquid, int feeds, OutputLook look) {
+                         @Nullable LightGlsl.Settings light, @Nullable SmokeSettings smoke, @Nullable LiquidLook liquid, int feeds, @Nullable VFXInput mesh, OutputLook look) {
         private boolean isLike(Output other) {
             return id.equals(other.id) && name.equals(other.name) && shape == other.shape && kernel.isLike(other.kernel) && written.equals(other.written)
                     && lighting.equals(other.lighting) && sort.equals(other.sort) && culls == other.culls && places == other.places && Objects.equals(range, other.range)
                     && columns == other.columns && rows == other.rows && Objects.equals(meshSizes, other.meshSizes) && pieces == other.pieces && Objects.equals(ribbon, other.ribbon)
-                    && Objects.equals(surface, other.surface) && Objects.equals(light, other.light) && feeds == other.feeds && look.equals(other.look)
+                    && Objects.equals(surface, other.surface) && Objects.equals(light, other.light) && feeds == other.feeds && Objects.equals(mesh, other.mesh) && look.equals(other.look)
                     && (smoke == null) == (other.smoke == null) && (smoke == null || smoke.box().equals(other.smoke.box()))
                     && (liquid == null) == (other.liquid == null) && (liquid == null || liquid.isLike(other.liquid));
         }

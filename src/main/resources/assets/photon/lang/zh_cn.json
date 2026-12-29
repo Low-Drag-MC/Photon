@@ -4488,7 +4488,7 @@
   "kg.node.vfx_mesh_point.out.texelSize": "该处贴图一个像素的宽和高，单位是格；没有贴图时为 0。",
   "vfx_mesh_info": "网格信息",
   "kg.node.vfx_mesh_info.tooltip": "网格的规模：各部分的数量、面积和包围盒。",
-  "kg.node.vfx_mesh_info.note.1": "把“像素数”接到“爆发生成”的数量上，每个像素就有一个粒子。",
+  "kg.node.vfx_mesh_info.note.1": "把“像素数”或“碎块数”接到“爆发生成”的数量上，每个像素或碎块就有一个粒子。",
   "kg.node.vfx_mesh_info.in.mesh": "使用的网格。",
   "kg.node.vfx_mesh_info.in.part": "使用网格的第几个部件。-1 表示整个网格。",
   "kg.node.vfx_mesh_info.option.space.tooltip": "“中心”和“大小”所在的空间。",
@@ -6789,5 +6789,15 @@
   "vfx_follow_source.keywords": "父粒子, 附着, 子发射器, 跟着, 绑定, Follow Source, parent, attach, child, sub emitter, stick, orbit",
 
   "photon.library.surface.own": "模型自己的贴图",
-  "photon.library.texture.own": "模型自己的贴图"
+  "photon.library.texture.own": "模型自己的贴图",
+
+  "vfx.warn.no_room_for_pieces": "网格会碎成 %s 块，但容量只有 %s：请调高“容量”",
+  "vfx.warn.few_pieces": "网格会碎成 %s 块，但只生成 %s 块：请把“网格信息”的“碎块数”接到数量上",
+  "vfx.warn.no_depth": "材质是不透明的，但没有写入深度，后面的东西可能盖住前面的：请打开“深度写入”",
+  "photon.vfx.template.breaking": "整体破碎",
+  "photon.vfx.template.breaking.tip": "碎成许多块的模型。由变量“网格”决定是什么：方块、生物或模型文件。",
+  "photon.vfx.template.breaking.keywords": "破碎, 碎裂, 破坏, 崩塌, 碎块, breaking apart",
+  "vfx.port.pieces": "碎块数",
+  "kg.node.vfx_output_mesh.in.mesh": "代替外观中的模型，这样就能用变量指定网格。",
+  "kg.node.vfx_mesh_info.out.pieces": "网格由多少块组成，也就是“位置：网格碎块”需要的粒子数。"
 }
