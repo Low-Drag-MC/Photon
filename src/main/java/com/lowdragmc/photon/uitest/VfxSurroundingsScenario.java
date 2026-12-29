@@ -336,11 +336,15 @@ public class VfxSurroundingsScenario implements UIScenario {
         }
     }
 
+    private static double away(AABB box, Vec3 from, Vec3 way) {
+        return box.clip(from, from.add(way.scale(5))).map(at -> at.distanceTo(from)).orElse(5.0);
+    }
+
     private static void rays(TestContext ctx) {
         var stand = stand(ctx);
         var box = stand.getBoundingBox();
         try (var sim = new VfxSim(graph -> {
-            var system = system(graph, 2000).startBetween(SetAttributeBlock.Position.class, new Vector3f(-6, 0, -6), new Vector3f(-3, 4, -3));
+            var system = system(graph, 100_000).capacity(100_000).startBetween(SetAttributeBlock.Position.class, new Vector3f(-6, 0, -6), new Vector3f(-3, 4, -3));
             var speed = graph.addBlock(system.initialize, SpeedBlock.class);
             VFXGraph.setOption(speed, SpeedBlock.MODE, SpeedBlock.RANDOM);
             VFXGraph.setOption(system.update, UpdateContext.MOVE, false);
@@ -359,15 +363,15 @@ public class VfxSurroundingsScenario implements UIScenario {
                 var from = new Vec3(p.get("position", 0), p.get("position", 1), p.get("position", 2)).add(origin().x, origin().y, origin().z);
                 if (box.inflate(0.01).contains(from)) continue;
                 var way = new Vec3(p.get("velocity", 0), p.get("velocity", 1), p.get("velocity", 2)).normalize();
-                var hit = box.clip(from, from.add(way.scale(5)));
-                double expected = hit.map(at -> at.distanceTo(from)).orElse(5.0);
-                if (hit.isPresent()) hits++;
+                // one that only just touches an edge may do either
+                double first = away(box.inflate(0.002), from, way), last = away(box.deflate(0.002), from, way);
+                if (last < 5) hits++;
                 var normal = new Vec3(p.get("angle", 0), p.get("angle", 1), p.get("angle", 2));
-                if (Math.abs(p.get("size") - expected) > 0.01 || hit.isPresent() && normal.dot(way) >= 0) wrong++;
+                if (p.get("size") < first - 0.01 || p.get("size") > last + 0.01 || last < 5 && normal.dot(way) >= 0) wrong++;
             }
             ctx.log(hits + " rays hit the armor stand, " + wrong + " are wrong");
-            ctx.check("some hit it", hits > 40, "> 40", hits);
-            ctx.check("where it is", wrong <= hits / 50, "none", wrong);
+            ctx.check("some hit it", hits > 2000, "> 2000", hits);
+            ctx.check("where it is", wrong == 0, "none wrong", wrong);
         }
 
         var ball = collider(ColliderConfig.Shape.Sphere, new Vector3f(0, 2, 0), config -> config.setRadius(1));
