@@ -709,7 +709,7 @@ public class VfxStripShapesScenario implements UIScenario {
     }
 
     private static void stalks(TestContext ctx) {
-        for (var stands : List.of(BendBlock.FIRST_POINT, BendBlock.BIRTHPLACE)) {
+        for (var stands : List.of(BendBlock.FIRST_POINT, BendBlock.BIRTHPLACE, PinBlock.PLACE)) {
             try (var sim = stalks(stands, new Vector3f(), 0.05, node -> { })) {
                 sim.run(0.5);
                 for (int strip : all(sim.particles())) {
@@ -732,6 +732,18 @@ public class VfxStripShapesScenario implements UIScenario {
         try (var strong = stalks(BendBlock.FIRST_POINT, new Vector3f(500, 0, 0), 0.05, node -> node.input("mostAngle", 60f))) {
             strong.run(2);
             near(ctx, "never farther than it may", Math.cos(Math.toRadians(60)), vector(strip(strong.particles(), 0).getLast(), "custom_direction").y, 1e-2);
+        }
+        // told where to stand as the object sees it, they come along with it
+        try (var sim = sim(1, system -> {
+            system.world();
+            system.update(BendBlock.class).option(BendBlock.STANDS, PinBlock.PLACE).input("place", new Vector3f(1, 0, 2)).input("up", new Vector3f(0, 0, 1)).input("length", 2f);
+        })) {
+            var turned = new Matrix4f().rotateY((float) Math.PI / 2);
+            sim.at(turned, new Vector3d(2e6, 60, 2e6)).run(0.5);
+            sim.at(turned, new Vector3d(2e6 + 3, 60, 2e6)).run(0.1);
+            var points = strip(sim.particles(), 0);
+            near(ctx, "at a place of the object", new Vector3f(2, 0, -1), place(points.getFirst()), 1e-3);
+            near(ctx, "the way the object says", new Vector3f(4, 0, -1), place(points.getLast()), 1e-3);
         }
         // a gust that sets in after they stand
         var tips = new ArrayList<Vector3f>();

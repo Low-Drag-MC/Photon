@@ -2,6 +2,7 @@ package com.lowdragmc.photon.uitest;
 
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.artistic.adjustment.HueNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.BlockNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.Node;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.UseWithContext;
@@ -48,10 +49,12 @@ import com.lowdragmc.photon.client.vfx.graph.block.WetGroundBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SurfaceOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
 import com.lowdragmc.photon.client.vfx.graph.operator.CellNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.EnvelopeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GridChangeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GridNode;
@@ -117,7 +120,7 @@ public class VfxNodesScenario implements UIScenario {
                 case "SimulationStageContext" -> system.stage(4);
                 default -> system.output;
             };
-            settings(ctx, cases, type.getSimpleName() + " in " + context.getSimpleName(), (graph, set) -> {
+            settings(ctx, cases, type.getSimpleName() + " in " + context.getSimpleName(), (graph, set, wired) -> {
                 boolean onSurface = context == SurfaceOutputContext.class;
                 var system = new VfxGraphs(graph, onSurface ? SurfaceOutputContext.class : QuadOutputContext.class);
                 // forces and collisions only do all they do to a particle that moves
@@ -153,12 +156,14 @@ public class VfxNodesScenario implements UIScenario {
                     VFXGraph.setOption((NodeModel) block, BranchBlock.FROM, BranchBlock.RANDOM_POINT);
                     VFXGraph.setOption((NodeModel) block, SystemReference.SYSTEM, "trunk");
                 }
+                // a spawner has no particle whose values it could take
+                if (wired && context != SpawnContext.class) wire(graph, (NodeModel) block);
             });
         }
     }
 
     private static void values(TestContext ctx, List<Runnable> cases, Class<? extends Node> type) {
-        settings(ctx, cases, type.getSimpleName(), (graph, set) -> {
+        settings(ctx, cases, type.getSimpleName(), (graph, set, wired) -> {
             var system = new VfxGraphs(graph).burst(1);
             if (GridNode.class.isAssignableFrom(type) || type == CellNode.class) arrange(system);
             var node = graph.addNode(type, -300, 0);
@@ -178,6 +183,7 @@ public class VfxNodesScenario implements UIScenario {
                 VFXGraph.setOption(node, OtherParticleNode.SYSTEM, "other");
             }
             if (type == SmokeAtNode.class) new VfxGraphs(graph, SmokeOutputContext.class).burst(1);
+            if (wired && VFXOperator.class.isAssignableFrom(type)) wire(graph, node);
             boolean source = node.getInputConstantsById().values().stream().anyMatch(c -> GetAttributeNode.SOURCE.equals(c.getValue()));
             if (!VFXOperator.class.isAssignableFrom(type)) {
                 // left alone, many of a shader's nodes read the uv of the mesh they draw
@@ -211,13 +217,23 @@ public class VfxNodesScenario implements UIScenario {
         VFXGraph.setOption(system.initialize, InitializeContext.ARRANGED, InitializeContext.GRID);
     }
 
+    /** Has something else work out each thing it takes, in lines of its own that come before those that use it. */
+    private static void wire(VFXGraph graph, NodeModel node) {
+        for (var port : node.getInputsByDisplayOrder()) {
+            var glsl = GlslType.of(port.getDataTypeHandle());
+            if (glsl == GlslType.FLOAT) graph.connect(graph.addNode(EnvelopeNode.class, -600, 0), "value", node, port.getUniqueName());
+            if (glsl == GlslType.VEC3) graph.connect(graph.addNode(HueNode.class, -600, 0), "out", node, port.getUniqueName());
+        }
+    }
+
     private interface Setup {
-        void build(VFXGraph graph, Consumer<NodeModel> set);
+        void build(VFXGraph graph, Consumer<NodeModel> set, boolean wired);
     }
 
     /** The node as it comes, and once more for each value one of its options can have. */
     private static void settings(TestContext ctx, List<Runnable> cases, String name, Setup setup) {
-        cases.add(() -> check(ctx, name, graph -> setup.build(graph, node -> { })));
+        cases.add(() -> check(ctx, name, graph -> setup.build(graph, node -> { }, false)));
+        cases.add(() -> check(ctx, name + ", wired", graph -> setup.build(graph, node -> { }, true)));
         var graph = new VFXGraph(false);
         setup.build(graph, node -> {
             var custom = node instanceof ICustomNodeModel model ? model.getNode() : null;
@@ -227,10 +243,10 @@ public class VfxNodesScenario implements UIScenario {
                 if (option.tryGetValue(Object.class).result().orElse(null) instanceof Boolean on) values = List.of(!on);
                 for (var value : values) {
                     cases.add(() -> check(ctx, name + ", " + option.getId() + " = " + value,
-                            other -> setup.build(other, model -> VFXGraph.setOption(model, option.getId(), value))));
+                            other -> setup.build(other, model -> VFXGraph.setOption(model, option.getId(), value), true)));
                 }
             }
-        });
+        }, false);
     }
 
     private static void check(TestContext ctx, String name, Consumer<VFXGraph> build) {
