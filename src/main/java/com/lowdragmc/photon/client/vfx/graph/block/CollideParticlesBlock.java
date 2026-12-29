@@ -43,9 +43,7 @@ public class CollideParticlesBlock extends VFXBlock {
         ctx.line(vfx.write(VFXAttributes.POSITION) + " += push.move * " + ctx.input("strength") + ";");
         ctx.line(vfx.write(VFXAttributes.VELOCITY) + " += push.kick;");
         ctx.line(vfx.writeStart(VFXAttributes.VELOCITY) + " += push.kick;");
-        vfx.read(VFXAttributes.COLLISIONS);
-        ctx.line(vfx.write(VFXAttributes.COLLISIONS) + "++;");
-        ctx.line(vfx.write(VFXAttributes.COLLIDED) + " = true;");
+        Contact.touch(ctx, vfx, "length(push.kick) * " + vfx.worldLength(), () -> { });
         ctx.line(vfx.write(VFXAttributes.DIRECTION) + " = pv_direction(push.move);");
         ctx.line("}");
         ctx.line("}");

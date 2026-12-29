@@ -137,7 +137,9 @@ public class CrawlBlock extends VFXBlock {
         ctx.line(vfx.write(VFXAttributes.POSITION) + " = " + vfx.worldToSimulation(new ShaderExpr("at", GlslType.VEC3), Meaning.POSITION)
                 + (vfx.moves() ? " - " + vfx.read(VFXAttributes.VELOCITY) + " * " + dt : "") + ";");
         ctx.line(vfx.write(VFXAttributes.DIRECTION) + " = pv_direction(" + vfx.worldToSimulation(new ShaderExpr("up", GlslType.VEC3), Meaning.DIRECTION) + ");");
-        ctx.line("if (on) " + vfx.write(VFXAttributes.COLLIDED) + " = true;");
+        ctx.line("if (on) {");
+        Contact.touch(ctx, vfx, "0.0", () -> { });
+        ctx.line("}");
         ctx.line("}");
     }
 }

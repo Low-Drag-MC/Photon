@@ -88,7 +88,7 @@ abstract class WaterPreset extends SpellPreset {
         drops.start(SetAttributeBlock.Size.class).onTheWay(wide * 0.5f, wide * 1.6f);
         drops.update(GravityBlock.class);
         drops.update(DragBlock.class).input("drag", 0.7f);
-        drops.update(CollideBlocksBlock.class).input("bounce", 0.1f).input("lifetimeLoss", 0.7f);
+        drops.update(CollideBlocksBlock.class).input("bounce", 0f).input("lifetimeLoss", 1f);
         var output = foamy(quad(drops, "water:drop", COVERS)).option(OutputContext.LIGHTING, OutputContext.LIGHT_FULL);
         faces(output, OrientBlock.VELOCITY);
         scaled(output, vec3(1f, sum(1f, times(length(get("velocity")), 0.32f)), 1f));

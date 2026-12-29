@@ -507,7 +507,9 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                 if (attribute.meaning() == Meaning.POSITION) first.written.add(attribute);
             }
         }
-        if (layout.has(VFXAttributes.COLLIDED)) first.written.add(VFXAttributes.COLLIDED);
+        for (var told : List.of(VFXAttributes.COLLIDED, VFXAttributes.HIT, VFXAttributes.SINCE_TOUCH)) {
+            if (layout.has(told)) first.written.add(told);
+        }
         return layout;
     }
 

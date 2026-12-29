@@ -48,7 +48,10 @@ public final class VFXAttributes {
     public static final VFXAttribute PARTICLE_ID = plain("particleId", GlslType.INT, "0");
     /** Whether it touched something in this step. */
     public static final VFXAttribute COLLIDED = plain("collided", GlslType.BOOL, "false");
+    /** How often it has hit something. What it goes on touching counts once. */
     public static final VFXAttribute COLLISIONS = plain("collisions", GlslType.INT, "0");
+    /** Whether it hit something in this step, rather than lie on it. */
+    public static final VFXAttribute HIT = plain("hit", GlslType.BOOL, "false");
     /** Block and sky light, 0..15, for an output that lights particles one by one. */
     public static final VFXAttribute LIGHT = plain("light", GlslType.VEC2, "vec2(15.0)");
     /** Which ribbon it is a point of. */
@@ -79,6 +82,8 @@ public final class VFXAttributes {
      * {@code VFXBlock.carries}. No graph gets to see it.
      */
     public static final VFXAttribute PUSH = internal("push", GlslType.VEC3, "vec3(0.0)", Meaning.DIRECTION);
+    /** Seconds since it last touched something. */
+    public static final VFXAttribute SINCE_TOUCH = internal("sinceTouch", GlslType.FLOAT, "1e3", Meaning.PLAIN);
     /** Whose trigger brought it: slot, id and system, below zero for nobody's. */
     public static final VFXAttribute SOURCE = internal("source", GlslType.VEC3, "vec3(-1.0)", Meaning.PLAIN);
     /** Where that one was, first when it did so and then when it was last looked at. */

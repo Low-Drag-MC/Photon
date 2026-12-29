@@ -25,7 +25,6 @@ import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
-
 /** What each block does to particles, compared with what it says it does. */
 @LDLRegisterClient(name = "vfx_blocks", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
@@ -211,6 +210,25 @@ public class VfxBlocksScenario implements UIScenario {
         near(ctx, "held on a box", 0, mean(held, p -> Math.abs(box(p, 1, 1, 1) - 1)), 0.1);
     }
 
+    /** What falls down and stays there sets off one thing each, and loses its share of its life once. */
+    private static void hits(TestContext ctx, float steps) {
+        try (var sim = new VfxSim(graph -> {
+            var system = new VfxGraphs(graph).burst(100);
+            system.startBetween(SetAttributeBlock.Position.class, new Vector3f(-1, 0.5f, -1), new Vector3f(1, 3, 1))
+                    .start(SetAttributeBlock.Lifetime.class, 20f);
+            VFXGraph.setInput(system.each(GravityBlock.class), "force", new Vector3f(0, -10, 0));
+            var floor = system.each(CollideShapeBlock.class);
+            VFXGraph.setOption(floor, ShapePorts.OPTION, "plane");
+            VFXGraph.setInput(floor, "bounce", 0f);
+            VFXGraph.setInput(floor, "lifetimeLoss", 0.25f);
+            system.trigger(TriggerBlock.COLLISION, new VfxGraphs(graph).start(SetAttributeBlock.Lifetime.class, 100f));
+        })) {
+            sim.step(1 / steps).run(4);
+            near(ctx, steps + " steps a second: one for each", 100, sim.particles(1).size(), 0);
+            near(ctx, steps + " steps a second: a quarter of its life", 9, mean(sim.particles(), p -> p.get("age")), 0.2);
+        }
+    }
+
     private static void collisions(TestContext ctx) {
         try (var sim = new VfxSim(graph -> {
             var system = new VfxGraphs(graph).burst(500);
@@ -232,8 +250,11 @@ public class VfxBlocksScenario implements UIScenario {
             ctx.check("they bounce", highest > 1, "> 1", highest);
             var particles = sim.run(8).particles();
             near(ctx, "and come to rest on it", 0.1, mean(particles, p -> p.get("position", 1)), 0.02);
-            ctx.check("contacts are counted", min(particles, p -> p.get("collisions")) > 1);
+            double least = min(particles, p -> p.get("collisions")), most = max(particles, p -> p.get("collisions"));
+            ctx.check("hits are counted", least >= 2 && most <= 8, "2 to 8", least + " to " + most);
+            near(ctx, "but not that they lie there", most, max(sim.run(2).particles(), p -> p.get("collisions")), 0);
         }
+        for (float steps : new float[]{20, 60, 144}) hits(ctx, steps);
         var kept = updated(4, 1000, system -> {
             system.startBetween(SetAttributeBlock.Velocity.class, new Vector3f(-3), new Vector3f(3)).start(SetAttributeBlock.Size.class, 0f);
             var ball = system.each(CollideShapeBlock.class);

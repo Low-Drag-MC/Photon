@@ -270,9 +270,10 @@ final class ParticleKernels {
                 }
                 sb.append("    }\n");
             }
-            if (layout.has(VFXAttributes.COLLIDED)) {
-                sb.append("    ").append(VFXAttributes.COLLIDED.variable()).append(" = false;\n");
+            for (var told : List.of(VFXAttributes.COLLIDED, VFXAttributes.HIT)) {
+                if (layout.has(told)) sb.append("    ").append(told.variable()).append(" = false;\n");
             }
+            if (layout.has(VFXAttributes.SINCE_TOUCH)) sb.append("    ").append(VFXAttributes.SINCE_TOUCH.variable()).append(" += pv_dt;\n");
             if (layout.has(VFXAttributes.PREVIOUS_POSITION)) {
                 sb.append(carried ? "    if (pv_newborn) " : "    ").append(VFXAttributes.PREVIOUS_POSITION.variable()).append(" = ")
                         .append(VFXAttributes.POSITION.variable()).append(";\n");

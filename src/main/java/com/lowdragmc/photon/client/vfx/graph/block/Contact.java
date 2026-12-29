@@ -55,6 +55,10 @@ public final class Contact {
 
     /** How often a particle can bounce within one step: off a floor, a wall and another one. */
     private static final int BOUNCES = 3;
+    /** Seconds without a touch after which the next one is a hit. */
+    private static final float LET_GO = 0.1f;
+    /** Blocks a second at which it is one in any case. More than gravity gives what lies there in one step. */
+    private static final float HARD = 2;
 
     /** @param sweep finds what is in the way, a {@code PD_Hit} in world axes */
     static void sweep(VFXBlock block, ShaderCompileContext ctx, VFXScope vfx, Sweep sweep) {
@@ -138,11 +142,13 @@ public final class Contact {
     private static void respond(VFXBlock block, ShaderCompileContext ctx, VFXScope vfx, String distance, String normal, ShaderExpr moving) {
         var n = ctx.temp(GlslType.VEC3, normal);
         var push = ctx.temp(GlslType.FLOAT, "-" + distance);
+        var speed = "0.0";
         if (vfx.isWritten(VFXAttributes.VELOCITY)) {
             var other = ctx.temp(GlslType.VEC3, moving.code());
             var velocity = "(" + vfx.read(VFXAttributes.VELOCITY) + " - " + other + ")";
             var dt = vfx.deltaTime();
             var into = ctx.temp(GlslType.FLOAT, "dot(" + velocity + ", " + n + ")");
+            speed = "-" + into + " * " + vfx.worldLength();
             ctx.line("if (" + into + " < 0.0) {");
             var before = ctx.temp(GlslType.FLOAT, "dot(" + vfx.readStart(VFXAttributes.VELOCITY) + " - " + other + ", " + n + ")");
             var left = ctx.temp(GlslType.FLOAT, !vfx.moves() ? "0.0"
@@ -158,12 +164,29 @@ public final class Contact {
             ctx.line("}");
         }
         ctx.line(vfx.write(VFXAttributes.POSITION) + " += " + n + " * " + push + ";");
+        ctx.line(vfx.write(VFXAttributes.DIRECTION) + " = " + n + ";");
+        touch(ctx, vfx, speed, () -> {
+            vfx.read(VFXAttributes.AGE);
+            ctx.line(vfx.write(VFXAttributes.AGE) + " += max(" + ctx.input("lifetimeLoss") + ", 0.0) * " + vfx.read(VFXAttributes.LIFETIME) + ";");
+        });
+        if (block.option(KILL, Boolean.class, false)) vfx.kill();
+    }
+
+    /**
+     * Emits that the particle touches something. That is a hit unless it did so just before: what lies on the ground
+     * does not hit it again and again, as often as there are steps.
+     *
+     * @param speed at which it runs into that, in the world
+     * @param hit   what a hit does
+     */
+    static void touch(ShaderCompileContext ctx, VFXScope vfx, String speed, Runnable hit) {
+        ctx.line("if (" + vfx.read(VFXAttributes.SINCE_TOUCH) + " > " + LET_GO + " || " + speed + " > " + HARD + ") {");
         vfx.read(VFXAttributes.COLLISIONS);
         ctx.line(vfx.write(VFXAttributes.COLLISIONS) + "++;");
+        ctx.line(vfx.write(VFXAttributes.HIT) + " = true;");
+        hit.run();
+        ctx.line("}");
+        ctx.line(vfx.write(VFXAttributes.SINCE_TOUCH) + " = 0.0;");
         ctx.line(vfx.write(VFXAttributes.COLLIDED) + " = true;");
-        ctx.line(vfx.write(VFXAttributes.DIRECTION) + " = " + n + ";");
-        vfx.read(VFXAttributes.AGE);
-        ctx.line(vfx.write(VFXAttributes.AGE) + " += max(" + ctx.input("lifetimeLoss") + ", 0.0) * " + vfx.read(VFXAttributes.LIFETIME) + ";");
-        if (block.option(KILL, Boolean.class, false)) vfx.kill();
     }
 }

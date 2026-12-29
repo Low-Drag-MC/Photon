@@ -69,7 +69,7 @@ public class TriggerBlock extends VFXBlock {
             case OVER_TIME -> vfx.fire(Firing.ALONG_TIME, ctx.input("rate") + "");
             case OVER_DISTANCE -> vfx.fire(Firing.ALONG_PATH, ctx.input("rate") + "");
             case BIRTH -> vfx.fire(Firing.NOW, when(vfx.isNewborn() + "", count(ctx)));
-            case COLLISION -> vfx.fire(Firing.NOW, when(vfx.read(VFXAttributes.COLLIDED) + "", count(ctx)));
+            case COLLISION -> vfx.fire(Firing.NOW, when(vfx.read(VFXAttributes.HIT) + "", count(ctx)));
             case ALWAYS -> vfx.fire(Firing.NOW, count(ctx));
             default -> vfx.fire(Firing.AT_DEATH, count(ctx));
         }
