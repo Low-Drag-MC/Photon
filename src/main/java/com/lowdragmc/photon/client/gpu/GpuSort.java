@@ -61,6 +61,11 @@ public final class GpuSort implements AutoCloseable {
         private final Items kind;
         private final GpuBuffer groups;
 
+        /** In bytes, however much of it there is to sort. */
+        public long size() {
+            return items.size();
+        }
+
         private Job(GpuDevice device, GpuSlice items, int levels, Items kind) {
             this.items = items;
             this.levels = levels;

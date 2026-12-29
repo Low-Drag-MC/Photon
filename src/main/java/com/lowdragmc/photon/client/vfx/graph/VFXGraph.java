@@ -141,7 +141,10 @@ public class VFXGraph extends Graph {
             logger.error(problem.text(), problem.node() == null ? null : graphModel.getModel(problem.node()));
         }
         for (var error : VFXCompiler.checkUnusedGroups(this)) logger.error(error.reason() != null ? error.reason() : Component.literal(error.message()), graphModel.getModel(error.nodeUid()));
-        if (compiled.systems().isEmpty() && VFXGroups.in(null, this).isEmpty()) logger.warning(Component.translatable("vfx.warn.no_system"));
+        if (compiled.systems().isEmpty() && VFXGroups.in(null, this).isEmpty()) {
+            boolean empty = graphModel.getNodeModels().stream().noneMatch(node -> VFXContext.of(node) instanceof InitializeContext);
+            logger.warning(Component.translatable(empty ? "vfx.warn.empty" : "vfx.warn.no_system"));
+        }
         for (var node : graphModel.getNodeModels()) {
             var context = VFXContext.of(node);
             var port = node instanceof NodeModel model ? model.getInputsById().get(VFXContext.FLOW_IN) : null;

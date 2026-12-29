@@ -41,6 +41,7 @@ final class EditorParts {
     static final int TEXT = 0xFFE6E8EC;
     static final int FAINT = 0xFF7D838D;
     static final int COMPUTED = 0xFF9B6DD7;
+    static final int WARNING = 0xFFE8A33D;
     static final float BUTTON = 9;
 
     private EditorParts() {

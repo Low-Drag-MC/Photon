@@ -4,6 +4,8 @@ import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.GraphViewLod;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
+import com.lowdragmc.lowdraglib2.gui.ui.event.HoverTooltips;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphInspector;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.dependency.ModelUpdateVisitor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.node.NodeElement;
@@ -15,13 +17,13 @@ import com.lowdragmc.photon.client.vfx.graph.gui.EditorParts.Kind;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
-import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupContext;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import net.minecraft.network.chat.Component;
@@ -93,6 +95,7 @@ final class CardElement extends NodeElement {
         name.addClass("__vfx-editor_name__");
         facts = EditorParts.shrinking(EditorParts.FAINT, 7, "__vfx-editor_faint__");
         facts.setText(facts());
+        facts.addEventListener(UIEvents.HOVER_TOOLTIPS, event -> event.hoverTooltips = HoverTooltips.empty().append(explain()));
         title.addChildren(flowIn, name, EditorParts.space(), facts);
         if (!view.isReadOnly()) {
             if (emitter != null) {
@@ -134,9 +137,29 @@ final class CardElement extends NodeElement {
         if (group != null) return places();
         if (!(VFXContext.of(getModel()) instanceof InitializeContext initialize)) return Component.empty();
         var grid = initialize.grid();
-        int points = initialize.perStrip();
-        var most = grid != null ? grid.x() + "×" + grid.y() + "×" + grid.z() : points > 0 ? initialize.capacity() / points + "×" + points : "" + initialize.capacity();
-        return Component.literal(most + " · ").append(Component.translatable(VFXSpace.label(initialize.space().id())));
+        var most = grid != null ? grid.x() + "×" + grid.y() + "×" + grid.z() : "" + initialize.capacity();
+        var playing = view.getPreviewTool().system(getModel().getUid());
+        if (playing == null) return Component.literal(most);
+        var text = Component.literal(grid == null ? playing.alive() + " / " + most : most);
+        // none that is born from here on finds room
+        if (grid == null && playing.alive() >= initialize.capacity()) text.withColor(EditorParts.WARNING);
+        double millis = VFXPreviewTool.cost(playing);
+        return millis < 0 ? text : Component.empty().append(text).append(" · ").append(VFXPreviewTool.milliseconds(millis));
+    }
+
+    /** What the numbers in the title are. */
+    private Component[] explain() {
+        if (group != null || !(VFXContext.of(getModel()) instanceof InitializeContext initialize)) return new Component[0];
+        var lines = new ArrayList<Component>();
+        lines.add(Component.translatable(initialize.isGrid() ? "photon.vfx.editor.facts.cells" : "photon.vfx.editor.facts.particles"));
+        var playing = view.getPreviewTool().system(getModel().getUid());
+        if (playing == null) return lines.toArray(Component[]::new);
+        if (!initialize.isGrid() && playing.alive() >= initialize.capacity()) lines.add(Component.translatable("photon.vfx.editor.facts.full").withColor(EditorParts.WARNING));
+        var meter = playing.meter();
+        if (meter != null && VFXPreviewTool.cost(playing) >= 0) {
+            lines.add(Component.translatable("photon.vfx.editor.facts.cost", VFXPreviewTool.milliseconds(Math.max(meter.simulation(), 0)), VFXPreviewTool.milliseconds(Math.max(meter.drawing(), 0))));
+        }
+        return lines.toArray(Component[]::new);
     }
 
     /** Where the group can be used, unless that is anywhere. */
@@ -150,9 +173,15 @@ final class CardElement extends NodeElement {
         return places;
     }
 
+    /** Brings the numbers in the title up to date. */
+    void count() {
+        var now = facts();
+        if (!now.equals(facts.getText())) facts.setText(now);
+    }
+
     void refresh() {
         if (!called().equals(name.getText())) name.setText(called());
-        if (!facts().equals(facts.getText())) facts.setText(facts());
+        count();
         // over the card it reaches down to
         boolean open = parts.stream().anyMatch(part -> part instanceof OverviewRow<?> row && row.isOpen());
         Style.defaultPipeline(getStyle(), style -> style.zIndex(open ? 1 : 0));

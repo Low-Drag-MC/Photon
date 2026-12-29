@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.gpu;
 import com.lowdragmc.photon.client.gpu.gl.GlDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.nio.FloatBuffer;
+import java.util.function.LongConsumer;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -76,6 +77,9 @@ public interface GpuDevice {
      * drawn next. The list must not be used again.
      */
     void submit(CommandList commands);
+
+    /** {@link CommandList#timestamp} for what is drawn outside of any list. */
+    void timestamp(LongConsumer receiver);
 
     /** Delivers the {@link CommandList#readback} results that have arrived since. Never waits. */
     void pollReadbacks();

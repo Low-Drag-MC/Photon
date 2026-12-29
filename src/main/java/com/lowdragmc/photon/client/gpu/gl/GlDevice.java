@@ -19,6 +19,7 @@ import com.lowdragmc.photon.client.gpu.HazardTracker;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.LongConsumer;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.ARBParallelShaderCompile;
 import org.lwjgl.opengl.GL;
@@ -40,6 +41,7 @@ public final class GlDevice implements GpuDevice {
 
     private final GpuLimits limits;
     private final GlReadbacks readbacks = new GlReadbacks();
+    private final GlTimestamps timestamps = new GlTimestamps();
     private final int uniformBuffer = glGenBuffers();
     private final int[] samplers = new int[4];
     private long barriers;
@@ -132,14 +134,21 @@ public final class GlDevice implements GpuDevice {
     }
 
     @Override
+    public void timestamp(LongConsumer receiver) {
+        timestamps.request(receiver);
+    }
+
+    @Override
     public void pollReadbacks() {
         readbacks.poll();
+        timestamps.poll();
     }
 
     @Override
     public void finishReadbacks() {
         glFinish();
         readbacks.poll();
+        timestamps.poll();
     }
 
     /** Since launch, for tests and the profiler. */
@@ -247,6 +256,7 @@ public final class GlDevice implements GpuDevice {
                     glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
                 }
                 case CommandList.Readback readback -> read(readback, hazards);
+                case CommandList.Timestamp timestamp -> timestamps.request(timestamp.receiver());
             }
         } catch (RuntimeException e) {
             // the others still have to run: whoever recorded them counts on what they do

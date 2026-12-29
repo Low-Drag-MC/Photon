@@ -129,6 +129,12 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     }
 
     @Override
+    @Nullable
+    public VFXInstance.SystemState owner() {
+        return instance.systems().isEmpty() ? null : draw.state();
+    }
+
+    @Override
     public void failed() {
         ready = false;
         uploadedIndexCount = -1;
@@ -165,9 +171,11 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     }
 
     void draw(ShaderInstance shader) {
-        if (buffers.geometry != null && buffers.arguments != null) {
-            buffers.geometry.draw(shader, GlDevice.idOf(buffers.arguments), 0);
-        }
+        if (buffers.geometry == null || buffers.arguments == null) return;
+        Runnable drawing = () -> buffers.geometry.draw(shader, GlDevice.idOf(buffers.arguments), 0);
+        var meter = draw.state().meter();
+        if (meter == null) drawing.run();
+        else meter.draw(device(), drawing);
     }
 
     private OutputGlsl.Pick pick() {

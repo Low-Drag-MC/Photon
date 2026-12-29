@@ -56,7 +56,7 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraphModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
-import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
+import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.FeedSmokeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
@@ -74,6 +74,7 @@ import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups.Group;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
+import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance.Parent;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.FXEditor;
 import com.lowdragmc.photon.gui.editor.resource.GraphLibrary;
@@ -101,7 +102,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
-import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 /**
@@ -1140,32 +1140,16 @@ public class VFXGraphView extends KGGraphView {
         return menu;
     }
 
-    private void addEmitters(TreeBuilder.Menu menu, Supplier<Vector2f> at) {
-        menu.leaf(Icons.ADD, "photon.vfx.editor.empty_emitter", () -> addEmitter(at.get(), graph -> {
-            var system = graph.system().named(edits().freeName(""));
-            system.spawner();
-            system.output(QuadOutputContext.class);
-        }));
-        menu.leaf(Icons.GRID, "photon.vfx.editor.grid_emitter", () -> addEmitter(at.get(), graph -> graph.system().named(edits().freeName("grid"))
-                .grid(64, 1, 64, new Vector3f(4, 1, 4)).output(SurfaceOutputContext.class)));
-        parents.addInherited(menu, parent -> parents.inherit(parent, room(at.get())));
-        menu.crossLine();
-        VFXPresets.all().forEach((name, preset) -> menu.branch(Component.translatable("photon.vfx.preset." + name), branch -> {
-            var graph = preset.get();
-            for (var emitter : VFXOutline.of(graph).emitters()) {
-                branch.leaf(Component.literal(emitter.name().isEmpty() ? name : emitter.name()), () -> {
-                    var copy = new VFXEdits(graph).copy(List.of(emitter));
-                    paste(copy, at.get(), emitter.name().isEmpty() ? name : emitter.name());
-                });
-            }
-        }));
+    /** Lets one choose what a new emitter at {@code at} starts as. */
+    private void newEmitter(float x, float y, Supplier<Vector2f> at) {
+        new EmitterPicker(this, at).open(x, y);
     }
 
-    private void addEmitter(Vector2f at, Consumer<VFXGraph> build) {
+    void addEmitter(Vector2f at, String name, Consumer<VFXSystemBuilder> build) {
         var before = new HashSet<>(outline().emitters().stream().map(Emitter::initialize).toList());
         var added = new ContextNodeModel[1];
         edit("photon.vfx.editor.add_emitter", () -> {
-            build.accept(vfx());
+            build.accept(vfx().system().named(edits().freeName(name)));
             added[0] = VFXOutline.of(vfx()).emitters().stream().map(Emitter::initialize).filter(initialize -> !before.contains(initialize)).findFirst().orElse(null);
             if (added[0] != null) added[0].setPosition(room(at));
         });
@@ -1173,7 +1157,11 @@ public class VFXGraphView extends KGGraphView {
         if (added[0] != null) bring(added[0]);
     }
 
-    private void paste(VFXEdits.Copy copy, @Nullable Vector2f at, @Nullable String name) {
+    void follow(Parent parent, Vector2f at) {
+        parents.inherit(parent, room(at));
+    }
+
+    void paste(VFXEdits.Copy copy, @Nullable Vector2f at, @Nullable String name) {
         var pasted = new ArrayList<ContextNodeModel>();
         edit("graph.paste", () -> pasted.addAll(edits().pasteEmitters(copy, at == null ? null : room(at), name)));
         choose(pasted.toArray(GraphElementModel[]::new));
@@ -1415,7 +1403,7 @@ public class VFXGraphView extends KGGraphView {
         var copy = copied();
         if (copy != null && (copy.kind() != VFXEdits.Kind.MODULES || !modules.isEmpty() || section != null)) menu.leaf("graph.paste", () -> put(copy, at));
         menu.crossLine();
-        menu.branch("photon.vfx.editor.add_emitter", branch -> addEmitters(branch, () -> at));
+        menu.leaf("photon.vfx.editor.add_emitter", () -> newEmitter(x, y, () -> at));
         menu.leaf("photon.vfx.editor.new_group", () -> newGroup(at));
         menu.leaf(ContextualMenuHelpers.CREATE_STICKY_NOTE_ITEM.getName(), () -> dispatchCommand(new GraphCommands.CreateStickyNoteCommand(at)));
         menu.leaf(ContextualMenuHelpers.CREATE_PLACEMAT_ITEM.getName(),
@@ -1480,11 +1468,7 @@ public class VFXGraphView extends KGGraphView {
         }
         if (isReadOnly()) return;
         if (at == null) {
-            tools.addChild(tool("photon.vfx.editor.add_emitter", event -> {
-                var menu = TreeBuilder.Menu.start();
-                addEmitters(menu, this::middle);
-                EditorParts.open(this, menu, event.x, event.y);
-            }));
+            tools.addChild(tool("photon.vfx.editor.add_emitter", event -> newEmitter(event.x, event.y, this::middle)));
         }
         tools.addChild(tool("photon.vfx.editor.arrange", event -> arrange()));
     }
@@ -1533,6 +1517,9 @@ public class VFXGraphView extends KGGraphView {
     public void screenTick() {
         super.screenTick();
         path.tick();
+        for (var element : getLayer(CardElement.NODE_LAYER).getChildren()) {
+            if (element instanceof CardElement card) card.count();
+        }
         if (behind && !isTyping()) record();
         if (fitting && isLaidOut()) {
             fitting = false;

@@ -16,14 +16,17 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.vfx.data.ListValue;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
+import com.lowdragmc.photon.client.vfx.graph.Per;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.block.AbstractForceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.Sampling;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupInputNode;
@@ -47,7 +50,7 @@ final class ValueText {
     static final int COMPUTED = 0xFFB88AEC;
     /** Options that say how rather than what. */
     private static final Set<String> SECONDARY = Set.of(VFXBlock.SPACE, Composition.OPTION, SetAttributeBlock.RANDOM,
-            AbstractForceBlock.FLOW, Sampling.OPTION);
+            AbstractForceBlock.FLOW, Sampling.OPTION, Per.OPTION);
 
     private ValueText() {
     }
@@ -84,6 +87,11 @@ final class ValueText {
 
     /** Of a section only what kind it is: its numbers say nothing by themselves. */
     static Summary kind(NodeModel section) {
+        if (VFXContext.of(section) instanceof InitializeContext initialize) {
+            var space = Component.translatable(VFXSpace.label(initialize.space().id()));
+            int points = initialize.perStrip();
+            return new Summary(points == 0 ? space : Component.translatable("photon.vfx.editor.strips", initialize.capacity() / points, points).append(" · ").append(space), false);
+        }
         var choice = choice(section);
         return choice == null ? Summary.NONE : new Summary(choice, false);
     }

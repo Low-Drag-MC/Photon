@@ -74,6 +74,12 @@ public final class VFXOutputLights implements VFXScheduler.FrameWork, AutoClosea
     }
 
     @Override
+    @Nullable
+    public VFXInstance.SystemState owner() {
+        return instance.systems().isEmpty() ? null : instance.systems().get(systemIndex);
+    }
+
+    @Override
     public void failed() {
         requested = false;
         lights = null;

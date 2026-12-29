@@ -135,6 +135,11 @@ final class VfxEditing {
         return found.getLast().element();
     }
 
+    /** Whether a text in there is all as {@code pattern} says. */
+    static boolean line(UIElement around, String pattern) {
+        return around.selfAndAllChildren().anyMatch(child -> child instanceof TextElement label && label.getText().getString().matches(pattern));
+    }
+
     static List<UIElement> texts(UIElement around, String text) {
         var found = new ArrayList<UIElement>();
         for (var child : around.getChildren()) {

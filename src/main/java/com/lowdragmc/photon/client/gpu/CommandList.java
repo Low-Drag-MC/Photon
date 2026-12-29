@@ -5,6 +5,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -13,7 +14,7 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class CommandList {
 
-    public sealed interface Command permits Dispatch, Upload, Fill, Copy, Readback {
+    public sealed interface Command permits Dispatch, Upload, Fill, Copy, Readback, Timestamp {
     }
 
     public record Storage(int binding, GpuSlice slice, GpuAccess access) {
@@ -44,6 +45,9 @@ public final class CommandList {
     }
 
     public record Readback(GpuSlice source, Consumer<ByteBuffer> receiver) implements Command {
+    }
+
+    public record Timestamp(LongConsumer receiver) implements Command {
     }
 
     private final int uniformAlignment;
@@ -142,6 +146,11 @@ public final class CommandList {
      */
     public void readback(GpuSlice source, Consumer<ByteBuffer> receiver) {
         commands.add(new Readback(source, receiver));
+    }
+
+    /** Tells {@code receiver} a few frames later when the GPU was done with everything before this, in nanoseconds. */
+    public void timestamp(LongConsumer receiver) {
+        commands.add(new Timestamp(receiver));
     }
 
     public final class DispatchBuilder {

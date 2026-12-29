@@ -25,6 +25,8 @@ import com.lowdragmc.photon.gui.editor.FXProjectEffectExecutor;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import lombok.Getter;
 import lombok.Setter;
@@ -353,7 +355,30 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         boolean ended = repeat > 0 ? age / 20 >= repeat : !runtime.isAlive() && ++over > PAUSE;
         if (ended && particles.isPlaying()) play();
         var instance = instance();
-        if (instance != null) count.setText(Component.translatable("photon.vfx.preview.particles", instance.alive()));
+        if (instance == null) return;
+        instance.setMeasured(true);
+        var text = Component.translatable("photon.vfx.preview.particles", instance.alive());
+        double millis = instance.systems().stream().mapToDouble(system -> Math.max(cost(system), 0)).sum();
+        count.setText(millis > 0 ? text.append(" · ").append(milliseconds(millis)) : text);
+    }
+
+    /** What plays of the emitter with the Initialize {@code id}, null while there is nothing. */
+    @Nullable
+    VFXInstance.SystemState system(UUID id) {
+        var instance = instance();
+        if (instance == null) return null;
+        return instance.systems().stream().filter(system -> system.program().system().id().equals(id)).findFirst().orElse(null);
+    }
+
+    /** Milliseconds a frame, below zero as long as nothing is known. */
+    static double cost(VFXInstance.SystemState system) {
+        var meter = system.meter();
+        if (meter == null || meter.simulation() < 0 && meter.drawing() < 0) return -1;
+        return Math.max(meter.simulation(), 0) + Math.max(meter.drawing(), 0);
+    }
+
+    static Component milliseconds(double millis) {
+        return Component.literal(String.format(Locale.ROOT, millis < 10 ? "%.2f ms" : "%.1f ms", millis));
     }
 
     @Override

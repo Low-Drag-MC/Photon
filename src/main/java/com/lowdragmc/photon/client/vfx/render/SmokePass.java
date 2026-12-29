@@ -101,7 +101,12 @@ public final class SmokePass extends PhotonFXRenderPass {
         glEnable(GL_DEPTH_CLAMP);
         if (vertexArray == 0) vertexArray = glGenVertexArrays();
         glBindVertexArray(vertexArray);
-        for (var box : boxes) draw(shader, box.smoke, box.grid, box.toCamera, pipeline);
+        for (var box : boxes) {
+            Runnable drawing = () -> draw(shader, box.smoke, box.grid, box.toCamera, pipeline);
+            var meter = box.smoke.meter();
+            if (meter == null) drawing.run();
+            else meter.draw(Objects.requireNonNull(GpuDevice.get()), drawing);
+        }
         glBindVertexArray(0);
         BufferUploader.invalidate();
         glCullFace(GL_BACK);

@@ -19,12 +19,14 @@ import org.lwjgl.glfw.GLFW;
 
 import static com.lowdragmc.photon.uitest.VfxEditing.emitter;
 import static com.lowdragmc.photon.uitest.VfxEditing.last;
+import static com.lowdragmc.photon.uitest.VfxEditing.line;
 import static com.lowdragmc.photon.uitest.VfxEditing.menu;
 import static com.lowdragmc.photon.uitest.VfxEditing.plus;
 import static com.lowdragmc.photon.uitest.VfxEditing.select;
 import static com.lowdragmc.photon.uitest.VfxEditing.text;
 import static com.lowdragmc.photon.uitest.VfxEditing.texts;
 import static com.lowdragmc.photon.uitest.VfxEditing.translated;
+import static com.lowdragmc.photon.uitest.VfxEditing.twice;
 import static com.lowdragmc.photon.uitest.VfxEditing.view;
 
 @LDLRegisterClient(name = "vfx_editor_grids", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
@@ -41,12 +43,12 @@ public class VfxEditorGridsScenario implements UIScenario {
                 .frames(10)
                 .screenshot("pond")
                 .step("its cells on the card, its settings beside", ctx -> {
-                    ctx.check("on the card", !texts(view(ctx).getModelElement(emitter(ctx, "water").initialize()), "192×1×192 · " + text("vfx.space.local")).isEmpty());
+                    ctx.check("on the card", line(view(ctx).getModelElement(emitter(ctx, "water").initialize()), "192×1×192.*"));
                     VfxEditing.configurator(ctx, "vfx.port.cellsX");
                     translated(ctx);
                 });
         s.click("the tool for emitters", ctx -> last(ctx, text("photon.vfx.editor.add_emitter")), 0).frames(5);
-        menu(s, text("photon.vfx.editor.grid_emitter"));
+        twice(s, "a grid", ctx -> last(ctx, text("photon.vfx.editor.grid_emitter")));
         s.frames(5).step("a new one", ctx -> {
             var grid = emitter(ctx, "grid");
             ctx.require("is there", grid != null);

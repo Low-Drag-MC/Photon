@@ -33,6 +33,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import net.minecraft.network.chat.Component;
 import org.joml.Vector2f;
+import org.joml.Vector3f;
+import org.lwjgl.glfw.GLFW;
 
 /** The canvas of a module keeps the places its nodes were given. */
 @LDLRegisterClient(name = "vfx_editor_canvas", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
@@ -108,6 +110,7 @@ public class VfxEditorCanvasScenario implements UIScenario {
                     var module = VFXOutline.of(copy).emitters().getFirst().initialize().getBlocks().getFirst();
                     equal(ctx, "the module", place(ctx, velocity(ctx)), place(((VFXGraphModel) copy.graphModel).getCanvases().get(module.getUid()).get(module.getUid())));
                 });
+        typed(s);
         path(s);
         s.step("into another graph", ctx -> ctx.<GraphEditorView>get("view").enterExternalGraph(new VFXGraph(), Component.literal("another"), VFXConfig.defaultGraph(),
                         VFXGraphView::new, (path, tag) -> { }))
@@ -164,6 +167,27 @@ public class VfxEditorCanvasScenario implements UIScenario {
     }
 
     /** The way there stays readable and leads back, also where there is little room. */
+    /** A value of a node is written right into the graph, and is a step of the history all the same. */
+    private static void typed(ScenarioBuilder s) {
+        s.click("a number of a node", ctx -> typing(ctx, view(ctx).getModelElement(node(ctx, 0))), 0)
+                .key(GLFW.GLFW_KEY_A, GLFW.GLFW_MOD_CONTROL).type("7.5").key(GLFW.GLFW_KEY_ENTER)
+                .ticks(10)
+                .step("the graph has it", ctx -> equal(ctx, "the least", 7.5f, least(ctx)));
+        click(s, UNDO);
+        s.ticks(5).step("taken back", ctx -> {
+            equal(ctx, "the least", 0f, least(ctx));
+            ctx.check("still wired", velocity(ctx).getInputsById().get("b").isConnected());
+        });
+        click(s, REDO);
+        s.ticks(5).step("and set again", ctx -> equal(ctx, "the least", 7.5f, least(ctx)));
+        click(s, UNDO);
+        s.ticks(5);
+    }
+
+    private static float least(TestContext ctx) {
+        return ((Vector3f) VfxEditing.value(node(ctx, 0), "min")).x;
+    }
+
     private static void path(ScenarioBuilder s) {
         for (int width : new int[]{640, 420, 340}) {
             s.step(width + " wide", ctx -> ctx.<GraphEditorView>get("view").layout(layout -> layout.width(width)))

@@ -6,6 +6,7 @@ import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
+import com.lowdragmc.photon.client.vfx.runtime.VFXMeter;
 import com.lowdragmc.photon.client.vfx.smoke.SmokeGrid;
 import java.util.function.Function;
 import net.minecraft.util.RandomSource;
@@ -53,6 +54,11 @@ public final class VFXOutputSmoke implements IParticle {
     }
 
     /** Null while there is nothing to show. */
+    @Nullable
+    VFXMeter meter() {
+        return instance.systems().isEmpty() ? null : instance.systems().get(systemIndex).meter();
+    }
+
     @Nullable
     public SmokeGrid grid() {
         if (instance.systems().isEmpty()) return null;

@@ -3,7 +3,6 @@ package com.lowdragmc.photon.uitest;
 import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.ItemLibrary;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
@@ -137,7 +136,7 @@ public class VfxOverviewScenario implements UIScenario {
                 .step("offers what fits", ctx -> ctx.check("gravity", !ctx.query().withText(text("vfx_gravity")).visible().list().isEmpty()));
         s.type("Drag").frames(5);
         twice(s, "choose one", ctx -> ctx.query().type(TextElement.class).withText(text("vfx_drag")).visible()
-                .where(element -> element.getFirstAncestorOfType(ItemLibrary.class) != null).list().getLast().element());
+                .where(element -> view(ctx).itemLibrary.searchTree.isAncestorOf(element)).list().getFirst().element());
         s.frames(5)
                 .step("it is at the end", ctx -> {
                     var section = section(ctx, "dust", "Whirl");
@@ -215,7 +214,7 @@ public class VfxOverviewScenario implements UIScenario {
     private static void cards(ScenarioBuilder s) {
         s.click("add an emitter", ctx -> last(ctx, text("photon.vfx.editor.add_emitter")), 0)
                 .frames(5);
-        menu(s, text("photon.vfx.preset.fire"), "flames");
+        s.type("fire flames").frames(5).key(GLFW.GLFW_KEY_ENTER).frames(5);
         s.step("it has a name of its own", ctx -> {
                     equal(ctx, "emitters", 6, emitters(ctx).size());
                     ctx.check("flames 2", emitter(ctx, "flames 2") != null);

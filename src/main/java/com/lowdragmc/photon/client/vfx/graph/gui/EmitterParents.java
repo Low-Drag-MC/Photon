@@ -218,10 +218,6 @@ final class EmitterParents {
 
     // ---- following one -----------------------------------------------------------------------
 
-    void addInherited(TreeBuilder.Menu menu, Consumer<Parent> chosen) {
-        menu.branch(Icons.LINK, "photon.vfx.inherit.new", branch -> pick(branch, chosen));
-    }
-
     private void pick(TreeBuilder.Menu menu, Consumer<Parent> chosen) {
         var library = Inheritance.library(view.savedAt());
         if (library.isEmpty()) menu.disabledLeaf("photon.vfx.inherit.none");

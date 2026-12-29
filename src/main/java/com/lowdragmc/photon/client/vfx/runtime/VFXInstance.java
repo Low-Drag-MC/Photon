@@ -54,6 +54,8 @@ public final class VFXInstance implements AutoCloseable {
         private boolean bornSince;
         /** {@link KernelInterface#LIMIT} as it was last set. */
         private int limit;
+        @Nullable
+        private VFXMeter meter;
         private final Map<Object, AutoCloseable> extras = new HashMap<>();
         private final List<SmokeGrid> smokes = new ArrayList<>(0);
 
@@ -92,6 +94,12 @@ public final class VFXInstance implements AutoCloseable {
 
         public GpuBuffer state() {
             return state;
+        }
+
+        /** Null while nobody wants to know. */
+        @Nullable
+        public VFXMeter meter() {
+            return meter;
         }
 
         /** Those of its outputs that have one. */
@@ -218,6 +226,7 @@ public final class VFXInstance implements AutoCloseable {
     private int nextLook;
     private boolean broken;
     private boolean sparing = true;
+    private boolean measured;
     boolean closed;
 
     /** The buffers, apart so that they can outlive a forgotten instance by one cleaning. */
@@ -469,6 +478,14 @@ public final class VFXInstance implements AutoCloseable {
         Photon.LOGGER.error("A GPU effect had to stop", why);
     }
 
+    /** Has it find out what each of its systems costs, or stop doing so. */
+    public void setMeasured(boolean measured) {
+        this.measured = measured;
+        for (var system : systems.all) {
+            if (measured != (system.meter != null)) system.meter = measured ? new VFXMeter() : null;
+        }
+    }
+
     void allocate(GpuDevice device) {
         if (!systems.all.isEmpty()) return;
         try {
@@ -478,6 +495,7 @@ public final class VFXInstance implements AutoCloseable {
             for (var system : systems.all) for (var output : system.program.system().outputs()) {
                 if (output.feeds() >= 0) systems.all.get(output.feeds()).smokes.stream().findFirst().ifPresent(smoke -> smoke.feed(system, output));
             }
+            setMeasured(measured);
             systems.events.allocate(device);
             if (sparing) VFXBudget.add(this);
         } catch (RuntimeException e) {

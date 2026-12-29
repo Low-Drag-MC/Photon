@@ -181,7 +181,7 @@ public class VfxEditorGroupsScenario implements UIScenario {
                 .step("offers the group", ctx -> ctx.check("there", offered(ctx, "Rising heat")));
         s.type("heat").frames(5);
         twice(s, "choose it", ctx -> ctx.query().type(TextElement.class).withText("Rising heat").visible()
-                .where(element -> element.getFirstAncestorOfType(ItemLibrary.class) != null).list().getLast().element());
+                .where(element -> view(ctx).itemLibrary.searchTree.isAncestorOf(element)).list().getFirst().element());
         s.ticks(15)
                 .step("it is used twice", ctx -> {
                     equal(ctx, "with the default", 2.2f, value(use(ctx, "smoke"), "gusts now"));

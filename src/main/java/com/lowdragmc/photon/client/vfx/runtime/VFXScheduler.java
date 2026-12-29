@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +48,12 @@ public final class VFXScheduler {
     /** Work for the frame that follows the steps: writing out what is drawn. */
     public interface FrameWork {
         VFXInstance instance();
+
+        /** Whose costs these are. */
+        @Nullable
+        default VFXInstance.SystemState owner() {
+            return null;
+        }
 
         /** The first half, which may ask for a sort before {@link #record}: those of all effects run side by side. */
         @Nullable
@@ -124,20 +131,17 @@ public final class VFXScheduler {
             var commands = new CommandList(device);
             var recorder = new Recorder(commands, camera, scene);
             recordSteps(device, commands, recorder, instances);
-            var sorts = new ArrayList<GpuSort.Job>();
+            var sorts = new LinkedHashMap<GpuSort.Job, FrameWork>();
             for (var each : work) {
-                guarded(each.instance(), () -> {
+                output(commands, each, () -> {
                     var sort = each.order(commands, recorder);
-                    if (sort != null) sorts.add(sort);
+                    if (sort != null) sorts.put(sort, each);
                 });
             }
-            var sorter = sorts.isEmpty() ? null : GpuSort.get(device);
-            if (sorter != null) sorter.record(commands, sorts);
+            sort(device, commands, sorts);
+            for (var each : work) output(commands, each, () -> each.record(commands, recorder));
             for (var each : work) {
-                guarded(each.instance(), () -> each.record(commands, recorder));
-            }
-            for (var each : work) {
-                guarded(each.instance(), () -> each.finish(commands, recorder));
+                output(commands, each, () -> each.finish(commands, recorder));
                 if (each.instance().isBroken()) each.failed();
             }
             device.submit(commands);
@@ -159,6 +163,34 @@ public final class VFXScheduler {
         } catch (RuntimeException e) {
             instance.fail(e);
         }
+    }
+
+    private static void output(CommandList commands, FrameWork work, Runnable part) {
+        guarded(work.instance(), () -> {
+            var system = work.owner();
+            if (system == null || system.meter() == null) part.run();
+            else system.meter().outputs(commands, part, 1);
+        });
+    }
+
+    /** All at once, side by side: who wants to know what that costs is told its share of it. */
+    private static void sort(GpuDevice device, CommandList commands, Map<GpuSort.Job, FrameWork> sorts) {
+        var sorter = sorts.isEmpty() ? null : GpuSort.get(device);
+        if (sorter == null) return;
+        Runnable sorting = () -> sorter.record(commands, List.copyOf(sorts.keySet()));
+        double all = sorts.keySet().stream().mapToDouble(GpuSort.Job::size).sum();
+        for (var each : sorts.entrySet()) {
+            var system = each.getValue().owner();
+            if (system == null || system.meter() == null) continue;
+            var inner = sorting;
+            sorting = () -> system.meter().outputs(commands, inner, each.getKey().size() / all);
+        }
+        sorting.run();
+    }
+
+    private static void steps(CommandList commands, VFXInstance.SystemState system, Runnable part) {
+        if (system.meter() == null) part.run();
+        else system.meter().steps(commands, part);
     }
 
     private record Turn(VFXInstance instance, VFXInstance.SystemState system, UniformRange uniforms, Map<String, Object> values) {
@@ -227,20 +259,20 @@ public final class VFXScheduler {
 
     /** The latest step of what the particles of those effects feed. */
     private static void recordSmoke(CommandList commands, Recorder recorder, List<VFXInstance> instances) {
-        record Rest(VFXInstance instance, Iterator<Runnable> parts) {
+        record Rest(VFXInstance instance, VFXInstance.SystemState system, Iterator<Runnable> parts) {
         }
         var rests = new ArrayList<Rest>();
         for (var instance : instances) {
             var step = instance.latest;
             if (step == null) continue;
             for (var system : instance.systems()) for (var smoke : system.smokes()) {
-                guarded(instance, () -> rests.add(new Rest(instance, smoke.advance(commands, recorder, instance, system, step.duration(),
+                guarded(instance, () -> rests.add(new Rest(instance, system, smoke.advance(commands, recorder, instance, system, step.duration(),
                         step.time(), step.pose()).iterator())));
             }
         }
         while (!rests.isEmpty()) {
             for (var rest : rests) {
-                if (rest.parts.hasNext()) guarded(rest.instance, rest.parts.next());
+                if (rest.parts.hasNext()) guarded(rest.instance, () -> steps(commands, rest.system, rest.parts.next()));
             }
             rests.removeIf(rest -> !rest.parts.hasNext());
         }
@@ -262,7 +294,7 @@ public final class VFXScheduler {
     /** One step of systems that do not wait for each other. */
     private static void recordStep(Recorder recorder, List<Turn> turns) {
         recorder.prepare(turns, true, turn -> turn.compiled().spawn());
-        forEach(turns, turn -> {
+        forEach(recorder, turns, turn -> {
             var dispatch = recorder.bind(turn.instance, turn.system, turn.system.program().spawn, turn.compiled().spawn(), turn.uniforms, turn.values)
                     .storage(STATE, turn.system.state.all(), GpuAccess.READ_WRITE);
             if (turn.compiled().queue() >= 0) {
@@ -271,7 +303,7 @@ public final class VFXScheduler {
             dispatch.dispatch(1);
         });
         recorder.prepare(turns, true, turn -> turn.compiled().initialize());
-        forEach(turns, turn -> {
+        forEach(recorder, turns, turn -> {
             var dispatch = recorder.bind(turn.instance, turn.system, turn.system.program().initialize, turn.compiled().initialize(), turn.uniforms, turn.values)
                     .storage(ATTRIBUTES, turn.system.attributes.all(), GpuAccess.WRITE)
                     .storage(LISTS, turn.system.lists.all(), GpuAccess.READ_WRITE)
@@ -297,8 +329,7 @@ public final class VFXScheduler {
             if (goes.isEmpty()) break;
             recorder.prepare(goes.stream().map(Go::turn).toList(), round == 0, turn -> goes.stream().filter(go -> go.turn == turn)
                     .map(go -> turn.compiled().passes().get(go.pass).kernel()).findFirst().orElseThrow());
-            for (var go : goes) guarded(go.turn.instance, () -> {
-                var turn = go.turn;
+            for (var go : goes) forEach(recorder, List.of(go.turn), turn -> {
                 var pass = turn.compiled().passes().get(go.pass);
                 var kernel = pass.kernel();
                 var uniforms = go.iteration < 0 ? turn.uniforms : recorder.iteration(turn.instance, go.iteration, pass.all());
@@ -314,9 +345,9 @@ public final class VFXScheduler {
         }
     }
 
-    private static void forEach(List<Turn> turns, Consumer<Turn> work) {
+    private static void forEach(Recorder recorder, List<Turn> turns, Consumer<Turn> work) {
         for (var turn : turns) {
-            guarded(turn.instance, () -> work.accept(turn));
+            guarded(turn.instance, () -> steps(recorder.commands, turn.system, () -> work.accept(turn)));
         }
     }
 
@@ -396,7 +427,7 @@ public final class VFXScheduler {
                     .mapToInt(data -> data.data().preparations()).max().orElse(0);
             for (int i = 0; i < rounds; i++) {
                 int round = i;
-                forEach(turns, turn -> {
+                forEach(this, turns, turn -> {
                     for (var data : kernels.apply(turn).data()) {
                         if (round >= data.data().preparations()) continue;
                         data.data().prepare(round, context(turn.instance, turn.system, unshifted, true), commands);

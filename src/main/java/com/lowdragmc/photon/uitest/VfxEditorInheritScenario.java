@@ -77,8 +77,7 @@ public class VfxEditorInheritScenario implements UIScenario {
 
     private static void followed(ScenarioBuilder s) {
         s.click("the tool for emitters", ctx -> last(ctx, text("photon.vfx.editor.add_emitter")), 0).frames(5);
-        menu(s, text("photon.vfx.inherit.new"), "uitest_smoke");
-        s.ticks(15)
+        s.type("inherit uitest_smoke").frames(3).key(GLFW.GLFW_KEY_ENTER).ticks(15)
                 .step("there it is", ctx -> {
                     ctx.require("an emitter", emitter(ctx, "smoke") != null);
                     ctx.check("that says what it follows", !texts(tag(ctx), "uitest_smoke ▸ smoke").isEmpty());
