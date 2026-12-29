@@ -38,6 +38,7 @@ public class CollideParticlesBlock extends VFXBlock {
         vfx.read(VFXAttributes.COLLISIONS);
         ctx.line(vfx.write(VFXAttributes.COLLISIONS) + "++;");
         ctx.line(vfx.write(VFXAttributes.COLLIDED) + " = true;");
+        ctx.line(vfx.write(VFXAttributes.DIRECTION) + " = pv_direction(push.move);");
         ctx.line("}");
         ctx.line("}");
     }

@@ -34,6 +34,8 @@ public final class VFXAttributes {
     public static final VFXAttribute ANGULAR_VELOCITY = plain("angularVelocity", GlslType.VEC3, "vec3(0.0)");
     public static final VFXAttribute ORIENTATION = register(new VFXAttribute("orientation", GlslType.VEC4,
             "vec4(0.0, 0.0, 0.0, 1.0)", Meaning.ROTATION, null));
+    /** How it turns: the axis, as long as the turn about it is fast, in degrees a second. */
+    public static final VFXAttribute SPIN = spatial("spin", Meaning.DIRECTION);
     public static final VFXAttribute PIVOT = plain("pivot", GlslType.VEC3, "vec3(0.0)");
     public static final VFXAttribute MASS = plain("mass", GlslType.FLOAT, "1.0");
     /** The frame of a sprite sheet, with the way to the next one as its fraction. */
@@ -59,6 +61,8 @@ public final class VFXAttributes {
     public static final VFXAttribute MESH_INDEX = plain("meshIndex", GlslType.INT, "0");
     /** The length of the way it has come. Kept up by the system once anything reads it. */
     public static final VFXAttribute TRAVELLED = plain("travelled", GlslType.FLOAT, "0.0");
+    /** Seconds since what held it let it go, below zero until then. */
+    public static final VFXAttribute SINCE_RELEASE = plain("sinceRelease", GlslType.FLOAT, "0.0");
     public static final VFXAttribute CUSTOM_DATA_0 = plain("customData0", GlslType.VEC4, "vec4(0.0)");
     public static final VFXAttribute CUSTOM_DATA_1 = plain("customData1", GlslType.VEC4, "vec4(0.0)");
     public static final VFXAttribute CUSTOM_DATA_2 = plain("customData2", GlslType.VEC4, "vec4(0.0)");

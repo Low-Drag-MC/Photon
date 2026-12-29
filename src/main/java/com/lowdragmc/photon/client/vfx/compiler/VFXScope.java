@@ -69,6 +69,9 @@ public interface VFXScope {
     /** The particle ends with this step. The blocks below still run. */
     void kill();
 
+    /** Leaves the particle out of the output being compiled. */
+    void hide();
+
     /** Whether the stage moves the particle on by its velocity once the blocks are through. */
     boolean moves();
 

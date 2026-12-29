@@ -842,6 +842,12 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     }
 
     @Override
+    public void hide() {
+        if (stage.stage != VFXStage.OUTPUT || draft.grid() != null) fail(Component.translatable("vfx.error.cannot_hide"));
+        else line("p_alive = false;");
+    }
+
+    @Override
     public ShaderExpr deltaTime() {
         return new ShaderExpr("pv_dt", GlslType.FLOAT);
     }

@@ -46,6 +46,16 @@ public abstract class VFXBlock extends ShaderBlockNode {
     public void added(ContextNodeModel context) {
     }
 
+    /**
+     * Emits statements that are to run once a step for a living particle, for a block that {@link #isLast}: its stage may
+     * have several iterations, and what is dead stays in the list until the end of the step.
+     */
+    protected static void onceForLiving(ShaderCompileContext ctx, VFXScope vfx, Runnable statements) {
+        ctx.line("if (p_alive" + (vfx.iterations() > 1 ? " && " + vfx.iteration() + " == " + (vfx.iterations() - 1) : "") + ") {");
+        statements.run();
+        ctx.line("}");
+    }
+
     /** How much more room its editors take than a row per option and port, for {@link VFXGraph#arrange}. */
     public float extraHeight() {
         return 0;

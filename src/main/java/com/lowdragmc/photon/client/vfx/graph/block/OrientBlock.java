@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.UseWithContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
@@ -27,10 +28,12 @@ public class OrientBlock extends VFXBlock {
     public static final String AXIS = "Around Axis";
     public static final String LOOK_AT = "Look At Point";
     public static final String AXES = "Forward And Up";
+    public static final String DIRECTION = "Along Direction";
+    public static final String RANDOM = "Random";
 
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
-        choice(context, MODE, List.of(CAMERA_PLANE, CAMERA_POSITION, VELOCITY, AXIS, LOOK_AT, AXES));
+        choice(context, MODE, List.of(CAMERA_PLANE, CAMERA_POSITION, VELOCITY, DIRECTION, AXIS, LOOK_AT, AXES, RANDOM));
         spaceOption(context);
     }
 
@@ -60,6 +63,11 @@ public class OrientBlock extends VFXBlock {
             case CAMERA_POSITION -> "pv_look(" + CameraData.position(vfx) + " - " + vfx.read(VFXAttributes.POSITION) + ", "
                     + CameraData.up(vfx) + ")";
             case VELOCITY -> alongVelocity(vfx);
+            case DIRECTION -> along(vfx, VFXAttributes.DIRECTION);
+            case RANDOM -> {
+                vfx.include("photon:vfx/turn.glsl");
+                yield "pv_anyTurn(vec3(" + vfx.random(0) + ", " + vfx.random(1) + ", " + vfx.random(2) + "))";
+            }
             case AXIS -> "pv_lookAround(" + direction(ctx, vfx, "axis") + ", " + CameraData.position(vfx) + " - "
                     + vfx.read(VFXAttributes.POSITION) + ")";
             case LOOK_AT -> "pv_look(" + vfx.toSimulation(ctx.input("target"), Meaning.POSITION, space()) + " - "
@@ -71,7 +79,11 @@ public class OrientBlock extends VFXBlock {
     }
 
     static String alongVelocity(VFXScope vfx) {
-        return "pv_lookAround(" + vfx.read(VFXAttributes.VELOCITY) + ", " + CameraData.position(vfx) + " - " + vfx.read(VFXAttributes.POSITION) + ")";
+        return along(vfx, VFXAttributes.VELOCITY);
+    }
+
+    private static String along(VFXScope vfx, VFXAttribute way) {
+        return "pv_lookAround(" + vfx.read(way) + ", " + CameraData.position(vfx) + " - " + vfx.read(VFXAttributes.POSITION) + ")";
     }
 
     private ShaderExpr direction(ShaderCompileContext ctx, VFXScope vfx, String port) {

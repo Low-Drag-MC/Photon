@@ -59,6 +59,16 @@ public final class GridCells {
         return particles.given(value, meaning);
     }
 
+    /** A direction along the axes of the grid's box, as the reading system simulates it. */
+    public ShaderExpr along(ShaderExpr direction) {
+        return particles.given(direction, Meaning.DIRECTION);
+    }
+
+    /** From such a place to the middle of the box. */
+    public ShaderExpr toMiddle(VFXScope scope, ShaderExpr place) {
+        return along(new ShaderExpr("((vec3(%d.0, %d.0, %d.0) * 0.5 - %s) * %s_CELL)".formatted(shape.x(), shape.y(), shape.z(), within(scope, place), particles.name()), GlslType.VEC3));
+    }
+
     public ShaderExpr has(ShaderExpr cell) {
         return new ShaderExpr(particles.name() + "_has(" + cell + ")", GlslType.BOOL);
     }

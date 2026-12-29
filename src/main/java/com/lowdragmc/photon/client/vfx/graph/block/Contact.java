@@ -10,8 +10,10 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import java.util.List;
 
-final class Contact {
-    private static final String RADIUS = "radiusFrom";
+public final class Contact {
+    public static final String RADIUS = "radiusFrom";
+    /** For what is to lie on the ground instead of standing over it on a corner of its own. */
+    public static final String THIN = "Thinnest Side";
     private static final String NONE = "Nothing";
     private static final String SIZE = "Size";
     private static final String INPUT = "Input";
@@ -21,12 +23,20 @@ final class Contact {
     }
 
     static void options(VFXBlock block, IOptionDefinitionContext context) {
-        block.choice(context, RADIUS, List.of(SIZE, NONE, INPUT));
+        block.choice(context, RADIUS, List.of(SIZE, THIN, NONE, INPUT));
         block.flag(context, KILL, false);
     }
 
-    static void ports(VFXBlock block, IPortDefinitionContext context) {
+    static void radiusOption(VFXBlock block, IOptionDefinitionContext context) {
+        block.choice(context, RADIUS, List.of(SIZE, INPUT));
+    }
+
+    static void radiusPort(VFXBlock block, IPortDefinitionContext context) {
         if (INPUT.equals(block.option(RADIUS, String.class, SIZE))) VFXBlock.number(context, "particleRadius", 0.1f);
+    }
+
+    static void ports(VFXBlock block, IPortDefinitionContext context) {
+        radiusPort(block, context);
         VFXBlock.number(context, "bounce", 0.5f);
         VFXBlock.number(context, "friction", 0.1f);
         VFXBlock.number(context, "lifetimeLoss", 0f);
@@ -83,6 +93,10 @@ final class Contact {
         return switch (block.option(RADIUS, String.class, SIZE)) {
             case NONE -> "0.0";
             case INPUT -> ctx.input("particleRadius").code();
+            case THIN -> {
+                var scale = vfx.read(VFXAttributes.SCALE);
+                yield "0.5 * " + vfx.read(VFXAttributes.SIZE) + " * min(abs(" + scale + ".x), min(abs(" + scale + ".y), abs(" + scale + ".z)))";
+            }
             default -> "0.5 * " + vfx.read(VFXAttributes.SIZE);
         };
     }
