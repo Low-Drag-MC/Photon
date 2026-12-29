@@ -157,7 +157,7 @@ public final class GlDevice implements GpuDevice {
     @Override
     public void finishReadbacks() {
         glFinish();
-        readbacks.poll();
+        readbacks.finish();
         timestamps.poll();
     }
 

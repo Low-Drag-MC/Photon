@@ -22,6 +22,8 @@ import org.lwjgl.system.MemoryUtil;
 final class GlReadbacks {
     private static final int LARGEST_KEPT = 1 << 20;
     private static final int MOST_KEPT = 64;
+    /** In nanoseconds. */
+    private static final long LONGEST_WAIT = 10_000_000_000L;
 
     /**
      * @param mapped what is in it, there to be read as soon as the copy is done. Asking the driver for it instead makes
@@ -72,9 +74,18 @@ final class GlReadbacks {
     }
 
     void poll() {
+        deliver(0);
+    }
+
+    /** Even after glFinish a driver can take a moment to say that a fence was passed. */
+    void finish() {
+        deliver(LONGEST_WAIT);
+    }
+
+    private void deliver(long wait) {
         while (!pending.isEmpty()) {
             var next = pending.peek();
-            int status = glClientWaitSync(next.fence, 0, 0);
+            int status = glClientWaitSync(next.fence, wait > 0 ? GL_SYNC_FLUSH_COMMANDS_BIT : 0, wait);
             if (status != GL_ALREADY_SIGNALED && status != GL_CONDITION_SATISFIED) return;
             pending.poll();
             glDeleteSync(next.fence);
