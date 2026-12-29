@@ -190,7 +190,9 @@ final class ParticleKernels {
                     // never none: the outputs' first invocation has the draw arguments to write
                     pv_updateGroups = uvec4(max((pv_entries + 63u) / 64u, 1u), 1u, 1u, pv_entries);
                     pv_finished = pv_allDone || pv_spawning == 0 ? 1u : 0u;
-                    pv_steps += 1u;
+                    pv_steps = uint(pv_stepIndex) + 1u;
+                    pv_wake = pv_spawning == 0 ? PV_NEVER : pv_time + pv_wait;
+                    pv_rested = 0.0;
                 """;
     }
 

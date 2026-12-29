@@ -77,13 +77,15 @@ public final class VFXScheduler {
     private static final List<FrameWork> frameWork = new ArrayList<>();
 
     private static int frames;
+    /** Whether systems that have nothing to do are left out; else only for tests, which compare. */
+    public static boolean rests = true;
 
     private VFXScheduler() {
     }
 
     public static void frameBegins() {
         frames++;
-        GpuDevice.pollExisting();
+        GpuDevice.frameBegins();
         CacheLibrary.INSTANCE.sweep();
         LiquidPass.sweep();
     }
@@ -216,6 +218,7 @@ public final class VFXScheduler {
         for (var instance : instances) {
             var next = instance.steps.peek();
             if (next == null) continue;
+            if (instance.events().hasMail()) instance.touch();
             guarded(instance, () -> instance.events().deliver(device, commands, instance.program(), next.pose()));
         }
 
@@ -226,27 +229,32 @@ public final class VFXScheduler {
 
         while (true) {
             var turns = new ArrayList<Turn>();
+            var stepping = new ArrayList<VFXInstance>();
             for (var instance : instances) {
                 var step = instance.steps.poll();
                 if (step == null) continue;
+                stepping.add(instance);
                 // what was reported so far counts from the origin before
                 if (instance.latest != null && (step.shift().lengthSquared() > 0 || step.silent() != instance.latest.silent())) {
                     instance.events().collect(commands, instance);
                 }
                 instance.latest = step;
                 instance.events().stepped();
+                instance.settle(step);
                 var uniforms = recorder.step(instance, step);
                 for (var system : instance.systems()) {
+                    if (system.isResting()) continue;
+                    system.wake(commands);
                     turns.add(new Turn(instance, system, uniforms, step.values()));
                 }
             }
-            if (turns.isEmpty()) break;
+            if (stepping.isEmpty()) break;
             int levels = turns.stream().mapToInt(turn -> turn.compiled().level()).max().orElse(0);
             for (int level = 0; level <= levels; level++) {
                 int at = level;
                 recordStep(recorder, turns.stream().filter(turn -> turn.compiled().level() == at).toList());
             }
-            recordSmoke(commands, recorder, turns.stream().map(Turn::instance).distinct().toList());
+            recordSmoke(commands, recorder, stepping);
         }
 
         for (var instance : instances) {
@@ -255,9 +263,11 @@ public final class VFXScheduler {
             if (!instance.looksNow(READBACK_INTERVAL)) continue;
             int generation = instance.generation();
             for (var system : instance.systems()) {
-                commands.readback(system.state.slice(0, STATE_HEADER), header -> {
-                    if (!instance.closed && generation == instance.generation()) system.receive(header);
-                });
+                if (!system.isResting()) {
+                    commands.readback(system.state.slice(0, STATE_HEADER), header -> {
+                        if (!instance.closed && generation == instance.generation()) system.receive(header);
+                    });
+                }
                 for (var smoke : system.smokes()) smoke.shown().look(commands, () -> !instance.closed && generation == instance.generation());
             }
         }

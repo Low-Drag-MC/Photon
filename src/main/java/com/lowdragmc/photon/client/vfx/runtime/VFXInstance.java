@@ -40,6 +40,8 @@ public final class VFXInstance implements AutoCloseable {
      * is to begin, it follows with the next calls.
      */
     private static final int MOST_STEPS_AT_ONCE = 200;
+    /** Seconds before its next birth that a system is back from its rest. */
+    private static final float EARLY = 0.05f;
 
     public static final class SystemState implements AutoCloseable {
         private final VFXProgram.SystemProgram program;
@@ -53,6 +55,12 @@ public final class VFXInstance implements AutoCloseable {
         private int stepsSeen;
         private int born;
         private boolean bornSince;
+        /** Whether nothing lived from one readback to the next, so that nothing can have asked for births either. */
+        private boolean quiet;
+        private float wake;
+        private boolean resting;
+        /** Seconds it was left out for. */
+        private double rested;
         /** {@link KernelInterface#LIMIT} as it was last set. */
         private int limit;
         @Nullable
@@ -138,12 +146,47 @@ public final class VFXInstance implements AutoCloseable {
         }
 
         void receive(ByteBuffer header) {
+            int steps = header.getInt(KernelInterface.STEPS);
+            // what was asked for before it was left out of some
+            if (steps < stepsSeen) return;
+            stepsSeen = steps;
+            int before = alive;
             alive = header.getInt(KernelInterface.ALIVE);
             finished = header.getInt(KernelInterface.FINISHED) != 0;
-            stepsSeen = header.getInt(KernelInterface.STEPS);
+            wake = header.getFloat(KernelInterface.WAKE);
             int next = header.getInt(KernelInterface.NEXT_ID);
             bornSince = next != born;
             born = next;
+            quiet = before == 0 && alive == 0 && !bornSince;
+        }
+
+        /**
+         * Whether {@code step} makes no difference to it: it has no particles, and none of its triggers brings one. Those
+         * that others bring are not considered.
+         *
+         * @param touched the last step with something new to go by
+         */
+        private boolean canRest(Step step, int touched) {
+            return alive == 0 && stepsSeen > touched && (program.system().queue() < 0 || quiet) && program.system().grid() == null
+                    && step.time + EARLY + 8 * Math.ulp(step.time) < wake;
+        }
+
+        private void rest(Step step) {
+            stepsSeen = step.index + 1;
+            rested += step.duration;
+            if (meter != null) meter.rested();
+        }
+
+        /** Has it go on where it would be by now. */
+        void wake(CommandList commands) {
+            if (rested == 0) return;
+            commands.fill(state.slice(KernelInterface.RESTED, 4), Float.floatToRawIntBits((float) rested));
+            rested = 0;
+        }
+
+        /** Whether it was left out of the latest step, as it has no particles and gets none. There is nothing to draw then either. */
+        public boolean isResting() {
+            return resting;
         }
 
         private void forget() {
@@ -152,6 +195,10 @@ public final class VFXInstance implements AutoCloseable {
             stepsSeen = 0;
             born = 0;
             bornSince = false;
+            quiet = false;
+            wake = 0;
+            resting = false;
+            rested = 0;
             smokes.forEach(SmokeGrid::reset);
         }
 
@@ -247,6 +294,12 @@ public final class VFXInstance implements AutoCloseable {
     private double stoppedAt = Double.NaN;
     /** The step in which what code sent last is born. */
     private int busyUntil;
+    /** The last step with other values, or another graph behind it, than the one before; or with mail. */
+    private int touched;
+    @Nullable
+    private Step before;
+    @Nullable
+    private CompiledVFX compiledBefore;
     /** The number of the reset a readback has to belong to. */
     private int generation;
     /** The step from which on the GPU is asked again how many particles are left. */
@@ -332,6 +385,8 @@ public final class VFXInstance implements AutoCloseable {
         stoppedAfter = -1;
         stoppedAt = Double.NaN;
         busyUntil = 0;
+        touched = 0;
+        before = null;
         nextLook = 0;
         broken = false;
         generation++;
@@ -341,11 +396,44 @@ public final class VFXInstance implements AutoCloseable {
         if (playback != null) playback.reset();
     }
 
+    /** Has the next step be one that every system has to see. */
+    void touch() {
+        var next = steps.peek();
+        if (next != null) touched = next.index;
+    }
+
+    /**
+     * Decides which systems {@code step} is for. The others neither have particles nor get any in it, from their own
+     * triggers or from each other.
+     */
+    void settle(Step step) {
+        if (before == null || before.values != step.values || before.spawning != step.spawning || compiledBefore != program.compiled()) touched = step.index;
+        before = step;
+        compiledBefore = program.compiled();
+        for (var system : systems.all) system.resting = VFXScheduler.rests && system.canRest(step, touched);
+        for (boolean settled = false; !settled; ) {
+            settled = true;
+            for (int i = 0; i < systems.all.size(); i++) {
+                var system = systems.all.get(i);
+                if (!system.resting || program.callers(i).stream().allMatch(caller -> systems.all.get(caller).resting)) continue;
+                system.resting = false;
+                settled = false;
+            }
+        }
+        for (var system : systems.all) if (system.resting) system.rest(step);
+        // nobody asks for what those that rest look like, and some have to be told how time goes by
+        if (systems.all.stream().anyMatch(SystemState::isResting)) models.values().forEach(model -> model.shown(moment(step.pose)));
+    }
+
+    private IModelSource.Moment moment(VFXPose pose) {
+        return new IModelSource.Moment(host.level(), host.owner(), pose.origin(), pose.localToWorld(), clock);
+    }
+
     /** What a model that does not always look the same is for this effect: what it was when that first asked for it. */
     public IModelSource taken(IModelSource source) {
         var pose = latestPose();
         if (pose == null) return source;
-        var moment = new IModelSource.Moment(host.level(), host.owner(), pose.origin(), pose.localToWorld(), clock);
+        var moment = moment(pose);
         var now = models.get(source);
         if (now == null) {
             now = source.taken(moment);

@@ -134,6 +134,13 @@ public interface VFXScope {
     /** Has the output at hand draw this mesh, whatever its look says. */
     void draws(VFXInput mesh);
 
+    /** Says that the particles of this system are born as the pieces of {@code mesh}. */
+    void places(VFXInput mesh);
+
+    /** The mesh the particles of this system are pieces of. Null when nothing has placed them so. */
+    @Nullable
+    VFXInput pieces();
+
     /** A particle system of the graph, by the name its Initialize has. Null when none has it. */
     @Nullable
     OtherParticles other(String system);
@@ -201,15 +208,38 @@ public interface VFXScope {
 
     // ---- in a spawn stage --------------------------------------------------------------------
 
-    /** Particles born evenly while the spawner is on. {@code amount} is how many a second. */
-    void spawnRate(String amount);
+    /**
+     * Particles born evenly while the spawner is on. {@code amount} is how many a second.
+     *
+     * @param steady see {@link #isSteady}: with none a second it costs nothing then
+     */
+    void spawnRate(String amount, boolean steady);
+
+    default void spawnRate(String amount) {
+        spawnRate(amount, false);
+    }
 
     /** Particles born evenly over the part of this step the spawner is on for. */
     void spawnAmount(String amount);
 
-    /** Particles born at once, {@code time} seconds into each loop. */
-    void spawnBurst(String count, String time);
+    /**
+     * Particles born at once, {@code time} seconds into each loop.
+     *
+     * @param steady whether the time {@link #isSteady}: without particles the emitter costs nothing until then
+     */
+    void spawnBurst(String count, String time, boolean steady);
+
+    default void spawnBurst(String count, String time) {
+        spawnBurst(count, time, false);
+    }
 
     /** The same again every {@code period} seconds, from {@code first} seconds into each loop on. */
-    void spawnBursts(String count, String first, String period);
+    void spawnBursts(String count, String first, String period, boolean steady);
+
+    default void spawnBursts(String count, String first, String period) {
+        spawnBursts(count, first, period, false);
+    }
+
+    /** Whether an input of the module stays what it is unless someone sets a variable: nothing in it goes with the time or by chance. */
+    boolean isSteady(String input);
 }

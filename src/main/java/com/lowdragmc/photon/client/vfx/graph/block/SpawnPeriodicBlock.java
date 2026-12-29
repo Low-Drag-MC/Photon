@@ -20,6 +20,7 @@ public class SpawnPeriodicBlock extends VFXBlock {
 
     @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        vfx.spawnBursts(ctx.input("count").code(), ctx.input("first").code(), ctx.input("period").code());
+        vfx.spawnBursts(ctx.input("count").code(), ctx.input("first").code(), ctx.input("period").code(),
+                vfx.isSteady("first") && vfx.isSteady("period"));
     }
 }

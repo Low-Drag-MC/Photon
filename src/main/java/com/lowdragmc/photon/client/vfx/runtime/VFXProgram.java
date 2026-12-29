@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
@@ -301,6 +302,8 @@ public final class VFXProgram {
     private final Map<UUID, LiquidLook> liquids = new HashMap<>();
     private final Map<UUID, LiquidSettings> flows = new HashMap<>();
     private final List<SystemProgram> systems = new ArrayList<>();
+    @Nullable
+    private List<List<Integer>> callers;
     /** By queue. */
     private final Map<Integer, ComputePipeline> senders = new HashMap<>();
     private final Kernels kernels = new Kernels();
@@ -361,6 +364,7 @@ public final class VFXProgram {
 
     /** Waits for all it was asked for so far. */
     public void require() {
+        for (var system : systems) system.drawing.values().forEach(Later::begin);
         for (var system : systems()) List.copyOf(system.drawing.values()).forEach(Later::get);
     }
 
@@ -403,6 +407,7 @@ public final class VFXProgram {
     private void finish() {
         if (built) return;
         built = true;
+        needed.forEach(ComputePipeline::begin);
         try {
             for (var pipeline : needed) pipeline.require();
         } catch (ComputeCompileException e) {
@@ -460,6 +465,10 @@ public final class VFXProgram {
             }
         }
 
+        void begin() {
+            if (!built && pipeline != null) pipeline.begin();
+        }
+
         boolean isReady() {
             return built || pipeline == null || isDone(pipeline);
         }
@@ -514,6 +523,18 @@ public final class VFXProgram {
     public List<SystemProgram> systems() {
         finish();
         return systems;
+    }
+
+    /** The systems, by index, whose particles can ask for births in that one. */
+    List<Integer> callers(int system) {
+        if (callers == null) callers = systems.stream().map(each -> callersOf(each.system.queue())).toList();
+        return callers.get(system);
+    }
+
+    private List<Integer> callersOf(int queue) {
+        if (queue < 0) return List.of();
+        return IntStream.range(0, systems.size()).filter(i -> systems.get(i).system.passes().stream()
+                .anyMatch(pass -> pass.kernel().queues().stream().anyMatch(binding -> binding.queue() == queue))).boxed().toList();
     }
 
     ComputePipeline sender(int queue) {

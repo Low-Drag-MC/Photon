@@ -97,7 +97,7 @@ public class VfxReleaseScenario implements UIScenario {
     }
 
     private static void round(ScenarioBuilder s, String name) {
-        s.step(name, VfxReleaseScenario::playAll).ticks(25).step("stop", ctx -> VfxTest.stop()).ticks(2);
+        s.step(name, VfxReleaseScenario::playAll).timeoutMs(120_000).ticks(25).step("stop", ctx -> VfxTest.stop()).ticks(2);
     }
 
     private static void playAll(TestContext ctx) {

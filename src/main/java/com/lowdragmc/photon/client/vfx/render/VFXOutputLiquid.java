@@ -172,7 +172,7 @@ public final class VFXOutputLiquid implements IParticle, VFXScheduler.FrameWork,
 
     @Override
     public void record(CommandList commands, VFXScheduler.Recorder recorder) {
-        if (frame == null || !recorder.hasParticles(instance)) return;
+        if (frame == null || !recorder.hasParticles(instance) || state().isResting()) return;
         var kernel = system().output(output, VARIANT);
         var dispatch = kernel == null ? null : recorder.bindOutput(instance, state(), kernel, output.kernel());
         if (dispatch == null) return;

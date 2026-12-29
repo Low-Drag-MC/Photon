@@ -92,6 +92,10 @@ public final class VFXOutputLights implements VFXScheduler.FrameWork, AutoClosea
         requested = false;
         if (closed || !recorder.hasParticles(instance)) return;
         var state = instance.systems().get(systemIndex);
+        if (state.isResting()) {
+            lights = null;
+            return;
+        }
         var kernel = system.output(output, VARIANT);
         var pose = instance.latestPose();
         if (kernel == null || pose == null) return;

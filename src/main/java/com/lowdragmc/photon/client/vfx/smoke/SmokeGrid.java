@@ -274,6 +274,11 @@ public final class SmokeGrid implements AutoCloseable {
         waiting += seconds;
         idle = sources.stream().anyMatch(source -> source.system.alive() > 0) ? 0 : idle + seconds;
         if (waiting < shortestStep(instance.distance()) - 1e-4f) return List.of();
+        if (before == null && !isVisible() && sources.stream().allMatch(source -> source.system.isResting())) {
+            fresh = true;
+            waiting = 0;
+            return List.of();
+        }
         float shortest = shortestStep(instance.distance()), whole = Math.min(waiting, LONGEST_STEP);
         waiting = 0;
         var other = before;

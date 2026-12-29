@@ -54,7 +54,11 @@ public final class KernelInterface {
     public static final int STEPS = 68;
     public static final int NEXT_ID = 44;
     public static final int LIMIT = 76;
-    public static final int STATE_HEADER = 80;
+    /** From when on a trigger can bring something again, in seconds of the effect: until then a system without particles can rest. */
+    public static final int WAKE = 80;
+    /** Seconds it was left out for, which its spawners have yet to go through. */
+    public static final int RESTED = 84;
+    public static final int STATE_HEADER = 88;
     /** The slot the fraction of a birth left over from the last step is in; spawners' own follow. */
     static final int BIRTH_SLOT = 0;
 
@@ -157,6 +161,8 @@ public final class KernelInterface {
                 uint pv_spawned;
                 // 0 for as many as there is room for, otherwise one more than may be alive
                 uint pv_limit;
+                float pv_wake;
+                float pv_rested;
                 float pv_slots[];
             };
             """;
@@ -228,6 +234,46 @@ public final class KernelInterface {
             bool pv_done() {
                 if (pv_duration < 0.0) return !pv_endless && pv_past + pv_t1 > pv_delay + pv_lastMoment;
                 return pv_loops >= 0 && floor(pv_t1 / pv_cycle) >= pv_loopsLeft;
+            }
+
+            // Seconds from the end of this step on in which nothing is born; rather too few than too many.
+            const float PV_NEVER = 1e30;
+            float pv_wait = PV_NEVER;
+            void pv_waits(float seconds) {
+                pv_wait = min(pv_wait, seconds > 0.0 ? seconds : 0.0);
+            }
+            float pv_intoLoop() {
+                return pv_t1 - floor(pv_t1 / pv_cycle) * pv_cycle;
+            }
+            float pv_untilNextLoop() {
+                return floor(pv_t1 / pv_cycle) + 1.0 < pv_loopsLeft ? pv_cycle - pv_intoLoop() + pv_delay : PV_NEVER;
+            }
+            float pv_untilOn() {
+                if (pv_duration < 0.0) return pv_delay - pv_past - pv_t1;
+                if (floor(pv_t1 / pv_cycle) >= pv_loopsLeft) return PV_NEVER;
+                float into = pv_intoLoop();
+                return into < pv_delay + pv_duration + 1e-3 ? pv_delay - into : pv_untilNextLoop();
+            }
+            // for what comes at that moment of each loop
+            float pv_untilMoment(float moment) {
+                float at = pv_delay + moment;
+                if (pv_duration < 0.0) return at - pv_past > pv_t1 - 1e-2 ? at - pv_past - pv_t1 : PV_NEVER;
+                if (moment > pv_duration || floor(pv_t1 / pv_cycle) >= pv_loopsLeft) return moment > pv_duration ? PV_NEVER : pv_untilOn();
+                float into = pv_intoLoop();
+                return at > into - 1e-2 ? at - into : pv_untilNextLoop();
+            }
+            float pv_untilRepeat(float first, float period) {
+                float into;
+                if (pv_duration < 0.0) {
+                    into = pv_past - pv_delay;
+                    if (into > first) into = first + mod(into - first, period);
+                    into += pv_t1;
+                } else {
+                    if (floor(pv_t1 / pv_cycle) >= pv_loopsLeft) return PV_NEVER;
+                    into = pv_intoLoop() - pv_delay;
+                }
+                float next = first + max(0.0, ceil((into - 1e-2 - first) / period)) * period;
+                return pv_duration < 0.0 || next <= pv_duration ? next - into : pv_untilNextLoop();
             }
             """;
 

@@ -49,6 +49,7 @@ public final class GlDevice implements GpuDevice {
     private final GpuLimits limits;
     private final GlReadbacks readbacks = new GlReadbacks();
     private final GlTimestamps timestamps = new GlTimestamps();
+    private final GlBuilds builds = new GlBuilds();
     private final int uniformBuffer = glGenBuffers();
     private final int[] samplers = new int[4];
     private long barriers;
@@ -142,7 +143,9 @@ public final class GlDevice implements GpuDevice {
 
     @Override
     public ComputePipeline startPipeline(String label, String glsl) {
-        return new GlComputePipeline(label, glsl);
+        var pipeline = new GlComputePipeline(label, glsl);
+        builds.add(pipeline);
+        return pipeline;
     }
 
     @Override
@@ -153,6 +156,11 @@ public final class GlDevice implements GpuDevice {
     @Override
     public void readPixels(int x, int y, int width, int height, Consumer<ByteBuffer> receiver) {
         readbacks.request(x, y, width, height, receiver);
+    }
+
+    @Override
+    public void pollBuilds() {
+        builds.poll();
     }
 
     @Override

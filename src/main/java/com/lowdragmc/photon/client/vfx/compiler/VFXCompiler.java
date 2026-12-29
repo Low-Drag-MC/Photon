@@ -100,6 +100,8 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         /** What says how much is left of a particle without an end of its own once the effect has ended; null for grids. */
         @Nullable
         String leaving;
+        @Nullable
+        VFXInput pieces;
         int queue = -1;
         int level;
         boolean looped;
@@ -548,7 +550,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                 emitGroup(block, use.ref(), section, wanted);
             } else if (wanted.test(emitter)) {
                 line("// " + emitter.getClass().getSimpleName());
-                isolated(() -> compileNode(block, ctx -> onlyWhen(condition(block, ctx), () -> emitter.emit(ctx, this))));
+                isolated(() -> compileNode(block, ctx -> onlyWhen(condition(block, ctx), VFXStructure.isSteady(VFXBlock.dependsOn(block)), () -> emitter.emit(ctx, this))));
             }
         }
     }
@@ -560,7 +562,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     }
 
     /** What {@code statements} need is worked out inside, so that it costs nothing where it is not wanted. */
-    private void onlyWhen(@Nullable ShaderExpr condition, Runnable statements) {
+    private void onlyWhen(@Nullable ShaderExpr condition, boolean steady, Runnable statements) {
         if (condition == null) {
             statements.run();
             return;
@@ -568,11 +570,12 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         if (stage.stage == VFXStage.SPAWN) {
             // it still says when its spawner is done
             var before = "pv_unless" + unless++;
-            line("vec2 " + before + " = vec2(pv_births, pv_burstCount);");
+            line("vec3 " + before + " = vec3(pv_births, pv_burstCount, pv_wait);");
             statements.run();
             line("if (!(" + condition + ")) {");
             line("pv_births = " + before + ".x;");
             line("pv_burstCount = " + before + ".y;");
+            if (steady) line("pv_wait = " + before + ".z;");
         } else {
             line("if (" + condition + ") {");
             statements.run();
@@ -611,7 +614,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                     if (GlslType.of(GroupInputNode.typeOf(input.type())) != null) given.put(input.name(), ctx.input(input.name()));
                 }
             });
-            onlyWhen(condition[0], () -> {
+            onlyWhen(condition[0], VFXStructure.isSteady(VFXBlock.dependsOn(block)), () -> {
                 uses.add(new Use(block, group, given));
                 try {
                     emitBlocks(modules, section, wanted);
@@ -661,7 +664,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     }
 
     private void emitSpawner(Step<SpawnContext> spawner, int slot) {
-        line("pv_t0 = pv_slots[" + slot + "];");
+        line("pv_t0 = pv_slots[" + slot + "] + pv_rested;");
         line("pv_loopsBefore = pv_slots[" + (slot + 1) + "];");
         line("pv_t1 = pv_t0 + pv_stepTime;");
         line("pv_delay = 0.0;");
@@ -689,6 +692,11 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             line("pv_burstCount = pv_before" + slot + ".y + ceil((pv_burstCount - pv_before" + slot + ".y) * pv_detail - 1e-3);");
         }
         line("pv_allDone = pv_allDone && pv_done();");
+        for (var input : List.of(SpawnContext.DELAY_BEFORE, SpawnContext.DURATION, SpawnContext.DELAY_AFTER, SpawnContext.LOOPS)) {
+            if (VFXStructure.isSteady(spawner.model().getInputsById().get(input))) continue;
+            line("pv_waits(0.0);");
+            break;
+        }
         // counted apart: seconds alone would run out of digits
         line("if (pv_duration < 0.0) {");
         line("pv_loopsBefore = pv_past / PV_LONG;");
@@ -1297,6 +1305,17 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         stage.mesh = mesh;
     }
 
+    @Override
+    public void places(VFXInput mesh) {
+        draft.pieces = mesh;
+    }
+
+    @Override
+    @Nullable
+    public VFXInput pieces() {
+        return draft.pieces;
+    }
+
     private int smoking(String name) {
         return found(name, chain -> chain.outputs().stream().anyMatch(output -> output.context() instanceof SmokeOutputContext));
     }
@@ -1323,25 +1342,34 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     }
 
     @Override
-    public void spawnRate(String amount) {
+    public void spawnRate(String amount, boolean steady) {
         line("pv_endless = true;");
         line("pv_births += max(" + amount + ", 0.0) * pv_active();");
+        line("pv_waits(" + (steady ? amount + " <= 0.0 ? PV_NEVER : " : "") + "pv_untilOn());");
     }
 
     @Override
     public void spawnAmount(String amount) {
         line("pv_endless = true;");
         line("pv_births += max(" + amount + ", 0.0) * (pv_active() / max(pv_stepTime, 1e-6));");
+        line("pv_waits(pv_untilOn());");
     }
 
     @Override
-    public void spawnBurst(String count, String time) {
+    public void spawnBurst(String count, String time, boolean steady) {
         line("pv_burstCount += floor(max(" + count + ", 0.0)) * pv_passes(max(" + time + ", 0.0));");
+        line("pv_waits(" + (steady ? "pv_untilMoment(max(" + time + ", 0.0))" : "pv_untilOn()") + ");");
     }
 
     @Override
-    public void spawnBursts(String count, String first, String period) {
+    public void spawnBursts(String count, String first, String period, boolean steady) {
         line("pv_burstCount += floor(max(" + count + ", 0.0)) * pv_repeats(max(" + first + ", 0.0), max(" + period + ", 1e-3));");
+        line("pv_waits(" + (steady ? "pv_untilRepeat(max(" + first + ", 0.0), max(" + period + ", 1e-3))" : "pv_untilOn()") + ");");
+    }
+
+    @Override
+    public boolean isSteady(String input) {
+        return compilingNode() instanceof NodeModel node && VFXStructure.isSteady(node.getInputsById().get(input));
     }
 
     private void fail(Component reason) {

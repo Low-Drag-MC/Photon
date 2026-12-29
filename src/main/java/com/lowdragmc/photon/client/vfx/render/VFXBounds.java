@@ -140,15 +140,20 @@ public final class VFXBounds implements VFXScheduler.FrameWork, AutoCloseable {
             return;
         }
         double clock = instance.clock();
-        var extents = new ArrayList<Extent>();
         var all = List.copyOf(draws.get());
+        var extents = new Extent[all.size()];
         for (var draw : all) draw.system().bounds(draw.output());
         if (!all.stream().allMatch(draw -> draw.system().isBuilt())) {
             waiting = false;
             return;
         }
         int[] missing = {0};
-        for (var draw : all) {
+        for (int i = 0; i < extents.length; i++) {
+            int at = i;
+            var draw = all.get(i);
+            var space = draw.system().system().space();
+            extents[i] = new Extent(space, pose, new Vector3f(1), new Vector3f(-1));
+            if (draw.state().isResting()) continue;
             var kernel = draw.system().bounds(draw.output());
             var dispatch = kernel == null ? null : recorder.bindOutput(instance, draw.state(), kernel, draw.output().kernel());
             if (dispatch == null) continue;
@@ -162,15 +167,12 @@ public final class VFXBounds implements VFXScheduler.FrameWork, AutoCloseable {
                     .storage(STATE, draw.state().state().all(), GpuAccess.READ)
                     .storage(DRAW_ARGUMENTS, buffer.all(), GpuAccess.READ_WRITE)
                     .dispatchIndirect(draw.state().groups());
-            var space = draw.system().system().space();
             commands.readback(buffer.all(), data -> {
-                extents.add(new Extent(space, pose, vector(data, LOW), vector(data, HIGH)));
-                if (--missing[0] == 0) receive(extents, pose, clock);
+                extents[at] = new Extent(space, pose, vector(data, LOW), vector(data, HIGH));
+                if (--missing[0] == 0) receive(List.of(extents), pose, clock);
             });
         }
-        if (missing[0] > 0) return;
-        waiting = false;
-        measure(withSmoke(null, pose), pose);
+        if (missing[0] == 0) receive(List.of(extents), pose, clock);
     }
 
     private void receive(List<Extent> extents, VFXPose pose, double clock) {

@@ -20,6 +20,6 @@ public class SpawnBurstBlock extends VFXBlock {
 
     @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        vfx.spawnBurst(ctx.input("count").code(), ctx.input("time").code());
+        vfx.spawnBurst(ctx.input("count").code(), ctx.input("time").code(), vfx.isSteady("time"));
     }
 }

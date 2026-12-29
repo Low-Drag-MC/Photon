@@ -220,6 +220,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     public GpuSort.Job order(CommandList commands, VFXScheduler.Recorder recorder) {
         if (draw.frame() == null || !recorder.hasParticles(instance)) return null;
         var state = draw.state();
+        if (state.isResting()) return null;
         if (!prepareGeometry()) return null;
         writeArguments(commands);
         view = commands.uniforms(VIEW.size(), (buffer, base) -> writeView(buffer, base, recorder));

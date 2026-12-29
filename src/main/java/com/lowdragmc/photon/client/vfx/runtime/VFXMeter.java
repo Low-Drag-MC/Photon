@@ -65,6 +65,13 @@ public final class VFXMeter {
         around(commands::timestamp, work, drawing, share);
     }
 
+    /** It was left out of this frame. */
+    void rested() {
+        int frame = VFXScheduler.frames();
+        simulation.add(frame, 0);
+        drawing.add(frame, 0);
+    }
+
     /** Around what is drawn right now. */
     public void draw(GpuDevice device, Runnable work) {
         around(device::timestamp, work, drawing, 1);

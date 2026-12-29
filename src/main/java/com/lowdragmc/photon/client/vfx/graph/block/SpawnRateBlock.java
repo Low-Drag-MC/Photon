@@ -19,6 +19,6 @@ public class SpawnRateBlock extends VFXBlock {
 
     @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        vfx.spawnRate(ctx.input("rate").code());
+        vfx.spawnRate(ctx.input("rate").code(), vfx.isSteady("rate"));
     }
 }

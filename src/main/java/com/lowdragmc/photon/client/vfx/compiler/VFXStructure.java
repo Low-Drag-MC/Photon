@@ -1,11 +1,14 @@
 package com.lowdragmc.photon.client.vfx.compiler;
 
+import com.lowdragmc.kilagraph.rendertype.nodes.logic.ExpressionNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.port.IPort;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ConstantNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.VariableNodeModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
@@ -26,6 +29,7 @@ import org.jetbrains.annotations.Nullable;
 
 /** A disabled context counts as not there. */
 record VFXStructure(List<Chain> chains, List<Step<OutputEventContext>> outputEvents) {
+    private static final String MATHS = "com.lowdragmc.kilagraph.rendertype.nodes.";
 
     /** @param triggered whether particles of some system ask for births here */
     record Chain(Step<InitializeContext> initialize, List<Step<SpawnContext>> spawners, List<Step<EventContext>> events,
@@ -124,6 +128,22 @@ record VFXStructure(List<Chain> chains, List<Step<OutputEventContext>> outputEve
             if (step != null) found.add(step);
         }
         return found;
+    }
+
+    /** Whether nothing that {@code input} is computed from changes on its own: only constants, variables and plain maths. */
+    static boolean isSteady(@Nullable PortModel input) {
+        for (var source : connected(input)) {
+            var node = source.getNodeModel();
+            if (node instanceof ConstantNodeModel || node instanceof VariableNodeModel) continue;
+            if (!(node instanceof NodeModel maths) || !isMaths(VFXGraph.nodeOf(maths)) || !maths.getInputsById().values().stream().allMatch(VFXStructure::isSteady)) return false;
+        }
+        return true;
+    }
+
+    private static boolean isMaths(@Nullable Object node) {
+        if (node == null || node instanceof ExpressionNode) return false;
+        var where = node.getClass().getPackageName() + ".";
+        return where.startsWith(MATHS + "math.") || where.startsWith(MATHS + "logic.") || where.startsWith(MATHS + "channel.");
     }
 
     private static List<PortModel> connected(@Nullable PortModel port) {

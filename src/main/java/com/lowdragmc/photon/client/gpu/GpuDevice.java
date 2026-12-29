@@ -30,10 +30,12 @@ public interface GpuDevice {
         return GlDevice.get();
     }
 
-    /** {@link #pollReadbacks} for while nothing runs, without making a device for it. */
-    static void pollExisting() {
+    /** To be called once a frame. Does not make a device for it. */
+    static void frameBegins() {
         var device = GlDevice.existing();
-        if (device != null) device.pollReadbacks();
+        if (device == null) return;
+        device.pollBuilds();
+        device.pollReadbacks();
     }
 
     static boolean isSupported() {
@@ -60,7 +62,7 @@ public interface GpuDevice {
     /** One with undefined contents, for kernels to fill. */
     GpuVolume createVolume(String label, GpuVolume.Format format, int width, int height, int depth);
 
-    /** Has it built without waiting for that: see {@link ComputePipeline#require}. */
+    /** Has it built beside the game, a bit every frame: see {@link ComputePipeline#isReady}. */
     ComputePipeline startPipeline(String label, String glsl);
 
     default ComputePipeline createPipeline(String label, String glsl) throws ComputeCompileException {
@@ -85,6 +87,9 @@ public interface GpuDevice {
 
     /** What is drawn there of the current framebuffer, for later: RGBA bytes, rows from the bottom up. */
     void readPixels(int x, int y, int width, int height, Consumer<ByteBuffer> receiver);
+
+    /** Goes on with what {@link #startPipeline} was asked for, for a few milliseconds. */
+    void pollBuilds();
 
     /** Delivers the {@link CommandList#readback} results that have arrived since. Never waits. */
     void pollReadbacks();

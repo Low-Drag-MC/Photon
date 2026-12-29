@@ -12,16 +12,24 @@ import org.lwjgl.opengl.KHRParallelShaderCompile;
 
 final class GlComputePipeline implements ComputePipeline {
     private final String label;
-    final int program;
+    /** 0 until the driver has begun with it. */
+    int program;
     /** Until it is known to have built. */
     @Nullable
     private String glsl;
     private int shader;
+    /** Whether the driver has said how it went. */
+    private boolean taken;
     private boolean closed;
 
     GlComputePipeline(String label, String glsl) {
         this.label = label;
         this.glsl = glsl;
+    }
+
+    @Override
+    public void begin() {
+        if (program != 0 || closed) return;
         shader = glCreateShader(GL_COMPUTE_SHADER);
         glShaderSource(shader, glsl);
         glCompileShader(shader);
@@ -30,10 +38,21 @@ final class GlComputePipeline implements ComputePipeline {
         glLinkProgram(program);
     }
 
+    /** False while the driver is still at it. */
+    boolean take() {
+        if (taken || closed) return true;
+        if (GlDevice.tellsWhenBuilt() && glGetProgrami(program, KHRParallelShaderCompile.GL_COMPLETION_STATUS_KHR) == GL_FALSE) return false;
+        glGetProgrami(program, GL_LINK_STATUS);
+        taken = true;
+        return true;
+    }
+
     @Override
     public void require() throws ComputeCompileException {
         if (glsl == null) return;
         if (closed) throw new IllegalStateException("Kernel " + label + " is closed");
+        begin();
+        taken = true;
         if (glGetShaderi(shader, GL_COMPILE_STATUS) == GL_FALSE) throw new ComputeCompileException(label, glGetShaderInfoLog(shader), glsl);
         if (glGetProgrami(program, GL_LINK_STATUS) == GL_FALSE) throw new ComputeCompileException(label, glGetProgramInfoLog(program), glsl);
         glDetachShader(program, shader);
@@ -45,7 +64,7 @@ final class GlComputePipeline implements ComputePipeline {
 
     @Override
     public boolean isReady() {
-        return glsl == null || !GlDevice.tellsWhenBuilt() || glGetProgrami(program, KHRParallelShaderCompile.GL_COMPLETION_STATUS_KHR) != GL_FALSE;
+        return taken;
     }
 
     @Override
