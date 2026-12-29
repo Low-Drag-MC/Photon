@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.vfx.compiler;
 
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.port.IPort;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
@@ -16,7 +17,9 @@ import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
@@ -98,10 +101,16 @@ record VFXStructure(List<Chain> chains, List<Step<OutputEventContext>> outputEve
     }
 
     private static boolean isTriggered(Step<InitializeContext> initialize) {
-        for (var port : connected(initialize.model.getInputsById().get(VFXContext.FLOW_IN))) {
-            if (TriggerBlock.isActive(port.getNodeModel())) return true;
+        return !triggers(initialize.model).isEmpty();
+    }
+
+    /** The sections with a trigger that sets off {@code initialize}. */
+    static Set<ContextNodeModel> triggers(NodeModel initialize) {
+        var sections = new LinkedHashSet<ContextNodeModel>();
+        for (var port : connected(initialize.getInputsById().get(VFXContext.FLOW_IN))) {
+            if (TriggerBlock.isActive(port.getNodeModel()) && port.getNodeModel() instanceof BlockNodeModel trigger) sections.add(trigger.getContextNodeModel());
         }
-        return false;
+        return sections;
     }
 
     private static <T extends VFXContext> List<Step<T>> previous(Step<?> to, Class<T> type) {

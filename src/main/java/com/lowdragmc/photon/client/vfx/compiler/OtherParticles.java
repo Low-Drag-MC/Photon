@@ -147,6 +147,12 @@ public class OtherParticles implements VFXData {
         return new ShaderExpr(name() + "_find(" + handle + ")", GlslType.INT);
     }
 
+    /** The slot of the one that set off the particle that asks. */
+    public ShaderExpr source() {
+        var by = scope.read(VFXAttributes.SOURCE);
+        return new ShaderExpr("(" + by + ".z == " + system + ".0 ? " + find(new ShaderExpr(by + ".xy", GlslType.VEC2)) + " : -1)", GlslType.INT);
+    }
+
     /** In the space of the reading system. */
     public ShaderExpr read(VFXAttribute attribute, ShaderExpr slot) {
         asked.add(attribute.stored());

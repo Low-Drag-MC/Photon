@@ -2,6 +2,13 @@ package com.lowdragmc.photon.uitest;
 
 import static com.lowdragmc.photon.uitest.VfxSim.*;
 
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.CurveValue;
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.GradientValue;
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
+import com.lowdragmc.kilagraph.rendertype.nodes.artistic.curve.SampleCurveNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.artistic.gradient.SampleGradientNode;
+import com.lowdragmc.lowdraglib2.math.GradientColor;
+import com.lowdragmc.lowdraglib2.math.curve.ExplicitCubicBezierCurve2;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
@@ -22,11 +29,14 @@ import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.operator.AgeNode;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
+import java.util.List;
 import org.joml.Matrix4f;
+import org.joml.Vector2f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
@@ -49,6 +59,7 @@ public class VfxSimulationScenario implements UIScenario {
                 .step("a turned and scaled object", VfxSimulationScenario::turned)
                 .step("two of the same at once", VfxSimulationScenario::twins)
                 .step("a value that changes from step to step", VfxSimulationScenario::changing)
+                .step("gradients and curves from outside", VfxSimulationScenario::colored)
                 .step("no OpenGL error", ctx -> ctx.check("none", VfxTest.glError() == 0));
     }
 
@@ -255,6 +266,40 @@ public class VfxSimulationScenario implements UIScenario {
             var other = VfxSim.mean(VfxSim.particles(twin, 0), p -> p.get("velocity", 0));
             ctx.check("each has its own chances", Math.abs(one - other) > 1e-4, "not " + one, other);
         }
+    }
+
+    private static void colored(TestContext ctx) {
+        try (var sim = new VfxSim(graph -> {
+            var system = new VfxGraphs(graph).burst(1);
+            var color = graph.addNode(SampleGradientNode.class, 0, 0);
+            graph.expose("colors", RenderTypeGraphTypes.GRADIENT, gradient(0xFFFF0000, 0xFFFF0000), color, "gradient");
+            graph.connect(graph.addNode(AgeNode.class, 0, 0), "share", color, "time");
+            graph.connect(color, "color", system.each(SetAttributeBlock.Color.class), "value");
+            var number = graph.addNode(SampleCurveNode.class, 0, 0);
+            graph.expose("shape", RenderTypeGraphTypes.CURVE, CurveValue.defaultValue(), number, "curve");
+            graph.connect(graph.addNode(AgeNode.class, 0, 0), "share", number, "time");
+            system.store(number, "value", "texIndex");
+            graph.expose("after", TypeHandles.FLOAT, 7f, system.each(SetAttributeBlock.Size.class), "value");
+        })) {
+            sim.run(0.1);
+            var particle = sim.particles().getFirst();
+            near(ctx, "red as declared", 1, particle.get("color", 0), 1e-3);
+            near(ctx, "no blue", 0, particle.get("color", 2), 1e-3);
+            near(ctx, "what comes after them is right", 7, particle.get("size"), 1e-3);
+            double usual = particle.get("texIndex");
+            sim.instance.set("colors", gradient(0xFF0000FF, 0xFF0000FF));
+            sim.instance.set("shape", new CurveValue(List.of(new ExplicitCubicBezierCurve2(new Vector2f(0, 1), new Vector2f(0.3f, 1), new Vector2f(0.7f, 1), new Vector2f(1, 1))), 0, 40));
+            sim.run(0.1);
+            particle = sim.particles().getFirst();
+            near(ctx, "now blue", 1, particle.get("color", 2), 1e-3);
+            near(ctx, "and not red", 0, particle.get("color", 0), 1e-3);
+            near(ctx, "the other curve, not " + usual, 40, particle.get("texIndex"), 1e-3);
+            near(ctx, "what comes after them is still right", 7, particle.get("size"), 1e-3);
+        }
+    }
+
+    private static GradientValue gradient(int... colors) {
+        return new GradientValue(new GradientColor(colors), RenderTypeGraphTypes.BlendMode.BLEND);
     }
 
     private static void changing(TestContext ctx) {

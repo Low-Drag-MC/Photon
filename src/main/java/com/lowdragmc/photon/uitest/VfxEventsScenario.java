@@ -3,28 +3,39 @@ package com.lowdragmc.photon.uitest;
 import static com.lowdragmc.photon.uitest.VfxSim.*;
 import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
 
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
+import com.lowdragmc.photon.client.vfx.graph.SystemReference;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
+import com.lowdragmc.photon.client.vfx.graph.block.FollowSourceBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SpinBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
+import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.runtime.VFXEvent;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
+import com.lowdragmc.photon.uitest.VfxSim.Particle;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
 
 /** Particles that cause others, code that causes particles and the other way round, and several rounds in one step. */
 @LDLRegisterClient(name = "vfx_events", group = "photon", registry = UIScenario.REGISTRY,
@@ -38,6 +49,10 @@ public class VfxEventsScenario implements UIScenario {
                 .step("from space to space", VfxEventsScenario::spaces)
                 .step("a system that feeds itself", VfxEventsScenario::loop)
                 .step("three generations", VfxEventsScenario::generations)
+                .step("staying with who set them off", VfxEventsScenario::following)
+                .step("turning along", VfxEventsScenario::turning)
+                .step("after it is gone", VfxEventsScenario::released)
+                .step("only one, or named", VfxEventsScenario::whose)
                 .step("sent by code", VfxEventsScenario::sent)
                 .step("several rounds in a step", VfxEventsScenario::stages);
         s.step("particles that report", ctx -> {
@@ -171,6 +186,112 @@ public class VfxEventsScenario implements UIScenario {
             var last = sim.run(0.5).particles(0);
             ctx.check("2 * 4 * 5", last.size() == 40, 40, last.size());
             near(ctx, "still where the first was", 7, mean(last, p -> p.get("position")), 1e-4);
+        }
+    }
+
+    private static VfxGraphs wanderers(VFXGraph graph, VFXSpace space) {
+        var parent = new VfxGraphs(graph).burst(40).space(space.id()).start(SetAttributeBlock.Lifetime.class, 1f)
+                .startBetween(SetAttributeBlock.Velocity.class, new Vector3f(-9), new Vector3f(9))
+                .startBetween(SetAttributeBlock.Color.class, new Vector4f(0, 0, 0, 1), new Vector4f(1));
+        VFXGraph.setInput(parent.each(GravityBlock.class), "force", new Vector3f(0, -20, 0));
+        return parent;
+    }
+
+    private static NodeModel follower(VfxGraphs child, String gone) {
+        var follow = child.each(FollowSourceBlock.class);
+        VFXGraph.setOption(follow, FollowSourceBlock.GONE, gone);
+        return follow;
+    }
+
+    private static Particle parentOf(Particle child, List<Particle> parents) {
+        return parents.stream().min(Comparator.comparingDouble(parent -> Math.abs(parent.get("color", 0) - child.get("color", 0)) + Math.abs(parent.get("color", 1) - child.get("color", 1))))
+                .orElseThrow();
+    }
+
+    private static Vector3f place(Particle particle) {
+        return new Vector3f(particle.get("position", 0), particle.get("position", 1), particle.get("position", 2));
+    }
+
+    private static void following(TestContext ctx) {
+        for (var spaces : List.of(List.of(VFXSpace.LOCAL, VFXSpace.LOCAL), List.of(VFXSpace.WORLD, VFXSpace.WORLD), List.of(VFXSpace.WORLD, VFXSpace.LOCAL))) {
+            try (var sim = new VfxSim(graph -> {
+                var parent = wanderers(graph, spaces.getFirst());
+                var child = child(graph).space(spaces.getLast().id()).inherit("position").inherit("color");
+                // born all along the way, so in the middle of steps
+                VFXGraph.setInput(parent.trigger(TriggerBlock.OVER_TIME, child), "rate", 30f);
+                follower(child, FollowSourceBlock.LET_GO);
+            })) {
+                for (int i = 1; i <= 12; i++) sim.at(new Matrix4f().translation(i * 0.3f, 0, 0), new Vector3d(0, i * 2, 0)).run(0.05);
+                var parents = sim.particles(0);
+                var children = sim.particles(1);
+                ctx.check("there are many", children.size() > 400, "> 400", children.size());
+                var toLocal = spaces.getFirst() == spaces.getLast() ? new Matrix4f() : new Matrix4f().translation(3.6f, 0, 0).invert();
+                near(ctx, spaces.getFirst() + " to " + spaces.getLast() + ": right on it", 0,
+                        max(children, child -> toLocal.transformPosition(place(parentOf(child, parents))).distance(place(child))), 2e-3);
+            }
+        }
+    }
+
+    private static void turning(TestContext ctx) {
+        try (var sim = new VfxSim(graph -> {
+            var parent = new VfxGraphs(graph).burst(1).start(SetAttributeBlock.Lifetime.class, 100f).start(SetAttributeBlock.Velocity.class, new Vector3f(3, 0, 0));
+            VFXGraph.setInput(parent.each(SpinBlock.class), "min", 300f);
+            var child = child(graph).inherit("position");
+            var aside = graph.addBlock(child.initialize, SetAttributeBlock.Position.class);
+            VFXGraph.setOption(aside, Composition.OPTION, Composition.ADD);
+            VFXGraph.setInput(aside, "value", new Vector3f(0, 2, 0));
+            parent.trigger(TriggerBlock.BIRTH, child);
+            VFXGraph.setOption(follower(child, FollowSourceBlock.LET_GO), FollowSourceBlock.TURNS, true);
+        })) {
+            sim.run(0.05);
+            var first = turnOf(sim.particles(0).getFirst()).conjugate();
+            sim.run(0.7);
+            var parent = sim.particles(0).getFirst();
+            var turned = turnOf(parent).mul(first);
+            ctx.check("it has turned", turned.angle() > 0.5, "> 0.5", turned.angle());
+            near(ctx, "as if it was a part of it", 0, turned.transform(new Vector3f(0, 2, 0)).add(place(parent)).distance(place(sim.particles(1).getFirst())), 5e-3);
+        }
+    }
+
+    private static Quaternionf turnOf(Particle particle) {
+        return new Quaternionf(particle.get("orientation", 0), particle.get("orientation", 1), particle.get("orientation", 2), particle.get("orientation", 3));
+    }
+
+    private static void released(TestContext ctx) {
+        for (var gone : List.of(FollowSourceBlock.LET_GO, FollowSourceBlock.ENDS, FollowSourceBlock.STAYS)) {
+            try (var sim = new VfxSim(graph -> {
+                var parent = new VfxGraphs(graph).burst(3).start(SetAttributeBlock.Lifetime.class, 0.5f).start(SetAttributeBlock.Velocity.class, new Vector3f(4, 0, 0));
+                var child = child(graph).burst(2).inherit("position");
+                parent.trigger(TriggerBlock.BIRTH, child);
+                follower(child, gone);
+            })) {
+                ctx.check("all there", sim.run(0.4).particles(1).size() == 5, 5, sim.particles(1).size());
+                double furthest = max(sim.run(0.6).particles(1), p -> p.get("position"));
+                int left = sim.particles(1).size();
+                ctx.check(gone + ": who had none stays", left == (gone.equals(FollowSourceBlock.ENDS) ? 2 : 5), gone, left);
+                near(ctx, gone + ": where they got to", gone.equals(FollowSourceBlock.LET_GO) ? 4 : gone.equals(FollowSourceBlock.ENDS) ? 0 : 2, furthest, 0.21);
+            }
+        }
+    }
+
+    private static void whose(TestContext ctx) {
+        for (var name : List.of("", "one", "nobody")) {
+            var graph = new VFXGraph(false);
+            var child = child(graph).inherit("position");
+            for (var called : List.of("one", "other")) {
+                var parent = new VfxGraphs(graph).burst(1).start(SetAttributeBlock.Lifetime.class, 100f).start(SetAttributeBlock.Velocity.class, new Vector3f(called.equals("one") ? 2 : -2, 0, 0));
+                VFXGraph.setOption(parent.initialize, InitializeContext.NAME, called);
+                parent.trigger(TriggerBlock.BIRTH, child);
+            }
+            VFXGraph.setOption(child.each(FollowSourceBlock.class), SystemReference.SYSTEM, name);
+            var errors = VFXCompiler.compile(graph).errors();
+            ctx.check("said" + (name.isEmpty() ? " for want of a name" : " for " + name), errors.isEmpty() == name.equals("one"), name, errors);
+            if (!errors.isEmpty()) continue;
+            try (var sim = new VfxSim(graph)) {
+                var places = sim.run(1).particles(0).stream().map(p -> p.get("position")).sorted().toList();
+                near(ctx, "the one goes along", 2, places.getLast(), 0.01);
+                near(ctx, "that of the other stays", 0, places.getFirst(), 0.11);
+            }
         }
     }
 

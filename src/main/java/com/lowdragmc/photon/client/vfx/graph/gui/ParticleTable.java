@@ -220,6 +220,7 @@ public class ParticleTable extends UIElement implements IGraphTool {
         float left = 28;
         float size = header.scale();
         var attributes = new ArrayList<>(sample.layout().attributes());
+        attributes.removeIf(VFXAttributes::isInternal);
         var known = List.copyOf(VFXAttributes.all());
         attributes.sort(Comparator.comparingInt(attribute -> known.contains(attribute) ? known.indexOf(attribute) : known.size()));
         for (var attribute : attributes) {

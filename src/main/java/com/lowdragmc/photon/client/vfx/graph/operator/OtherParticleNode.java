@@ -27,6 +27,8 @@ public class OtherParticleNode extends VFXOperator implements SystemReference {
     public static final String HANDLE = "Handle";
     /** To a place, of those that come first. */
     public static final String NEAREST = "Nearest";
+    /** The one that set this one off. */
+    public static final String SOURCE = "Source";
     private static final int MOST = 64;
 
     private VFXAttribute attribute() {
@@ -40,7 +42,7 @@ public class OtherParticleNode extends VFXOperator implements SystemReference {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         context.addOption(SYSTEM, TypeHandles.STRING).withDefaultValue("").build();
-        choice(context, BY, List.of(INDEX, HANDLE, NEAREST));
+        choice(context, BY, List.of(INDEX, HANDLE, NEAREST, SOURCE));
         AttributeOption.define(context);
         if (attribute().meaning() != Meaning.PLAIN || by(NEAREST)) spaceOption(context, SPACE);
     }
@@ -51,7 +53,7 @@ public class OtherParticleNode extends VFXOperator implements SystemReference {
             context.addInputPort("handle", RenderTypeGraphTypes.VEC2).withoutConfigurator();
         } else if (by(NEAREST)) {
             context.addInputPort("position", RenderTypeGraphTypes.VEC3).withDefaultValue(new Vector3f());
-        } else {
+        } else if (by(INDEX)) {
             context.addInputPort("index", TypeHandles.INT).withDefaultValue(0);
         }
         context.addOutputPort("value", AttributeOption.portType(attribute().type()));
@@ -68,9 +70,9 @@ public class OtherParticleNode extends VFXOperator implements SystemReference {
 
     @Override
     protected void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        var other = vfx.other(system());
+        var other = by(SOURCE) ? vfx.source(system()) : vfx.other(system());
         if (other == null) {
-            ctx.error(Component.translatable("vfx.error.no_system"));
+            ctx.error(Component.translatable(by(SOURCE) ? "vfx.error.no_source_system" : "vfx.error.no_system"));
             ctx.output("value", ctx.unavailable(attribute().type()));
             ctx.output("exists", ctx.unavailable(GlslType.BOOL));
             ctx.output("handle", ctx.unavailable(GlslType.VEC2));
@@ -79,7 +81,7 @@ public class OtherParticleNode extends VFXOperator implements SystemReference {
             return;
         }
         var slot = by(NEAREST) ? nearest(ctx, vfx, other)
-                : ctx.temp(GlslType.INT, (by(HANDLE) ? other.find(ctx.input("handle")) : other.at(ctx.input("index"))).code());
+                : ctx.temp(GlslType.INT, (by(SOURCE) ? other.source() : by(HANDLE) ? other.find(ctx.input("handle")) : other.at(ctx.input("index"))).code());
         ctx.output("value", vfx.fromSimulation(other.read(attribute(), slot), attribute().meaning(), space(SPACE)));
         ctx.output("exists", new ShaderExpr("(" + slot + " >= 0)", GlslType.BOOL));
         ctx.output("handle", other.handle(slot));

@@ -37,6 +37,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.ColorFromTextureBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FloatBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FoamBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.FollowSourceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FollowTrailBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.JaggedBlock;
@@ -47,6 +48,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.ShallowWaterBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SwellBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.WavesBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.WetGroundBlock;
@@ -139,6 +141,7 @@ public class VfxNodesScenario implements UIScenario {
                 system.burst(1).start(SetAttributeBlock.Velocity.class, new org.joml.Vector3f(1));
                 if (type == CarriedBySmokeBlock.class) new VfxGraphs(graph, SmokeOutputContext.class).burst(1);
                 if (GridBlock.class.isAssignableFrom(type) || onSurface) arrange(system);
+                if (type == FollowSourceBlock.class) new VfxGraphs(graph).burst(1).trigger(TriggerBlock.BIRTH, system);
                 if (type == SwellBlock.class) graph.addBlock(system.update, WavesBlock.class);
                 if (type == WetGroundBlock.class) {
                     graph.addBlock(system.update, FoamBlock.class);
@@ -192,7 +195,9 @@ public class VfxNodesScenario implements UIScenario {
                 return;
             }
             if (type == OtherParticleNode.class) {
-                VFXGraph.setOption(new VfxGraphs(graph).burst(1).initialize, InitializeContext.NAME, "other");
+                var other = new VfxGraphs(graph).burst(1);
+                VFXGraph.setOption(other.initialize, InitializeContext.NAME, "other");
+                other.trigger(TriggerBlock.BIRTH, system);
                 VFXGraph.setOption(node, OtherParticleNode.SYSTEM, "other");
             }
             if (type == SmokeAtNode.class) new VfxGraphs(graph, SmokeOutputContext.class).burst(1);

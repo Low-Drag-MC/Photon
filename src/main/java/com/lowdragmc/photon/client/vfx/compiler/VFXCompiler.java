@@ -380,6 +380,14 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                 continue;
             }
             draft.queue = queues.size();
+            if (draft.reads(VFXAttributes.SOURCE)) {
+                draft.initialize.written.add(VFXAttributes.SOURCE);
+                draft.initialize.readFromSource.add(VFXAttributes.SOURCE);
+            }
+            if (draft.reads(VFXAttributes.SOURCE_PLACE)) {
+                draft.initialize.written.add(VFXAttributes.SOURCE_PLACE);
+                draft.initialize.readFromSource.add(VFXAttributes.POSITION);
+            }
             queueOf.put(draft.chain.initialize().model(), draft.queue);
             // one call is one birth, however many particles that brings
             queues.add(new CompiledVFX.Queue(draft.chain.initialize().context().capacity() / Math.max(draft.perStrip(), 1), draft.space(),
@@ -425,7 +433,9 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                         var layout = queues.get(queue);
                         agree(draft, layout.layout().attributes(), target.model());
                         update.calls.add(new Emission.Call(trigger, queue, layout, late));
-                        update.read.addAll(layout.layout().attributes());
+                        for (var attribute : layout.layout().attributes()) {
+                            update.read.add(attribute == VFXAttributes.SOURCE ? VFXAttributes.PARTICLE_ID : attribute);
+                        }
                         for (var attribute : Emission.FOLLOWED) {
                             if (layout.layout().has(attribute)) update.readAtStart.add(attribute);
                         }
@@ -749,7 +759,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         for (int i = 0; i < draft.updates.size(); i++) {
             var update = draft.updates.get(i);
             var queues = QueueGlsl.bindings(update, FIRST_DATA_STORAGE);
-            var declarations = system + PARTICLE_BUFFERS + glsl.variables(update) + QueueGlsl.callers(update, queues, draft.space());
+            var declarations = system + PARTICLE_BUFFERS + glsl.variables(update) + QueueGlsl.callers(update, queues, draft.space(), draft.index);
             boolean last = i == draft.updates.size() - 1;
             int times = chain.updates().get(i).context().iterations();
             // the first and the last of its iterations can have more to do than those between them
@@ -1148,6 +1158,22 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             return other;
         }
         return !name.isEmpty() && draft.chain.initialize().context().name().equals(name) ? own() : null;
+    }
+
+    @Override
+    @Nullable
+    public OtherParticles source(String name) {
+        var sections = VFXStructure.triggers(draft.chain.initialize().model());
+        OtherParticles found = null;
+        for (int i = 0; i < chains.size(); i++) {
+            var chain = chains.get(i);
+            if (!name.isEmpty() && !chain.initialize().context().name().equals(name) || chain.updates().stream().noneMatch(update -> sections.contains(update.model()))) continue;
+            if (found != null) return null;
+            int index = i;
+            found = i == systemIndex ? own() : stage.others.computeIfAbsent(index, key -> new OtherParticles(this, index, chain.initialize().context()));
+        }
+        if (found != null) stage.data.add(found);
+        return found;
     }
 
     @Override

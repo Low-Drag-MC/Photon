@@ -6766,5 +6766,25 @@
   "vfx_come_to_rest.keywords": "休眠, 停住, 堆积, Come to Rest, sleep, settle, freeze, pile, stop",
   "vfx_black_hole_look.keywords": "引力透镜, 吸积盘, 扭曲, 奇点, 星空, Black Hole Look, gravity, lensing, accretion disk, singularity, distortion, space",
 
-  "photon.vfx.preset.common_groups": "模块组"
+  "photon.vfx.preset.common_groups": "模块组",
+
+  "vfx.port.vfx_follow_source.share": "跟随程度",
+  "vfx.port.turnsAlong": "跟着转动",
+  "vfx.choice.let_go": "放开",
+  "vfx.error.no_source_system": "没有触发器触发这个发射器，或者触发它的不止一个：请把触发器连到它的初始化，或用“发射器”指明是哪一个",
+  "kg.node.vfx_other_particle.option.by.tooltip.Source": "触发了自己的那个粒子。只有几个发射器都触发自己时才需要填写发射器名称。",
+  "vfx_follow_source": "跟随来源",
+  "kg.node.vfx_follow_source.tooltip": "让粒子一直跟着触发它的那个粒子走。",
+  "kg.node.vfx_follow_source.desc.1": "适合属于某个飞行粒子的东西：流星周围的光、碎片上的火、绕着闪电转的火花。其他移动仍然有效，会叠加在上面。",
+  "kg.node.vfx_follow_source.desc.2": "这个发射器必须由触发器触发。位置不会自动取用：在初始化里放一个取“位置”的“继承来源属性”，粒子才会从来源处开始。",
+  "kg.node.vfx_follow_source.in.inherit": "放开后保留多少跟随时的速度。",
+  "kg.node.vfx_follow_source.in.only_when": "这个模块要不要起作用，每个粒子每一步各自判断。不起作用时，它的计算也会跳过。",
+  "kg.node.vfx_follow_source.in.share": "跟随的程度：1 表示完全跟随，小于 1 会逐渐落后。",
+  "kg.node.vfx_follow_source.option.gone.tooltip": "来源消失后怎么办。",
+  "kg.node.vfx_follow_source.option.gone.tooltip.Let Go": "放开它，让它自己继续飞。",
+  "kg.node.vfx_follow_source.option.gone.tooltip.Ends": "一起消失。",
+  "kg.node.vfx_follow_source.option.gone.tooltip.Stays": "停在原处。",
+  "kg.node.vfx_follow_source.option.system.tooltip": "来源属于哪个发射器。只有几个发射器都触发它时才需要填写。",
+  "kg.node.vfx_follow_source.option.turnsAlong.tooltip": "来源转动时也绕着它转，就像是它的一部分。",
+  "vfx_follow_source.keywords": "父粒子, 附着, 子发射器, 跟着, 绑定, Follow Source, parent, attach, child, sub emitter, stick, orbit"
 }

@@ -135,6 +135,15 @@ public interface VFXScope {
     @Nullable
     OtherParticles other(String system);
 
+    /**
+     * Where the particles are that set off those of this system: see {@link OtherParticles#source}. Null when nothing
+     * does, or several systems do and {@code system} is none of them.
+     *
+     * @param system may be empty when it is only one
+     */
+    @Nullable
+    OtherParticles source(String system);
+
     /** The others of this system. */
     OwnParticles own();
 

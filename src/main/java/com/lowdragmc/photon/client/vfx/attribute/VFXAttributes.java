@@ -78,9 +78,22 @@ public final class VFXAttributes {
      * What the forces of a step have done to the velocity, kept apart for what moves particles itself: see
      * {@code VFXBlock.carries}. No graph gets to see it.
      */
-    public static final VFXAttribute PUSH = new VFXAttribute("push", GlslType.VEC3, "vec3(0.0)", Meaning.DIRECTION, null);
+    public static final VFXAttribute PUSH = internal("push", GlslType.VEC3, "vec3(0.0)", Meaning.DIRECTION);
+    /** Whose trigger brought it: slot, id and system, below zero for nobody's. */
+    public static final VFXAttribute SOURCE = internal("source", GlslType.VEC3, "vec3(-1.0)", Meaning.PLAIN);
+    /** Where that one was, first when it did so and then when it was last looked at. */
+    public static final VFXAttribute SOURCE_PLACE = internal("sourcePlace", GlslType.VEC3, "vec3(0.0)", Meaning.POSITION);
 
     private VFXAttributes() {
+    }
+
+    /** One a block keeps for itself. No graph can name it, and nobody looks at it. */
+    public static VFXAttribute internal(String name, GlslType type, String initial, Meaning meaning) {
+        return new VFXAttribute("own_" + name, type, initial, meaning, null);
+    }
+
+    public static boolean isInternal(VFXAttribute attribute) {
+        return attribute.name().startsWith("own_");
     }
 
     private static VFXAttribute plain(String name, GlslType type, String initial) {

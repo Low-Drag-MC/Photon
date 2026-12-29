@@ -213,7 +213,13 @@ final class ParticleKernels {
                 + (space == VFXSpace.WORLD ? "    " + VFXAttributes.POSITION.variable() + " = pv_object[3].xyz;\n" : "")
                 + (space == VFXSpace.WORLD && emission.readFromSource.contains(VFXAttributes.POSITION)
                 ? "    if (pv_birth < pv_spawned) " + VFXAttributes.POSITION.variable(QueueGlsl.SOURCE) + " = pv_object[3].xyz;\n" : "")
+                + (emission.written.contains(VFXAttributes.SOURCE) ? taken(VFXAttributes.SOURCE, VFXAttributes.SOURCE) : "")
+                + (emission.written.contains(VFXAttributes.SOURCE_PLACE) ? taken(VFXAttributes.SOURCE_PLACE, VFXAttributes.POSITION) : "")
                 + seed() + keepStart(emission);
+    }
+
+    private static String taken(VFXAttribute attribute, VFXAttribute ofSource) {
+        return "    " + attribute.variable() + " = " + ofSource.variable(QueueGlsl.SOURCE) + ";\n";
     }
 
     String initializeEpilogue() {

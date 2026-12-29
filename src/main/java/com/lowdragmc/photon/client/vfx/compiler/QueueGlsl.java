@@ -36,11 +36,11 @@ final class QueueGlsl {
     }
 
     /** Goes after the attribute variables. */
-    static String callers(Emission emission, List<QueueBinding> bindings, VFXSpace from) {
+    static String callers(Emission emission, List<QueueBinding> bindings, VFXSpace from, int system) {
         var sb = new StringBuilder();
         for (var binding : bindings) {
             var call = emission.calls.stream().filter(each -> each.queue() == binding.queue()).findFirst().orElseThrow();
-            caller(sb, binding, call, from);
+            caller(sb, binding, call, from, system);
         }
         for (var trigger : emission.triggers) {
             sb.append("float ").append(trigger.amount()).append(" = 0.0;\n");
@@ -48,13 +48,13 @@ final class QueueGlsl {
         return sb.toString();
     }
 
-    private static void caller(StringBuilder sb, QueueBinding binding, Emission.Call call, VFXSpace from) {
+    private static void caller(StringBuilder sb, QueueBinding binding, Emission.Call call, VFXSpace from, int system) {
         int id = binding.queue();
         var queue = call.layout();
         sb.append("""
                 layout(std430, binding = %d) buffer PV_Queue%d { uint pv_queue%d[]; };
                 // the particle as it was so far through its step
-                uint pv_record%d(float t) {
+                uint pv_record%d(float t, uint slot) {
                     uint n = atomicAdd(pv_queue%d[1], 1u);
                     if (n >= %du) return 0xFFFFFFFFu;
                     uint at = %du + n * %du;
@@ -65,6 +65,7 @@ final class QueueGlsl {
                 SHARES, call.late() ? " | " + LATE + "u" : ""));
         for (var attribute : queue.layout().attributes()) {
             var value = attribute.variable();
+            if (attribute == VFXAttributes.SOURCE) value = "vec3(float(slot), float(uint(" + VFXAttributes.PARTICLE_ID.variable() + ") & 0x7FFFFFu), " + system + ".0)";
             if (Emission.FOLLOWED.contains(attribute)) value = "mix(" + Emission.atStart(attribute) + ", " + value + ", t)";
             var local = "e_" + attribute.name();
             sb.append("    ").append(attribute.type().glsl()).append(' ').append(local).append(" = ")
@@ -107,7 +108,7 @@ final class QueueGlsl {
                 sb.append("    if (").append(trigger.firing() == Firing.AT_DEATH ? "!p_alive && " : "").append(amount).append(" >= 1.0) {\n");
                 for (var call : calls) {
                     int id = call.queue();
-                    sb.append("        pv_call").append(id).append("(pv_record").append(id).append("(1.0), int(").append(amount).append("));\n");
+                    sb.append("        pv_call").append(id).append("(pv_record").append(id).append("(1.0, pv_slot), int(").append(amount).append("));\n");
                 }
                 sb.append("    }\n");
                 continue;
@@ -123,7 +124,7 @@ final class QueueGlsl {
                     .append("        float t = clamp((i - ").append(left).append(") / max(").append(amount).append(", 1e-6), 0.0, 1.0);\n");
             for (var call : calls) {
                 int id = call.queue();
-                sb.append("        pv_call").append(id).append("(pv_record").append(id).append("(t), 1);\n");
+                sb.append("        pv_call").append(id).append("(pv_record").append(id).append("(t, pv_slot), 1);\n");
             }
             sb.append("    }\n    ").append(left).append(" = fract(").append(left).append(" + ").append(amount).append(");\n");
         }
@@ -177,6 +178,6 @@ final class QueueGlsl {
     }
 
     static VFXAttribute leftOver(String name) {
-        return VFXAttribute.of("due" + name, GlslType.FLOAT, "0.0");
+        return VFXAttributes.internal("due" + name, GlslType.FLOAT, "0.0", Meaning.PLAIN);
     }
 }

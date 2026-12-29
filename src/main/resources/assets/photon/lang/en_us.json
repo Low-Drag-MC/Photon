@@ -6766,5 +6766,25 @@
   "vfx_come_to_rest.keywords": "sleep, settle, freeze, pile, stop",
   "vfx_black_hole_look.keywords": "gravity, lensing, accretion disk, singularity, distortion, space",
 
-  "photon.vfx.preset.common_groups": "Module Groups"
+  "photon.vfx.preset.common_groups": "Module Groups",
+
+  "vfx.port.vfx_follow_source.share": "How Much",
+  "vfx.port.turnsAlong": "Turns Along",
+  "vfx.choice.let_go": "Let Go",
+  "vfx.error.no_source_system": "Nothing sets this emitter off, or several emitters do: connect a Trigger to its Initialize, or say which one with Emitter",
+  "kg.node.vfx_other_particle.option.by.tooltip.Source": "The one that set this one off. Its emitter only has to be named when several do.",
+  "vfx_follow_source": "Follow Source",
+  "kg.node.vfx_follow_source.tooltip": "Takes a particle along with the one that set it off, wherever that goes.",
+  "kg.node.vfx_follow_source.desc.1": "For what belongs to a flying particle: a glow around a meteor, flames on debris, sparks circling a bolt. What else moves the particle comes on top.",
+  "kg.node.vfx_follow_source.desc.2": "Its emitter has to be set off by a Trigger. Position is not taken over by itself: put Inherit from Source for Position into Initialize to start where the source is.",
+  "kg.node.vfx_follow_source.in.inherit": "How much of the speed it had with the source it keeps.",
+  "kg.node.vfx_follow_source.in.only_when": "Whether the module does anything, for each particle and each step. What it needs is not even worked out otherwise.",
+  "kg.node.vfx_follow_source.in.share": "How much of the way it goes along: 1 all of it, less leaves it behind.",
+  "kg.node.vfx_follow_source.option.gone.tooltip": "What happens once the source is no longer there.",
+  "kg.node.vfx_follow_source.option.gone.tooltip.Let Go": "It flies on by itself.",
+  "kg.node.vfx_follow_source.option.gone.tooltip.Ends": "It ends as well.",
+  "kg.node.vfx_follow_source.option.gone.tooltip.Stays": "It stays where it is.",
+  "kg.node.vfx_follow_source.option.system.tooltip": "Which emitter the source is of. Only needed when several set this one off.",
+  "kg.node.vfx_follow_source.option.turnsAlong.tooltip": "Goes around with the source when that turns, as if it was a part of it.",
+  "vfx_follow_source.keywords": "parent, attach, child, sub emitter, stick, orbit"
 }
