@@ -35,6 +35,8 @@ public class ShallowWaterBlock extends GridBlock {
     public static final VFXAttribute DEPTH = VFXAttribute.custom("depth", GlslType.FLOAT);
     /** Cubic blocks a second that leave over the sides at -x, +x, -z and +z. */
     private static final VFXAttribute FLUX = VFXAttribute.custom("flux", GlslType.VEC4);
+    /** How fast it gets deeper, in blocks a second. */
+    private static final VFXAttribute GAIN = VFXAttribute.custom("gain", GlslType.FLOAT);
     /** The velocity it left the cell with. Whatever else has become of it since pushes the water. */
     private static final VFXAttribute RAN = VFXAttribute.custom("ran", GlslType.VEC2);
     /** Where the ground is found. */
@@ -87,10 +89,9 @@ public class ShallowWaterBlock extends GridBlock {
         ctx.line("const ivec3 SIDES[4] = ivec3[4](ivec3(-1, 0, 0), ivec3(1, 0, 0), ivec3(0, 0, -1), ivec3(0, 0, 1));");
         ctx.line("float share = max(" + vfx.deltaTime() + " / float(" + steps + "), 1e-6), area = PV_CELL.x * PV_CELL.z;");
         ctx.line("float deep = " + vfx.readStart(DEPTH) + ";");
-        ctx.line("vec4 flux = " + vfx.readStart(FLUX) + ";");
+        ctx.line("float ground = " + vfx.readStart(GROUND) + ", gain = " + vfx.readStart(GAIN) + ", gravity = max(" + ctx.input("gravity") + ", 0.0);");
+        ctx.line("vec4 flux = " + vfx.readStart(FLUX) + ", comes = vec4(0.0), steeps = vec4(0.0), times = vec4(0.0);");
         ctx.line("vec2 most = PV_CELL.xz / share;");
-        ctx.line("if ((" + vfx.iteration() + " & 1) == 0) {");
-        ctx.line("float ground = " + vfx.readStart(GROUND) + ", damping = exp(-max(" + ctx.input("damping") + ", 0.0) * share);");
         ctx.line("if (" + vfx.iteration() + " == 0) {");
         if (findsGround()) {
             OnGroundBlock.find(ctx, vfx, "PD_BLOCKS", ctx.input("above").code(), ctx.input("below").code());
@@ -110,27 +111,31 @@ public class ShallowWaterBlock extends GridBlock {
         ctx.line("float level = there ? beyond + " + grid.in(DEPTH, next, Border.CLAMP) + " : " + (option(BORDERS, String.class, CLOSED).equals(OPEN) ? "ground" : "ground + deep") + ";");
         // only as much as stands over the edge between the two gets across
         ctx.line("float over = max(max(ground + deep, level) - max(ground, beyond), 0.0);");
-        // a wave that crossed more than half a cell at once would grow out of nothing
-        ctx.line("float pull = min(max(" + ctx.input("gravity") + ", 0.0), pow(0.5 * far / share, 2.0) / max(over, 1e-4));");
-        // the two of them have one flow between them, only one way: were each to speed up on its own, it would be twice as fast
-        ctx.line("float back = there ? " + grid.in(FLUX, next, Border.CLAMP) + "[i ^ 1] : 0.0;");
-        ctx.line("flux[i] = max((flux[i] - back) * damping + share * pull * over * (area / far) * (ground + deep - level) / far, 0.0);");
-        ctx.line("if (over <= 0.0" + (option(BORDERS, String.class, CLOSED).equals(CLOSED) ? " || !there" : "") + ") flux[i] = 0.0;");
+        // a wave that crossed more than half a cell at once would grow out of nothing. It gets less time then instead of a weaker
+        // pull: one that changes with every frame would feed it
+        ctx.line("float lasts = min(share, 0.45 * far / sqrt(max(gravity * over, 1e-8)));");
+        // looking a little ahead calms the waves of a few cells, which steps of uneven lengths feed
+        ctx.line("float ahead = 0.25 * lasts * (gain - (there ? " + grid.in(GAIN, next, Border.CLAMP) + " : 0.0));");
+        ctx.line("times[i] = lasts;");
+        ctx.line("bool shut = over <= 0.0" + (option(BORDERS, String.class, CLOSED).equals(CLOSED) ? " || !there" : "") + ";");
+        ctx.line("steeps[i] = shut ? 0.0 : gravity * over * (area / far) * (ground + deep - level + ahead) / far;");
+        ctx.line("if (there) comes[i] = " + grid.in(FLUX, next, Border.CLAMP) + "[i ^ 1];");
+        ctx.line("if (shut) flux[i] = comes[i] = 0.0;");
         ctx.line("}");
+        ctx.line("if ((" + vfx.iteration() + " & 1) == 0) {");
+        // the two of them have one flow between them, only one way: were each to speed up on its own, it would be twice as fast
+        ctx.line("flux = max((flux - comes) * exp(-max(" + ctx.input("damping") + ", 0.0) * share) + times * steeps, 0.0);");
         // nothing is known of the others yet
         ctx.line("if (" + vfx.isNewborn() + " && " + vfx.iteration() + " == 0) flux = vec4(0.0);");
-        ctx.line("float leaves = dot(flux, vec4(1.0)) * share;");
+        ctx.line("float leaves = dot(flux, times);");
         ctx.line(vfx.write(FLUX) + " = leaves > deep * area ? flux * (deep * area / leaves) : flux;");
         ctx.line("} else {");
-        ctx.line("vec4 comes = vec4(0.0);");
-        ctx.line("for (int i = 0; i < 4; i++) {");
-        ctx.line("ivec3 next = cell + SIDES[i];");
-        ctx.line("if (" + grid.has(next) + ") comes[i] = " + grid.in(FLUX, next, Border.CLAMP) + "[i ^ 1];");
-        ctx.line("}");
-        ctx.line("float after = max(deep + share * dot(comes - flux, vec4(1.0)) / area, 0.0);");
+        ctx.line(vfx.write(GAIN) + " = dot(comes - flux, vec4(1.0)) / area;");
+        ctx.line("vec4 enters = comes * times / share, leaves = flux * times / share;");
+        ctx.line("float after = max(deep + share * dot(enters - leaves, vec4(1.0)) / area, 0.0);");
         ctx.line("if (after < " + THIN + ") after = max(after - max(" + ctx.input("seepage") + ", 0.0) * share, 0.0);");
         ctx.line(vfx.write(DEPTH) + " = after;");
-        ctx.line("vec2 through = 0.5 * vec2(comes.x - flux.x + flux.y - comes.y, comes.z - flux.z + flux.w - comes.w);");
+        ctx.line("vec2 through = 0.5 * vec2(enters.x - leaves.x + leaves.y - enters.y, enters.z - leaves.z + leaves.w - enters.w);");
         ctx.line("float mean = 0.5 * (deep + after);");
         ctx.line("vec2 way = mean > 1e-3 ? through / (PV_CELL.zx * mean) : vec2(0.0);");
         ctx.line("way = clamp(way, -most, most);");

@@ -70,6 +70,7 @@ public class VfxGridsScenario implements UIScenario {
                 .step("waves", VfxGridsScenario::waves)
                 .step("shallow water", VfxGridsScenario::shallow)
                 .step("deep water", VfxGridsScenario::deep)
+                .step("uneven steps", VfxGridsScenario::uneven)
                 .step("spreading and swirling", VfxGridsScenario::spread)
                 .step("the end of an effect", VfxGridsScenario::end)
                 .step("mistakes", VfxGridsScenario::mistakes)
@@ -509,14 +510,7 @@ public class VfxGridsScenario implements UIScenario {
 
     private static void waves(TestContext ctx) {
         for (float speed : new float[]{1, 1000}) for (var borders : List.of(WavesBlock.REFLECT, WavesBlock.FADE, WavesBlock.REPEAT)) {
-            try (var sim = new VfxSim(graph -> {
-                var grid = graph.system().grid(33, 1, 33, new Vector3f(4, 1, 4));
-                var block = grid.start(CustomBlock.class).option(CustomBlock.SPEC, VFXSystemBuilder.spec("number:INT", "height:FLOAT",
-                        "height = exp(-dot(vec2(number % 33 - 16, number / 33 - 16), vec2(number % 33 - 16, number / 33 - 16)) / 8.0);"));
-                graph.connect(graph.node(CellNode.class).model(), "number", block.model(), "number");
-                grid.update(WavesBlock.class).option(WavesBlock.BORDERS, borders).input("speed", speed).input("damping", 0f);
-                grid.output(QuadOutputContext.class);
-            })) {
+            try (var sim = drop(speed, borders)) {
                 var what = borders + " at " + speed + ": ";
                 var early = sim.run(speed > 1 ? 4 * STEP : 1).particles();
                 if (speed == 1) {
@@ -533,6 +527,38 @@ public class VfxGridsScenario implements UIScenario {
                 if (borders.equals(WavesBlock.REFLECT) && speed == 1) ctx.check(what + "it stays in", most > 0.02, "> 0.02", most);
             }
         }
+    }
+
+    private static VfxSim drop(float speed, String borders) {
+        return new VfxSim(graph -> {
+            var grid = graph.system().grid(33, 1, 33, new Vector3f(4, 1, 4));
+            var block = grid.start(CustomBlock.class).option(CustomBlock.SPEC, VFXSystemBuilder.spec("number:INT", "height:FLOAT",
+                    "height = exp(-dot(vec2(number % 33 - 16, number / 33 - 16), vec2(number % 33 - 16, number / 33 - 16)) / 8.0);"));
+            graph.connect(graph.node(CellNode.class).model(), "number", block.model(), "number");
+            grid.update(WavesBlock.class).option(WavesBlock.BORDERS, borders).input("speed", speed).input("damping", 0f);
+            grid.output(QuadOutputContext.class);
+        });
+    }
+
+    /** No two frames take equally long, and what is stable at any one length need not be when they take turns. */
+    private static void uneven(TestContext ctx) {
+        for (float other : new float[]{0.005f, 0.01f, 0.02f, 0.025f}) {
+            for (float speed : new float[]{1, 2, 4, 1000}) for (var borders : List.of(WavesBlock.REFLECT, WavesBlock.REPEAT)) {
+                try (var sim = drop(speed, borders)) {
+                    double most = VfxSim.max(takeTurns(sim, other).particles(), p -> Math.abs(p.get("custom_height")));
+                    ctx.check("waves at %s, %s, steps of %s between: never more than there was".formatted(speed, borders, other), most < 1.2, "< 1.2", most);
+                }
+            }
+            try (var sim = deepWater()) {
+                double before = rough(sim.run(0.1f).particles()), after = rough(takeTurns(sim, other).particles());
+                ctx.check("deep water, steps of %s between: waves only get smaller".formatted(other), after < before, "< " + before, after);
+            }
+        }
+    }
+
+    private static VfxSim takeTurns(VfxSim sim, float other) {
+        for (int i = 0; i < 150; i++) sim.step(STEP).run(STEP).step(other).run(other);
+        return sim;
     }
 
     /** A hill in the middle, a basin around it, and all of the water on one side at first. */
@@ -575,24 +601,32 @@ public class VfxGridsScenario implements UIScenario {
 
     /** Deep water with few iterations is where a wave could grow from one step to the next. */
     private static void deep(TestContext ctx) {
-        try (var sim = new VfxSim(graph -> {
+        try (var sim = deepWater()) {
+            double[] rough = new double[3];
+            for (int i = 0; i < 3; i++) {
+                var cells = sim.run(i == 0 ? 0.1f : 15).particles();
+                rough[i] = rough(cells);
+                near(ctx, "deep water stays", 4.1, sum(cells) / cells.size(), 0.02);
+            }
+            ctx.log("waves on deep water: " + rough[0] + ", " + rough[1] + ", " + rough[2]);
+            ctx.check("waves only get smaller", rough[1] < rough[0] && rough[2] < rough[1], "smaller and smaller", rough[0] + ", " + rough[1] + ", " + rough[2]);
+        }
+    }
+
+    private static VfxSim deepWater() {
+        return new VfxSim(graph -> {
             var grid = graph.system().grid(24, 1, 24, new Vector3f(3, 1, 3));
             var block = grid.start(CustomBlock.class).option(CustomBlock.SPEC, VFXSystemBuilder.spec("number:INT", "ground:FLOAT depth:FLOAT",
                     "ground = 0.0; depth = 4.0 + 0.2 * fract(sin(float(number) * 12.9898) * 43758.5453);"));
             graph.connect(graph.node(CellNode.class).model(), "number", block.model(), "number");
             grid.stage(4).block(ShallowWaterBlock.class).option(ShallowWaterBlock.GROUND_FROM, ShallowWaterBlock.ATTRIBUTE).input("damping", 0.05f);
             grid.output(QuadOutputContext.class);
-        })) {
-            double[] rough = new double[3];
-            for (int i = 0; i < 3; i++) {
-                var cells = sim.run(i == 0 ? 0.1f : 15).particles();
-                double mean = sum(cells) / cells.size();
-                rough[i] = Math.sqrt(VfxSim.mean(cells, p -> Math.pow(p.get("custom_depth") - mean, 2)));
-                near(ctx, "deep water stays", 4.1, mean, 0.02);
-            }
-            ctx.log("waves on deep water: " + rough[0] + ", " + rough[1] + ", " + rough[2]);
-            ctx.check("waves only get smaller", rough[1] < rough[0] && rough[2] < rough[1], "smaller and smaller", rough[0] + ", " + rough[1] + ", " + rough[2]);
-        }
+        });
+    }
+
+    private static double rough(List<Particle> cells) {
+        double mean = sum(cells) / cells.size();
+        return Math.sqrt(VfxSim.mean(cells, p -> Math.pow(p.get("custom_depth") - mean, 2)));
     }
 
     private static double sum(List<Particle> cells) {
