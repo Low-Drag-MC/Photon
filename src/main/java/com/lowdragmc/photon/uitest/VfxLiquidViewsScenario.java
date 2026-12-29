@@ -32,7 +32,7 @@ public class VfxLiquidViewsScenario implements UIScenario {
 
     @Override
     public void configure(ScenarioOptions options) {
-        options.defaultTimeoutMs(20_000);
+        options.defaultTimeoutMs(20_000).scenarioTimeoutMs(600_000);
     }
 
     @Override

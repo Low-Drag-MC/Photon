@@ -5,6 +5,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
@@ -50,6 +51,12 @@ public class VfxLiquidScenario implements UIScenario {
     private static final float STEP = 1 / 60f;
     private static final float GRAVITY = 9.81f;
     private static final AtomicReference<BlockPos> ORIGIN = new AtomicReference<>();
+
+    @Override
+    public void configure(ScenarioOptions options) {
+        // graphics built into a processor take their time
+        options.requiresWorld(true).scenarioTimeoutMs(600_000);
+    }
 
     @Override
     public void define(ScenarioBuilder s) {

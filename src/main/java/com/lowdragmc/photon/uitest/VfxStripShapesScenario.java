@@ -959,7 +959,7 @@ public class VfxStripShapesScenario implements UIScenario {
     }
 
     private static void givingWay(TestContext ctx) {
-        try (var sim = sim(40, system -> {
+        try (var sim = sim(160, system -> {
             system.start(PositionShapeBlock.class).option(Per.OPTION, Per.STRIP).option(ShapePorts.OPTION, "circle").input("radius", 1.2f).input("center", new Vector3f(0, -0.5f, 3));
             system.update(BendBlock.class).option(BendBlock.GIVES_WAY, true).input("reach", 0.3f);
         }).in(ctx.level(), site())) {

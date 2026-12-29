@@ -4,6 +4,7 @@ import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
 import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
+import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.vfx.attribute.AttributeLayout;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
@@ -15,7 +16,6 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import org.lwjgl.opengl.GL;
 
 /** What the kernels in {@code shaders/compute/liquid} are put together with. */
 public final class LiquidGlsl {
@@ -118,7 +118,8 @@ public final class LiquidGlsl {
         at(defines, system.layout(), "SHEAR", SHEAR);
         at(defines, system.layout(), "YIELD", YIELD);
         var sb = new StringBuilder();
-        if (GL.getCapabilities().GL_NV_shader_atomic_int64) {
+        var device = GpuDevice.get();
+        if (device != null && device.limits().longAtomics()) {
             // half as many of the atomic additions that most of the time goes into
             sb.append("#extension GL_NV_gpu_shader5 : require\n#extension GL_NV_shader_atomic_int64 : require\n");
             defines.add("PS_PAIRS");

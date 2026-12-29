@@ -46,6 +46,15 @@ public final class GlDevice implements GpuDevice {
      */
     private static final int MOST_AT_ONCE = 24;
 
+    private static final String LONG_ATOMICS = """
+            #version 430
+            #extension GL_NV_gpu_shader5 : require
+            #extension GL_NV_shader_atomic_int64 : require
+            layout(local_size_x = 1) in;
+            layout(std430, binding = 0) buffer B { int64_t b[]; };
+            void main() { atomicAdd(b[0], int64_t(1)); }
+            """;
+
     private final GpuLimits limits;
     private final GlReadbacks readbacks = new GlReadbacks();
     private final GlTimestamps timestamps = new GlTimestamps();
@@ -56,10 +65,23 @@ public final class GlDevice implements GpuDevice {
     private long dispatches;
 
     private GlDevice() {
-        limits = new GpuLimits(glGetInteger(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT));
         var caps = GL.getCapabilities();
+        limits = new GpuLimits(glGetInteger(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT), caps.GL_NV_shader_atomic_int64 && builds(LONG_ATOMICS));
         if (caps.GL_KHR_parallel_shader_compile) KHRParallelShaderCompile.glMaxShaderCompilerThreadsKHR(ALL_THREADS);
         else if (caps.GL_ARB_parallel_shader_compile) ARBParallelShaderCompile.glMaxShaderCompilerThreadsARB(ALL_THREADS);
+    }
+
+    /** For what drivers claim to have: AMD's lists extensions it does not compile. */
+    private static boolean builds(String glsl) {
+        var pipeline = new GlComputePipeline("probe", glsl);
+        try {
+            pipeline.require();
+            return true;
+        } catch (ComputeCompileException e) {
+            return false;
+        } finally {
+            pipeline.close();
+        }
     }
 
     static boolean tellsWhenBuilt() {
