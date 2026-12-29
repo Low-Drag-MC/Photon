@@ -224,7 +224,7 @@ public final class VFXSystemBuilder {
         return initialize;
     }
 
-    /** What runs in each step. Without it nothing grows old, not even what has a lifetime. */
+    /** What runs in each step. */
     public Context updater() {
         if (updater == null) {
             if (last != initialize) throw new IllegalStateException("The update comes before stages and outputs");

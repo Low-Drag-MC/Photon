@@ -3,6 +3,7 @@ package com.lowdragmc.photon.uitest;
 import static com.lowdragmc.photon.uitest.VfxSim.*;
 
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -16,7 +17,11 @@ import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
+import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
+import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
@@ -33,6 +38,7 @@ public class VfxSimulationScenario implements UIScenario {
     @Override
     public void define(ScenarioBuilder s) {
         s.step("a burst flies straight", VfxSimulationScenario::burst)
+                .step("without an update", VfxSimulationScenario::left)
                 .step("a rate spreads births over the steps", VfxSimulationScenario::rate)
                 .step("gravity", VfxSimulationScenario::gravity)
                 .step("random values", VfxSimulationScenario::random)
@@ -62,6 +68,29 @@ public class VfxSimulationScenario implements UIScenario {
             ctx.check("they live to their lifetime", particles.size() == 100, 100, particles.size());
             particles = sim.run(0.2).particles();
             ctx.check("and no longer", particles.isEmpty(), 0, particles.size());
+        }
+    }
+
+    /** Whether there is a stage or nothing at all between birth and output. */
+    private static void left(TestContext ctx) {
+        for (boolean stage : new boolean[]{false, true}) {
+            try (var sim = new VfxSim(graph -> {
+                var system = graph.system();
+                system.spawn(SpawnBurstBlock.class).input("count", 10f);
+                system.start(SetAttributeBlock.Velocity.class).input("value", new Vector3f(1, 0, 0));
+                system.start(SetAttributeBlock.Lifetime.class).input("value", 2f);
+                if (stage) {
+                    system.stage(4).block(SetAttributeBlock.Size.class);
+                    system.output(QuadOutputContext.class);
+                } else {
+                    var initialize = graph.graphModel.getNodeModels().stream().filter(node -> VFXContext.of(node) instanceof InitializeContext).findFirst().orElseThrow();
+                    graph.flow((ContextNodeModel) initialize, graph.addContext(QuadOutputContext.class, 0, 0));
+                }
+            })) {
+                var particles = sim.run(1).particles();
+                near(ctx, "it flies", 1, mean(particles, p -> p.get("position", 0)), 1e-3);
+                ctx.check("and dies", sim.run(1.1).particles().isEmpty());
+            }
         }
     }
 

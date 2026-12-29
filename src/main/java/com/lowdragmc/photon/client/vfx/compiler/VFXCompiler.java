@@ -297,8 +297,6 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         }
         moves = false;
         iterations = 1;
-        // the lists have to be brought forward even where nothing happens to the particles
-        if (draft.updates.isEmpty()) draft.updates.add(begin(VFXStage.UPDATE, prefix + "update"));
 
         for (var output : chain.outputs()) {
             var emission = begin(VFXStage.OUTPUT, prefix + "output" + draft.outputs.size());
@@ -647,7 +645,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             var queues = QueueGlsl.bindings(update, FIRST_DATA_STORAGE);
             var declarations = system + PARTICLE_BUFFERS + glsl.variables(update) + QueueGlsl.callers(update, queues, draft.space());
             boolean last = i == draft.updates.size() - 1;
-            int times = chain.updates().isEmpty() ? 1 : chain.updates().get(i).context().iterations();
+            int times = chain.updates().get(i).context().iterations();
             // the first and the last of its iterations can have more to do than those between them
             boolean apart = last || !update.calls.isEmpty();
             for (int done = 0; done < times; ) {

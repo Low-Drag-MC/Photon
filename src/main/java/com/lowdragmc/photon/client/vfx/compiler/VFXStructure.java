@@ -11,6 +11,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
@@ -28,9 +29,10 @@ record VFXStructure(List<Chain> chains, List<Step<OutputEventContext>> outputEve
                  boolean triggered, List<Step<UpdateContext>> updates, List<Step<OutputContext>> outputs) {
     }
 
-    record Step<T extends VFXContext>(ContextNodeModel model, T context) {
+    /** @param model null for one nobody put there */
+    record Step<T extends VFXContext>(@Nullable ContextNodeModel model, T context) {
         List<NodeModel> blocks() {
-            return VFXStructure.blocks(model);
+            return model == null ? List.of() : VFXStructure.blocks(model);
         }
     }
 
@@ -59,6 +61,10 @@ record VFXStructure(List<Chain> chains, List<Step<OutputEventContext>> outputEve
                 for (var output : across(at.getOutputsById().get(VFXContext.FLOW_OUT), OutputContext.class)) {
                     if (outputs.stream().noneMatch(known -> known.model == output.model)) outputs.add(output);
                 }
+            }
+            // particles fly, age and die even where nothing else happens to them
+            if (updates.stream().allMatch(update -> update.context instanceof SimulationStageContext) && (updates.isEmpty() || initialize.context.grid() == null)) {
+                updates.addFirst(new Step<>(null, new UpdateContext()));
             }
             chains.add(new Chain(initialize, previous(initialize, SpawnContext.class), previous(initialize, EventContext.class),
                     isTriggered(initialize), List.copyOf(updates), List.copyOf(outputs)));
