@@ -21,6 +21,7 @@ import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.collision.CollisionDebug;
 import com.lowdragmc.photon.client.collision.CollisionWorld;
+import com.lowdragmc.photon.client.fx.ScreenEffects;
 import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.collider.ColliderObject;
 import com.lowdragmc.photon.client.gameobject.light.LightObject;
@@ -126,7 +127,8 @@ public class SceneView extends View implements FXSceneOptions {
         sceneEditor.scene
                 .createScene(level)
                 .setTickWorld(true)
-                .useCacheBuffer();
+                .useCacheBuffer()
+                .setBeforeWorldRender(shown -> ScreenEffects.turnScene(level));
         if (sceneEditor.scene.getRenderer() != null) sceneEditor.scene.getRenderer().setSceneEntityRenderHook(HiddenEntities.IN_SCENES);
         var gizmo = sceneEditor.getTransformGizmo();
         gizmo.setOnDragStart(this::onGizmoDragStart);

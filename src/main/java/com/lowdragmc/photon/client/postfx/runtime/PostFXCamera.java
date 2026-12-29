@@ -45,6 +45,9 @@ public final class PostFXCamera {
     private static final Snapshot WORLD = new Snapshot();
     private static final Snapshot EDITOR_SCENE = new Snapshot();
 
+    private static Matrix4f projectionBefore = new Matrix4f();
+    private static VertexSorting sortingBefore = VertexSorting.DISTANCE_TO_ORIGIN;
+
     private PostFXCamera() {}
 
     /**
@@ -86,6 +89,11 @@ public final class PostFXCamera {
         current().bindViewport(shader, passWidth, passHeight);
     }
 
+    /** Where the camera of {@code stack} was when it was last seen. */
+    public static Vec3 position(PostEffectStack stack) {
+        return (stack == PostEffectStack.EDITOR_SCENE ? EDITOR_SCENE : WORLD).position;
+    }
+
     /** Where on the screen something in the world is, 0 to 1, for an effect of {@code stack}; far outside it when it is behind the camera. */
     public static Vector2f find(Vector3d place, PostEffectStack stack) {
         var camera = stack == PostEffectStack.EDITOR_SCENE ? EDITOR_SCENE : WORLD;
@@ -111,7 +119,9 @@ public final class PostFXCamera {
      */
     static Vec3 beginWorld(PostEffectStack stack, int width, int height) {
         var camera = stack == PostEffectStack.EDITOR_SCENE ? EDITOR_SCENE : WORLD;
-        RenderSystem.backupProjectionMatrix();
+        // the one place RenderSystem has for it is taken by the scene of an editor
+        projectionBefore = RenderSystem.getProjectionMatrix();
+        sortingBefore = RenderSystem.getVertexSorting();
         RenderSystem.setProjectionMatrix(new Matrix4f(camera.projection), VertexSorting.DISTANCE_TO_ORIGIN);
         RenderSystem.getModelViewStack().pushMatrix().set(camera.view);
         RenderSystem.applyModelViewMatrix();
@@ -122,7 +132,7 @@ public final class PostFXCamera {
     static void endWorld() {
         RenderSystem.getModelViewStack().popMatrix();
         RenderSystem.applyModelViewMatrix();
-        RenderSystem.restoreProjectionMatrix();
+        RenderSystem.setProjectionMatrix(projectionBefore, sortingBefore);
     }
 
     private static Snapshot current() {

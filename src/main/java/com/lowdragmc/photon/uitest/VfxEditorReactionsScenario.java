@@ -2,22 +2,33 @@ package com.lowdragmc.photon.uitest;
 
 import com.lowdragmc.lowdraglib2.editor.resource.BuiltinPath;
 import com.lowdragmc.lowdraglib2.editor.ui.resource.ResourceProviderContainer;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
+import com.lowdragmc.lowdraglib2.uitest.ElementBounds;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.client.fx.MaskedEntities;
+import com.lowdragmc.photon.client.fx.ScreenEffects;
+import com.lowdragmc.photon.client.fx.timeline.PostProcessClip;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.PostEffectReaction;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.ShakeReaction;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
+import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.Screenshot;
 import org.lwjgl.glfw.GLFW;
 
 import static com.lowdragmc.photon.uitest.VfxEditing.*;
@@ -85,7 +96,75 @@ public class VfxEditorReactionsScenario implements UIScenario {
         });
         click(s, UNDO);
         s.frames(8).step("as it was", ctx -> chosen(ctx, BEFORE))
-                .teardown("close it", ctx -> ctx.mc().setScreen(null));
+                .step("close it", ctx -> ctx.mc().setScreen(null));
+        seen(s, "impact_frames");
+        seen(s, "sepia");
+        s.teardown("close it", ctx -> ctx.mc().setScreen(null));
+    }
+
+    /** The preview shows them too, with its own camera, and has them stand still with the rest. */
+    private static void seen(ScenarioBuilder s, String effect) {
+        boolean white = effect.equals("impact_frames");
+        open(s, "a flash, " + effect, () -> {
+            var graph = new VFXGraph(false);
+            var system = graph.system().capacity(8);
+            system.spawn(SpawnBurstBlock.class).input("count", 1f).input("time", 1f);
+            system.start(SetAttributeBlock.Lifetime.class).input("value", 3f);
+            system.output(QuadOutputContext.class);
+            var flash = new PostEffectReaction(effect).setSeconds(1).setFades(false);
+            // it draws nothing while nobody asks for a mask
+            if (white) flash.getClip().entities().setWho(MaskedEntities.Who.Near);
+            if (white) flash.getClip().params().put("Picture", new PostProcessClip.ParamOverride(PostProcessClip.ParamKind.FLOAT, new ArrayList<>(List.of(NumberFunction.constant(2)))));
+            system.tells(TriggerBlock.BIRTH, "OnBlow", flash, new ShakeReaction().setStrength(8).setSeconds(1));
+            graph.arrange();
+            return graph;
+        });
+        s.step("from the start", ctx -> view(ctx).getPreviewTool().play())
+                .waitUntil("it plays", ctx -> view(ctx).getPreviewTool().seconds() > 0.2f)
+                .step("nothing yet", ctx -> {
+                    ctx.check("the picture", white(ctx) < 0.2, "under 0.2", white(ctx));
+                    ctx.put("buttons", lit(ctx, view(ctx).getPreviewTool().getBar()));
+                })
+                .waitUntil("the flash", ctx -> ScreenEffects.going() == 2).frames(3)
+                .step("hold it still", ctx -> view(ctx).getPreviewTool().setPaused(true)).ticks(30)
+                .screenshot("the flash of " + effect)
+                .step("all white", ctx -> {
+                    if (white) ctx.check("the picture", white(ctx) > 0.8, "over 0.8", white(ctx));
+                    double buttons = lit(ctx, view(ctx).getPreviewTool().getBar());
+                    ctx.check("what is drawn after it", Math.abs(buttons - ctx.<Double>get("buttons")) < 0.02, ctx.get("buttons"), buttons);
+                    ctx.check("the camera of the scene", ScreenEffects.shaking() > 0, "shaken", ScreenEffects.shaking());
+                    equal(ctx, "that of the game", 0, ctx.mc().gameRenderer.getMainCamera().getRoll());
+                })
+                .step("go on", ctx -> view(ctx).getPreviewTool().setPaused(false))
+                .waitUntil("until it is over", ctx -> ScreenEffects.going() == 0).frames(3)
+                .step("as before", ctx -> ctx.check("the picture", white(ctx) < 0.2, "under 0.2", white(ctx)))
+                .step("play it again", ctx -> view(ctx).getPreviewTool().play())
+                .waitUntil("the flash", ctx -> ScreenEffects.going() == 2)
+                .step("close it", ctx -> ctx.mc().setScreen(null))
+                .waitUntil("nobody sees it any more", ctx -> ScreenEffects.going() == 0);
+    }
+
+    /** How much of the middle of the preview is. */
+    private static double white(TestContext ctx) {
+        return share(ctx, view(ctx).getPreviewTool().getStage().scene, 0.3, 0xF0);
+    }
+
+    private static double lit(TestContext ctx, UIElement element) {
+        return share(ctx, element, 0, 0x80);
+    }
+
+    private static double share(TestContext ctx, UIElement element, double edge, int least) {
+        var at = ElementBounds.of(element);
+        double scale = ctx.mc().getWindow().getGuiScale();
+        try (var image = Screenshot.takeScreenshot(ctx.mc().getMainRenderTarget())) {
+            int found = 0;
+            for (int i = 0; i < 10_000; i++) {
+                double x = edge + (1 - 2 * edge) * (i % 100 + 0.5) / 100, y = edge + (1 - 2 * edge) * (i / 100 + 0.5) / 100;
+                int color = image.getPixelRGBA((int) ((at.x() + at.width() * x) * scale), (int) ((at.y() + at.height() * y) * scale));
+                if ((color & 255) >= least && (color >> 8 & 255) >= least && (color >> 16 & 255) >= least) found++;
+            }
+            return found / 10_000.0;
+        }
     }
 
     private static void chosen(TestContext ctx, String effect) {

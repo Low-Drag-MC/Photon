@@ -16,7 +16,6 @@ import com.lowdragmc.photon.gui.editor.view.timeline.PostProcessTrackEditor;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.Accessors;
-import net.minecraft.client.Minecraft;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -72,12 +71,9 @@ public class PostEffectReaction implements IVFXReaction {
     public void react(VFXEmitter emitter, VFXEvent event) {
         var executor = emitter.getEffectExecutor();
         if (executor == null) return;
-        if (!fades && distance > 0) {
-            var camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
-            if (event.position().distance(camera.x, camera.y, camera.z) > distance) return;
-        }
+        if (!fades && distance > 0 && ScreenEffects.away(emitter.getLevel(), event.position()) > distance) return;
         var entities = clip.entities().find(emitter.getLevel(), executor.owner(), event.position(), emitter.getRuntime()::value);
-        ScreenEffects.flare(new ScreenEffects.Where(event.position(), event.vector("velocity"), center, direction), fades ? distance : 0, seconds, clip,
+        ScreenEffects.flare(emitter.getLevel(), new ScreenEffects.Where(event.position(), event.vector("velocity"), center, direction), fades ? distance : 0, seconds, clip,
                 executor.postEffectSink(), entities, hidesHand, emitter::pace);
     }
 

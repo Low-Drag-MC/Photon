@@ -4,6 +4,7 @@ import com.lowdragmc.photon.PhotonConfig;
 import com.lowdragmc.photon.client.fx.timeline.PostProcessClip;
 import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
 import com.lowdragmc.photon.client.postfx.runtime.PostFXCamera;
+import com.mojang.blaze3d.systems.RenderSystem;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -20,6 +21,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.synth.PerlinNoise;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
@@ -29,26 +32,31 @@ public final class ScreenEffects {
     private static final float MOST = 14;
     private static final PerlinNoise NOISE = PerlinNoise.create(RandomSource.create(20261229), 0, 1);
 
+    /** Frames after which what belongs to a scene nobody looks at any more is over. */
+    private static final int LEFT = 40;
+
     private static final List<Moment> MOMENTS = new ArrayList<>();
-    private static double last = Double.NaN;
-    /** Where all of them are. */
-    private static WeakReference<Level> level = new WeakReference<>(null);
+    private static int frames;
 
     private ScreenEffects() {
     }
 
-    /**
-     * @param pace     how fast its time goes, 1 for that of the world
-     * @param distance beyond which nothing is left of it; 0 for the same everywhere
-     */
     private abstract static class Moment {
+        private final Level level;
         private final Vector3d at;
         private final float distance;
         private final float seconds;
         private final DoubleSupplier pace;
+        private double last = Double.NaN;
+        private int frame = frames;
         float age;
 
-        private Moment(Vector3d at, float distance, float seconds, DoubleSupplier pace) {
+        /**
+         * @param pace     how fast its time goes, 1 for that of the world
+         * @param distance beyond which nothing is left of it; 0 for the same everywhere
+         */
+        private Moment(Level level, Vector3d at, float distance, float seconds, DoubleSupplier pace) {
+            this.level = level;
             this.at = new Vector3d(at);
             this.distance = distance;
             this.seconds = Math.max(seconds, 1e-3f);
@@ -58,9 +66,17 @@ public final class ScreenEffects {
         /** Of its strength, what is left where the camera is. */
         final float near() {
             if (distance <= 0) return 1;
-            var camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
-            float left = Mth.clamp(1 - (float) at.distance(camera.x, camera.y, camera.z) / distance, 0, 1);
+            float left = Mth.clamp(1 - (float) away(level, at) / distance, 0, 1);
             return left * left * (3 - 2 * left);
+        }
+
+        /** @param now in ticks, on the clock of its world */
+        final boolean goesOn(double now) {
+            float passed = Double.isNaN(last) ? 0 : (float) Mth.clamp((now - last) / 20, 0, 0.25);
+            last = now;
+            frame = frames;
+            age += passed * (float) pace.getAsDouble();
+            return age < seconds;
         }
 
         final float share() {
@@ -76,8 +92,8 @@ public final class ScreenEffects {
         private final float perSecond;
         private final double seed = Math.random() * 512;
 
-        private Shake(Vector3d at, float distance, float seconds, DoubleSupplier pace, float degrees, float perSecond) {
-            super(at, distance, seconds, pace);
+        private Shake(Level level, Vector3d at, float distance, float seconds, DoubleSupplier pace, float degrees, float perSecond) {
+            super(level, at, distance, seconds, pace);
             this.degrees = degrees;
             this.perSecond = perSecond;
         }
@@ -114,8 +130,8 @@ public final class ScreenEffects {
         private final List<WeakReference<Entity>> entities;
         private final boolean hidesHand;
 
-        private Flare(float distance, float seconds, DoubleSupplier pace, PostProcessClip clip, PostEffectStack stack, Where where, List<Entity> entities, boolean hidesHand) {
-            super(where.at(), distance, seconds, pace);
+        private Flare(Level level, float distance, float seconds, DoubleSupplier pace, PostProcessClip clip, PostEffectStack stack, Where where, List<Entity> entities, boolean hidesHand) {
+            super(level, where.at(), distance, seconds, pace);
             this.clip = clip.copy();
             // what is random about it is that for as long as it lasts, and something else the next time
             this.clip.seed(ThreadLocalRandom.current().nextLong());
@@ -139,8 +155,8 @@ public final class ScreenEffects {
     }
 
     /** Turns the camera to and fro, less and less. */
-    public static void shake(Vector3d at, float distance, float seconds, float degrees, float perSecond, DoubleSupplier pace) {
-        if (degrees > 0 && seconds > 0) MOMENTS.add(new Shake(at, distance, seconds, pace, degrees, perSecond));
+    public static void shake(Level level, Vector3d at, float distance, float seconds, float degrees, float perSecond, DoubleSupplier pace) {
+        if (degrees > 0 && seconds > 0) MOMENTS.add(new Shake(level, at, distance, seconds, pace, degrees, perSecond));
     }
 
     /**
@@ -149,40 +165,61 @@ public final class ScreenEffects {
      * @param entities  those its mask is about, see {@link com.lowdragmc.photon.client.fx.MaskedEntities}
      * @param hidesHand whether the hand of the first person is not drawn meanwhile: it would be on top of the effect
      */
-    public static void flare(Where where, float distance, float seconds, PostProcessClip clip, PostEffectStack stack, List<Entity> entities, boolean hidesHand, DoubleSupplier pace) {
-        if (clip.effectPath() != null && seconds > 0) MOMENTS.add(new Flare(distance, seconds, pace, clip, stack, where, entities, hidesHand));
+    public static void flare(Level level, Where where, float distance, float seconds, PostProcessClip clip, PostEffectStack stack, List<Entity> entities, boolean hidesHand, DoubleSupplier pace) {
+        if (clip.effectPath() != null && seconds > 0) MOMENTS.add(new Flare(level, distance, seconds, pace, clip, stack, where, entities, hidesHand));
     }
 
     /** Before anything is drawn. */
     public static void onFrame() {
-        var client = Minecraft.getInstance();
-        if (client.level == null || client.level != level.get()) {
-            MOMENTS.clear();
-            last = Double.NaN;
-            level = new WeakReference<>(client.level);
-        }
-        if (client.level == null) return;
-        double now = client.level.getGameTime() + client.getTimer().getGameTimeDeltaPartialTick(false);
-        float passed = Double.isNaN(last) ? 0 : (float) Mth.clamp((now - last) / 20, 0, 0.25);
-        last = now;
+        frames++;
         if (MOMENTS.isEmpty()) return;
-        MOMENTS.removeIf(moment -> (moment.age += passed * (float) moment.pace.getAsDouble()) >= moment.seconds);
-        MOMENTS.forEach(Moment::show);
+        var client = Minecraft.getInstance();
+        MOMENTS.removeIf(moment -> moment.level != client.level && frames - moment.frame > LEFT);
+        if (client.level != null) onFrame(client.level, client.level.getGameTime() + client.getTimer().getGameTimeDeltaPartialTick(false));
+    }
+
+    /** Before the effects of a scene in an editor are drawn, whose time can stand still. */
+    public static void onFrame(Level level, double ticks) {
+        if (MOMENTS.isEmpty()) return;
+        MOMENTS.removeIf(moment -> moment.level == level && !moment.goesOn(ticks));
+        for (var moment : MOMENTS) if (moment.level == level) moment.show();
+    }
+
+    /** All that goes on in {@code level} is over at once. */
+    public static void stop(Level level) {
+        MOMENTS.removeIf(moment -> moment.level == level);
+    }
+
+    /** How far away the camera is that shows {@code level}. */
+    public static double away(Level level, Vector3d at) {
+        var client = Minecraft.getInstance();
+        var camera = level == client.level ? client.gameRenderer.getMainCamera().getPosition() : PostFXCamera.position(PostEffectStack.EDITOR_SCENE);
+        return at.distance(camera.x, camera.y, camera.z);
+    }
+
+    /** By how much the camera is turned now, in degrees: up or down, to the sides, and over. */
+    private static Vector3f turned(@Nullable Level level) {
+        var turned = new Vector3f();
+        for (var moment : MOMENTS) if (moment.level == level && moment instanceof Shake shake) turned.add(shake.along(0), shake.along(1), shake.along(2));
+        turned.set(Mth.clamp(turned.x, -MOST, MOST), Mth.clamp(turned.y, -MOST, MOST), Mth.clamp(turned.z, -MOST, MOST) * 0.7f);
+        return turned.mul(PhotonConfig.INSTANCE.cameraShake.get().floatValue());
+    }
+
+    /** Turns the camera of a scene in an editor, just before that is drawn. */
+    public static void turnScene(Level level) {
+        if (MOMENTS.isEmpty()) return;
+        var turned = turned(level).mul(Mth.DEG_TO_RAD);
+        var view = RenderSystem.getModelViewStack();
+        view.set(new Matrix4f().rotateZ(turned.z).rotateX(turned.x).rotateY(turned.y).mul(view));
+        RenderSystem.applyModelViewMatrix();
     }
 
     public static void onCamera(ViewportEvent.ComputeCameraAngles event) {
         if (MOMENTS.isEmpty()) return;
-        float pitch = 0, yaw = 0, roll = 0;
-        for (var moment : MOMENTS) {
-            if (!(moment instanceof Shake shake)) continue;
-            pitch += shake.along(0);
-            yaw += shake.along(1);
-            roll += shake.along(2);
-        }
-        float share = PhotonConfig.INSTANCE.cameraShake.get().floatValue();
-        event.setPitch(event.getPitch() + share * Mth.clamp(pitch, -MOST, MOST));
-        event.setYaw(event.getYaw() + share * Mth.clamp(yaw, -MOST, MOST));
-        event.setRoll(event.getRoll() + share * Mth.clamp(roll, -MOST, MOST) * 0.7f);
+        var turned = turned(Minecraft.getInstance().level);
+        event.setPitch(event.getPitch() + turned.x);
+        event.setYaw(event.getYaw() + turned.y);
+        event.setRoll(event.getRoll() + turned.z);
     }
 
     public static void onHand(RenderHandEvent event) {

@@ -14,6 +14,7 @@ import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.collision.CollisionWorld;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.fx.FXRuntime;
+import com.lowdragmc.photon.client.fx.ScreenEffects;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
@@ -197,6 +198,7 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         }
         scene.createScene(level).setTickWorld(true).useCacheBuffer();
         scene.setRenderSelect(false);
+        scene.setBeforeWorldRender(shown -> ScreenEffects.turnScene(level));
         if (scene.getRenderer() != null) scene.getRenderer().setSceneEntityRenderHook(HiddenEntities.IN_SCENES);
         build();
         Style.defaultPipeline(stage.getLayout(), layout -> layout.widthPercent(100).flex(1).minHeight(0));

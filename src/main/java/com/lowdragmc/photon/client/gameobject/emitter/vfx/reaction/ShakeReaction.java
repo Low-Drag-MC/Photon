@@ -9,7 +9,6 @@ import com.lowdragmc.photon.client.vfx.runtime.VFXEvent;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.Accessors;
-import net.minecraft.client.Minecraft;
 
 /** Shakes the camera of whoever is near. */
 @Getter
@@ -35,8 +34,6 @@ public class ShakeReaction implements IVFXReaction {
 
     @Override
     public void react(VFXEmitter emitter, VFXEvent event) {
-        // the camera is not in an editor's scene
-        if (emitter.getLevel() != Minecraft.getInstance().level) return;
-        ScreenEffects.shake(event.position(), distance, seconds, strength, frequency, emitter::pace);
+        ScreenEffects.shake(emitter.getLevel(), event.position(), distance, seconds, strength, frequency, emitter::pace);
     }
 }

@@ -5,6 +5,7 @@ import com.lowdragmc.photon.client.fx.ParticleTickHost;
 import com.lowdragmc.photon.client.light.DynamicLightRenderer;
 import com.lowdragmc.photon.client.postfx.runtime.PostFXCamera;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
+import com.lowdragmc.photon.client.fx.ScreenEffects;
 import com.lowdragmc.photon.gui.editor.view.scene.SceneView;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -65,6 +66,7 @@ public class PhotonParticleManager extends ParticleManager implements ParticleTi
     private float lastPartialTick;
     /** Between this frame's first particle draw, where its dynamic lights were applied, and its last. */
     private boolean sceneLit;
+    private boolean sceneBegun;
 
     /** The scene's particles by render type (LDLib2 keeps the map protected). */
     public Map<ParticleRenderType, Queue<Particle>> particlesByRenderType() {
@@ -163,6 +165,11 @@ public class PhotonParticleManager extends ParticleManager implements ParticleTi
                 new Matrix4f(RenderSystem.getModelViewMatrix()).mul(pMatrixStack.last().pose()),
                 RenderSystem.getProjectionMatrix(), pActiveRenderInfo.getPosition());
 
+        if (!sceneBegun && level != null) {
+            sceneBegun = true;
+            ScreenEffects.onFrame(level, getTime(pPartialTicks));
+        }
+
         var startTime = System.nanoTime();
         GlStateManager._disableScissorTest();
         boolean translucentPass = renderTypeFilter.test(ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT);
@@ -174,6 +181,7 @@ public class PhotonParticleManager extends ParticleManager implements ParticleTi
         }
         super.render(pMatrixStack, pActiveRenderInfo, isPlaying ? pPartialTicks : 0, renderTypeFilter);
         consumeEditorEffectsWithoutParticles(renderTypeFilter);
+        if (translucentPass) sceneBegun = false;
         if (translucentPass && sceneLit) {
             sceneLit = false;
             DynamicLightRenderer.endScene();
@@ -272,6 +280,7 @@ public class PhotonParticleManager extends ParticleManager implements ParticleTi
     public void clear() {
         generation++; // mass-discard: cached FXRuntimes emitted into this manager turn invalid
         clearAllParticles();
+        if (level != null) ScreenEffects.stop(level);
         time = 0;
     }
 
