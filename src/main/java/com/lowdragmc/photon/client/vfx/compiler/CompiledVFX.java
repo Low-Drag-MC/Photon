@@ -164,6 +164,11 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
         public boolean isDrawn() {
             return this != LIGHT && this != FEED && this != HAZE;
         }
+
+        /** Smoke and liquids are drawn in a way of their own. */
+        public boolean hasMaterial() {
+            return isDrawn() && this != SMOKE && this != LIQUID;
+        }
     }
 
     /** Of particles that are drawn, in blocks from the camera. */

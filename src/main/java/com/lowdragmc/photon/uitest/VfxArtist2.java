@@ -746,7 +746,10 @@ final class VfxArtist2 {
 
     /** Leaves the library as it was: the folder is that of whoever runs this. */
     static void close(ScenarioBuilder s) {
-        s.step("everything is done", ctx -> {}).teardown("close it", ctx -> ctx.mc().setScreen(null)).teardown("take the new graphs away", ctx -> {
+        s.step("everything is done", ctx -> {}).teardown("close it", ctx -> {
+            ctx.mc().setScreen(null);
+            GraphViewPreferences.put(VFXGraph.class, GraphViewPreferences.Entry.DEFAULTS);
+        }).teardown("take the new graphs away", ctx -> {
             var before = ctx.<Set<Path>>get("library");
             if (before == null) return;
             library(ctx).stream().filter(file -> !before.contains(file) && file.toString().endsWith(".vfx_graph.nbt")).forEach(file -> file.toFile().delete());

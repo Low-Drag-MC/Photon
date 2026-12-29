@@ -7356,5 +7356,9 @@
   "kg.node.vfx_trigger.option.when.tooltip.On Death": "粒子消失时，不论原因。",
   "kg.node.vfx_trigger.option.when.tooltip.On Birth": "粒子出生的那一步。",
   "kg.node.vfx_trigger.option.when.tooltip.On Collision": "撞上东西的时候。停在地上或沿地面滑动不会反复触发。",
-  "kg.node.vfx_trigger.option.when.tooltip.Every Step": "每一步都触发，数量会很快累积。"
+  "kg.node.vfx_trigger.option.when.tooltip.Every Step": "每一步都触发，数量会很快累积。",
+
+  "photon.vfx.look.order": "绘制顺序",
+  "photon.vfx.look.order.tips": "与其他半透明物体之间的绘制先后。播放它的物体可以改用自己的设置。",
+  "photon.vfx.editor.mesh_of_look": "用下方外观里的模型"
 }

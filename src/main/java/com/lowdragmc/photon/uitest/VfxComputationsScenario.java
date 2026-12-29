@@ -136,8 +136,8 @@ public class VfxComputationsScenario implements UIScenario {
                 .frames(3)
                 .screenshot("a node")
                 .step("has its parameters beside it", ctx -> {
-                    ctx.check("what goes into it", configurator(ctx, "a") != null && configurator(ctx, "b") != null);
-                    ctx.check("and where that is from", inside(configurator(ctx, "a"), SOURCE) != null);
+                    ctx.check("what goes into it", configurator(ctx, "A") != null && configurator(ctx, "B") != null);
+                    ctx.check("and where that is from", inside(configurator(ctx, "A"), SOURCE) != null);
                 })
                 .key(GLFW.GLFW_KEY_DELETE)
                 .frames(3)
@@ -180,7 +180,7 @@ public class VfxComputationsScenario implements UIScenario {
                     float width = ctx.mc().getWindow().getGuiScaledWidth();
                     for (var emitter : VfxEditing.emitters(ctx)) {
                         var at = ElementBounds.of(view(ctx).getModelElement(emitter.initialize()));
-                        ctx.check(emitter.name(), at.x() > width * 0.15f && at.right() < width * 0.78f, "between the panels", at);
+                        ctx.check(emitter.name(), at.x() > 0 && at.right() < width * 0.78f, "left of the panels", at);
                     }
                 })
                 .step("what sets off what", ctx -> {

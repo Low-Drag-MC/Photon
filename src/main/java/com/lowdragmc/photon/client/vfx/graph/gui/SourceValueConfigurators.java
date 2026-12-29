@@ -170,10 +170,13 @@ public final class SourceValueConfigurators {
     /** @param given whether the graph says which mesh it is */
     public static IConfigurable look(IFieldValueConfigurable value, CompiledVFX.Shape shape, boolean given) {
         var edited = (value.getValue() instanceof OutputLook look ? look : OutputLook.defaultValue()).copy();
+        // without a material what is left is in which order it is drawn
+        var title = shape.hasMaterial() ? "photon.vfx.look" : "photon.vfx.look.order";
         return IConfigurable.create(group -> {
             var rows = new Edited<>(value, now -> (now instanceof OutputLook look ? look : OutputLook.defaultValue()).copy(), OutputLook::new)
-                    .rows("photon.vfx.look", (look, inner) -> look.buildConfigurator(inner, shape, given));
-            rows.setTips("photon.vfx.look.tips");
+                    .rows(title, (look, inner) -> look.buildConfigurator(inner, shape, given));
+            rows.setTips(title + ".tips");
+            rows.setCollapse(!shape.hasMaterial());
             group.addConfigurator(rows);
         });
     }

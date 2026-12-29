@@ -4902,7 +4902,7 @@
   "photon.vfx.template.fluid.tip": "Smoke that flows as a fluid, with heat and swirls. Costs the most of all templates.",
   "photon.vfx.template.fluid.keywords": "fluid, volume, gas, pyro, fire",
   "vfx.warn.empty": "Nothing in here yet: + Emitter at the top left starts one from a template",
-  "photon.vfx.editor.strips": "%s strips × %s",
+  "photon.vfx.editor.strips": "Strips: %s × %s",
   "photon.vfx.editor.facts.particles": "Particles alive / the most there can be",
   "photon.vfx.editor.facts.cells": "Cells of the grid",
   "photon.vfx.editor.facts.full": "Full: no more are born until some die. Raise the capacity, or spawn fewer.",
@@ -7356,5 +7356,9 @@
   "kg.node.vfx_trigger.option.when.tooltip.On Death": "When its life ends, whatever ends it.",
   "kg.node.vfx_trigger.option.when.tooltip.On Birth": "In its first step.",
   "kg.node.vfx_trigger.option.when.tooltip.On Collision": "When it hits something. What lies on the ground or slides along it does not go off again.",
-  "kg.node.vfx_trigger.option.when.tooltip.Every Step": "In every step, which soon adds up."
+  "kg.node.vfx_trigger.option.when.tooltip.Every Step": "In every step, which soon adds up.",
+
+  "photon.vfx.look.order": "Drawing Order",
+  "photon.vfx.look.order.tips": "When it is drawn among other see-through things. An object that plays the graph can have its own instead.",
+  "photon.vfx.editor.mesh_of_look": "The one of the look below"
 }

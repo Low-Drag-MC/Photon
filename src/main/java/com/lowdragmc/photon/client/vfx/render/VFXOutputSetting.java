@@ -33,7 +33,6 @@ import org.joml.Vector3f;
 public class VFXOutputSetting extends RendererSetting implements IConfigurable, IPersistedSerializable {
     /** Rows of the base class that belong to the graph or to the object as a whole. */
     private static final Set<String> NOT_PER_OUTPUT = Set.of("vertexSortingMode", "cull");
-    /** Smoke and liquids are drawn in a way of their own, without a material. */
     private static final Set<String> NOT_WITHOUT_MATERIAL = Set.of("materials", "layer", "customMask", "portal");
 
     @Nullable
@@ -162,7 +161,7 @@ public class VFXOutputSetting extends RendererSetting implements IConfigurable, 
         for (var row : List.copyOf(staging.getConfigurators())) {
             var field = row.getSourceField();
             if (field != null && field.getDeclaringClass() == RendererSetting.class
-                    && (NOT_PER_OUTPUT.contains(field.getName()) || (shape == CompiledVFX.Shape.SMOKE || shape == CompiledVFX.Shape.LIQUID) && NOT_WITHOUT_MATERIAL.contains(field.getName()))) continue;
+                    && (NOT_PER_OUTPUT.contains(field.getName()) || !shape.hasMaterial() && NOT_WITHOUT_MATERIAL.contains(field.getName()))) continue;
             father.addConfigurator(row);
         }
     }

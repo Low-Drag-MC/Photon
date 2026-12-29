@@ -1,5 +1,7 @@
 package com.lowdragmc.photon.uitest;
 
+import static com.lowdragmc.photon.uitest.VfxEditing.equal;
+
 import com.lowdragmc.kilagraph.rendertype.nodes.logic.ExpressionNode;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
@@ -9,6 +11,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphLogger;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphViewPreferences;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
@@ -35,8 +38,6 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
-
-import static com.lowdragmc.photon.uitest.VfxEditing.equal;
 
 /** What is wrong with a graph shows on the node and in the list below the canvas, which leads to the node. */
 @LDLRegisterClient(name = "vfx_editor_mistakes", group = "photon", registry = UIScenario.REGISTRY,
@@ -234,6 +235,7 @@ public class VfxEditorMistakesScenario implements UIScenario {
 
     private static void open(ScenarioBuilder s, String name, java.util.function.Function<TestContext, VFXGraph> graph) {
         s.openModularUI(name, ctx -> {
+                    GraphViewPreferences.put(VFXGraph.class, GraphViewPreferences.Entry.DEFAULTS);
                     var view = new GraphEditorView(VFXGraphResource.INSTANCE.getGraphViewFactory());
                     view.layout(layout -> layout.widthPercent(100).heightPercent(100));
                     view.loadGraph(graph.apply(ctx), tag -> { });

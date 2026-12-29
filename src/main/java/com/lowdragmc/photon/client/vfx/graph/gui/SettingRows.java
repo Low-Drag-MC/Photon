@@ -99,6 +99,9 @@ final class SettingRows {
                 // it takes the place of the first row there
                 early = node.getInputsById().get(MeshOutputContext.MESH);
                 input(group, early, depth);
+                if (VFXOutline.sourceOf(early) == null) {
+                    group.getConfigurators().getLast().addInlineChild(EditorParts.filling(Component.translatable("photon.vfx.editor.mesh_of_look"), EditorParts.FAINT, Horizontal.LEFT));
+                }
             }
             var section = context == null ? null : context.section(option.id);
             if (section == null) option(group, option, depth);
@@ -156,7 +159,7 @@ final class SettingRows {
         for (var row : List.copyOf(made.getConfigurators())) {
             // rows of their own names belong to an option without one
             if (!port.getDisplayName().getString().isEmpty()) {
-                row.setLabel(port.getDisplayName());
+                row.setLabel(EditorParts.labelOf(port));
                 explain.accept(row);
             }
             row.setActive(!view.isReadOnly());
@@ -170,14 +173,14 @@ final class SettingRows {
     private void fed(ConfiguratorGroup group, PortModel input, PortModel source, int depth, @Nullable String setting) {
         var node = (AbstractNodeModel) source.getNodeModel();
         boolean shared = view.isShared(node);
-        var label = Component.empty().append(input.getDisplayName()).append("  ")
+        var label = Component.empty().append(EditorParts.labelOf(input)).append("  ")
                 .append(ValueText.source(source).copy().withColor(ValueText.COMPUTED));
         Configurator row;
         if (!shared && depth < DEEPEST && node instanceof NodeModel model && any(model)) {
             row = fold(label, node, "source of " + input.getUid(), depth == 0, inner -> add(inner, model, depth + 1));
         } else {
             row = new Configurator();
-            row.setLabel(input.getDisplayName());
+            row.setLabel(EditorParts.labelOf(input));
             var text = EditorParts.filling(ValueText.source(source), ValueText.COMPUTED, Horizontal.LEFT);
             text.addClasses("__vfx-editor_value__", "__vfx-editor_computed__");
             Style.defaultPipeline(text.getLayout(), layout -> layout.height(14));

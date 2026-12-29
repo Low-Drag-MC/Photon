@@ -19,6 +19,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
@@ -37,6 +38,8 @@ import dev.vfyjxf.taffy.style.TaffyPosition;
 import java.util.Locale;
 import java.util.function.Consumer;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
 
@@ -273,5 +276,13 @@ final class EditorParts {
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** Nodes that are not only for effects write the names of their ports in small letters. */
+    static Component labelOf(PortModel port) {
+        var name = port.getDisplayName();
+        if (!(name.getContents() instanceof TranslatableContents contents) || !contents.getKey().startsWith("kg.")) return name;
+        var text = name.getString();
+        return Component.literal(text.equals("uv") ? "UV" : StringUtils.capitalize(text));
     }
 }

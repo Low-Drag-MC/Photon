@@ -83,12 +83,21 @@ final class ValueText {
         var to = node.getInputsById().get("to");
         if (from != null && to != null) return new Summary(Component.translatable("photon.vfx.editor.over", value(from), value(to)), false);
         var choice = choice(node);
-        if (values.size() == 2 && values.get(0).getUniqueName().equals("a") && values.get(1).getUniqueName().equals("b")) {
-            var range = Component.translatable("photon.vfx.editor.between", value(values.get(0)), value(values.get(1)));
-            return new Summary(choice == null ? range : choice.append(" ").append(range), false);
-        }
+        var range = range(values);
+        if (range != null) return new Summary(choice == null ? range : choice.append(" ").append(range), false);
         if (choice != null) return new Summary(values.size() == 1 ? choice.append(" ").append(value(values.getFirst())) : choice, false);
         return new Summary(telling(values), false);
+    }
+
+    @Nullable
+    private static Component range(List<PortModel> values) {
+        if (values.size() < 2) return null;
+        PortModel least = values.get(0), most = values.get(1);
+        boolean between = least.getUniqueName().equals("min") && most.getUniqueName().equals("max");
+        if (!between && !(values.size() == 2 && least.getUniqueName().equals("a") && most.getUniqueName().equals("b"))) return null;
+        var from = value(least);
+        var to = value(most);
+        return between && from.equals(to) ? from : Component.translatable("photon.vfx.editor.between", from, to);
     }
 
     /** Where something happens says less than how much of it there is, and nothing at all of it the least. */
@@ -98,7 +107,7 @@ final class ValueText {
         var first = amounts.getFirst();
         if (!isNothing(first)) return value(first);
         for (var port : amounts) {
-            if (port.getEmbeddedValue().getValue() instanceof Float && !isNothing(port)) return Component.empty().append(port.getDisplayName()).append(" ").append(value(port));
+            if (port.getEmbeddedValue().getValue() instanceof Float && !isNothing(port)) return Component.empty().append(EditorParts.labelOf(port)).append(" ").append(value(port));
         }
         return value(first);
     }
@@ -156,7 +165,7 @@ final class ValueText {
         var node = (AbstractNodeModel) output.getNodeModel();
         var text = Component.literal("ƒ ").append(title(node));
         boolean named = node instanceof ICustomNodeModel custom && custom.getNode() instanceof ExpressionNode && node.getName().isBlank();
-        return named || node instanceof NodeModel model && model.getOutputsById().size() > 1 ? text.append(" · ").append(output.getDisplayName()) : text;
+        return named || node instanceof NodeModel model && model.getOutputsById().size() > 1 ? text.append(" · ").append(EditorParts.labelOf(output)) : text;
     }
 
     static Component title(AbstractNodeModel node) {

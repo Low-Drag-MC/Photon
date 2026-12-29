@@ -26,7 +26,7 @@ final class SettingTips {
     }
 
     static void input(Configurator row, PortModel input) {
-        show(row, input.getDisplayName(), key((AbstractNodeModel) input.getNodeModel(), ".in." + input.getName()), List.of());
+        show(row, EditorParts.labelOf(input), key((AbstractNodeModel) input.getNodeModel(), ".in." + input.getName()), List.of());
     }
 
     static void option(Configurator row, NodeOption option) {
@@ -40,7 +40,7 @@ final class SettingTips {
                         .append(": ").append(Component.translatable(key + "." + choice)));
             }
         }
-        show(row, option.getDisplayName(), key, choices);
+        show(row, EditorParts.labelOf(option.getPortModel()), key, choices);
     }
 
     @Nullable

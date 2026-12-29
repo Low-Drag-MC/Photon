@@ -100,6 +100,7 @@ import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -171,6 +172,9 @@ public class VFXGraphView extends KGGraphView {
     private IResourcePath source;
     @Nullable
     private VFXOutline outline;
+    /** Of the graph as the log was written about it. */
+    @Nullable
+    private VFXOutline told;
     private final Map<AbstractNodeModel, List<GraphLogger.Entry>> problems = new HashMap<>();
     /** The module, section or shared computation whose nodes are on the canvas; null for the emitters. */
     @Nullable
@@ -195,6 +199,11 @@ public class VFXGraphView extends KGGraphView {
     private UUID sought;
     @Nullable
     private float[] left;
+    /** What is seen since everything was brought into view, as long as nobody moves the canvas. */
+    @Nullable
+    private float[] fitted;
+    /** Whether the variables were unfolded a tick ago. */
+    private boolean variablesOpen;
     /** Ticks until the graph is built; below zero when there is nothing new. */
     private int building = -1;
     /** Whether the modules that use a group are to follow it once nobody is typing. */
@@ -425,8 +434,13 @@ public class VFXGraphView extends KGGraphView {
 
     @Nullable
     Emitter emitterOf(AbstractNodeModel node) {
+        return emitterOf(outline(), node);
+    }
+
+    @Nullable
+    private static Emitter emitterOf(VFXOutline outline, AbstractNodeModel node) {
         var section = node instanceof BlockNodeModel block ? block.getContextNodeModel() : node;
-        for (var emitter : outline().emitters()) {
+        for (var emitter : outline.emitters()) {
             if (emitter.sections().contains(section)) return emitter;
         }
         return null;
@@ -476,6 +490,7 @@ public class VFXGraphView extends KGGraphView {
 
     @Override
     public void refreshGraphLogger() {
+        told = vfx() == null ? null : VFXOutline.of(vfx());
         super.refreshGraphLogger();
         touched = true;
         gesture = gesture();
@@ -484,10 +499,9 @@ public class VFXGraphView extends KGGraphView {
         problems.clear();
         if (vfx() == null) return;
         building = SETTLED;
-        var now = VFXOutline.of(vfx());
         for (var node : vfx().graphModel.getNodeModels()) {
-            if (node != null) problem(node, now);
-            if (node instanceof ContextNodeModel context) context.getBlocks().forEach(block -> problem(block, now));
+            if (node != null) problem(node, told);
+            if (node instanceof ContextNodeModel context) context.getBlocks().forEach(block -> problem(block, told));
         }
     }
 
@@ -778,7 +792,7 @@ public class VFXGraphView extends KGGraphView {
     public void open(AbstractNodeModel node) {
         if (vfx() == null || !(node instanceof NodeModel)) return;
         record();
-        if (place == null) left = new float[]{graphView.getOffsetX(), graphView.getOffsetY(), graphView.getScale()};
+        if (place == null) left = sight();
         place = outline().placeOf(node).getUid();
         strangers.clear();
         outline().users().forEach((other, users) -> {
@@ -807,6 +821,18 @@ public class VFXGraphView extends KGGraphView {
             clearAllSelected();
             if (from != null && getModelElement(from) != null) addSelected(from);
         });
+    }
+
+    /** Unfolding the variables does not cover the cards, unless they have been moved there. */
+    private void makeRoom() {
+        var variables = dockManager.getCornerPanel(DockSlot.TOP_LEFT);
+        boolean open = variables != null && !variables.isCollapsed();
+        if (open && !variablesOpen && sought == null && Arrays.equals(fitted, sight())) fitting = true;
+        variablesOpen = open;
+    }
+
+    private float[] sight() {
+        return new float[]{graphView.getOffsetX(), graphView.getOffsetY(), graphView.getScale()};
     }
 
     /** The emitters as they were seen before a module was opened. */
@@ -945,6 +971,15 @@ public class VFXGraphView extends KGGraphView {
         if (at >= from && at + length <= to) return 0;
         float room = Math.min(EDGE, Math.max(0, (to - from - length) / 2));
         return at < from || length > to - from ? at - from - room : at + length - to + room;
+    }
+
+    /** Of several emitters it says which one it is about. */
+    @Override
+    protected Component formatGraphLogEntry(GraphLogger.Entry entry) {
+        var text = super.formatGraphLogEntry(entry);
+        if (told == null || told.emitters().size() < 2 || !(entry.context() instanceof AbstractNodeModel node)) return text;
+        var emitter = emitterOf(told, told.placeOf(node));
+        return emitter == null ? text : Component.empty().append(EditorParts.nameOf(emitter, told.emitters().indexOf(emitter))).append(" · ").append(text);
     }
 
     @Override
@@ -1876,10 +1911,12 @@ public class VFXGraphView extends KGGraphView {
                 smallest = legible();
                 fitGraphChildren();
                 smallest = 0;
+                fitted = element == null ? sight() : null;
             }
             arrived = false;
             if (element != null) show(element);
         }
+        makeRoom();
         if (vfx() != null) model().setPreview(previewTool.save());
         layHint();
         previewTool.showHandles(handles());

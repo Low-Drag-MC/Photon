@@ -16,6 +16,7 @@ import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SpeedBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import java.util.function.Supplier;
 import org.lwjgl.glfw.GLFW;
@@ -38,6 +39,7 @@ public class VfxEditorRoomScenario implements UIScenario {
         variables(s);
         switchedOff(s);
         below(s);
+        said(s);
         s.teardown("clean up", ctx -> {
             GraphViewPreferences.put(VFXGraph.class, GraphViewPreferences.Entry.DEFAULTS);
             ctx.mc().setScreen(null);
@@ -61,6 +63,14 @@ public class VfxEditorRoomScenario implements UIScenario {
                     free(ctx);
                 })
                 .screenshot("wide")
+                .click("someone folds them", ctx -> variables(ctx).collapseToggle, 0).ticks(5)
+                .step("all of it is brought into view", ctx -> view(ctx).fitGraphChildren()).ticks(3)
+                .click("and unfolds them", ctx -> variables(ctx).collapseToggle, 0).ticks(5)
+                .step("there is room again", ctx -> {
+                    ctx.check("open", !variables(ctx).isCollapsed());
+                    free(ctx);
+                })
+                .step("the panels as they were", ctx -> view(ctx).resetPanels()).ticks(5)
                 .step("a graph without any", ctx -> view(ctx).loadGraph(new VFXGraph())).ticks(10)
                 .step("nothing to show", ctx -> ctx.check("folded", variables(ctx).isCollapsed()))
                 .click("someone wants them", ctx -> variables(ctx).collapseToggle, 0).ticks(5)
@@ -110,6 +120,38 @@ public class VfxEditorRoomScenario implements UIScenario {
                     free(ctx, line);
                 })
                 .screenshot("below");
+    }
+
+    /** What the cards and the bar below them say. */
+    private static void said(ScenarioBuilder s) {
+        open(s, "two emitters", () -> {
+            var graph = new VFXGraph(false);
+            var fine = graph.system().named("fine").capacity(100);
+            fine.spawn(SpawnRateBlock.class).input("rate", 1f);
+            fine.start(SpeedBlock.class).input("min", 0.4f).input("max", 2.6f);
+            fine.start(SpeedBlock.class).input("min", 3f).input("max", 3f);
+            fine.output(QuadOutputContext.class);
+            var many = graph.system().named("many").capacity(10);
+            many.spawn(SpawnRateBlock.class).input("rate", 500f);
+            many.output(QuadOutputContext.class);
+            return graph;
+        });
+        s.step("how fast they are", ctx -> {
+                    var speeds = emitter(ctx, "fine").initialize().getBlocks();
+                    ctx.check("between two speeds", line(view(ctx).getModelElement(speeds.get(0)), ".* 0\\.4 ~ 2\\.6"));
+                    ctx.check("always the same", line(view(ctx).getModelElement(speeds.get(1)), ".* 3"));
+                })
+                .step("whose problem it is", ctx -> ctx.check("the emitter", line(bar(ctx, "__node-graph-view_log-summary__").getParent(), "many · .*")))
+                .click("all there is to say", ctx -> bar(ctx, "__node-graph-view_log-header__"), 0).frames(5)
+                .step("one line and what is above it", ctx -> {
+                    float height = bar(ctx, "__node-graph-view_log-footer__").getSizeHeight();
+                    ctx.check("no higher than that takes", height < 50, "< 50", height);
+                    var row = ElementBounds.of(bar(ctx, "__node-graph-view_log-row__"));
+                    var list = ElementBounds.of(bar(ctx, "__node-graph-view_log-list__"));
+                    ctx.check("all of the line", row.y() >= list.y() - 0.5f && row.bottom() <= list.bottom() + 0.5f, list, row);
+                    ctx.check("said once", line(bar(ctx, "__node-graph-view_log-row__"), "many · .*") && !line(bar(ctx, "__node-graph-view_log-header__"), "many · .*"));
+                })
+                .screenshot("the log");
     }
 
     private static UIElement bar(TestContext ctx, String type) {
