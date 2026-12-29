@@ -5,6 +5,7 @@ import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.configurator.ui.HeaderConfigurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.SelectorConfigurator;
 import com.lowdragmc.lowdraglib2.editor.ui.EditorWindow;
+import com.lowdragmc.lowdraglib2.editor.ui.resource.ResourceContainer;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
@@ -39,6 +40,7 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.lwjgl.glfw.GLFW;
 
 /** The VFX graph in the real editor: the canvas, its library, and the inspector of the object playing it. */
 @LDLRegisterClient(name = "vfx_editor", group = "photon", registry = UIScenario.REGISTRY,
@@ -130,7 +132,13 @@ public class VfxEditorScenario implements UIScenario {
                     editor(ctx).resourceView.selectResourceInstance(VFXGraphResource.INSTANCE);
                 })
                 .frames(5)
-                .screenshot("library");
+                .screenshot("library")
+                .click("where to search", ctx -> ctx.query().type(ResourceContainer.class).visible().list().getFirst().as(ResourceContainer.class)
+                        .getSelectedProviderContainer().searchField, 0)
+                .type("guardian")
+                .key(GLFW.GLFW_KEY_ENTER)
+                .frames(5)
+                .screenshot("found on another page");
         VfxEditing.twice(s, "one Photon brings along", ctx -> ctx.query().where(element -> element instanceof TextElement text
                 && text.getText().getString().equalsIgnoreCase("guardian")).visible().list().getLast().element());
         s.ticks(20)

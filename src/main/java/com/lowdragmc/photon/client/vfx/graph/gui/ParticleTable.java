@@ -82,6 +82,9 @@ public class ParticleTable extends UIElement implements IGraphTool {
     private VFXProgram program;
     @Nullable
     private UUID chosen;
+    /** What was asked for last, which may not be in what plays. */
+    @Nullable
+    private UUID wanted;
     @Nullable
     private VFXProbe.Sample sample;
     private List<Column> columns = List.of();
@@ -142,9 +145,11 @@ public class ParticleTable extends UIElement implements IGraphTool {
 
     // ---- what is looked at -------------------------------------------------------------------
 
-    /** @param system the emitter to show, by its Initialize; one that does not play is not shown */
+    /** @param system the emitter to show, by its Initialize; one that does not play yet is shown once it does */
     void choose(@Nullable UUID system) {
-        if (system == null || system.equals(chosen) || program != null && program.systems().stream().noneMatch(one -> one.system().id().equals(system))) return;
+        if (system == null) return;
+        wanted = system;
+        if (system.equals(chosen) || program != null && program.systems().stream().noneMatch(one -> one.system().id().equals(system))) return;
         chosen = system;
         systems.setSelected(system, false);
         sample = null;
@@ -164,7 +169,8 @@ public class ParticleTable extends UIElement implements IGraphTool {
         if (instance.program() != program) {
             program = instance.program();
             var all = program.systems().stream().map(system -> system.system().id()).toList();
-            if (!all.contains(chosen)) chosen = all.isEmpty() ? null : all.getFirst();
+            if (all.contains(wanted)) chosen = wanted;
+            else if (!all.contains(chosen)) chosen = all.isEmpty() ? null : all.getFirst();
             systems.setCandidates(all);
             systems.setSelected(chosen, false);
         }

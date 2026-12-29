@@ -61,6 +61,7 @@ public class VfxEditsScenario implements UIScenario {
                 .step("what fed a module goes with it", VfxEditsScenario::removing)
                 .step("inputs take their value from elsewhere", VfxEditsScenario::feeding)
                 .step("sections come in where they belong", VfxEditsScenario::sections)
+                .step("what two emitters share stays with the other", VfxEditsScenario::sharing)
                 .step("copies of emitters", VfxEditsScenario::copies)
                 .step("copies of modules", VfxEditsScenario::moduleCopies)
                 .step("copies of modules find their place", VfxEditsScenario::copiesFindTheirPlace)
@@ -250,6 +251,38 @@ public class VfxEditsScenario implements UIScenario {
         ctx.check("with nothing left over", VFXOutline.of(graph).loose().isEmpty());
         edits.remove(emitter(graph, 0), emitter(graph, 0).initialize());
         ctx.check("without its Initialize there is no emitter", VFXOutline.of(graph).emitters().isEmpty() && VFXOutline.of(graph).loose().isEmpty());
+    }
+
+    private static void sharing(TestContext ctx) {
+        for (var gone : List.of("the emitter", "the section", "both emitters")) {
+            var graph = new VFXGraph(false);
+            VfxGraphs one = new VfxGraphs(graph).burst(1), other = new VfxGraphs(graph).burst(1);
+            var edits = new VFXEdits(graph);
+            edits.remove(emitter(graph, 1), other.output);
+            graph.flow(other.update, one.output);
+            graph.flow(one.spawn, other.initialize);
+            equal(ctx, "the first has it", List.of(one.output), emitter(graph, 0).outputs());
+            equal(ctx, "the other borrows both", List.of(one.spawn, one.output), emitter(graph, 1).borrowed());
+            switch (gone) {
+                case "the emitter" -> edits.remove(emitter(graph, 0));
+                case "the section" -> {
+                    edits.remove(emitter(graph, 0), one.output);
+                    edits.remove(emitter(graph, 0), one.spawn);
+                    equal(ctx, "the first is without", List.of(), emitter(graph, 0).outputs());
+                    equal(ctx, "and nothing spawns it", List.of(), emitter(graph, 0).sources());
+                }
+                default -> edits.remove(List.of(one.initialize, other.initialize));
+            }
+            if (gone.equals("both emitters")) {
+                ctx.check("nothing is left", nodes(graph).isEmpty(), 0, nodes(graph).size());
+                continue;
+            }
+            var left = VFXOutline.of(graph).emitters().getLast();
+            equal(ctx, "without " + gone + ", it draws for the other", List.of(one.output), left.outputs());
+            ctx.check("and spawns for it", left.sources().contains(one.spawn));
+            ctx.check("with nothing loose", VFXOutline.of(graph).loose().isEmpty());
+            ctx.check("it compiles", errors(graph).isEmpty(), "no error", errors(graph));
+        }
     }
 
     private static void copies(TestContext ctx) {

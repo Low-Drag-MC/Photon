@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.configurator.ui.ArrayConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorSelectorConfigurator;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.IFieldValueConfigurable;
 import com.lowdragmc.lowdraglib2.registry.ILDLRegisterClient;
 import com.lowdragmc.photon.PhotonRegistries;
@@ -21,8 +22,9 @@ import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import java.util.Collection;
 import java.util.List;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
+import java.util.Objects;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
 import org.joml.Vector4f;
 
 /** Each edit makes a new value: a port's own can be the default that all of them share. */
@@ -32,50 +34,101 @@ public final class SourceValueConfigurators {
     private SourceValueConfigurators() {
     }
 
+    /**
+     * The object that rows edit. One value can have rows in more than one place, on its node and in the inspector: when
+     * it is changed elsewhere this becomes another object.
+     */
+    private static final class Edited<T> {
+        private final IFieldValueConfigurable value;
+        private final Function<Object, T> read;
+        private final Function<T, Object> write;
+        private Object known;
+        private T object;
+
+        private Edited(IFieldValueConfigurable value, Function<Object, T> read, Function<T, Object> write) {
+            this.value = value;
+            this.read = read;
+            this.write = write;
+            known = value.getValue();
+            object = read.apply(known);
+        }
+
+        T get() {
+            var now = value.getValue();
+            if (!Objects.equals(now, known)) {
+                known = now;
+                object = read.apply(now);
+            }
+            return object;
+        }
+
+        void set(T other) {
+            object = other;
+            save();
+        }
+
+        void save() {
+            value.setValue(write.apply(object));
+            known = value.getValue();
+        }
+
+        /** Rows of the object, and of the other one once there is one. */
+        ConfiguratorGroup rows(String title, BiConsumer<T, ConfiguratorGroup> build) {
+            var rows = new ConfiguratorGroup(title, false);
+            var shown = new Object[]{object};
+            build.accept(object, rows);
+            rows.addEventListener(Configurator.CHANGE_EVENT, event -> save());
+            rows.addEventListener(UIEvents.TICK, event -> {
+                var now = get();
+                if (now == shown[0]) return;
+                shown[0] = now;
+                rows.removeAllConfigurators();
+                build.accept(now, rows);
+            });
+            return rows;
+        }
+    }
+
     public static IConfigurable mesh(IFieldValueConfigurable value) {
-        var source = new IModelSource[]{(value.getValue() instanceof MeshValue mesh ? mesh : MeshValue.defaultValue()).copy()};
         return IConfigurable.create(group -> {
-            group.addConfigurator(choice("photon.model_source", PhotonRegistries.MODEL_SOURCES.keys(), "json_model", () -> source[0],
-                    name -> source[0] = PhotonRegistries.MODEL_SOURCES.get(name).value().get(), () -> value.setValue(new MeshValue(source[0]))));
-            group.addConfigurator(new MeshDataConfigurator("", () -> new MeshData(source[0]), data -> {
-                source[0] = data.getSource();
-                value.setValue(new MeshValue(source[0]));
-            }, new MeshData(), true).setPreviewSize(MESH_PREVIEW));
+            var edited = new Edited<IModelSource>(value, now -> (now instanceof MeshValue mesh ? mesh : MeshValue.defaultValue()).copy(), MeshValue::new);
+            group.addConfigurator(choice("photon.model_source", PhotonRegistries.MODEL_SOURCES.keys(), "json_model", edited,
+                    name -> PhotonRegistries.MODEL_SOURCES.get(name).value().get()));
+            group.addConfigurator(new MeshDataConfigurator("", () -> new MeshData(edited.get()), data -> edited.set(data.getSource()), new MeshData(), true)
+                    .setPreviewSize(MESH_PREVIEW));
         });
     }
 
     /** A kind of source out of a registry, and what that kind asks for. */
     private static <S extends ILDLRegisterClient<?, ?> & IConfigurable> Configurator choice(
-            String title, Collection<String> kinds, String usual, Supplier<S> source, Consumer<String> choose, Runnable changed) {
-        var listening = new boolean[1];
-        return new ConfiguratorSelectorConfigurator<>(title, () -> source.get().name(), name -> {
-            if (name.equals(source.get().name())) return;
-            choose.accept(name);
-            changed.run();
+            String title, Collection<String> kinds, String usual, Edited<S> edited, Function<String, S> make) {
+        var shown = new Object[1];
+        var row = new ConfiguratorSelectorConfigurator<>(title, () -> edited.get().name(), name -> {
+            if (!name.equals(edited.get().name())) edited.set(make.apply(name));
         }, usual, true, List.copyOf(kinds), name -> title + "." + name, (name, inner) -> {
-            source.get().buildConfigurator(inner);
-            // the same group is filled again for another source
-            if (listening[0]) return;
-            listening[0] = true;
-            inner.addEventListener(Configurator.CHANGE_EVENT, event -> changed.run());
+            var source = edited.get();
+            shown[0] = source;
+            source.buildConfigurator(inner);
         });
+        row.container.addEventListener(Configurator.CHANGE_EVENT, event -> edited.save());
+        row.addEventListener(UIEvents.TICK, event -> {
+            if (edited.get() == shown[0]) return;
+            row.container.removeAllConfigurators();
+            row.configuratorBuilder.accept(row.getValue(), row.container);
+        });
+        return row;
     }
 
     public static IConfigurable volume(IFieldValueConfigurable value) {
-        var source = new IVolumeSource[]{(value.getValue() instanceof VolumeValue volume ? volume : VolumeValue.defaultValue()).copy()};
-        return IConfigurable.create(group -> group.addConfigurator(choice("photon.volume_source", PhotonRegistries.VOLUME_SOURCES.keys(),
-                "mesh_distance", () -> source[0], name -> source[0] = PhotonRegistries.VOLUME_SOURCES.get(name).value().get(),
-                () -> value.setValue(new VolumeValue(source[0])))));
+        return IConfigurable.create(group -> group.addConfigurator(choice("photon.volume_source", PhotonRegistries.VOLUME_SOURCES.keys(), "mesh_distance",
+                new Edited<IVolumeSource>(value, now -> (now instanceof VolumeValue volume ? volume : VolumeValue.defaultValue()).copy(), VolumeValue::new),
+                name -> PhotonRegistries.VOLUME_SOURCES.get(name).value().get())));
     }
 
     public static IConfigurable points(IFieldValueConfigurable value) {
-        var file = (value.getValue() instanceof PointsValue points ? points : PointsValue.defaultValue()).copy();
-        return IConfigurable.create(group -> {
-            var rows = new ConfiguratorGroup("photon.points", false);
-            file.buildConfigurator(rows);
-            rows.addEventListener(Configurator.CHANGE_EVENT, event -> value.setValue(new PointsValue(file)));
-            group.addConfigurator(rows);
-        });
+        return IConfigurable.create(group -> group.addConfigurator(
+                new Edited<>(value, now -> (now instanceof PointsValue points ? points : PointsValue.defaultValue()).copy(), PointsValue::new)
+                        .rows("photon.points", IConfigurable::buildConfigurator)));
     }
 
     public static IConfigurable list(IFieldValueConfigurable value) {
@@ -91,12 +144,10 @@ public final class SourceValueConfigurators {
     }
 
     public static IConfigurable look(IFieldValueConfigurable value, CompiledVFX.Shape shape) {
-        var edited = (value.getValue() instanceof OutputLook look ? look : OutputLook.defaultValue()).copy();
         return IConfigurable.create(group -> {
-            var rows = new ConfiguratorGroup("photon.vfx.look", false);
+            var rows = new Edited<>(value, now -> (now instanceof OutputLook look ? look : OutputLook.defaultValue()).copy(), OutputLook::new)
+                    .rows("photon.vfx.look", (look, inner) -> look.buildConfigurator(inner, shape));
             rows.setTips("photon.vfx.look.tips");
-            edited.buildConfigurator(rows, shape);
-            rows.addEventListener(Configurator.CHANGE_EVENT, event -> value.setValue(new OutputLook(edited)));
             group.addConfigurator(rows);
         });
     }

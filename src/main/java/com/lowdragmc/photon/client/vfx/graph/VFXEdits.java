@@ -105,13 +105,34 @@ public final class VFXEdits {
             remove(emitter);
             return;
         }
+        boolean shared = usedByOthers(emitter).contains(section);
         pruning(() -> {
             var updates = new ArrayList<>(emitter.updates());
             var outputs = new ArrayList<>(emitter.outputs());
-            boolean follows = updates.remove(section);
-            if (follows) chain(emitter.initialize(), updates, outputs);
-            model.deleteNode(section, true, true);
+            if (shared) detach(emitter, section);
+            if (updates.remove(section)) chain(emitter.initialize(), updates, outputs);
+            if (!shared) model.deleteNode(section, true, true);
         });
+    }
+
+    private Set<ContextNodeModel> usedByOthers(Emitter emitter) {
+        var used = new HashSet<ContextNodeModel>();
+        for (var other : VFXOutline.of(graph).emitters()) {
+            if (other.initialize() != emitter.initialize()) used.addAll(VFXOutline.alone(other.initialize()).sections());
+        }
+        return used;
+    }
+
+    /** Leaves {@code section} to the other emitters that have it. */
+    private void detach(Emitter emitter, ContextNodeModel section) {
+        if (emitter.sources().contains(section)) {
+            model.deleteWires(section.getOutputsById().get(VFXContext.FLOW_OUT).getConnectedWires().stream()
+                    .filter(wire -> wire.getToPort() != null && wire.getToPort().getNodeModel() == emitter.initialize()).toList());
+        } else {
+            var own = new HashSet<AbstractNodeModel>(emitter.updates());
+            own.add(emitter.initialize());
+            release(section, own);
+        }
     }
 
     public void move(Emitter emitter, ContextNodeModel stage, int by) {
@@ -170,7 +191,9 @@ public final class VFXEdits {
     // ---- emitters ----------------------------------------------------------------------------
 
     public void remove(Emitter emitter) {
-        pruning(() -> model.deleteNodes(emitter.sections(), true, true));
+        var sections = emitter.sections();
+        sections.removeAll(usedByOthers(emitter));
+        pruning(() -> model.deleteNodes(sections, true, true));
     }
 
     public String freeName(String wanted) {

@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap;
 import com.lowdragmc.lowdraglib2.gui.ui.data.Vertical;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Menu;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
@@ -37,6 +38,7 @@ import dev.vfyjxf.taffy.style.TaffyPosition;
 import java.util.Locale;
 import java.util.function.Consumer;
 import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
 
 final class EditorParts {
@@ -204,6 +206,13 @@ final class EditorParts {
         Style.defaultPipeline(card.getStyle(), style -> style.background(new SDFRectTexture().setRadius(3).setStroke(0.75f)
                 .setColor(0xF01F2126).setBorderColor(0xFF4A4E57)));
         return card;
+    }
+
+    /** The field in {@code rows} that someone is typing into. */
+    @Nullable
+    static TextField typedIn(UIElement rows) {
+        var ui = rows.getModularUI();
+        return ui != null && ui.getFocusedElement() instanceof TextField field && rows.isAncestorOf(field) ? field : null;
     }
 
     /** Makes {@code line} the head of a section. */

@@ -26,6 +26,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import org.jetbrains.annotations.Nullable;
@@ -53,18 +54,23 @@ public final class GroupEdits {
         return changed;
     }
 
-    /** Whether anything is wired to an input that {@link #sync} would take away or give another name. */
-    public boolean movesWires() {
+    /** Whether {@link #sync} would take away or give another name to an input that something is wired to or set at. */
+    public boolean movesInputs() {
         for (var block : blocks()) {
             var group = VFXGroups.of(block);
             if (group == null) continue;
             var now = group.ref().inputs();
             for (var input : ((GroupBlock) VFXGraph.nodeOf(block)).ref().inputs()) {
                 var port = block.getInputsById().get(input.name());
-                if (port != null && port.isConnected() && !now.contains(input)) return true;
+                if (port != null && (port.isConnected() || isSet(port)) && !now.contains(input)) return true;
             }
         }
         return false;
+    }
+
+    private static boolean isSet(PortModel port) {
+        var constant = port.getEmbeddedValue();
+        return constant != null && !Objects.equals(constant.getValue(), constant.getDefaultValue());
     }
 
     /** Has {@code block} use {@code group}. What it gives stays, by the names of the inputs; whether anything changed. */

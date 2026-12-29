@@ -6764,5 +6764,7 @@
   "vfx_position_piece.keywords": "破碎, 碎裂, 碎块, 破坏, Position: Pieces of a Mesh, fracture, chunk, shatter, destruction, voronoi, debris",
   "vfx_hold_together.keywords": "破坏, 支撑, 坍塌, 固定, Hold Together, destruction, structure, support, anchor, glue, break",
   "vfx_come_to_rest.keywords": "休眠, 停住, 堆积, Come to Rest, sleep, settle, freeze, pile, stop",
-  "vfx_black_hole_look.keywords": "引力透镜, 吸积盘, 扭曲, 奇点, 星空, Black Hole Look, gravity, lensing, accretion disk, singularity, distortion, space"
+  "vfx_black_hole_look.keywords": "引力透镜, 吸积盘, 扭曲, 奇点, 星空, Black Hole Look, gravity, lensing, accretion disk, singularity, distortion, space",
+
+  "photon.vfx.preset.common_groups": "模块组"
 }

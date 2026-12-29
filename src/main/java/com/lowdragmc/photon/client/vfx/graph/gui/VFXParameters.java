@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.configurator.ui.HeaderConfigurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.StringConfigurator;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
@@ -30,6 +31,9 @@ final class VFXParameters {
     @Nullable
     private ConfiguratorGroup rows;
     private List<Object> shape = List.of();
+    /** Where someone was typing when the rows should have become others, as the name of an input: they do once that is over. */
+    @Nullable
+    private TextField typing;
 
     VFXParameters(VFXGraphView view) {
         this.view = view;
@@ -56,7 +60,17 @@ final class VFXParameters {
     /** Makes the rows anew when there are others now; values change in the rows themselves. */
     void refresh() {
         if (rows == null || shown == null || !(view.model(shown) instanceof AbstractNodeModel node)) return;
-        if (shape.equals(shape(node))) return;
+        typing = shape.equals(shape(node)) ? null : EditorParts.typedIn(rows);
+        if (typing == null && !shape.equals(shape(node))) remake(node);
+    }
+
+    void catchUp() {
+        if (typing == null || !view.hasEntered() && rows != null && EditorParts.typedIn(rows) == typing) return;
+        typing = null;
+        if (rows != null && shown != null && view.model(shown) instanceof AbstractNodeModel node) remake(node);
+    }
+
+    private void remake(AbstractNodeModel node) {
         rows.removeAllConfigurators();
         build(node);
     }

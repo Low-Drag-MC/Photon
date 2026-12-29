@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.gui.texture.TextTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TreeList;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
@@ -52,6 +53,9 @@ abstract class OverviewRow<T extends AbstractNodeModel> extends GraphElement<T> 
     @Nullable
     private ConfiguratorGroup settings;
     private List<Object> shape = List.of();
+    /** As in {@link VFXParameters}. */
+    @Nullable
+    private TextField typing;
     private int mark;
 
     protected OverviewRow(VFXGraphView view, T model) {
@@ -184,7 +188,16 @@ abstract class OverviewRow<T extends AbstractNodeModel> extends GraphElement<T> 
         EditorParts.setStyle(line, "__vfx-editor_off__", !isInUse());
         mark = view.parents.markOf(getModel());
         Style.defaultPipeline(line.getStyle(), style -> style.opacity(isInUse() ? 1 : 0.4f).tooltips(view.parents.explain(getModel())));
-        if (settings != null && !shape.equals(shape())) fill();
+        typing = settings == null || shape.equals(shape()) ? null : EditorParts.typedIn(settings);
+        if (settings != null && typing == null && !shape.equals(shape())) fill();
+    }
+
+    @Override
+    public void screenTick() {
+        super.screenTick();
+        if (typing == null || !view.hasEntered() && settings != null && EditorParts.typedIn(settings) == typing) return;
+        typing = null;
+        if (settings != null) fill();
     }
 
     /** With an ellipsis for what there is no room for. */

@@ -14,6 +14,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.variable.VariableKind;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.GraphNodeCreationData;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.SpawnFlags;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.constant.Constant;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImpl;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
@@ -231,6 +232,12 @@ public class VFXGraph extends Graph {
             throw new IllegalArgumentException("'" + port + "' on " + node + " takes a " + before.getClass().getSimpleName() + ", not " + value);
         }
         constant.setValue(value);
+    }
+
+    /** Gives a constant that holds a number, whole or not, another one. */
+    public static void setNumber(Constant constant, float number) {
+        if (constant.getValue() instanceof Integer) constant.setValue(Math.round(number));
+        else constant.setValue(number);
     }
 
     public void connect(NodeModel from, String output, NodeModel to, String input) {

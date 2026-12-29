@@ -170,9 +170,9 @@ final class PolygonSwapPreset extends PresetNodes {
         var arrived = isLess(0f, there);
         put(skin.block(ShowBlock.class), "condition", isFirst ? value(OrNode.class, "out", "a", left, "b", arrived) : both(left, arrived));
         skin.block(ShadeBlock.class);
-        var glows = most(smoothstep(-0.16f, 0f, goes), minus(1f, smoothstep(0f, 0.3f, there)));
+        Value going = smoothstep(-0.16f, 0f, goes), coming = minus(1f, smoothstep(0f, 0.3f, there));
         // the other end of its time says nothing about it
-        var near = isFirst ? either(left, smoothstep(-0.16f, 0f, goes), minus(1f, smoothstep(0f, 0.3f, there))) : glows;
+        var near = isFirst ? either(left, going, coming) : most(going, coming);
         put(change(skin, SetAttributeBlock.Color.class, Composition.BLEND, times(tone(), 1.5f)), "blend", times(near, 0.85f));
     }
 

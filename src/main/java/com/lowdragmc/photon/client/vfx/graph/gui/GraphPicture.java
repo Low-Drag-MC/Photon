@@ -31,6 +31,7 @@ public final class GraphPicture extends UIElement {
 
     @Nullable
     private Supplier<CompoundTag> graph;
+    private boolean read;
     @Nullable
     private ResourceLocation own;
 
@@ -66,7 +67,7 @@ public final class GraphPicture extends UIElement {
     static GraphPicture ifThereIs(IResourcePath path) {
         var saved = VFXLibrary.tag(path);
         boolean own = saved != null && VFXGraphModel.pictureOf(saved) != null;
-        return own || path.getType() == BuiltinResourceProvider.TYPE ? of(path, () -> saved) : null;
+        return own || path.getType() == BuiltinResourceProvider.TYPE ? of(path, () -> VFXLibrary.tag(path)) : null;
     }
 
     @Nullable
@@ -84,9 +85,9 @@ public final class GraphPicture extends UIElement {
     @Override
     public void drawBackgroundAdditional(@NotNull GUIContext context) {
         super.drawBackgroundAdditional(context);
-        if (graph == null || System.nanoTime() - last < APART) return;
+        if (graph == null || read || System.nanoTime() - last < APART) return;
         var saved = graph.get();
-        graph = null;
+        read = true;
         last = System.nanoTime();
         var png = saved == null ? null : VFXGraphModel.pictureOf(saved);
         if (png == null) return;
@@ -104,6 +105,8 @@ public final class GraphPicture extends UIElement {
     @Override
     protected void onRemoved() {
         super.onRemoved();
+        // it may be shown again, as when its panel is put elsewhere
+        read = false;
         if (own == null) return;
         Minecraft.getInstance().getTextureManager().release(own);
         own = null;

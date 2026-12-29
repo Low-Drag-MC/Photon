@@ -4,9 +4,12 @@ import com.lowdragmc.kilagraph.rendertype.nodes.logic.ExpressionNode;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphLogger;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ElementBounds;
@@ -21,6 +24,8 @@ import com.lowdragmc.photon.client.vfx.graph.operator.SpawnStateNode;
 import com.lowdragmc.photon.client.vfx.graph.gui.VFXGraphView;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.util.List;
+import java.util.Set;
+import org.lwjgl.glfw.GLFW;
 
 /** What is wrong with a graph shows on the node and in the list below the canvas, which leads to the node. */
 @LDLRegisterClient(name = "vfx_editor_mistakes", group = "photon", registry = UIScenario.REGISTRY,
@@ -96,7 +101,60 @@ public class VfxEditorMistakesScenario implements UIScenario {
                     ctx.check("as an error", level == GraphLogger.Level.ERROR, GraphLogger.Level.ERROR, level);
                 })
                 .screenshot("driver")
-                .teardown("close it", ctx -> ctx.mc().setScreen(null));
+                .step("close it", ctx -> ctx.mc().setScreen(null));
+        named(s);
+        s.teardown("close it", ctx -> ctx.mc().setScreen(null));
+    }
+
+    /** An input of code is a row of its own, which has to wait while the name of it is typed. */
+    private static void named(ScenarioBuilder s) {
+        open(s, "code of one's own", ctx -> {
+            var graph = new VFXGraph(false);
+            ctx.put("node", graph.addBlock(new VfxGraphs(graph).burst(1).update, CustomBlock.class));
+            graph.arrange();
+            return graph;
+        });
+        s.step("show it", ctx -> {
+                    view(ctx).setUnfolded(ctx.get("node"), true);
+                    view(ctx).rebuildGraphUI();
+                    view(ctx).reveal(ctx.<AbstractNodeModel>get("node"));
+                })
+                .frames(8)
+                .step("a row for its input", ctx -> ctx.check("strength", VfxEditing.line(card(ctx), "(?i)strength.*")))
+                .click("the name of the input", ctx -> name(ctx), 0)
+                .key(GLFW.GLFW_KEY_A, GLFW.GLFW_MOD_CONTROL)
+                .type("po")
+                .ticks(12)
+                .step("still typing", ctx -> {
+                    ctx.check("into the same", view(ctx).getModularUI().getFocusedElement() == name(ctx));
+                    ctx.check("the graph has it", inputs(ctx).contains("po"), "po", inputs(ctx));
+                })
+                .type("wer")
+                .ticks(12)
+                .screenshot("typing the name of an input")
+                .step("nothing got lost", ctx -> {
+                    ctx.check("of the text", name(ctx).getText().equals("power"), "power", name(ctx).getText());
+                    ctx.check("the graph has it", inputs(ctx).contains("power"), "power", inputs(ctx));
+                })
+                .key(GLFW.GLFW_KEY_ENTER)
+                .ticks(5)
+                .step("the row goes along", ctx -> {
+                    ctx.check("power", VfxEditing.line(card(ctx), "power.*"));
+                    ctx.check("no strength", !VfxEditing.line(card(ctx), "(?i)strength.*"));
+                })
+                .screenshot("named");
+    }
+
+    private static UIElement card(TestContext ctx) {
+        return view(ctx).getModelElement(ctx.<AbstractNodeModel>get("node"));
+    }
+
+    private static TextField name(TestContext ctx) {
+        return (TextField) VfxEditing.typing(ctx, VfxEditing.setting(ctx, card(ctx), "kg.logic.expression.name"));
+    }
+
+    private static Set<String> inputs(TestContext ctx) {
+        return ctx.<NodeModel>get("node").getInputsById().keySet();
     }
 
     private static void open(ScenarioBuilder s, String name, java.util.function.Function<TestContext, VFXGraph> graph) {

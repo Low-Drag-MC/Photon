@@ -150,7 +150,25 @@ public class VfxEditorGroupsScenario implements UIScenario {
         click(s, UNDO);
         s.step("and back", ctx -> equal(ctx, "with what they gave", 5f, value(use(ctx, "flames"), text("vfx.port.strength"))));
         click(s, REDO);
-        s.step("and there again", ctx -> equal(ctx, "with what they gave", 5f, value(use(ctx, "flames"), "gusts now")));
+        s.step("and there again", ctx -> {
+                    equal(ctx, "with what they gave", 5f, value(use(ctx, "flames"), "gusts now"));
+                    view(ctx).reveal(input(ctx));
+                })
+                .frames(5)
+                .click("the name once more", ctx -> typing(ctx, setting(ctx, element(ctx, input(ctx)), "vfx.port.name")), 0)
+                .key(GLFW.GLFW_KEY_A, GLFW.GLFW_MOD_CONTROL)
+                .key(GLFW.GLFW_KEY_DELETE)
+                .ticks(12)
+                .type("breeze")
+                .key(GLFW.GLFW_KEY_ENTER)
+                .ticks(12)
+                .step("not lost by having no name for a while", ctx -> equal(ctx, "with what they gave", 5f, value(use(ctx, "flames"), "breeze")))
+                .click("the name for the last time", ctx -> typing(ctx, setting(ctx, element(ctx, input(ctx)), "vfx.port.name")), 0)
+                .key(GLFW.GLFW_KEY_A, GLFW.GLFW_MOD_CONTROL)
+                .type("gusts now")
+                .key(GLFW.GLFW_KEY_ENTER)
+                .ticks(12)
+                .step("as before", ctx -> equal(ctx, "with what they gave", 5f, value(use(ctx, "flames"), "gusts now")));
     }
 
     private static void used(ScenarioBuilder s) {

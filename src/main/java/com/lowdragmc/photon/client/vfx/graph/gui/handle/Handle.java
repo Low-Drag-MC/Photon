@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.vfx.graph.gui.handle;
 
 import com.lowdragmc.lowdraglib2.math.ITransform;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.constant.Constant;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import java.util.function.Supplier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
@@ -75,7 +76,7 @@ public record Handle(String port, Component name, Handles.Frame frame, Constant 
         if (this.size.getValue() instanceof Number) {
             // whichever of its sides was dragged
             int side = after.sub(before, new Vector3f()).maxComponent();
-            this.size.setValue(after.get(side));
+            VFXGraph.setNumber(this.size, after.get(side));
         } else if (this.size.getValue() instanceof Vector2f) {
             this.size.setValue(new Vector2f(after.x, after.z));
         } else {

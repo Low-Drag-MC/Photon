@@ -129,7 +129,8 @@ public class TimingTool extends UIElement implements IGraphTool {
             for (var timing : EmitterTiming.of(emitter)) {
                 timings.add(timing);
                 emitters.add(emitter);
-                shape.add(List.of(emitter.initialize().getUid(), timing.spawn() == null ? "" : timing.spawn().getUid(), timing.bursts().size()));
+                var cause = timing.spawn() == null ? cause(emitter) : null;
+                shape.add(List.of(emitter.initialize().getUid(), timing.spawn() == null ? "" : timing.spawn().getUid(), timing.bursts().size(), cause == null ? "" : cause));
             }
         }
         if (!shape.equals(this.shape)) {
@@ -147,7 +148,7 @@ public class TimingTool extends UIElement implements IGraphTool {
             length = 1;
             for (var timing : timings) length = Math.max(length, Math.min(timing.shown() * 1.1f, LONGEST));
         }
-        for (int i = 0; i < rows.size(); i++) rows.get(i).show(timings.get(i));
+        for (int i = 0; i < rows.size(); i++) rows.get(i).show(emitters.get(i), timings.get(i));
         rule();
         place(now, view.getPreviewTool().seconds());
         if (!dragging) said.setText(Component.empty());
@@ -214,10 +215,26 @@ public class TimingTool extends UIElement implements IGraphTool {
         return length;
     }
 
+    /** What gives rise to the particles of one without a spawner. */
+    @Nullable
+    private Component cause(Emitter emitter) {
+        if (emitter.isGrid()) return Component.translatable("photon.vfx.timing.always");
+        for (var source : emitter.sources()) {
+            if (VFXContext.of(source) instanceof EventContext event) return Component.translatable("photon.vfx.timing.on", event.name());
+        }
+        var in = emitter.initialize().getInputsById().get(VFXContext.FLOW_IN);
+        if (in == null) return null;
+        for (var port : in.getConnectedPorts()) {
+            var by = port.getNodeModel() instanceof BlockNodeModel block ? view.emitterOf(block) : null;
+            if (by != null) return Component.translatable("photon.vfx.timing.by", view.nameOf(by));
+        }
+        return null;
+    }
+
     // ---- one emitter -------------------------------------------------------------------------
 
     private final class Row extends UIElement {
-        private final Emitter emitter;
+        private Emitter emitter;
         private final Label name;
         private final UIElement lane = new UIElement();
         private final UIElement life = part("life", 0x90C8D4E4, null, null);
@@ -237,7 +254,7 @@ public class TimingTool extends UIElement implements IGraphTool {
             name = EditorParts.filling(view.nameOf(emitter), EditorParts.TEXT, Horizontal.LEFT);
             name.addClass("__vfx-timing_name__");
             Style.defaultPipeline(name.getTextStyle(), style -> style.fontSize(8));
-            name.addEventListener(UIEvents.CLICK, event -> view.reveal(emitter.initialize()));
+            name.addEventListener(UIEvents.CLICK, event -> view.reveal(this.emitter.initialize()));
             lane.addClass("__vfx-timing_lane__");
             Style.defaultPipeline(lane.getLayout(), layout -> layout.flex(1).heightPercent(100));
             Style.defaultPipeline(lane.getStyle(), style -> style.backgroundTexture(new ColorRectTexture(0x18808080)).overflowVisible(false));
@@ -267,21 +284,6 @@ public class TimingTool extends UIElement implements IGraphTool {
                 if (event.button == 1) menu(event);
             });
             addChildren(names(name), lane);
-        }
-
-        @Nullable
-        private Component cause(Emitter emitter) {
-            if (emitter.isGrid()) return Component.translatable("photon.vfx.timing.always");
-            for (var source : emitter.sources()) {
-                if (VFXContext.of(source) instanceof EventContext event) return Component.translatable("photon.vfx.timing.on", event.name());
-            }
-            var in = emitter.initialize().getInputsById().get(VFXContext.FLOW_IN);
-            if (in == null) return null;
-            for (var port : in.getConnectedPorts()) {
-                var by = port.getNodeModel() instanceof BlockNodeModel block ? view.emitterOf(block) : null;
-                if (by != null) return Component.translatable("photon.vfx.timing.by", view.nameOf(by));
-            }
-            return null;
         }
 
         private void menu(UIEvent event) {
@@ -327,7 +329,7 @@ public class TimingTool extends UIElement implements IGraphTool {
                 seconds = Math.round(seconds * 100) / 100f;
                 said.setText(called(port).append(" " + write(seconds)));
                 if (((Number) held.getValue()).floatValue() == seconds) return;
-                held.setValue(seconds);
+                VFXGraph.setNumber(held, seconds);
                 view.valuesChanged();
             });
             part.addEventListener(UIEvents.DRAG_END, event -> dragging = false);
@@ -343,7 +345,8 @@ public class TimingTool extends UIElement implements IGraphTool {
             return (lane.worldToLocal(new Vector2f(event.x, event.y)).x - lane.getPositionX()) / Math.max(lane.getSizeWidth(), 1) * length;
         }
 
-        private void show(EmitterTiming timing) {
+        private void show(Emitter emitter, EmitterTiming timing) {
+            this.emitter = emitter;
             this.timing = timing;
             var title = view.nameOf(emitter);
             if (!title.equals(name.getText())) name.setText(title);

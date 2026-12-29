@@ -264,6 +264,7 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
                 OverriddenRow.attach(row, () -> outputs.containsKey(output.id()), () -> {
                     outputs.remove(output.id());
                     showOutputs(group, entry);
+                    group.notifyChanges();
                 });
                 group.addConfigurators(row);
             }

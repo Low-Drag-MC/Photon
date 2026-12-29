@@ -215,6 +215,7 @@ public final class GraphVariableOverrides {
                 remove(name);
                 changed.accept(name, null);
                 buildConfigurators(group, graph, used, changed);
+                group.notifyChanges();
             });
             group.addConfigurators(sub);
         }

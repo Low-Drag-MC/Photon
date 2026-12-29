@@ -115,6 +115,7 @@ import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
 import org.joml.Vector4f;
+import org.lwjgl.glfw.GLFW;
 
 /**
  * The editor of a VFX graph. It shows the emitters as cards with their sections and modules; what one module computes
@@ -185,6 +186,8 @@ public class VFXGraphView extends KGGraphView {
     private int building = -1;
     /** Whether the modules that use a group are to follow it once nobody is typing. */
     private boolean behind;
+    /** Enter was pressed since the last tick: what is in a field is meant as it is. */
+    private boolean entered;
     /** The graph as the last step of the history has it. */
     @Nullable
     private CompoundTag recorded;
@@ -253,6 +256,7 @@ public class VFXGraphView extends KGGraphView {
         graphView.addEventListener(UIEvents.LAYOUT_CHANGED, event -> arrangePanels());
         // a shader function or a module group of the library was opened in place of it, or is saved somewhere else
         SubgraphRegistry.Listener library = path -> playAnew();
+        addEventListener(UIEvents.KEY_DOWN, event -> entered |= event.keyCode == GLFW.GLFW_KEY_ENTER || event.keyCode == GLFW.GLFW_KEY_KP_ENTER, true);
         addEventListener(UIEvents.ADDED, event -> {
             SubgraphRegistry.INSTANCE.registerListener(library);
             playAnew();
@@ -1024,13 +1028,13 @@ public class VFXGraphView extends KGGraphView {
 
     /**
      * Has the modules that use a group follow it, and the emitters that have a parent that. It is no step of the
-     * history: it comes with whatever changed the other, and again when that is undone. A wire that moves makes the
-     * cards anew, which would take a text away from whoever is typing it.
+     * history: it comes with whatever changed the other, and again when that is undone. Not while a name is being typed:
+     * half of it is another name, and what the modules gave the input would be lost.
      */
     private void settle() {
         boolean followed = new Inheritance(vfx()).sync();
         var groups = new GroupEdits(vfx());
-        behind = isTyping() && groups.movesWires();
+        behind = isTyping() && !entered && groups.movesInputs();
         if (!behind) followed |= groups.sync();
         if (!followed) return;
         outline = null;
@@ -1054,6 +1058,10 @@ public class VFXGraphView extends KGGraphView {
 
     private boolean isTyping() {
         return getModularUI() != null && getModularUI().getFocusedElement() instanceof TextField;
+    }
+
+    boolean hasEntered() {
+        return entered;
     }
 
     /** The table shows the emitter that was selected last. */
@@ -1360,7 +1368,9 @@ public class VFXGraphView extends KGGraphView {
 
     /** What had the focus may be gone, and the keys would go to whoever else takes them. */
     private void takeKeys() {
-        if (getModularUI() != null && getModularUI().getFocusedElement() == null) focus();
+        if (getModularUI() == null) return;
+        var focused = getModularUI().getFocusedElement();
+        if (focused == null || focused.getModularUI() != getModularUI()) focus();
     }
 
     @Override
@@ -1704,7 +1714,9 @@ public class VFXGraphView extends KGGraphView {
             if (element instanceof CardElement card) card.count();
         }
         VFXLibrary.readAhead();
-        if (behind && !isTyping() || touched && (gesture != gesture() || !isTyping() && !isHandOn())) record();
+        parameters.catchUp();
+        if (entered && (behind || touched) || behind && !isTyping() || touched && (gesture != gesture() || !isTyping() && !isHandOn())) record();
+        entered = false;
         if (fitting && isLaidOut()) {
             fitting = false;
             takeKeys();

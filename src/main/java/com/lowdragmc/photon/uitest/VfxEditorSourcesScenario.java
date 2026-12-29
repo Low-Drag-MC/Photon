@@ -30,8 +30,10 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionMeshBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VectorFieldBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.gui.VFXGraphView;
 import com.lowdragmc.photon.client.vfx.graph.operator.ListItemNode;
+import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.util.List;
 import net.minecraft.resources.ResourceLocation;
@@ -59,6 +61,7 @@ public class VfxEditorSourcesScenario implements UIScenario {
                     var item = graph.addNode(ListItemNode.class, 0, 0);
                     graph.connect(item, "vector", graph.addBlock(system.initialize, SetAttributeBlock.Position.class), "value");
                     ctx.put("item", item);
+                    ctx.put("output", system.output);
                     graph.arrange();
                     var view = new GraphEditorView(VFXGraphResource.INSTANCE.getGraphViewFactory());
                     view.layout(layout -> layout.widthPercent(100).heightPercent(100));
@@ -88,6 +91,34 @@ public class VfxEditorSourcesScenario implements UIScenario {
                     ctx.check("a sphere", value instanceof MeshValue mesh && mesh.source() instanceof ObjModelSource, "obj", describe(value));
                     ctx.check("and plays", preview(ctx) > 20, "> 20", preview(ctx));
                 })
+                .step("unfold it on its card", ctx -> {
+                    view(ctx).setUnfolded(ctx.get("on mesh"), true);
+                    view(ctx).rebuildGraphUI();
+                    view(ctx).reveal(ctx.<AbstractNodeModel>get("on mesh"));
+                })
+                .frames(10)
+                .step("a cube, by one of its rows", ctx -> {
+                    var rows = meshes(ctx);
+                    ctx.require("on the card and in the inspector: " + rows.size(), rows.size() == 2);
+                    drop(rows.getFirst(), new MeshData(new ObjModelSource(ResourceLocation.parse("photon:models/cube.obj"))));
+                })
+                .ticks(5)
+                .step("is in both", ctx -> {
+                    ctx.check("in the graph", describe(value(ctx, "on mesh", "mesh")).contains("cube.obj"), "cube", describe(value(ctx, "on mesh", "mesh")));
+                    for (var row : meshes(ctx)) ctx.check("shown", shows(row, "cube.obj"), "cube", source(row));
+                })
+                .step("a sphere, by the other", ctx -> drop(meshes(ctx).getLast(), new MeshData(new ObjModelSource(ResourceLocation.parse("photon:models/sphere.obj")))))
+                .ticks(5)
+                .step("is in both too", ctx -> {
+                    for (var row : meshes(ctx)) ctx.check("shown", shows(row, "sphere.obj"), "sphere", source(row));
+                })
+                .screenshot("in both")
+                .step("fold it again", ctx -> {
+                    view(ctx).setUnfolded(ctx.get("on mesh"), false);
+                    view(ctx).rebuildGraphUI();
+                    view(ctx).reveal(ctx.<AbstractNodeModel>get("on mesh"));
+                })
+                .frames(10)
                 .step("a creature instead", ctx -> {
                     var kinds = ctx.query().type(SelectorConfigurator.class)
                             .where(row -> "obj_model".equals(((SelectorConfigurator<?>) row).selector.getValue())).list();
@@ -126,6 +157,19 @@ public class VfxEditorSourcesScenario implements UIScenario {
                     ctx.check("a file", value instanceof VolumeValue volume && volume.source() instanceof FileVolumeSource, "file", describe(value));
                     ctx.check("and plays", preview(ctx) > 20, "> 20", preview(ctx));
                 })
+                .step("show how it is drawn", ctx -> view(ctx).reveal(ctx.<AbstractNodeModel>get("output")))
+                .frames(10)
+                .step("change that elsewhere", ctx -> view(ctx).edit(() -> {
+                    var look = OutputLook.defaultValue().copy();
+                    look.setOrderInLayer(7);
+                    VFXGraph.setOption(ctx.<NodeModel>get("output"), OutputContext.LOOK, new OutputLook(look));
+                }))
+                .ticks(5)
+                .screenshot("how it is drawn")
+                .step("its rows follow", ctx -> {
+                    var order = VfxEditing.field(ctx, "photon.emitter.config.renderer.orderInLayer").getText();
+                    ctx.check("the order", order.equals("7"), 7, order);
+                })
                 .step("show the list", ctx -> view(ctx).reveal(ctx.<AbstractNodeModel>get("item")))
                 .frames(10)
                 .step("it is empty", ctx -> ctx.check("no items", ListValue.EMPTY.equals(value(ctx, "item", "list")), ListValue.EMPTY, value(ctx, "item", "list")))
@@ -157,6 +201,18 @@ public class VfxEditorSourcesScenario implements UIScenario {
     @SuppressWarnings("unchecked")
     private static ArrayConfiguratorGroup<Vector4f> rows(TestContext ctx) {
         return (ArrayConfiguratorGroup<Vector4f>) ctx.query().type(ArrayConfiguratorGroup.class).list().getFirst().element();
+    }
+
+    private static List<MeshDataConfigurator> meshes(TestContext ctx) {
+        return ctx.query().type(MeshDataConfigurator.class).list().stream().map(row -> (MeshDataConfigurator) row.element()).toList();
+    }
+
+    private static boolean shows(MeshDataConfigurator row, String model) {
+        return source(row).contains(model);
+    }
+
+    private static String source(MeshDataConfigurator row) {
+        return row.getValue() == null ? "" : row.getValue().getSource().serializeWrapper().toString();
     }
 
     private static void drop(MeshDataConfigurator row, MeshData mesh) {

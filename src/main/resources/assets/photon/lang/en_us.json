@@ -6764,5 +6764,7 @@
   "vfx_position_piece.keywords": "fracture, chunk, shatter, destruction, voronoi, debris",
   "vfx_hold_together.keywords": "destruction, structure, support, anchor, glue, break",
   "vfx_come_to_rest.keywords": "sleep, settle, freeze, pile, stop",
-  "vfx_black_hole_look.keywords": "gravity, lensing, accretion disk, singularity, distortion, space"
+  "vfx_black_hole_look.keywords": "gravity, lensing, accretion disk, singularity, distortion, space",
+
+  "photon.vfx.preset.common_groups": "Module Groups"
 }

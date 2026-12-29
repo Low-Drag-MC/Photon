@@ -44,7 +44,7 @@ public class VFXGraphResource extends GraphResource<VFXGraph> {
         var name = path.getResourceName();
         if (path.getType() == BuiltinResourceProvider.TYPE) {
             name = name.substring(name.indexOf(':') + 1);
-            if (VFXPresets.isOne(name)) return Component.translatable("photon.vfx.preset." + name);
+            if (VFXPresets.isOne(name) || name.equals(CommonGroups.NAME)) return Component.translatable("photon.vfx.preset." + name);
         }
         return Component.literal(StringUtils.removeEnd(name, "." + INSTANCE.getName()));
     }

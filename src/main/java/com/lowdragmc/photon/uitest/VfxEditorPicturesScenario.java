@@ -95,7 +95,16 @@ public class VfxEditorPicturesScenario implements UIScenario {
                     EditorViews.show(editor(ctx).resourceView);
                 })
                 .waitUntil("the list shows it", VfxEditorPicturesScenario::hasOwn)
-                .screenshot("one's own");
+                .screenshot("one's own")
+                .step("put the list elsewhere", ctx -> {
+                    var list = editor(ctx).resourceView;
+                    var parent = list.getParent();
+                    int at = parent.getChildren().indexOf(list);
+                    parent.removeChild(list);
+                    ctx.check("nothing is kept of what is not shown", !hasOwn(ctx));
+                    parent.addChildAt(list, at);
+                })
+                .waitUntil("it still shows it", VfxEditorPicturesScenario::hasOwn);
         s.step("this very moment", ctx -> {
                     tool(ctx).setPaused(true);
                     tool(ctx).seek(0.6f);
