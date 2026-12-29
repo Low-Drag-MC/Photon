@@ -39,6 +39,9 @@ public final class EntityModelSource implements IModelSource {
     private boolean layers = true;
     @Configurable(name = "EntityModelSource.hides", tips = "photon.model_source.entity_model.hides.tips")
     private boolean hides;
+    @Configurable(name = "EntityModelSource.hidesFor", tips = "photon.model_source.entity_model.hidesFor.tips")
+    @ConfigNumber(range = {0, 3600}, wheel = 0.1)
+    private float hidesFor;
     @Configurable(name = "EntityModelSource.standIn", tips = "photon.model_source.entity_model.standIn.tips")
     private boolean standIn = true;
     @Configurable(name = "EntityModelSource.figure", tips = "photon.model_source.entity_model.figure.tips")
@@ -73,6 +76,12 @@ public final class EntityModelSource implements IModelSource {
         return this;
     }
 
+    /** Hides it only that many seconds. 0 for as long as the effect plays. */
+    public EntityModelSource setHidesFor(float seconds) {
+        this.hidesFor = seconds;
+        return this;
+    }
+
     public EntityModelSource setStandIn(boolean standIn) {
         this.standIn = standIn;
         return this;
@@ -82,16 +91,16 @@ public final class EntityModelSource implements IModelSource {
         return whose;
     }
 
-    /** The entity as it is now, for an effect of {@code owner} at {@code place}. Null when there is none. */
+    /** The entity as it is now, for an effect of {@code owner} at {@code place} that plays for {@code seconds}. Null when there is none. */
     @Nullable
-    public EntityForm find(@Nullable Level level, @Nullable Entity owner, Vector3d place) {
+    public EntityForm find(@Nullable Level level, @Nullable Entity owner, Vector3d place, double seconds) {
         var entity = given != null ? given.get() : switch (whose) {
             case Owner -> owner;
             case Nobody -> null;
             default -> nearest(level, owner, place);
         };
         if (entity == null) return null;
-        if (hides) HiddenEntities.hide(entity);
+        if (hides && (hidesFor <= 0 || seconds < hidesFor)) HiddenEntities.hide(entity);
         return EntityForm.of(entity, layers);
     }
 
@@ -135,6 +144,7 @@ public final class EntityModelSource implements IModelSource {
         copy.range = range;
         copy.layers = layers;
         copy.hides = hides;
+        copy.hidesFor = hidesFor;
         copy.standIn = standIn;
         copy.figure = figure;
         return copy;
@@ -143,7 +153,7 @@ public final class EntityModelSource implements IModelSource {
     @Override
     public boolean equals(Object o) {
         return o instanceof EntityModelSource other && whose == other.whose && range == other.range && layers == other.layers
-                && hides == other.hides && standIn == other.standIn && figure == other.figure && entity() == other.entity();
+                && hides == other.hides && hidesFor == other.hidesFor && standIn == other.standIn && figure == other.figure && entity() == other.entity();
     }
 
     @Nullable
@@ -153,6 +163,6 @@ public final class EntityModelSource implements IModelSource {
 
     @Override
     public int hashCode() {
-        return Objects.hash(whose, range, layers, hides, standIn, figure);
+        return Objects.hash(whose, range, layers, hides, hidesFor, standIn, figure);
     }
 }

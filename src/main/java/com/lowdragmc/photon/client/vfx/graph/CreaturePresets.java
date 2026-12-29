@@ -59,12 +59,12 @@ final class CreaturePresets extends PresetBuilder {
     private static final int SAMPLES = 5;
     private static final String SHEET = "sheet";
 
-    private final boolean hides;
+    private final EntityModelSource creature = new EntityModelSource();
     private boolean known;
 
     private CreaturePresets(VFXGraph graph, boolean hides) {
         super(graph);
-        this.hides = hides;
+        creature.setHides(hides);
     }
 
     /** Has the node use the creature, which is the same for all of the graph. */
@@ -72,7 +72,7 @@ final class CreaturePresets extends PresetBuilder {
         if (known) {
             graph.read(CREATURE, node.model(), "mesh");
         } else {
-            graph.expose(CREATURE, VFXTypes.MESH, new MeshValue(new EntityModelSource().setHides(hides)), node.model(), "mesh");
+            graph.expose(CREATURE, VFXTypes.MESH, new MeshValue(creature), node.model(), "mesh");
         }
         known = true;
         return node;
@@ -210,6 +210,8 @@ final class CreaturePresets extends PresetBuilder {
 
     static void teleportIn(VFXGraph graph) {
         var preset = new CreaturePresets(graph, true);
+        // a little before the particles that stand in for it are gone
+        preset.creature.setHidesFor(1.8f);
         var light = preset.texels("light", """
                 when = 0.55 + 0.75 * up + 0.12 * luck.x;
                 life = 1.9;""");

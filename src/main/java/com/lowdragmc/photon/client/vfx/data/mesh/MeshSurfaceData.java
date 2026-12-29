@@ -317,7 +317,7 @@ public record MeshSurfaceData(VFXInput mesh, VFXSpace space) implements VFXData 
             held(context).update(source, commands);
             return;
         }
-        var form = entity.find(context.level(), context.host().owner(), context.place());
+        var form = entity.find(context.level(), context.host().owner(), context.place(), context.instance().clock());
         if (form != null) {
             held(context).update(form, place(context, form.place()), commands);
         } else {

@@ -363,6 +363,14 @@ public class VfxEntityModelsScenario implements UIScenario {
             ctx.check("the particles have its form", sim.run(0.05).particles().stream().allMatch(p -> p.get("customData2") == 1));
             ctx.check("and it is not drawn", !dispatcher.shouldRender(pig, everything(), pig.getX(), pig.getY(), pig.getZ()));
         }
+        var other = create(ctx, EntityType.PIG, 0, 0, 0, 0);
+        other.setPos(pig.position());
+        var place = new Vector3d(0, 0, 0);
+        var source = new EntityModelSource(other).setHides(true).setHidesFor(0.5f);
+        source.find(ctx.level(), null, place, 0.5);
+        ctx.check("its time to be hidden is over", dispatcher.shouldRender(other, everything(), other.getX(), other.getY(), other.getZ()));
+        ((EntityModelSource) source.copy()).find(ctx.level(), null, place, 0.4);
+        ctx.check("before that it is hidden", !dispatcher.shouldRender(other, everything(), other.getX(), other.getY(), other.getZ()));
     }
 
     private static NativeImage image(String location) throws IOException {
@@ -442,7 +450,7 @@ public class VfxEntityModelsScenario implements UIScenario {
                     new Case("but not oneself", Whose.Living, 16, pig, cow), new Case("the nearest of all", Whose.All, 16, null, arrow),
                     new Case("not too far", Whose.Living, 1, null, null), new Case("no player around", Whose.Players, 16, null, null))) {
                 var source = new EntityModelSource(each.whose, each.range, EntityType.PIG).setStandIn(false);
-                var form = source.find(level, each.owner, ORIGIN);
+                var form = source.find(level, each.owner, ORIGIN, 0);
                 ctx.check(each.what, form == (each.wanted == null ? null : EntityForm.of(each.wanted, true)));
                 try (var sim = sim(ctx, source, each.owner, VFXSpace.LOCAL, false)) {
                     var particles = sim.run(0.05).particles();

@@ -4725,5 +4725,8 @@
   "vfx_iteration": "迭代",
   "kg.node.vfx_iteration.tooltip": "当前是模拟阶段的第几轮。",
   "kg.node.vfx_iteration.out.count": "总轮数。",
-  "kg.node.vfx_iteration.out.index": "轮次，从 0 开始。"
+  "kg.node.vfx_iteration.out.index": "轮次，从 0 开始。",
+
+  "EntityModelSource.hidesFor": "隐藏时长",
+  "photon.model_source.entity_model.hidesFor.tips": "特效开始后把本体隐藏多久，单位是秒。0 表示特效播放期间一直隐藏。"
 }

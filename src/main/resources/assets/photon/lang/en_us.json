@@ -4725,5 +4725,8 @@
   "vfx_iteration": "Iteration",
   "kg.node.vfx_iteration.tooltip": "Which round of a Simulation Stage this is.",
   "kg.node.vfx_iteration.out.count": "How many rounds there are.",
-  "kg.node.vfx_iteration.out.index": "The round, from 0."
+  "kg.node.vfx_iteration.out.index": "The round, from 0.",
+
+  "EntityModelSource.hidesFor": "Hidden For",
+  "photon.model_source.entity_model.hidesFor.tips": "How long the entity is hidden after the effect begins, in seconds. 0 for as long as the effect plays."
 }
