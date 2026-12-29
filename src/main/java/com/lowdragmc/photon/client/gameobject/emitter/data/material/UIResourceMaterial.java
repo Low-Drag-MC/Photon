@@ -12,6 +12,7 @@ import net.minecraft.client.renderer.ShaderInstance;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.Objects;
+import net.minecraft.resources.ResourceLocation;
 import org.joml.Vector2i;
 
 /**
@@ -88,6 +89,11 @@ public final class UIResourceMaterial implements IMaterial {
     @Override
     public boolean usesCustomData() {
         return getInternalMaterial().usesCustomData();
+    }
+
+    @Override
+    public boolean usesTexture(ResourceLocation location) {
+        return getInternalMaterial().usesTexture(location);
     }
 
     @Override

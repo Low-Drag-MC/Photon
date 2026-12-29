@@ -155,6 +155,11 @@ public class TextureMaterial extends ShaderInstanceMaterial {
     }
 
     @Override
+    public boolean usesTexture(ResourceLocation location) {
+        return location.equals(texture);
+    }
+
+    @Override
     public void preload(MaterialContext context, PreloadContext preload) {
         preload.texture(texture);
         super.preload(context, preload);

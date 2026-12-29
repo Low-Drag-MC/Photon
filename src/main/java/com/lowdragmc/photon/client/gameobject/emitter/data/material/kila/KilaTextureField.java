@@ -19,6 +19,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
 import com.lowdragmc.lowdraglib2.gui.ui.utils.ModularUITooltipComponent;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -101,6 +102,8 @@ public class KilaTextureField extends ValueConfigurator<ResourceLocation> {
         if (KilaTextures.ALL.contains(location)) {
             return Component.translatable("kila.texture.builtin." + KilaTextures.nameOf(location));
         }
+        var known = KilaTextures.nameOf(location);
+        if (location.equals(MaterialLibrary.texture(known))) return Component.translatableWithFallback("photon.library.texture." + known, known);
         var path = location.getPath();
         var name = path.substring(path.lastIndexOf('/') + 1);
         return Component.literal(name.endsWith(".png") ? name.substring(0, name.length() - 4) : name);

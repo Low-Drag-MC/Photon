@@ -68,6 +68,8 @@ public class PhotonShaders {
     @Getter
     private static ShaderInstance scaledDepthShader;
     @Getter
+    private static ShaderInstance modelLayerShader;
+    @Getter
     private static ShaderInstance kilaPreviewShader;
     @Getter
     private static ShaderInstance kilaStackShader;
@@ -205,6 +207,9 @@ public class PhotonShaders {
             registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
                             Photon.id("scaled_depth"), DefaultVertexFormat.POSITION),
                     shaderInstance -> scaledDepthShader = shaderInstance);
+            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
+                            Photon.id("model_layer"), DefaultVertexFormat.POSITION),
+                    shaderInstance -> modelLayerShader = shaderInstance);
             registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
                             Photon.id("kila_preview"), DefaultVertexFormat.POSITION_TEX),
                     shaderInstance -> kilaPreviewShader = shaderInstance);

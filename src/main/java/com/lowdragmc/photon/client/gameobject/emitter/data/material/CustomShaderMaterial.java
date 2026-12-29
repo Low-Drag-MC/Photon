@@ -130,6 +130,11 @@ public class CustomShaderMaterial extends ShaderInstanceMaterial {
         return program().isReadingCustomData();
     }
 
+    @Override
+    public boolean usesTexture(ResourceLocation location) {
+        return program().getError().isEmpty() && values.usesTexture(location);
+    }
+
     /** The program and its variant are a job each: together they can take longer than a frame has. */
     @Override
     public void preload(MaterialContext context, PreloadContext preload) {

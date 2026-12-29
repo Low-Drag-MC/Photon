@@ -5,6 +5,7 @@ import static org.lwjgl.opengl.GL30C.glBindVertexArray;
 import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialContext;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.OwnTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
@@ -79,6 +80,8 @@ public final class VFXOutputPass extends PhotonFXRenderPass {
         boolean drew = false;
         // a plane is there from behind, too
         boolean flat = section != null && !section.tube() || shape == CompiledVFX.Shape.SURFACE;
+        // one that is not there yet is drawn now, and not in the middle of the others
+        if (shape == CompiledVFX.Shape.MESH) particles.forEach(particle -> ((VFXOutputDraw) particle).parts().forEach(VFXOutputPart::ownTexture));
         for (var materialSetting : materials) {
             for (int pass = 0, passes = materialSetting.passes(); pass < passes; pass++) {
                 materialSetting.pre(pass);
@@ -103,10 +106,12 @@ public final class VFXOutputPass extends PhotonFXRenderPass {
                         ? modelContext(renderRuntime.isTangent(), part.usesVertexAnimation()) : instancedContext();
                 var material = materialSetting.getMaterial();
                 context = part.context(context, material);
+                OwnTexture.show(part.ownTexture());
                 var shader = material.begin(context);
                 RenderSystem.setShader(() -> shader);
                 part.draw(shader);
                 material.end(context);
+                OwnTexture.show(0);
                 drew = true;
             }
         }

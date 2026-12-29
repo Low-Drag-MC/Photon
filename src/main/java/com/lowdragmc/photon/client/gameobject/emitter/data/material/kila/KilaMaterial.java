@@ -580,6 +580,14 @@ public class KilaMaterial extends ShaderInstanceMaterial {
     }
 
     @Override
+    public boolean usesTexture(ResourceLocation location) {
+        for (var texture : layout().textures) {
+            if (texture.texture() != null && location.equals(texture.texture().getTexture())) return true;
+        }
+        return false;
+    }
+
+    @Override
     public int[] requiredCustomChannels() {
         var needed = new int[4];
         BiConsumer<KilaParam, KilaDriver> collect = (param, driver) -> need(needed, driver);

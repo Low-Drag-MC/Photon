@@ -1,0 +1,13 @@
+{
+    "vertex": "ldlib2:fast_blit",
+    "fragment": "photon:model_layer",
+    "attributes": [ "Position" ],
+    "samplers": [
+        { "name": "Layer" }
+    ],
+    "uniforms": [
+        { "name": "Corner", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
+        { "name": "Texels", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
+        { "name": "Tint", "type": "float", "count": 4, "values": [ 1.0, 1.0, 1.0, 1.0 ] }
+    ]
+}

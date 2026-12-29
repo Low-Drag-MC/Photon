@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.gameobject.particle.renderer;
 
 import com.lowdragmc.lowdraglib2.utils.Vector3fHelper;
 import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.OwnTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.ColorBytes;
 import com.lowdragmc.photon.client.gameobject.emitter.data.AdditionalGPUDataSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
@@ -573,7 +574,8 @@ public class TileParticleRenderer {
             var b = new ParticleInstanceRenderer(config, renderer, () -> {
                 var src = renderer.getModelSource();
                 var multi = src.asMultiMesh();
-                return multi != null ? multi.meshAt(slot) : src;
+                if (multi == null) return src;
+                return renderer.showsOwnTexture() ? multi.meshAt(slot).textured() : multi.meshAt(slot);
             });
             b.setWantsTangent(wantsTangent);
             b.setWantsMeshAttributes(wantsMeshAttr);
@@ -652,6 +654,10 @@ public class TileParticleRenderer {
             }
             var runs = multiRuns(count, counts, meshCount);
             if (runs.length == 0) return false;
+            var textures = renderer.showsOwnTexture() ? new int[meshCount] : null;
+            for (int m = 0; textures != null && m < meshCount; m++) {
+                if (counts[m] > 0) textures[m] = multiBackends.get(m).modelSource().texture();
+            }
             for (var materialSetting : materials) {
                 for (int pass = 0, passes = materialSetting.passes(); pass < passes; pass++) {
                     materialSetting.pre(pass);
@@ -661,8 +667,9 @@ public class TileParticleRenderer {
                     for (int r = 0; r < runs.length; r += 3) {
                         int mesh = runs[r];
                         var ctx = contexts[mesh];
-                        if (ctx != current) {
+                        if (ctx != current || textures != null) {
                             if (current != null) material.end(current);
+                            if (textures != null) OwnTexture.show(textures[mesh]);
                             current = ctx;
                             var begun = material.begin(ctx);
                             RenderSystem.setShader(() -> begun);

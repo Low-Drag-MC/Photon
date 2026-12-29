@@ -20,6 +20,7 @@ import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.minecraft.nbt.CompoundTag;
@@ -126,6 +127,11 @@ public interface IMaterial extends IConfigurable, IPersistedSerializable, ILDLRe
         return false;
     }
 
+    default boolean usesTexture(ResourceLocation location) {
+        return false;
+    }
+
+    /** Whether it reads vertex colours or further UVs of the mesh. */
     default boolean usesMeshAttributes() {
         return false;
     }

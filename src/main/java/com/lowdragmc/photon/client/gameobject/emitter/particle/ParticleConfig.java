@@ -572,6 +572,12 @@ public class ParticleConfig implements IConfigurable, IPersistedSerializable {
             return drew;
         }
 
+        @Override
+        protected int ownTexture() {
+            return renderRuntime.getRenderMode() == ParticleRendererSetting.Mode.Model && renderRuntime.showsOwnTexture()
+                    ? renderRuntime.getModelSource().texture() : 0;
+        }
+
         protected void renderInstanceWithMaterial(IMaterial material, MaterialContext context) {
             var shader = material.begin(context);
             RenderSystem.setShader(() -> shader);

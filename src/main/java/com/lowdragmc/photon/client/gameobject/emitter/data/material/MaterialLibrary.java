@@ -41,7 +41,7 @@ public final class MaterialLibrary {
         TEXTURES.put("magic", List.of("circle_arcane", "circle_celestial", "circle_seal", "runes", "slash", "swirl", "glitch"));
         TEXTURES.put("trail", List.of("trail_soft", "trail_streaks", "trail_electric", "trail_torn", "beam_core"));
         TEXTURES.put("surface", List.of("noise_value", "noise_cells", "noise_cracks", "noise_wisps", "hexagons", "scanlines", "mask_round", "mask_box", "mask_up", "ice", "frost", "pane", "pane_edge"));
-        TEXTURES.put("model", List.of("fish", "cell", "page", "book_cover", "book_pages"));
+        TEXTURES.put("model", List.of("own", "fish", "cell", "page", "book_cover", "book_pages"));
         TEXTURES.put("brush", List.of("brush", "brush_taper", "brush_tip", "brush_spike", "brush_band", "brush_ring", "brush_fire"));
 
         light();
@@ -411,6 +411,11 @@ public final class MaterialLibrary {
             m.distortion.setEnable(true);
             m.fresnel.setEnable(true);
             m.fresnel.color = new HDRColor(0.75f, 0.5f, 1, 1, 2);
+        });
+        // an OwnTexture
+        add("surface", "own", "own", MaterialLibrary::solid, m -> {
+            m.main.texture.nearest = true;
+            m.main.texture.wrap(KilaTexture.Wrap.REPEAT, KilaTexture.Wrap.REPEAT);
         });
         add("surface", "lava", "noise_cracks", m -> {
             m.blend = BlendMode.Preset.OPAQUE;

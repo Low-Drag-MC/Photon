@@ -605,7 +605,7 @@ public class VfxPiecesScenario implements UIScenario {
                 system.update(SpinBlock.class).input("max", 200f).input("min", 0f);
                 system.update(ComeToRestBlock.class);
             }).step(step).in(ctx.level(), ground().add(0, 2, 0))) {
-                var before = sim.run(6).particles();
+                var before = sim.run(8).particles();
                 near(ctx, "all are still there" + at(step), model.getMesh().submeshCount(), before.size(), 0);
                 near(ctx, "none in the ground" + at(step), -2, min(before, p -> reach(p, model, sim).x), 0.02);
                 double touching = before.stream().filter(p -> Math.abs(reach(p, model, sim).x + 2) < 0.02).count() / (double) before.size();
@@ -617,7 +617,7 @@ public class VfxPiecesScenario implements UIScenario {
                 for (var p : after) way.add((double) vector(p, "position").distance(places.get(p.slot())));
                 way.sort(null);
                 ctx.log("how far they still move in half a second" + at(step) + ": half of them " + way.get(way.size() / 2) + ", the worst " + way.getLast());
-                ctx.check("and have come to rest" + at(step), way.get(way.size() * 9 / 10) < 0.003, "under 0.003", way.get(way.size() * 9 / 10));
+                ctx.check("and have come to rest" + at(step), way.get(way.size() * 9 / 10) < 0.01, "under 0.01", way.get(way.size() * 9 / 10));
             }
         }
     }

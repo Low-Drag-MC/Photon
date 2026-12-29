@@ -7,6 +7,7 @@ package com.lowdragmc.photon.client.gameobject.emitter.renderpipeline;
  import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
  import com.lowdragmc.photon.client.gameobject.emitter.data.material.*;
  import com.lowdragmc.photon.client.gameobject.particle.IParticle;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.OwnTexture;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
  import net.minecraft.client.Camera;
@@ -116,7 +117,17 @@ public abstract class PhotonFXRenderPass {
             // no clippable texture on the pass -> fall back to the flat geometry mask
             CURRENT_MASK_CUTOFF = CURRENT_MASK_TEXTURE != null ? cutoff : 0f;
         }
-        return drawParticlesInternal(materials, pipeline, particles, camera, partialTicks);
+        OwnTexture.show(ownTexture());
+        try {
+            return drawParticlesInternal(materials, pipeline, particles, camera, partialTicks);
+        } finally {
+            OwnTexture.show(0);
+        }
+    }
+
+    /** What {@link OwnTexture} is in the whole pass. */
+    protected int ownTexture() {
+        return 0;
     }
 
     protected final boolean drawParticlesInternal(List<MaterialSetting> materials, RenderPassPipeline pipeline, Collection<IParticle> particles, Camera camera, float partialTicks) {

@@ -119,6 +119,11 @@ public final class PhotonMesh {
         this.geometryRevision = revision;
     }
 
+    static boolean hasSprite(float[] spriteBounds, int vertex) {
+        int at = spriteOffset(vertex);
+        return spriteBounds[at] != spriteBounds[at + 2];
+    }
+
     /**
      * This mesh's geometry replaced, sharing every stream a deformation does not touch. The result
      * reports the same {@link #topology()}, so consumers keep their cached buffers and re-read only
@@ -137,6 +142,15 @@ public final class PhotonMesh {
                     + this.geometry.length + " floats)");
         }
         return new PhotonMesh(this, geometry, tangents, revision);
+    }
+
+    PhotonMesh withSprites(float[] spriteBounds) {
+        return new PhotonMesh(geometry, attributes, spriteBounds, indices, quadPaired, null, vertexColors, extraUvs, submeshIndexEnds);
+    }
+
+    /** Another mesh with the same shape, whose colours are in the texture that these are for. */
+    PhotonMesh withTexture(float[] attributes, float[] spriteBounds) {
+        return new PhotonMesh(geometry, attributes, spriteBounds, indices, quadPaired, null, null, null, submeshIndexEnds);
     }
 
     /** Compare by identity for "still the same model", as opposed to "still the same pose". */

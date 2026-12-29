@@ -9,6 +9,7 @@ import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 import com.lowdragmc.photon.client.gameobject.RuntimeValue;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.OwnTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
@@ -82,6 +83,11 @@ public class VFXOutputSetting extends RendererSetting implements IConfigurable, 
 
         public IModelSource getModelSource() {
             return getModel().getSource();
+        }
+
+        /** Whether the materials show what is on the model by itself. */
+        boolean showsOwnTexture() {
+            return OwnTexture.isUsed(getMaterials());
         }
 
         public boolean isShade() {

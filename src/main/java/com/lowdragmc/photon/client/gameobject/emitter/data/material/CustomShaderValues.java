@@ -219,6 +219,14 @@ final class CustomShaderValues {
         };
     }
 
+    boolean usesTexture(ResourceLocation location) {
+        if (textures.containsValue(location)) return true;
+        for (var each : defaultTextures.entrySet()) {
+            if (each.getValue().equals(location) && !textures.containsKey(each.getKey())) return true;
+        }
+        return false;
+    }
+
     List<ResourceLocation> textureLocations() {
         var all = new HashMap<String, Object>(defaultTextures);
         all.putAll(textures);

@@ -9,12 +9,14 @@ import com.lowdragmc.photon.PhotonRegistries;
 import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
+import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -156,6 +158,16 @@ public interface IModelSource extends IConfigurable, IPersistedSerializable, ILD
      */
     default boolean hasAtlasUV() {
         return false;
+    }
+
+    /** The GL name of the texture the UVs are for, 0 when that is up to the material. May draw it first. */
+    default int texture() {
+        return hasAtlasUV() ? Minecraft.getInstance().getTextureManager().getTexture(InventoryMenu.BLOCK_ATLAS).getId() : 0;
+    }
+
+    /** The same with UVs for all that is drawn on it, for {@link #texture()}; this when it has no such thing, or has them already. */
+    default IModelSource textured() {
+        return this;
     }
 
     IModelSource copy();

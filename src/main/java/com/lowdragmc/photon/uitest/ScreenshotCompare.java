@@ -2,6 +2,7 @@ package com.lowdragmc.photon.uitest;
 
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.photon.Photon;
+import java.util.function.IntPredicate;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
@@ -80,6 +81,17 @@ final class ScreenshotCompare {
     /** The colour so many heights of the frame right of and below its middle. */
     int at(double right, double below) {
         return pixels[(int) (height * (0.5 + below)) * width + (int) (width * 0.5 + height * right)];
+    }
+
+    /** How many colours there are such, each as packed RGB. */
+    int count(Region region, IntPredicate wanted) {
+        int count = 0;
+        for (int y = region.top(); y < region.bottom(); y++) {
+            for (int x = region.left(); x < region.right(); x++) {
+                if (wanted.test(pixels[y * width + x])) count++;
+            }
+        }
+        return count;
     }
 
     /** The central {@code fraction} of the frame. */

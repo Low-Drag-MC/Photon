@@ -111,7 +111,8 @@ public final class EntityModelSource implements IModelSource {
             for (int axis = 0; axis < 3; axis++) geometry[i + 3 + axis] = point.get(axis);
         }
         var whom = new WeakReference<>(entity);
-        return new TakenMeshSource(form.mesh().withGeometry(geometry, null, 0), false, now -> hide(whom.get(), now.seconds()));
+        var seen = TextureHoles.seen(form.mesh().withGeometry(geometry, null, 0), form.textures());
+        return TakenMeshSource.of(seen.mesh(), seen.textures(), now -> hide(whom.get(), now.seconds()));
     }
 
     /** The entity as it is now, for an effect of {@code owner} at {@code place} that plays for {@code seconds}. Null when there is none. */
@@ -157,6 +158,12 @@ public final class EntityModelSource implements IModelSource {
     public PhotonMesh getMesh() {
         var form = EntityForm.figure(figure, layers);
         return form == null ? PhotonMesh.EMPTY : form.mesh();
+    }
+
+    @Override
+    public IModelSource textured() {
+        var form = EntityForm.figure(figure, layers);
+        return form == null || form.mesh().isEmpty() ? this : new TakenMeshSource(form.textured());
     }
 
     @Override

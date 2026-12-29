@@ -94,6 +94,43 @@ public final class AnimatedEntityModelSource implements IModelSource {
         return animation;
     }
 
+    /** Moves as this does. */
+    private record Textured(AnimatedEntityModelSource source, PhotonMesh mesh, ModelTexture own) implements IModelSource {
+        @Override
+        public PhotonMesh getMesh() {
+            return mesh;
+        }
+
+        @Override
+        @Nullable
+        public VertexAnimation vertexAnimation() {
+            return source.vertexAnimation();
+        }
+
+        @Override
+        public int texture() {
+            return own.id();
+        }
+
+        @Override
+        public void invalidate() {
+            source.invalidate();
+        }
+
+        @Override
+        public IModelSource copy() {
+            return this;
+        }
+    }
+
+    @Override
+    public IModelSource textured() {
+        var walk = walk();
+        if (walk.mesh.isEmpty()) return this;
+        var textured = ModelTexture.of(walk.mesh, walk.textures);
+        return new Textured(this, textured.mesh(), textured.texture());
+    }
+
     @Override
     public void invalidate() {
         EntityForm.clear();

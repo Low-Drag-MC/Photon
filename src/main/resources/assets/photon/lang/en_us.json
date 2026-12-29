@@ -4411,7 +4411,7 @@
   "photon.vfx.editor.items": "%s items",
   "photon.model_source.entity_model": "Entity Model",
   "EntityModelSource.whose": "Whose",
-  "photon.model_source.entity_model.whose.tips": "Which entity a VFX graph follows, as it looks and moves in the world. Anything else that uses this mesh gets the stand-in.",
+  "photon.model_source.entity_model.whose.tips": "Which entity a VFX graph follows, as it looks and moves in the world. Anything else that uses this mesh gets the stand-in. The material Surface: The Model's Own shows everything it wears.",
   "EntityModelSource.range": "Range",
   "photon.model_source.entity_model.range.tips": "How far to look for the nearest one, in blocks.",
   "EntityModelSource.layers": "Armor and Layers",
@@ -4928,7 +4928,7 @@
   "photon.vfx.editor.facts.cost": "GPU time per frame: %s to simulate, %s to draw",
   "photon.model_source.animated_entity_model": "Animated Entity",
   "AnimatedEntityModelSource.entity": "Entity",
-  "photon.model_source.animated_entity_model.entity.tips": "Which kind of entity. Its poses are baked once, so a swarm costs no more than its triangles. Give the material the entity's texture.",
+  "photon.model_source.animated_entity_model.entity.tips": "Which kind of entity. Its poses are baked once, so a swarm costs no more than its triangles. The material Surface: The Model's Own, or the texture of that name, shows its skin.",
   "AnimatedEntityModelSource.flies": "In the Air",
   "photon.model_source.animated_entity_model.flies.tips": "It is not on the ground: bees and parrots only beat their wings then.",
   "AnimatedEntityModelSource.speed": "Speed",
@@ -6786,5 +6786,8 @@
   "kg.node.vfx_follow_source.option.gone.tooltip.Stays": "It stays where it is.",
   "kg.node.vfx_follow_source.option.system.tooltip": "Which emitter the source is of. Only needed when several set this one off.",
   "kg.node.vfx_follow_source.option.turnsAlong.tooltip": "Goes around with the source when that turns, as if it was a part of it.",
-  "vfx_follow_source.keywords": "parent, attach, child, sub emitter, stick, orbit"
+  "vfx_follow_source.keywords": "parent, attach, child, sub emitter, stick, orbit",
+
+  "photon.library.surface.own": "The Model's Own",
+  "photon.library.texture.own": "The Model's Own"
 }

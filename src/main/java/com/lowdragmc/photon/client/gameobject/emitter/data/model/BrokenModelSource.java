@@ -117,9 +117,9 @@ public final class BrokenModelSource implements IModelSource {
             case Whole_Texture -> (x, y, z) -> null;
             case Block -> {
                 var bounds = bounds(Minecraft.getInstance().getBlockRenderer().getBlockModelShaper().getParticleIcon(block));
-                yield source.hasAtlasUV() ? (x, y, z) -> bounds : (x, y, z) -> null;
+                yield source.hasAtlasUV() ? (x, y, z) -> bounds : whole.spriteBounds().length > 0 ? new Nearest(whole) : (x, y, z) -> null;
             }
-            case Outside -> source.hasAtlasUV() ? new Nearest(whole) : (x, y, z) -> null;
+            case Outside -> whole.spriteBounds().length > 0 ? new Nearest(whole) : (x, y, z) -> null;
         };
     }
 
@@ -135,8 +135,10 @@ public final class BrokenModelSource implements IModelSource {
             if (bounds.length == 0) return null;
             var g = mesh.geometry();
             double least = Double.MAX_VALUE;
-            int nearest = 0;
+            int nearest = -1;
             for (int i = 0; i < mesh.indices().length; i += 3) {
+                // one with holes has none
+                if (!PhotonMesh.hasSprite(bounds, mesh.indices()[i])) continue;
                 int a = PhotonMesh.geometryOffset(mesh.indices()[i]), b = PhotonMesh.geometryOffset(mesh.indices()[i + 1]), c = PhotonMesh.geometryOffset(mesh.indices()[i + 2]);
                 double dx = (g[a] + g[b] + g[c]) / 3 - x, dy = (g[a + 1] + g[b + 1] + g[c + 1]) / 3 - y, dz = (g[a + 2] + g[b + 2] + g[c + 2]) / 3 - z;
                 double away = dx * dx + dy * dy + dz * dz;
@@ -144,6 +146,7 @@ public final class BrokenModelSource implements IModelSource {
                 least = away;
                 nearest = mesh.indices()[i];
             }
+            if (nearest < 0) return null;
             int at = PhotonMesh.spriteOffset(nearest);
             return new float[]{bounds[at], bounds[at + 1], bounds[at + 2], bounds[at + 3]};
         }
@@ -153,6 +156,17 @@ public final class BrokenModelSource implements IModelSource {
     public IModelSource taken(Moment moment) {
         var taken = source.taken(moment);
         return taken == source ? this : of(taken);
+    }
+
+    @Override
+    public int texture() {
+        return source.texture();
+    }
+
+    @Override
+    public IModelSource textured() {
+        var textured = source.textured();
+        return textured == source ? this : of(textured);
     }
 
     @Override

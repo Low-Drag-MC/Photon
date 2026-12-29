@@ -1718,6 +1718,15 @@ def explosion():
     colour("explosion", image[..., :3], image[..., 3], cells=(8, 8))
 
 
+@texture
+def own():
+    """Stands for whatever is on the model: a face, as on a skin."""
+    colours = {"a": (196, 150, 118), "b": (168, 122, 94), "h": (92, 60, 42), "w": (255, 255, 255), "i": (76, 106, 170), "m": (128, 78, 64)}
+    rows = ["hhhhhhhh", "hhhhhhhh", "habaabah", "habaabah", "awiabiwa", "babaabab", "aabmmbaa", "abaabaab"]
+    image = np.array([[colours[c] for c in row] for row in rows], np.uint8).repeat(2, 0).repeat(2, 1)
+    Image.fromarray(image).save(OUT / "own.png")
+
+
 def main():
     global FILMS
     wanted = sys.argv[1:]

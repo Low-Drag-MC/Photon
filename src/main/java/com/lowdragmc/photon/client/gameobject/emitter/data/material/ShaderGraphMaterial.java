@@ -31,10 +31,12 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.vfyjxf.taffy.style.AlignItems;
+import java.util.Map;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.NotNull;
@@ -206,6 +208,22 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
     }
 
     @Override
+    public boolean usesTexture(ResourceLocation location) {
+        var entry = refreshEntry();
+        var compiled = entry == null || !entry.isValid() ? null : entry.getCompiled();
+        return compiled != null && samplers(compiled).values().stream().anyMatch(sampler -> location.equals(sampler.texture()));
+    }
+
+    private Map<String, SamplerDefault> samplers(CompiledShaderGraph compiled) {
+        var samplers = new HashMap<>(compiled.samplerDefaults());
+        overrides.forEach((name, value) -> {
+            var sampler = SamplerDefault.of(value);
+            if (sampler != null) samplers.put(compiled.variableSamplers().getOrDefault(name, name), sampler);
+        });
+        return samplers;
+    }
+
+    @Override
     public boolean readsSceneColor(boolean distortionStacks) {
         var entry = refreshEntry();
         var compiled = entry != null && entry.isValid() ? entry.getCompiled() : null;
@@ -220,12 +238,7 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
             entry.variant(context.getVariantKey(), context.getShaderDefines());
             var compiled = entry.getCompiled();
             if (compiled == null) return;
-            var samplers = new HashMap<>(compiled.samplerDefaults());
-            overrides.forEach((name, value) -> {
-                var sampler = SamplerDefault.of(value);
-                if (sampler != null) samplers.put(compiled.variableSamplers().getOrDefault(name, name), sampler);
-            });
-            for (var sampler : samplers.values()) {
+            for (var sampler : samplers(compiled).values()) {
                 if (sampler.texture() != null) preload.texture(sampler.texture());
             }
         });

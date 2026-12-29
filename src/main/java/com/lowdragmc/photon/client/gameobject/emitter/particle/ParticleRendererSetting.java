@@ -14,6 +14,7 @@ import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.RuntimeValue;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.OwnTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
@@ -192,7 +193,12 @@ public class ParticleRendererSetting extends RendererSetting implements IConfigu
 
         public Mode getRenderMode() { return renderMode.get(); }
         public MeshData getModel() { return model.get(); }
-        public IModelSource getModelSource() { return getModel().getSource(); }
+        public IModelSource getModelSource() {
+            var source = getModel().getSource();
+            return showsOwnTexture() ? source.textured() : source;
+        }
+        /** Whether the materials show what is on the model by itself. */
+        public boolean showsOwnTexture() { return OwnTexture.isUsed(getMaterials()); }
         public boolean isShade() { return shade.get(); }
         public boolean isUseBlockUV() { return useBlockUV.get(); }
         public boolean isTangent() { return tangent.get(); }

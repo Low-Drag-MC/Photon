@@ -34,17 +34,19 @@ final class EntityWalk {
 
     private static final Map<Key, EntityWalk> KNOWN = new HashMap<>();
 
-    static final EntityWalk NONE = new EntityWalk(PhotonMesh.EMPTY, null, 1, 1, 0);
+    static final EntityWalk NONE = new EntityWalk(PhotonMesh.EMPTY, List.of(), null, 1, 1, 0);
 
     final PhotonMesh mesh;
+    final List<List<TextureLayer>> textures;
     /** As a {@link VertexAnimation} has it; null when the kind has no form or no two poses of the same faces. */
     final float @Nullable [] table;
     /** Poses until everything is as it was, and what it does until then: steps with both legs, and ticks of what moves by itself. */
     final int frames, steps;
     final float ticks;
 
-    private EntityWalk(PhotonMesh mesh, float @Nullable [] table, int frames, int steps, float ticks) {
+    private EntityWalk(PhotonMesh mesh, List<List<TextureLayer>> textures, float @Nullable [] table, int frames, int steps, float ticks) {
         this.mesh = mesh;
+        this.textures = textures;
         this.table = table;
         this.frames = frames;
         this.steps = steps;
@@ -77,6 +79,7 @@ final class EntityWalk {
         int steps = Math.max(1, Math.round(way / STRIDE));
         pose(form, entity, key.layers, 0, 1, 0);
         var mesh = form.mesh();
+        var textures = form.textures();
         if (mesh.vertexCount() == 0) return NONE;
         for (int frames = key.frames * steps; ; frames *= 2) {
             var poses = new ArrayList<float[]>();
@@ -84,12 +87,12 @@ final class EntityWalk {
                 float share = i == frames ? 0 : i / (float) frames;
                 pose(form, entity, key.layers, share * way, 1, share * ticks);
                 // other faces, that no table can say anything about
-                if (form.geometry().length != mesh.geometry().length) return new EntityWalk(mesh, null, frames, steps, ticks);
+                if (form.geometry().length != mesh.geometry().length) return new EntityWalk(mesh, textures, null, frames, steps, ticks);
                 poses.add(form.geometry());
             }
             boolean fits = (frames * 2L + 1) * mesh.vertexCount() <= VertexAnimationBake.MAX_TEXELS;
             if (frames * 2 <= MOST && fits && isTooFast(poses)) continue;
-            return new EntityWalk(mesh, (long) poses.size() * mesh.vertexCount() > VertexAnimationBake.MAX_TEXELS ? null : table(poses), frames, steps, ticks);
+            return new EntityWalk(mesh, textures, (long) poses.size() * mesh.vertexCount() > VertexAnimationBake.MAX_TEXELS ? null : table(poses), frames, steps, ticks);
         }
     }
 

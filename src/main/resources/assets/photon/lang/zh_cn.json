@@ -4411,7 +4411,7 @@
   "photon.vfx.editor.items": "%s 项",
   "photon.model_source.entity_model": "实体模型",
   "EntityModelSource.whose": "谁的模型",
-  "photon.model_source.entity_model.whose.tips": "VFX 图跟随哪个实体，外观和动作与世界中一致。其他用到这个网格的地方得到的是替身。",
+  "photon.model_source.entity_model.whose.tips": "VFX 图跟随哪个实体，外观和动作与世界中一致。其他用到这个网格的地方得到的是替身。材质选“表面：模型自己的贴图”会显示它身上的一切。",
   "EntityModelSource.range": "范围",
   "photon.model_source.entity_model.range.tips": "寻找最近实体的距离，单位是格。",
   "EntityModelSource.layers": "装备与外层",
@@ -4928,7 +4928,7 @@
   "photon.vfx.editor.facts.cost": "每帧 GPU 耗时：模拟 %s，绘制 %s",
   "photon.model_source.animated_entity_model": "会动的实体",
   "AnimatedEntityModelSource.entity": "实体",
-  "photon.model_source.animated_entity_model.entity.tips": "哪种实体。动作只烘焙一次，所以一大群也只花三角形的开销。材质里请使用这种实体的贴图。",
+  "photon.model_source.animated_entity_model.entity.tips": "哪种实体。动作只烘焙一次，所以一大群也只花三角形的开销。材质选“表面：模型自己的贴图”，或在材质里选同名的贴图，就会显示它的皮肤。",
   "AnimatedEntityModelSource.flies": "在空中",
   "photon.model_source.animated_entity_model.flies.tips": "不在地面上：蜜蜂、鹦鹉只有这时才扇动翅膀。",
   "AnimatedEntityModelSource.speed": "速度",
@@ -6786,5 +6786,8 @@
   "kg.node.vfx_follow_source.option.gone.tooltip.Stays": "停在原处。",
   "kg.node.vfx_follow_source.option.system.tooltip": "来源属于哪个发射器。只有几个发射器都触发它时才需要填写。",
   "kg.node.vfx_follow_source.option.turnsAlong.tooltip": "来源转动时也绕着它转，就像是它的一部分。",
-  "vfx_follow_source.keywords": "父粒子, 附着, 子发射器, 跟着, 绑定, Follow Source, parent, attach, child, sub emitter, stick, orbit"
+  "vfx_follow_source.keywords": "父粒子, 附着, 子发射器, 跟着, 绑定, Follow Source, parent, attach, child, sub emitter, stick, orbit",
+
+  "photon.library.surface.own": "模型自己的贴图",
+  "photon.library.texture.own": "模型自己的贴图"
 }

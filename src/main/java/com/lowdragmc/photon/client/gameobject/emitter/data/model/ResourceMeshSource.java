@@ -97,6 +97,20 @@ public final class ResourceMeshSource implements IModelSource {
     }
 
     @Override
+    public int texture() {
+        return forward(IModelSource::texture, 0);
+    }
+
+    @Override
+    public IModelSource textured() {
+        var textured = forward(source -> {
+            var now = source.textured();
+            return now == source ? null : now;
+        }, null);
+        return textured == null ? this : textured;
+    }
+
+    @Override
     public void preload(PreloadContext context) {
         forward(source -> {
             source.preload(context);

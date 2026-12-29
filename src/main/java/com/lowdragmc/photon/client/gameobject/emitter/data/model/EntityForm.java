@@ -128,6 +128,7 @@ public final class EntityForm {
         FIGURES.clear();
         FAILED.clear();
         EntityWalk.clear();
+        TextureHoles.clear();
     }
 
     /**
@@ -141,6 +142,10 @@ public final class EntityForm {
     /** Those of each submesh, the lowest first. */
     public List<List<TextureLayer>> textures() {
         return textures;
+    }
+
+    ModelTexture.Textured textured() {
+        return ModelTexture.of(mesh, textures);
     }
 
     /** {@link PhotonMesh#geometry()} in the latest pose, from {@link #place()}. */

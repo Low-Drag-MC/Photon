@@ -186,6 +186,11 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         return buffers.geometry != null && buffers.geometry.usesVertexAnimation();
     }
 
+    /** The one that is on its model, 0 when no material shows it. */
+    int ownTexture() {
+        return source.ownTexture ? source.modelSource().texture() : 0;
+    }
+
     void draw(ShaderInstance shader) {
         if (buffers.geometry == null || buffers.arguments == null) return;
         Runnable drawing = () -> {
@@ -501,10 +506,15 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         return blend != BlendMode.Preset.ADDITIVE && blend != BlendMode.Preset.MULTIPLY && blend != BlendMode.Preset.OPAQUE;
     }
 
-    private record PieceSource(MeshPieces pieces, boolean hasAtlasUV) implements IModelSource {
+    private record PieceSource(MeshPieces pieces, boolean hasAtlasUV, IModelSource whole) implements IModelSource {
         @Override
         public PhotonMesh getMesh() {
             return pieces.mesh();
+        }
+
+        @Override
+        public int texture() {
+            return whole.texture();
         }
 
         @Override
@@ -528,6 +538,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         /** The pieces of the mesh as the effect took it; each particle shows one of them. */
         @Nullable
         private PieceSource pieces;
+        private boolean ownTexture;
 
         private Source(CompiledVFX.Output output, VFXOutputSetting.Runtime renderer, int capacity, int mesh) {
             this.output = output;
@@ -542,9 +553,11 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         }
 
         private void settle(VFXInstance instance) {
+            ownTexture = isModel() && renderer.showsOwnTexture();
             if (!output.pieces()) return;
             var taken = instance.taken(renderer.getModelSource());
-            var now = new PieceSource(MeshPieces.of(taken.getMesh()), taken.hasAtlasUV());
+            if (ownTexture) taken = taken.textured();
+            var now = new PieceSource(MeshPieces.of(taken.getMesh()), taken.hasAtlasUV(), taken);
             if (!now.equals(pieces)) pieces = now;
         }
 
@@ -557,7 +570,8 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
             if (pieces != null) return pieces;
             var model = renderer.getModelSource();
             var several = model.asMultiMesh();
-            return several == null ? model : several.meshAt(mesh);
+            var one = several == null ? model : several.meshAt(mesh);
+            return ownTexture ? one.textured() : one;
         }
 
         @Override
