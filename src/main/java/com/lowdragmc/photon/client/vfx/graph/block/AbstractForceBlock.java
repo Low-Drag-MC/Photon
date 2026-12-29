@@ -44,6 +44,13 @@ public abstract class AbstractForceBlock extends VFXBlock {
                 + vfx.deltaTime() + " / " + mass(vfx) + "));");
     }
 
+    /** Has it drift in a wind that is only there, and lets go of what leaves it. {@code holds} is 0 to 1. */
+    protected static void blow(ShaderCompileContext ctx, VFXScope vfx, String wind, String holds) {
+        var velocity = vfx.read(VFXAttributes.VELOCITY);
+        ctx.line(vfx.write(VFXAttributes.VELOCITY) + " += (" + wind + " - " + velocity + ") * (1.0 - exp(-max(" + ctx.input("drag") + ", 0.0) * " + holds + " * "
+                + vfx.deltaTime() + " / " + mass(vfx) + "));");
+    }
+
     /** 1 at the middle to 0 at the {@code radius} input, by the {@code falloff} power; 1 everywhere without a radius. */
     protected final String falloff(ShaderCompileContext ctx, VFXScope vfx, String distance) {
         var radius = ctx.temp(GlslType.FLOAT, ctx.input("radius") + scale(vfx));
