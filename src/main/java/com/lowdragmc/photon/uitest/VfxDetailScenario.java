@@ -150,7 +150,10 @@ public class VfxDetailScenario implements UIScenario {
                     .startBetween(SetAttributeBlock.Position.class, new Vector3f(-1), new Vector3f(1)).start(SetAttributeBlock.Size.class, 0.05f));
             // the farther one first
             for (int away : new int[] {12, 4}) {
-                VfxTest.play(ctx, ahead(ctx, away), VfxTest.emitter(VfxTest.path("flood")));
+                var emitter = VfxTest.emitter(VfxTest.path("flood"));
+                // the places of those that died are only taken in the next step: how many there are goes by its length
+                emitter.getConfig().setStepRate(60);
+                VfxTest.play(ctx, ahead(ctx, away), emitter);
                 ctx.put("at " + away, VfxTest.playing());
             }
         }).ticks(30).step("room for both", ctx -> {
