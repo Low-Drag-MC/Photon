@@ -1,8 +1,10 @@
 package com.lowdragmc.photon.client.vfx.graph.gui;
 
 import com.lowdragmc.kilagraph.graph.util.NodeDescriptionUI;
+import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
+import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ItemLibraryPanel;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
@@ -17,8 +19,10 @@ import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance.Parent;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
+import dev.vfyjxf.taffy.style.AlignItems;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.List;
@@ -28,7 +32,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
 
-/** What a new emitter starts as: an empty one, a template, or one of the library, as a copy or to follow it. */
+/** Emitters with what they look like: what a new one starts as, or those of the library that another is to follow. */
 final class EmitterPicker extends ItemLibraryPanel<EmitterPicker.Start> {
 
     static final class Start extends ItemLibraryItem {
@@ -37,6 +41,7 @@ final class EmitterPicker extends ItemLibraryPanel<EmitterPicker.Start> {
         /** Null when there is nothing to show of it. */
         @Nullable
         private Supplier<Emitter> emitter;
+        private Supplier<GraphPicture> picture = () -> null;
 
         private Start(IGuiTexture icon, Component name, String key) {
             setIcon(icon);
@@ -47,26 +52,15 @@ final class EmitterPicker extends ItemLibraryPanel<EmitterPicker.Start> {
     }
 
     private final VFXGraphView view;
-    private final Supplier<Vector2f> at;
 
-    EmitterPicker(VFXGraphView view, Supplier<Vector2f> at) {
-        super(view, () -> folder("photon.vfx.editor.add_emitter"));
+    private EmitterPicker(VFXGraphView view, String name, String tip, Consumer<TreeBuilder<Start, Void>> fill) {
+        super(view, () -> folder(name));
         this.view = view;
-        this.at = at;
         addClass("__vfx-editor_emitters__");
-        title.setText("photon.vfx.editor.add_emitter");
-        tailLabel.setText("graph.double_click_add");
-        var root = TreeBuilder.<Start, Void>start(folder("photon.vfx.editor.add_emitter"));
-        root.leaf(built(Icons.ADD, "photon.vfx.editor.empty_emitter", "", system -> {
-            system.spawner();
-            system.output(QuadOutputContext.class);
-        }), null);
-        root.leaf(built(Icons.GRID, "photon.vfx.editor.grid_emitter", "grid",
-                system -> system.grid(64, 1, 64, new Vector3f(4, 1, 4)).output(SurfaceOutputContext.class)), null);
-        root.branch(folder("photon.vfx.template"), templates -> EmitterTemplates.all().forEach((id, build) ->
-                templates.leaf(built(Icons.NODE, "photon.vfx.template." + id, id, build), null)));
-        root.branch(folder("photon.vfx.editor.copied_emitter"), this::copies);
-        root.branch(folder("photon.vfx.inherit.new"), this::followers);
+        title.setText(name);
+        tailLabel.setText(tip);
+        var root = TreeBuilder.<Start, Void>start(folder(name));
+        fill.accept(root);
         var tree = addContentTree();
         tree.setFlattenRoot(true);
         var built = root.build();
@@ -77,11 +71,33 @@ final class EmitterPicker extends ItemLibraryPanel<EmitterPicker.Start> {
         }
     }
 
+    static EmitterPicker adding(VFXGraphView view, Supplier<Vector2f> at) {
+        return new EmitterPicker(view, "photon.vfx.editor.add_emitter", "graph.double_click_add", root -> {
+            root.leaf(built(view, at, Icons.ADD, "photon.vfx.editor.empty_emitter", "", system -> {
+                system.spawner();
+                system.output(QuadOutputContext.class);
+            }), null);
+            root.leaf(built(view, at, Icons.GRID, "photon.vfx.editor.grid_emitter", "grid",
+                    system -> system.grid(64, 1, 64, new Vector3f(4, 1, 4)).output(SurfaceOutputContext.class)), null);
+            root.branch(folder("photon.vfx.template"), templates -> EmitterTemplates.all().forEach((id, build) -> {
+                var template = built(view, at, Icons.NODE, "photon.vfx.template." + id, id, build);
+                template.picture = () -> GraphPicture.ofTemplate(id);
+                templates.leaf(template, null);
+            }));
+            root.branch(folder("photon.vfx.editor.copied_emitter"), copies -> copies(copies, view, at));
+            root.branch(folder("photon.vfx.inherit.new"), followers -> parents(followers, view, parent -> view.follow(parent, at.get())));
+        });
+    }
+
+    static EmitterPicker ofParents(VFXGraphView view, Consumer<Parent> chosen) {
+        return new EmitterPicker(view, "photon.vfx.inherit.change", "photon.vfx.editor.double_click_choose", root -> parents(root, view, chosen));
+    }
+
     private static Start folder(String key) {
         return new Start(Icons.FOLDER, Component.translatable(key), key);
     }
 
-    private Start built(IGuiTexture icon, String key, String name, Consumer<VFXSystemBuilder> build) {
+    private static Start built(VFXGraphView view, Supplier<Vector2f> at, IGuiTexture icon, String key, String name, Consumer<VFXSystemBuilder> build) {
         var start = new Start(icon, Component.translatable(key), key);
         start.chosen = () -> view.addEmitter(at.get(), name, build);
         start.emitter = () -> {
@@ -92,29 +108,28 @@ final class EmitterPicker extends ItemLibraryPanel<EmitterPicker.Start> {
         return start;
     }
 
-    private void copies(TreeBuilder<Start, Void> tree) {
+    private static void copies(TreeBuilder<Start, Void> tree, VFXGraphView view, Supplier<Vector2f> at) {
         for (var entry : VFXGraphResource.INSTANCE.getResourceInstance().listAllResourceEntries()) {
             var saved = VFXLibrary.get(entry.path());
             if (saved == null || saved.problem() != null) continue;
             var emitters = VFXOutline.of(saved.graph()).emitters();
-            var graph = VFXGraphResource.nameOf(entry.path());
             for (int i = 0; i < emitters.size(); i++) {
                 var emitter = emitters.get(i);
-                var start = ofLibrary(Icons.COPY, graph, emitter.name(), emitters.size() == 1 ? 0 : i + 1);
+                var start = ofLibrary(Icons.COPY, entry.path(), emitter.name(), emitters.size() == 1 ? 0 : i + 1);
                 start.chosen = () -> view.paste(new VFXEdits(saved.graph()).copy(List.of(emitter)), at.get(),
-                        emitter.name().isEmpty() ? graph.getString() : emitter.name());
+                        emitter.name().isEmpty() ? VFXGraphResource.nameOf(entry.path()).getString() : emitter.name());
                 start.emitter = () -> emitter;
                 tree.leaf(start, null);
             }
         }
     }
 
-    private void followers(TreeBuilder<Start, Void> tree) {
+    private static void parents(TreeBuilder<Start, Void> tree, VFXGraphView view, Consumer<Parent> chosen) {
         Inheritance.library(view.savedAt()).forEach((path, parents) -> {
             for (int i = 0; i < parents.size(); i++) {
                 var parent = parents.get(i);
-                var start = ofLibrary(Icons.LINK, VFXGraphResource.nameOf(path), parent.name(), parents.size() == 1 ? 0 : i + 1);
-                start.chosen = () -> view.follow(parent, at.get());
+                var start = ofLibrary(Icons.LINK, path, parent.name(), parents.size() == 1 ? 0 : i + 1);
+                start.chosen = () -> chosen.accept(parent);
                 start.emitter = () -> VFXOutline.of(VFXGraph.of(parent.initialize())).emitters().stream()
                         .filter(emitter -> emitter.initialize() == parent.initialize()).findFirst().orElseThrow();
                 tree.leaf(start, null);
@@ -123,10 +138,13 @@ final class EmitterPicker extends ItemLibraryPanel<EmitterPicker.Start> {
     }
 
     /** @param number which of the graph's it is, 0 for the only one */
-    private static Start ofLibrary(IGuiTexture icon, Component graph, String name, int number) {
+    private static Start ofLibrary(IGuiTexture icon, IResourcePath path, String name, int number) {
+        var graph = VFXGraphResource.nameOf(path);
         Component label = number == 0 ? graph : Component.empty().append(graph).append(Component.literal(" ▸ ").withColor(EditorParts.FAINT))
                 .append(name.isEmpty() ? Component.translatable("photon.vfx.editor.emitter", number) : Component.literal(name));
-        return new Start(icon, label, name);
+        var start = new Start(icon, label, name);
+        start.picture = () -> GraphPicture.ifThereIs(path);
+        return start;
     }
 
     @Nullable
@@ -135,6 +153,11 @@ final class EmitterPicker extends ItemLibraryPanel<EmitterPicker.Start> {
         if (start.emitter == null) return null;
         var description = NodeDescriptionUI.create().section(start.getDisplayName().getString())
                 .paragraphKey(start.getSearchableName() + ".tip");
+        var picture = start.picture.get();
+        if (picture != null) {
+            Style.defaultPipeline(picture.getLayout(), layout -> layout.width(PreviewPicture.SIZE).height(PreviewPicture.SIZE).alignSelf(AlignItems.CENTER));
+            description.addChild(picture);
+        }
         var emitter = start.emitter.get();
         for (var section : emitter.sections()) {
             var modules = Component.empty();

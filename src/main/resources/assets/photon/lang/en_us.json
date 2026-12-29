@@ -6465,5 +6465,8 @@
   "vfx.port.vfx_position_shape.sides": "Sides",
   "vfx.port.vfx_conform.sides": "Sides",
   "vfx.port.vfx_shape_distance.sides": "Sides",
-  "vfx.port.vfx_shape_point.sides": "Sides"
+  "vfx.port.vfx_shape_point.sides": "Sides",
+
+  "photon.vfx.preview.picture": "Keep This as the Thumbnail",
+  "photon.vfx.editor.double_click_choose": "Double Click to Choose"
 }

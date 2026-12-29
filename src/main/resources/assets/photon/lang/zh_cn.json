@@ -6465,5 +6465,8 @@
   "vfx.port.vfx_position_shape.sides": "来波方向数",
   "vfx.port.vfx_conform.sides": "来波方向数",
   "vfx.port.vfx_shape_distance.sides": "来波方向数",
-  "vfx.port.vfx_shape_point.sides": "来波方向数"
+  "vfx.port.vfx_shape_point.sides": "来波方向数",
+
+  "photon.vfx.preview.picture": "固定用当前画面作缩略图",
+  "photon.vfx.editor.double_click_choose": "双击选择"
 }

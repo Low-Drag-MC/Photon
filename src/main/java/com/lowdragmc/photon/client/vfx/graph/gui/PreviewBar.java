@@ -116,6 +116,7 @@ public final class PreviewBar extends UIElement {
         toggle(menu, "photon.vfx.preview.floor", preview.isFloor(), preview::setFloor);
         toggle(menu, "photon.vfx.preview.bright", preview.isBright(), preview::setBright);
         menu.crossLine();
+        toggle(menu, "photon.vfx.preview.picture", preview.getPicture().isKept(), preview.getPicture()::keep);
         menu.leaf("photon.vfx.preview.seed", preview::useAnotherSeed);
         EditorParts.open(this, menu, event.x, event.y);
     }

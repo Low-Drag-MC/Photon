@@ -15,7 +15,9 @@ import com.lowdragmc.photon.client.vfx.graph.StableIds;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.group.CommonGroups;
+import com.lowdragmc.photon.client.vfx.graph.gui.GraphPicture;
 import com.lowdragmc.photon.client.vfx.graph.gui.VFXGraphView;
+import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.nbt.CompoundTag;
@@ -81,6 +83,16 @@ public class VFXGraphResource extends GraphResource<VFXGraph> {
     @Override
     public ResourceProviderContainer<CompoundTag> createResourceProviderContainer(IResourceProvider<CompoundTag> provider) {
         return new GraphResourceProviderContainer<>(this, provider) {
+            {
+                nameSupplier = path -> nameOf(path).getString();
+                setUiSupplier(path -> GraphPicture.of(path, () -> provider.getResource(path)));
+            }
+
+            @Override
+            public boolean matchesSearch(IResourcePath path) {
+                return super.matchesSearch(path) || resourceProvider.getResourceName(path).toLowerCase(Locale.ROOT).contains(getSearchText().toLowerCase(Locale.ROOT));
+            }
+
             @Override
             public void selectResource(IResourcePath resourcePath) {
                 super.selectResource(resourcePath);

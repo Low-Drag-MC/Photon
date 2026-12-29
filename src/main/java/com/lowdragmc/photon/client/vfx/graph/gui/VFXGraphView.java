@@ -323,7 +323,7 @@ public class VFXGraphView extends KGGraphView {
         // a shader function opened from here has nothing to play
         boolean plays = graph instanceof VFXGraph;
         dockManager.setToolShown(previewTool, plays);
-        if (plays) previewTool.load(model().getPreview());
+        if (plays) previewTool.load(model().getPreview(), model().getPicture());
         // the other preview is of colours, for the shader functions
         dockManager.setToolShown(preview, !plays);
         showTable(tableShown);
@@ -1039,6 +1039,11 @@ public class VFXGraphView extends KGGraphView {
         return (VFXGraphModel) vfx().graphModel;
     }
 
+    @Override
+    public CompoundTag toSave(CompoundTag graph) {
+        return vfx() == null ? graph : VFXGraphModel.withPicture(graph, previewTool.getPicture().getPng());
+    }
+
     /** What the history compares: looking at it from elsewhere is no change of it. */
     private CompoundTag state() {
         return VFXGraphModel.withoutPreview(model().serializeNBT(Platform.getFrozenRegistry()));
@@ -1257,7 +1262,7 @@ public class VFXGraphView extends KGGraphView {
 
     /** Lets one choose what a new emitter at {@code at} starts as. */
     private void newEmitter(float x, float y, Supplier<Vector2f> at) {
-        new EmitterPicker(this, at).open(x, y);
+        EmitterPicker.adding(this, at).open(x, y);
     }
 
     void addEmitter(Vector2f at, String name, Consumer<VFXSystemBuilder> build) {

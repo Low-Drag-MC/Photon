@@ -87,8 +87,9 @@ public final class VFXLibrary {
         }
     }
 
+    /** As it was saved. */
     @Nullable
-    private static CompoundTag tag(IResourcePath path) {
+    public static CompoundTag tag(IResourcePath path) {
         return VFXGraphResource.INSTANCE.getResourceInstance().getResource(path);
     }
 

@@ -187,8 +187,7 @@ final class EmitterParents {
             });
         }
         menu.crossLine();
-        menu.branch("photon.vfx.inherit.change", branch -> pick(branch,
-                parent -> view.edit("photon.vfx.inherit.change", () -> inheritance().follow(emitter.initialize(), parent))));
+        menu.leaf("photon.vfx.inherit.change", () -> pick(parent -> view.edit("photon.vfx.inherit.change", () -> inheritance().follow(emitter.initialize(), parent))));
         menu.leaf("photon.vfx.inherit.release", () -> view.edit("photon.vfx.inherit.release", () -> inheritance().release(emitter.initialize())));
     }
 
@@ -218,25 +217,9 @@ final class EmitterParents {
 
     // ---- following one -----------------------------------------------------------------------
 
-    private void pick(TreeBuilder.Menu menu, Consumer<Parent> chosen) {
-        var library = Inheritance.library(view.savedAt());
-        if (library.isEmpty()) menu.disabledLeaf("photon.vfx.inherit.none");
-        var graphs = new HashSet<String>();
-        library.forEach((path, parents) -> {
-            var graph = distinct(graphs, VFXGraphResource.nameOf(path));
-            if (parents.size() == 1) {
-                menu.leaf(graph, () -> chosen.accept(parents.getFirst()));
-                return;
-            }
-            menu.branch(graph, branch -> {
-                var names = new HashSet<String>();
-                for (int i = 0; i < parents.size(); i++) {
-                    var parent = parents.get(i);
-                    var name = parent.name().isEmpty() ? Component.translatable("photon.vfx.editor.emitter", i + 1) : Component.literal(parent.name());
-                    branch.leaf(distinct(names, name), () -> chosen.accept(parent));
-                }
-            });
-        });
+    private void pick(Consumer<Parent> chosen) {
+        var mouse = view.getModularUI();
+        EmitterPicker.ofParents(view, chosen).open(mouse.getLastMouseX(), mouse.getLastMouseY());
     }
 
     void inherit(Parent parent, Vector2f at) {

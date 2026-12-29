@@ -103,11 +103,16 @@ public final class VFXPresets {
 
     public static Map<String, Supplier<VFXGraph>> all() {
         var presets = new LinkedHashMap<String, Supplier<VFXGraph>>();
-        presets.put("fountain", VFXGraph::new);
+        presets.put("fountain", () -> {
+            var graph = new VFXGraph();
+            ((VFXGraphModel) graph.graphModel).setPreview(PreviewSettings.builtIn("fountain"));
+            return graph;
+        });
         BUILDERS.forEach((name, builder) -> presets.put(name, () -> {
             var graph = new VFXGraph(false);
             builder.accept(graph);
             graph.arrange();
+            ((VFXGraphModel) graph.graphModel).setPreview(PreviewSettings.builtIn(name));
             return graph;
         }));
         return presets;

@@ -16,9 +16,11 @@ import com.lowdragmc.photon.client.gpu.GpuSlice;
 import com.lowdragmc.photon.client.gpu.GpuTexture;
 import com.lowdragmc.photon.client.gpu.GpuVolume;
 import com.lowdragmc.photon.client.gpu.HazardTracker;
+import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.ARBParallelShaderCompile;
@@ -146,6 +148,11 @@ public final class GlDevice implements GpuDevice {
     @Override
     public void timestamp(LongConsumer receiver) {
         timestamps.request(receiver);
+    }
+
+    @Override
+    public void readPixels(int x, int y, int width, int height, Consumer<ByteBuffer> receiver) {
+        readbacks.request(x, y, width, height, receiver);
     }
 
     @Override

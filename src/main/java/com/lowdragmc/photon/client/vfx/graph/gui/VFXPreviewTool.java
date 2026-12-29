@@ -19,6 +19,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
 import com.lowdragmc.photon.client.light.DynamicLightManager;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
+import com.lowdragmc.photon.client.vfx.graph.PreviewSettings;
 import com.lowdragmc.photon.client.vfx.graph.gui.handle.HandleStage;
 import com.lowdragmc.photon.client.vfx.graph.gui.handle.Handles;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
@@ -38,6 +39,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
 import org.apache.commons.lang3.EnumUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -54,6 +56,8 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
     private static final int PAUSE = 20;
     /** Ticks a frame goes through at most on the way to another moment: the picture is to come along. */
     private static final int REPLAYED = 100;
+    /** What fell off the floor falls for ever: nobody wants to look after it. */
+    private static final AABB STAGE = new AABB(-RANGE - 4, 0, -RANGE - 4, RANGE + 5, 16, RANGE + 5);
     private static final Vector3f CENTER = new Vector3f(0.5f, 1.5f, 0.5f);
 
     /** What the effect does meanwhile, for what comes of being moved. */
@@ -91,7 +95,9 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
     };
     private final List<BlockPos> blocks = new ArrayList<>();
     @Getter
-    private final HandleStage stage = new HandleStage(this::object);
+    private final PreviewPicture picture = new PreviewPicture();
+    @Getter
+    private final HandleStage stage = new HandleStage(this::object, picture::drawn);
     private final Scene scene = stage.scene;
     @Getter
     private final PreviewCamera camera = new PreviewCamera(scene);
@@ -184,7 +190,7 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
 
     private void layFloor() {
         for (var pos : blocks) {
-            level.setBlockAndUpdate(pos, (!floor ? Blocks.AIR : (pos.getX() + pos.getZ() & 1) == 0 ? Blocks.GRAY_CONCRETE : Blocks.LIGHT_GRAY_CONCRETE).defaultBlockState());
+            level.setBlockAndUpdate(pos, (!floor ? Blocks.AIR : (pos.getX() + pos.getZ() & 1) == 0 ? Blocks.GRAY_CONCRETE : Blocks.CYAN_TERRACOTTA).defaultBlockState());
         }
         scene.setRenderedCore(blocks, null, false);
         DynamicLightManager.blocksReplaced(level);
@@ -238,6 +244,7 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
 
     /** From the start, and at once on to {@code seconds} after it. */
     private void playAnew(float seconds) {
+        picture.startsOver();
         stop();
         if (shown == null) return;
         over = 0;
@@ -370,22 +377,24 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
     CompoundTag save() {
         var tag = new CompoundTag();
         camera.save(tag);
-        if (motion != Motion.STILL) tag.putString("motion", motion.name());
-        if (creatures.who() != PreviewCreatures.Who.NOBODY) tag.putString("creatures", creatures.who().name());
-        if (!floor) tag.putBoolean("floor", false);
-        if (bright) tag.putBoolean("bright", true);
-        if (repeat > 0) tag.putFloat("repeat", repeat);
+        if (motion != Motion.STILL) tag.putString(PreviewSettings.MOTION, motion.name());
+        if (creatures.who() != PreviewCreatures.Who.NOBODY) tag.putString(PreviewSettings.CREATURES, creatures.who().name());
+        if (!floor) tag.putBoolean(PreviewSettings.FLOOR, false);
+        if (bright) tag.putBoolean(PreviewSettings.BRIGHT, true);
+        if (repeat > 0) tag.putFloat(PreviewSettings.REPEAT, repeat);
+        if (picture.isKept()) tag.putBoolean(PreviewSettings.PICTURE, true);
         return tag;
     }
 
-    void load(CompoundTag tag) {
+    public void load(CompoundTag tag, @Nullable byte[] png) {
         camera.load(tag);
-        motion = EnumUtils.getEnum(Motion.class, tag.getString("motion"), Motion.STILL);
-        creatures.invite(EnumUtils.getEnum(PreviewCreatures.Who.class, tag.getString("creatures"), PreviewCreatures.Who.NOBODY));
-        repeat = tag.getFloat("repeat");
-        boolean floor = !tag.contains("floor") || tag.getBoolean("floor");
+        picture.load(png, tag.getBoolean(PreviewSettings.PICTURE));
+        motion = EnumUtils.getEnum(Motion.class, tag.getString(PreviewSettings.MOTION), Motion.STILL);
+        creatures.invite(EnumUtils.getEnum(PreviewCreatures.Who.class, tag.getString(PreviewSettings.CREATURES), PreviewCreatures.Who.NOBODY));
+        repeat = tag.getFloat(PreviewSettings.REPEAT);
+        boolean floor = !tag.contains(PreviewSettings.FLOOR) || tag.getBoolean(PreviewSettings.FLOOR);
         if (floor != this.floor) setFloor(floor);
-        setBright(tag.getBoolean("bright"));
+        setBright(tag.getBoolean(PreviewSettings.BRIGHT));
     }
 
     PreviewCreatures.Who getCreatures() {
@@ -430,8 +439,9 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         var instance = instance();
         if (instance == null) return;
         var box = camera.isAutomatic() && particles.isPlaying() ? emitter().measure() : null;
-        if (box != null) camera.follow(box);
+        if (box != null) camera.follow(floor ? box.intersect(STAGE) : box);
         instance.setMeasured(true);
+        picture.tick(instance.alive());
         var text = Component.translatable("photon.vfx.preview.particles", instance.alive());
         double millis = instance.systems().stream().mapToDouble(system -> Math.max(cost(system), 0)).sum();
         if (millis > 0) text.append(" · ").append(milliseconds(millis));

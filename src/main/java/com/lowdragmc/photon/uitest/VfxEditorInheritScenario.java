@@ -4,7 +4,9 @@ import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourceProvider;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.ItemLibraryPanel;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
@@ -239,7 +241,10 @@ public class VfxEditorInheritScenario implements UIScenario {
 
     private static void reparented(ScenarioBuilder s) {
         s.click("the button of the parent", ctx -> inside(tag(ctx), BUTTON), 0).frames(5);
-        menu(s, text("photon.vfx.inherit.change"), "jet");
+        menu(s, text("photon.vfx.inherit.change"));
+        s.type("jet").frames(5).screenshot("the others");
+        twice(s, "the other", ctx -> ctx.query().withText("jet").visible().where(found -> found.getFirstAncestorOfType(ItemLibraryPanel.class) != null
+                && found.getFirstAncestorOfType(TextField.class) == null && !(found instanceof TextField)).list().getFirst().element());
         s.ticks(5)
                 .step("it follows the other", ctx -> {
                     equal(ctx, "from", SAVED.getLast(), Inheritance.linkOf(emitter(ctx, "smoke").initialize()).vfxGraph());

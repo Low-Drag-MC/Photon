@@ -43,10 +43,15 @@ public class HandleStage extends SceneEditor {
     private Handle held;
     private TransformGizmo.Mode mode = TransformGizmo.Mode.TRANSLATE;
     private boolean changed;
+    private final Runnable drawn;
 
-    /** @param object where the effect is */
-    public HandleStage(Supplier<Matrix4f> object) {
+    /**
+     * @param object where the effect is
+     * @param drawn  told once it is drawn, and nothing over it yet
+     */
+    public HandleStage(Supplier<Matrix4f> object, Runnable drawn) {
         this.object = object;
+        this.drawn = drawn;
         addClass("__vfx-preview-stage__");
         topBar.setDisplay(false);
         gizmoBar.layout(layout -> layout.top(16));
@@ -195,6 +200,7 @@ public class HandleStage extends SceneEditor {
     /** Where a handle is on the screen can only be asked for while the room is being drawn. */
     @Override
     protected void renderAfterWorld(MultiBufferSource buffers, float partialTicks) {
+        drawn.run();
         super.renderAfterWorld(buffers, partialTicks);
         for (var dot : dots) dot.seen = project(placeOf(dot.handle)).orElse(null);
     }

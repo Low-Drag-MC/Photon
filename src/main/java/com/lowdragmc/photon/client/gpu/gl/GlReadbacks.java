@@ -22,6 +22,7 @@ import org.lwjgl.system.MemoryUtil;
 final class GlReadbacks {
     private static final int LARGEST_KEPT = 1 << 20;
     private static final int MOST_KEPT = 64;
+    private static final int[] PACKING = {GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS};
     /** In nanoseconds. */
     private static final long LONGEST_WAIT = 10_000_000_000L;
 
@@ -70,6 +71,24 @@ final class GlReadbacks {
         glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, source.offset(), 0, size);
         glBindBuffer(GL_COPY_READ_BUFFER, 0);
         glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+        pending.add(new Pending(staging, size, glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0), receiver));
+    }
+
+    void request(int x, int y, int width, int height, Consumer<ByteBuffer> receiver) {
+        int size = width * height * 4;
+        var staging = take(size);
+        var saved = new int[PACKING.length];
+        for (int i = 0; i < saved.length; i++) {
+            saved[i] = glGetInteger(PACKING[i]);
+            glPixelStorei(PACKING[i], PACKING[i] == GL_PACK_ALIGNMENT ? 4 : 0);
+        }
+        int read = glGetInteger(GL_READ_FRAMEBUFFER_BINDING), buffer = glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING));
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, staging.id);
+        glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, 0);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
+        for (int i = 0; i < saved.length; i++) glPixelStorei(PACKING[i], saved[i]);
         pending.add(new Pending(staging, size, glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0), receiver));
     }
 

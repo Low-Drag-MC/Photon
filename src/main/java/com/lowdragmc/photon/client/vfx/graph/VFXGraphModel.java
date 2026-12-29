@@ -16,11 +16,14 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
 
 public class VFXGraphModel extends ShaderGraphModelBase {
+    private static final String CONTENT = "_additional";
     private static final String CANVASES = "canvases";
     private static final String PREVIEW = "vfxPreview";
+    private static final String PICTURE = "vfxPicture";
 
     /**
      * For the canvases something was changed on: where the module or section itself is on its own, and what it shares
@@ -33,6 +36,11 @@ public class VFXGraphModel extends ShaderGraphModelBase {
     @Getter
     @Setter
     private CompoundTag preview = new CompoundTag();
+
+    /** A PNG of it as it was saved. A new one makes nobody save it: see {@link #withPicture}. */
+    @Getter
+    @Nullable
+    private byte[] picture;
 
     public VFXGraphModel(Graph graph) {
         super(graph);
@@ -68,7 +76,9 @@ public class VFXGraphModel extends ShaderGraphModelBase {
         super.deserializeAdditionalNBT(tag, provider);
         canvases.clear();
         preview = new CompoundTag();
+        picture = null;
         if (!(tag instanceof CompoundTag compound)) return;
+        if (compound.contains(PICTURE)) picture = compound.getByteArray(PICTURE);
         preview = compound.getCompound(PREVIEW);
         var saved = compound.getCompound(CANVASES);
         for (var place : saved.getAllKeys()) {
@@ -82,16 +92,27 @@ public class VFXGraphModel extends ShaderGraphModelBase {
         }
     }
 
+    public static CompoundTag withPicture(CompoundTag graph, @Nullable byte[] picture) {
+        if (picture != null) graph.getCompound(CONTENT).putByteArray(PICTURE, picture);
+        return graph;
+    }
+
+    @Nullable
+    public static byte[] pictureOf(CompoundTag graph) {
+        var content = graph.getCompound(CONTENT);
+        return content.contains(PICTURE) ? content.getByteArray(PICTURE) : null;
+    }
+
     /** Leaves out how it is looked at. */
     public static CompoundTag withoutPreview(CompoundTag graph) {
-        graph.getCompound("_additional").remove(PREVIEW);
+        graph.getCompound(CONTENT).remove(PREVIEW);
         return graph;
     }
 
     /** Leaves out of a saved graph where its nodes are, too. */
     public static CompoundTag withoutPlaces(CompoundTag graph) {
         withoutPreview(graph);
-        var content = graph.getCompound("_additional");
+        var content = graph.getCompound(CONTENT);
         for (var node : content.getList("nodes", Tag.TAG_COMPOUND)) ((CompoundTag) node).remove("position");
         content.remove(CANVASES);
         return graph;

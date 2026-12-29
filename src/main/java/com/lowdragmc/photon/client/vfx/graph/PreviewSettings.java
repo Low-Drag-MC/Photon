@@ -1,0 +1,82 @@
+package com.lowdragmc.photon.client.vfx.graph;
+
+import java.util.HashMap;
+import java.util.Map;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.FloatTag;
+import net.minecraft.nbt.ListTag;
+
+/** What is saved with a graph about how the editor plays it, and what that is for the graphs that come with Photon. */
+public final class PreviewSettings {
+    public static final String CAMERA = "camera", MOTION = "motion", CREATURES = "creatures", FLOOR = "floor", BRIGHT = "bright", REPEAT = "repeat", PICTURE = "picture";
+
+    private static final Map<String, PreviewSettings> BUILT_IN = new HashMap<>();
+
+    static {
+        of("fountain").from(2.2f, 2.6f, 45, 10);
+        of("sparks").from(1.6f, 3.6f, 45, 14);
+        of("fire").from(2.2f, 4, 45, 10);
+        of("explosion").from(2.4f, 7, 45, 12);
+        of("fireworks").from(9, 9, 45, -8);
+        of("rain").from(2, 3.5f, 45, 6);
+        of("snow").from(2.4f, 3.5f, 45, 0);
+        of("ribbons").from(3.2f, 7, 45, 14);
+        of("flock").from(4.5f, 10, 45, 5).with(BRIGHT);
+        of("mesh_dust").from(1.5f, 4.5f, 45, 14);
+        of("guardian").from(3, 11, 45, 12);
+        of("missile_swarm").from(4.5f, 14, 45, 12);
+        of("lidar").from(2, 10, 45, 18);
+        of("stone_patterns").from(1, 7, 45, 50);
+        of("hologram_map").from(1.4f, 3.2f, 45, 24);
+        of("chain_lightning").from(2, 6, 45, 14).with(CREATURES, "AROUND");
+        of("gommage").from(2.2f, 4, 45, 8);
+        of("ink_dissolve").from(2.2f, 4, 45, 8);
+        of("afterimage").from(2, 7, 0, 10).with(CREATURES, "OWNER").with(MOTION, "TO_AND_FRO");
+        of("hammer_strike").from(2, 14, 45, 24);
+        of("teleport_in").from(2.6f, 5, 45, 8);
+        of("teleport_out").from(2.6f, 5, 45, 8);
+        of("colliding_balls").from(2, 9, 45, 20);
+        of("force_field").from(1.6f, 9, 45, 26);
+        of("floodgate").from(1.6f, 10, 45, 22);
+        of("wind_field").from(1, 12, 45, 26);
+        of("sea_shore").from(0.5f, 14, 45, 32);
+    }
+
+    private final CompoundTag tag = new CompoundTag();
+
+    private PreviewSettings() {
+    }
+
+    private static PreviewSettings of(String graph) {
+        var settings = new PreviewSettings();
+        BUILT_IN.put(graph, settings);
+        return settings;
+    }
+
+    static CompoundTag builtIn(String graph) {
+        var settings = BUILT_IN.get(graph);
+        return settings == null ? new CompoundTag() : settings.tag.copy();
+    }
+
+    /** Looks at the middle at {@code height}, where the effect is at 1.5, from {@code far} away. */
+    private PreviewSettings from(float height, float far, float yaw, float pitch) {
+        tag.put(CAMERA, camera(0.5f, height, 0.5f, far, yaw, pitch));
+        return this;
+    }
+
+    private PreviewSettings with(String setting) {
+        tag.putBoolean(setting, true);
+        return this;
+    }
+
+    private PreviewSettings with(String setting, String choice) {
+        tag.putString(setting, choice);
+        return this;
+    }
+
+    public static ListTag camera(float... centerDistanceAndAngles) {
+        var numbers = new ListTag();
+        for (float number : centerDistanceAndAngles) numbers.add(FloatTag.valueOf(number));
+        return numbers;
+    }
+}
