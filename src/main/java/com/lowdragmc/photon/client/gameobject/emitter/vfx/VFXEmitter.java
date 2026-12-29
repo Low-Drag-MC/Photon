@@ -264,11 +264,11 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
         }
     }
 
-    /** One of those that play with {@code config} right now. */
+    /** One of those that play with {@code config} right now. The preview of a graph may do so as well, and is another effect. */
     @Nullable
     static VFXInstance playing(VFXConfig config) {
         for (var emitter : PLAYING) {
-            if (emitter.config == config && emitter.hasBegun()) return emitter.instance;
+            if (emitter.getClass() == VFXEmitter.class && emitter.config == config && emitter.hasBegun()) return emitter.instance;
         }
         return null;
     }
