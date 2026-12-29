@@ -38,6 +38,11 @@ public final class GlDevice implements GpuDevice {
     private static String unsupported;
 
     private static final int ALL_THREADS = 0xFFFFFFFF;
+    /**
+     * After so many kernels the driver gets what there is so far: the system resets a GPU that is busy with one batch for
+     * two seconds, which a slow one is when it has to catch up.
+     */
+    private static final int MOST_AT_ONCE = 24;
 
     private final GpuLimits limits;
     private final GlReadbacks readbacks = new GlReadbacks();
@@ -205,7 +210,7 @@ public final class GlDevice implements GpuDevice {
             glBufferData(GL_UNIFORM_BUFFER, uniforms, GL_STREAM_DRAW);
         }
         var hazards = new HazardTracker();
-        int program = 0;
+        int program = 0, unsent = 0;
         for (var command : list.commands()) try {
             switch (command) {
                 case CommandList.Dispatch dispatch -> {
@@ -227,6 +232,10 @@ public final class GlDevice implements GpuDevice {
                     if (program != pipeline.program) {
                         program = pipeline.program;
                         glUseProgram(program);
+                    }
+                    if (++unsent > MOST_AT_ONCE) {
+                        glFlush();
+                        unsent = 1;
                     }
                     bind(dispatch);
                     dispatches++;
