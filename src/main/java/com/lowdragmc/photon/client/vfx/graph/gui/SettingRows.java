@@ -142,7 +142,8 @@ final class SettingRows {
         if (made.getConfigurators().isEmpty() && extra != null) made.addConfigurator(new Configurator());
         boolean first = true;
         for (var row : List.copyOf(made.getConfigurators())) {
-            row.setLabel(port.getDisplayName());
+            // rows of their own names belong to an option without one
+            if (!port.getDisplayName().getString().isEmpty()) row.setLabel(port.getDisplayName());
             row.setActive(!view.isReadOnly());
             if (first && extra != null) row.lineContainer.addChild(extra);
             first = false;

@@ -25,6 +25,8 @@ import com.lowdragmc.photon.client.vfx.graph.gui.VFXGraphView;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
+import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
 /** What is wrong with a graph shows on the node and in the list below the canvas, which leads to the node. */
@@ -120,7 +122,10 @@ public class VfxEditorMistakesScenario implements UIScenario {
                     view(ctx).reveal(ctx.<AbstractNodeModel>get("node"));
                 })
                 .frames(8)
-                .step("a row for its input", ctx -> ctx.check("strength", VfxEditing.line(card(ctx), "(?i)strength.*")))
+                .step("a row for its input", ctx -> {
+                    ctx.check("strength", VfxEditing.line(card(ctx), "(?i)strength.*"));
+                    ctx.check("the title of its code", VfxEditing.line(card(ctx), Pattern.quote(Component.translatable("kg.logic.expression.body").getString())));
+                })
                 .click("the name of the input", ctx -> name(ctx), 0)
                 .key(GLFW.GLFW_KEY_A, GLFW.GLFW_MOD_CONTROL)
                 .type("po")
