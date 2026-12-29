@@ -2,31 +2,33 @@ package com.lowdragmc.photon.client.vfx.graph.gui;
 
 import com.lowdragmc.kilagraph.graph.util.NodeDescriptionUI;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
-import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
+import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
-import com.lowdragmc.lowdraglib2.gui.ui.elements.ItemLibraryPanel;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.ItemLibraryPanel;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.ItemLibraryItem;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
-import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
-import com.lowdragmc.photon.client.vfx.graph.context.SurfaceOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.EmitterTemplates;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXLibrary;
-import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SurfaceOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance.Parent;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import dev.vfyjxf.taffy.style.AlignItems;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import java.util.List;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
@@ -82,7 +84,7 @@ final class EmitterPicker extends ItemLibraryPanel<EmitterPicker.Start> {
                 system.output(QuadOutputContext.class);
             }), null);
             if (trigger == null) root.leaf(built(view, at, null, Icons.GRID, "photon.vfx.editor.grid_emitter", "grid",
-                    system -> system.grid(64, 1, 64, new Vector3f(4, 1, 4)).output(SurfaceOutputContext.class)), null);
+                    system -> OutputContext.dress((ContextNodeModel) system.grid(64, 1, 64, new Vector3f(4, 1, 4)).output(SurfaceOutputContext.class).model())), null);
             root.branch(folder("photon.vfx.template"), templates -> EmitterTemplates.all().forEach((id, build) -> {
                 var template = built(view, at, trigger, Icons.NODE, "photon.vfx.template." + id, id, build);
                 template.picture = () -> GraphPicture.ofTemplate(id);

@@ -17,6 +17,8 @@ import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
+import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import java.util.ArrayList;
@@ -90,7 +92,13 @@ final class SettingRows {
         var condition = VFXBlock.dependsOn(node);
         if (condition != null && !VFXBlock.isUnset(condition)) input(group, condition, depth);
         var sections = new LinkedHashMap<String, List<NodeOption>>();
+        PortModel early = null;
         for (var option : node.getNodeOptions()) {
+            if (context instanceof MeshOutputContext && option.id.equals(OutputContext.LOOK)) {
+                // it takes the place of the first row there
+                early = node.getInputsById().get(MeshOutputContext.MESH);
+                input(group, early, depth);
+            }
             var section = context == null ? null : context.section(option.id);
             if (section == null) option(group, option, depth);
             else sections.computeIfAbsent(section, name -> new ArrayList<>()).add(option);
@@ -98,7 +106,7 @@ final class SettingRows {
         sections.forEach((name, options) -> group.addConfigurators(fold(Component.translatable("vfx.section." + name), node, name, false,
                 inner -> options.forEach(option -> option(inner, option, depth)))));
         for (var input : node.getInputsByDisplayOrder()) {
-            if (VFXOutline.isValue(input) && input != condition) input(group, input, depth);
+            if (VFXOutline.isValue(input) && input != condition && input != early) input(group, input, depth);
         }
     }
 

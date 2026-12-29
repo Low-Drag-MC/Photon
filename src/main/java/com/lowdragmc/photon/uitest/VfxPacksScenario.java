@@ -17,12 +17,15 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlockTextureSheetMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
-import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
+import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleRendererSetting;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
@@ -33,6 +36,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
+import com.lowdragmc.photon.client.vfx.render.VFXOutputSetting;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import java.util.ArrayList;
 import java.util.List;
@@ -40,6 +44,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -78,7 +83,19 @@ public class VfxPacksScenario implements UIScenario {
             new Thing("a haze", new Vec3(0.2, 2.4, 5), 1.8f, -1, false, VfxPacksScenario::haze, r -> { }),
             new Thing("a block", new Vec3(2.2, 1.6, 5.5), 1, -1, true, VfxPacksScenario::blocks,
                     r -> r.setLayer(RendererSetting.Layer.Opaque)),
-            new Thing("a pale block", new Vec3(4.2, 1.6, 5.5), 1, 0x99FFFFFF, true, VfxPacksScenario::blocks, r -> { }));
+            new Thing("a pale block", new Vec3(4.2, 1.6, 5.5), 1, 0x99FFFFFF, true, VfxPacksScenario::blocks, r -> { }),
+            new Thing("a creature", new Vec3(-4.4, 0.7, 5.5), 1, -1, true, () -> MaterialLibrary.get("surface:own"), VfxPacksScenario::creature),
+            new Thing("a creature in the opaque world", new Vec3(0.2, 0.5, 5.5), 1, -1, true, () -> MaterialLibrary.get("surface:own"), r -> {
+                creature(r);
+                r.setLayer(RendererSetting.Layer.Opaque);
+            }));
+
+    private static void creature(RendererSetting setting) {
+        var model = new MeshData(new EntityModelSource(EntityModelSource.Whose.Nobody, 0, EntityType.PIG));
+        if (setting instanceof VFXOutputSetting output) output.setModel(model);
+        else if (setting instanceof ParticleRendererSetting cpu) cpu.setModel(model);
+        setting.getMaterials().getFirst().setDepthMask(true);
+    }
 
     private static BlockPos origin = BlockPos.ZERO;
     private static final List<BlockEffectExecutor> EFFECTS = new ArrayList<>();

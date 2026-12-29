@@ -23,7 +23,6 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SurfaceOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
-import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import net.minecraft.network.chat.Component;
 import org.joml.Vector4f;
 
@@ -49,7 +48,7 @@ public class WaterLookBlock extends GridBlock {
     /** An output nobody has given a look yet gets the one of water. */
     @Override
     public void added(ContextNodeModel context) {
-        if (!(VFXContext.of(context) instanceof OutputContext output) || !output.look().equals(OutputLook.defaultValue())) return;
+        if (!(VFXContext.of(context) instanceof OutputContext output) || output.hasOwnLook()) return;
         VFXGraph.setOption(context, OutputContext.LOOK, output.look().with(new CustomShaderMaterial(Photon.id("water")), BlendMode.Preset.ALPHA));
         VFXGraph.setOption(context, OutputContext.LIGHTING, OutputContext.LIGHT_WORLD);
     }

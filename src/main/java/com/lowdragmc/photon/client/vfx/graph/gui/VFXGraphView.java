@@ -54,6 +54,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wire.WireReroutePointMode
 import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
+import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
@@ -69,6 +70,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.FeedSmokeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.LiquidOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
@@ -83,9 +85,8 @@ import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups.Group;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import com.lowdragmc.photon.client.vfx.graph.gui.handle.Handles;
-import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance.Parent;
-import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
+import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.FXEditor;
 import com.lowdragmc.photon.gui.editor.resource.GraphLibrary;
@@ -1258,7 +1259,10 @@ public class VFXGraphView extends KGGraphView {
     private void addable(TreeBuilder.Menu menu, Emitter emitter, Class<? extends VFXContext> type) {
         menu.leaf(EditorParts.nameOf(type), () -> {
             var added = new ContextNodeModel[1];
-            edit("photon.vfx.editor.add_section", () -> added[0] = edits().add(emitter, type));
+            edit("photon.vfx.editor.add_section", () -> {
+                added[0] = edits().add(emitter, type);
+                OutputContext.dress(added[0]);
+            });
             choose(added[0]);
         });
     }

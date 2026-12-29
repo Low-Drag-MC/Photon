@@ -10,7 +10,9 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMai
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMask;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaRamp;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexture;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -169,6 +171,22 @@ public final class MaterialLibrary {
     }
 
     /** Solid, so its parts hide each other in the right order. */
+    /**
+     * White and shaded by its own shape, for models and sheets in the color of their particles.
+     *
+     * @param ambient how light its dark side is
+     * @param wrap    how far the light reaches round
+     */
+    public static KilaMaterial plain(float ambient, float wrap) {
+        var material = new KilaMaterial();
+        material.main.texture.texture = KilaTextures.WHITE;
+        material.shading.setEnable(true);
+        material.shading.normal = KilaShading.Normal.MESH;
+        material.shading.ambient = ambient;
+        material.shading.wrap = wrap;
+        return material;
+    }
+
     private static void solid(KilaMaterial m) {
         m.doubleSided = true;
         m.alphaClip = 0.4f;

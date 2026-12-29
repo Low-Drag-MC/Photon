@@ -43,7 +43,7 @@ public class BlackHoleLookBlock extends VFXBlock {
     /** An output nobody has given a look yet gets this one. */
     @Override
     public void added(ContextNodeModel context) {
-        if (!(VFXContext.of(context) instanceof OutputContext output) || !output.look().equals(OutputLook.defaultValue())) return;
+        if (!(VFXContext.of(context) instanceof OutputContext output) || output.hasOwnLook()) return;
         VFXGraph.setOption(context, OutputContext.LOOK, look());
     }
 

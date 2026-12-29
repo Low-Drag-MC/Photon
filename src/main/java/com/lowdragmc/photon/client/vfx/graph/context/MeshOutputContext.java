@@ -6,10 +6,13 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
+import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import java.util.List;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector4f;
@@ -40,6 +43,11 @@ public class MeshOutputContext extends OutputContext {
     public void onDefinePorts(IPortDefinitionContext context) {
         super.onDefinePorts(context);
         context.addInputPort(MESH, VFXTypes.MESH).withoutConfigurator();
+    }
+
+    @Override
+    protected OutputLook firstLook() {
+        return OutputLook.defaultValue().with(MaterialLibrary.get("surface:own"), BlendMode.Preset.OPAQUE);
     }
 
     @Override

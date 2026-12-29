@@ -2,12 +2,14 @@ package com.lowdragmc.photon.client.vfx.graph.context;
 
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.compiler.VFXStage;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import com.lowdragmc.photon.client.vfx.graph.gui.SourceValueConfigurators;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
@@ -77,6 +79,25 @@ public abstract class OutputContext extends VFXContext {
     /** Whether an input says what it draws, not its look. */
     protected boolean isGivenMesh() {
         return false;
+    }
+
+    /** The look of one that somebody adds by hand, for it to show something sensible right away. */
+    protected OutputLook firstLook() {
+        return OutputLook.defaultValue();
+    }
+
+    /** Whether somebody chose how it looks. */
+    public final boolean hasOwnLook() {
+        return !look().equals(OutputLook.defaultValue()) && !look().equals(firstLook());
+    }
+
+    /** Gives {@code context} what it begins with when it is added by hand. */
+    public static void dress(ContextNodeModel context) {
+        if (!(of(context) instanceof OutputContext output)) return;
+        var first = output.firstLook();
+        if (first.equals(OutputLook.defaultValue())) return;
+        VFXGraph.setOption(context, LOOK, first);
+        if (output.shape() != CompiledVFX.Shape.RIBBON) VFXGraph.setOption(context, LIGHTING, LIGHT_WORLD);
     }
 
     public final OutputLook look() {

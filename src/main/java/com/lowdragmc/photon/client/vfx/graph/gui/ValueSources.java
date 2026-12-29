@@ -28,12 +28,14 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModelBase;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
+import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
@@ -278,6 +280,9 @@ final class ValueSources {
 
     @Nullable
     private Object constant() {
+        // not wired, a mesh output draws the model of its look
+        if (input.getUniqueName().equals(MeshOutputContext.MESH) && VFXContext.of(input.getNodeModel()) instanceof MeshOutputContext output)
+            return new MeshValue(output.look().source().getModel().getSource());
         var constant = input.getEmbeddedValue();
         return constant == null ? null : constant.getValue();
     }
@@ -312,10 +317,10 @@ final class ValueSources {
             if (!VFXTypes.VARIABLES.contains(type)) return;
             branch.crossLine();
             branch.leaf("photon.vfx.editor.source.new_parameter", () -> view.edit("photon.vfx.editor.source.new_parameter", () -> {
-                var constant = input.getEmbeddedValue();
+                var initial = constant();
                 var edits = new VFXEdits(graph);
                 edits.release(input);
-                graph.expose(edits.freeVariableName(input.getDisplayName().getString()), type, constant == null ? null : constant.getValue(), (NodeModel) input.getNodeModel(), input.getUniqueName());
+                graph.expose(edits.freeVariableName(input.getDisplayName().getString()), type, initial, (NodeModel) input.getNodeModel(), input.getUniqueName());
             }));
         });
     }
