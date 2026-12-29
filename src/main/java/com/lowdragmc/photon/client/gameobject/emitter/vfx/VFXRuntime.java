@@ -71,6 +71,13 @@ public class VFXRuntime {
         return set.isEmpty() ? Map.of() : set;
     }
 
+    /** What the variable of that name holds: set by a timeline or code, else by the effect or its graph. */
+    @Nullable
+    public Object value(String name) {
+        var value = set().get(name);
+        return value == null ? authored(name) : value;
+    }
+
     void feed(VFXInstance instance, Map<String, Object> set) {
         instance.clearValues();
         config.getVariables().forEach(instance::set);

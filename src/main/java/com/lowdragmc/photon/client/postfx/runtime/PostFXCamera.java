@@ -3,12 +3,17 @@ package com.lowdragmc.photon.client.postfx.runtime;
 import com.lowdragmc.photon.client.shadergraph.PhotonShaderCompiler;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.shaders.Uniform;
-import net.minecraft.client.Minecraft;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.joml.Matrix4f;
+import org.joml.Vector2f;
+import org.joml.Vector3d;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
 import com.lowdragmc.lowdraglib2.gui.ui.rendering.UISurface;
 
 /**
@@ -79,6 +84,45 @@ public final class PostFXCamera {
      */
     public static void bindViewport(ShaderInstance shader, int passWidth, int passHeight) {
         current().bindViewport(shader, passWidth, passHeight);
+    }
+
+    /** Where on the screen something in the world is, 0 to 1, for an effect of {@code stack}; far outside it when it is behind the camera. */
+    public static Vector2f find(Vector3d place, PostEffectStack stack) {
+        var camera = stack == PostEffectStack.EDITOR_SCENE ? EDITOR_SCENE : WORLD;
+        var clip = camera.projection.transform(camera.view.transform(new Vector4f((float) (place.x - camera.position.x), (float) (place.y - camera.position.y),
+                (float) (place.z - camera.position.z), 1)));
+        float w = clip.w >= 0 ? Math.max(clip.w, 1e-3f) : Math.min(clip.w, -1e-3f);
+        var at = new Vector2f(clip.x / w, clip.y / w);
+        if (w < 0) at.normalize(4).negate();
+        return at.set(camera.rectX + (at.x * 0.5f + 0.5f) * camera.rectWidth, camera.rectY + (at.y * 0.5f + 0.5f) * camera.rectHeight);
+    }
+
+    /** Which way {@code towards} points on the screen, up being up: of its length what does not point at the camera or away. */
+    public static Vector2f direction(Vector3f towards, PostEffectStack stack) {
+        var camera = stack == PostEffectStack.EDITOR_SCENE ? EDITOR_SCENE : WORLD;
+        var seen = camera.view.transformDirection(new Vector3f(towards).normalize());
+        return new Vector2f(seen.x, seen.y);
+    }
+
+    /**
+     * Sets up the matrices {@code stack}'s frame was drawn with, for a pass that draws things of the world into a target of that size, until {@link #endWorld}.
+     *
+     * @return where the camera is: what is drawn has to be relative to it
+     */
+    static Vec3 beginWorld(PostEffectStack stack, int width, int height) {
+        var camera = stack == PostEffectStack.EDITOR_SCENE ? EDITOR_SCENE : WORLD;
+        RenderSystem.backupProjectionMatrix();
+        RenderSystem.setProjectionMatrix(new Matrix4f(camera.projection), VertexSorting.DISTANCE_TO_ORIGIN);
+        RenderSystem.getModelViewStack().pushMatrix().set(camera.view);
+        RenderSystem.applyModelViewMatrix();
+        RenderSystem.viewport(Math.round(camera.rectX * width), Math.round(camera.rectY * height), Math.round(camera.rectWidth * width), Math.round(camera.rectHeight * height));
+        return camera.position;
+    }
+
+    static void endWorld() {
+        RenderSystem.getModelViewStack().popMatrix();
+        RenderSystem.applyModelViewMatrix();
+        RenderSystem.restoreProjectionMatrix();
     }
 
     private static Snapshot current() {

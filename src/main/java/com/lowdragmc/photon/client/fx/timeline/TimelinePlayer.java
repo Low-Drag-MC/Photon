@@ -8,8 +8,10 @@ import com.lowdragmc.photon.client.fx.timeline.property.TransformPropertyType;
 import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.BuiltInRegistries;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 import javax.annotation.Nullable;
@@ -253,7 +255,21 @@ public class TimelinePlayer {
             float weight = clip.weightAt(local);
             if (weight <= 0) continue;
             effect.postEffectSink().submit(path, clip.sampleParams(local), weight);
+            if (!clip.entities().isUsed()) continue;
+            var masked = clip.entities().find(effect.getLevel(), effect.owner(), runtime.root.getWorldPosition(new Vector3d()), this::variable);
+            effect.postEffectSink().mask(masked, clip.entityGroup(), clip.entities().isThroughWalls());
         }
+    }
+
+    /** Of the first emitter whose graph has one of that name. */
+    @Nullable
+    private Object variable(String name) {
+        for (var object : runtime.reachableObjects()) {
+            if (!(object instanceof VFXEmitter emitter)) continue;
+            var value = emitter.getRuntime().value(name);
+            if (value != null) return value;
+        }
+        return null;
     }
 
     /** Editor-only: freeze the per-frame re-apply so record mode can capture live target edits. */

@@ -88,6 +88,9 @@ public class PhotonConfig {
     /** Milliseconds of each frame that smoke may take the graphics card before it gets fewer cells; 0 for any. */
     public final ModConfigSpec.ConfigValue<Double> gpuSmokeTime;
 
+    /** Of how much effects shake the camera, the share that is done. */
+    public final ModConfigSpec.ConfigValue<Double> cameraShake;
+
     private PhotonConfig(ModConfigSpec.Builder builder) {
         enableBloom = builder.define("enable_bloom", true);
         bloomMipLevel = builder.defineInRange("bloom_mip_level", 5, 2, 10);
@@ -112,6 +115,8 @@ public class PhotonConfig {
         enableCustomEffects = builder.define("enable_custom_effects", true);
         enableCustomEffectsWithShaderPack = builder.define("enable_custom_effects_with_shader_pack", true);
         postFxPoolBudgetMB = builder.defineInRange("postfx_pool_budget_mb", 256, 16, 4096);
+
+        cameraShake = builder.translation("photon.configuration.camera_shake").defineInRange("camera_shake", 1.0, 0.0, 1.0);
 
         builder.push("dynamic_lights");
         dynamicLights = light(builder, "enabled").define("enabled", true);

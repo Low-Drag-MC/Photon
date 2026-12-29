@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.fx.timeline;
 
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
+import com.lowdragmc.photon.client.fx.MaskedEntities;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
@@ -77,6 +78,8 @@ public class PostProcessClip extends Clip {
      *  requests of the same effect (the reserved Independent param) — keeps this clip's params,
      *  weight and mask filter fully separate, at the cost of an extra execution. */
     private boolean independent = false;
+    /** Entities that are written into the CustomMask while the clip is active: into its mask group, or the default one. */
+    private MaskedEntities entities = new MaskedEntities();
 
     // runtime
     @Nullable
@@ -139,6 +142,20 @@ public class PostProcessClip extends Clip {
     public PostProcessClip independent(boolean independent) {
         this.independent = independent;
         return this;
+    }
+
+    public MaskedEntities entities() {
+        return entities;
+    }
+
+    public PostProcessClip entities(MaskedEntities entities) {
+        this.entities = entities;
+        return this;
+    }
+
+    /** Where {@link #entities} are written. */
+    public String entityGroup() {
+        return maskCulling ? maskGroup : "";
     }
 
     /** The parsed effect path (cached until the string changes), or null when unset/invalid. */
@@ -205,6 +222,7 @@ public class PostProcessClip extends Clip {
         clip.maskCulling = maskCulling;
         clip.maskGroup = maskGroup;
         clip.independent = independent;
+        clip.entities = entities.copy();
         params.forEach((name, override) -> clip.params.put(name, override.copy()));
         return clip;
     }

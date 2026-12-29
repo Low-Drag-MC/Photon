@@ -215,7 +215,7 @@ public final class KilaLayout {
             float1("GameTime", 0);
             vec4(prefix + "ST", 1, 1, 0, 0);
             vec4(prefix + "Anim");
-            vec4(prefix + "Polar", 0.5f, 0.5f, 1, 1);
+            vec4(prefix + "Polar", 0.5f, 0.5f, 0, 0);
             ivec4(prefix + "Opts");
             return this;
         }

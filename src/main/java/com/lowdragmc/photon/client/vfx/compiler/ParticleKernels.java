@@ -70,15 +70,19 @@ final class ParticleKernels {
     /**
      * Has {@code pv_left} say how much is left of a particle without an end of its own once the effect was told to end:
      * one after the other they go within {@code seconds}, or an effect with any of them would never be over.
+     *
+     * @param shrinks whether they do so little by little, and not all at once at the end of that time
      */
-    static String leaving(float seconds, boolean ages, VFXAttribute luck) {
+    static String leaving(float seconds, boolean shrinks, boolean ages, VFXAttribute luck) {
         var most = GridGlsl.number(Math.max(seconds, 1e-3f));
+        var stay = ages ? " && !(" + VFXAttributes.LIFETIME.variable() + " - " + VFXAttributes.AGE.variable() + " < " + FOR_GOOD + ")" : "";
+        if (!shrinks) return "float pv_left = pv_stopped >= " + most + stay + " ? 0.0 : 1.0;";
         return """
                 float pv_left = 1.0;
                 if (pv_stopped > 0.0%s) {
                     float pv_goes = 0.4 + 0.6 * pv_unit(pv_hash(uint(%s) ^ 0x9E3779B9u));
                     pv_left = smoothstep(0.0, 1.0, (pv_goes - pv_stopped / %s) / 0.4);
-                }""".formatted(ages ? " && !(" + VFXAttributes.LIFETIME.variable() + " - " + VFXAttributes.AGE.variable() + " < " + FOR_GOOD + ")" : "", luck.variable(), most);
+                }""".formatted(stay, luck.variable(), most);
     }
 
     private String bury() {

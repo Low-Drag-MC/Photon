@@ -48,6 +48,8 @@ public class PhotonShaders {
     @Getter
     private static ShaderInstance weightMaskMixShader;
     @Getter
+    private static ShaderInstance entityMaskShader;
+    @Getter
     private static ShaderInstance maskUnionShader;
     @Getter
     private static ShaderInstance irisCompositeShader;
@@ -177,6 +179,9 @@ public class PhotonShaders {
             registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
                             Photon.id("weight_mask_mix"), DefaultVertexFormat.POSITION),
                     shaderInstance -> weightMaskMixShader = shaderInstance);
+            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
+                            Photon.id("entity_mask"), DefaultVertexFormat.POSITION_TEX),
+                    shaderInstance -> entityMaskShader = shaderInstance);
             registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
                             Photon.id("mask_union"), DefaultVertexFormat.POSITION),
                     shaderInstance -> maskUnionShader = shaderInstance);

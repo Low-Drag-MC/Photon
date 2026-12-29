@@ -1,0 +1,21 @@
+{
+    "vertex": "ldlib2:fast_blit",
+    "fragment": "photon:postfx/impact_frames",
+    "samplers": [
+        { "name": "DiffuseSampler" },
+        { "name": "MaskSampler" }
+    ],
+    "uniforms": [
+        { "name": "ScreenSize", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
+        { "name": "Progress", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "Picture", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "Center", "type": "float", "count": 2, "values": [ 0.5, 0.5 ] },
+        { "name": "Direction", "type": "float", "count": 2, "values": [ 1.0, 0.0 ] },
+        { "name": "Size", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "Ink", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
+        { "name": "Paper", "type": "float", "count": 3, "values": [ 1.0, 1.0, 1.0 ] },
+        { "name": "Seed", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "Flashes", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "MaskFilter", "type": "float", "count": 1, "values": [ 0.0 ] }
+    ]
+}

@@ -267,6 +267,7 @@ public final class KilaUI {
         number(details, "kila.texture.rotation", () -> texture.rotation, v -> texture.rotation = v, 0, -360, 360);
         number(details, "kila.texture.rotation_speed", () -> texture.rotationSpeed, v -> texture.rotationSpeed = v,
                 0, -3600, 3600);
+        showWhen(details, vec2(details, "kila.texture.skew", () -> texture.skew, v -> texture.skew = v), () -> !texture.polar);
         // kept for a noise too: clip still cuts it off outside the unit square
         choice(details, "kila.texture.wrap_u", KilaTexture.Wrap.values(), () -> texture.wrapU, v -> texture.wrapU = v);
         choice(details, "kila.texture.wrap_v", KilaTexture.Wrap.values(), () -> texture.wrapV, v -> texture.wrapV = v);

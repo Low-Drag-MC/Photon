@@ -15,6 +15,7 @@ import java.util.List;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.util.RandomSource;
 import org.jetbrains.annotations.NotNull;
 
@@ -41,6 +42,11 @@ public class EventReaction implements IConfigurable, IPersistedSerializable {
     }
 
     public void react(VFXEmitter emitter, List<VFXEvent> events) {
+        react(emitter, event, events);
+    }
+
+    /** For one that belongs to an event, and has no name of its own. */
+    public void react(VFXEmitter emitter, String event, List<VFXEvent> events) {
         int left = most;
         RandomSource random = emitter.getRandomSource();
         for (var reported : events) {
@@ -64,6 +70,18 @@ public class EventReaction implements IConfigurable, IPersistedSerializable {
     @Override
     public void buildConfigurator(ConfiguratorGroup father) {
         IConfigurable.super.buildConfigurator(father);
+        buildAction(father);
+    }
+
+    /** Without the event, for where that is known. */
+    public void buildUnnamed(ConfiguratorGroup father) {
+        IConfigurable.super.buildConfigurator(father);
+        father.getConfigurators().stream().filter(row -> row.getLabel().getString().equals(Component.translatable("EventReaction.event").getString())).findFirst()
+                .ifPresent(father::removeConfigurator);
+        buildAction(father);
+    }
+
+    private void buildAction(ConfiguratorGroup father) {
         father.addConfigurator(new ConfiguratorSelectorConfigurator<>("photon.vfx_reaction", () -> action.name(), name -> {
             if (!name.equals(action.name())) action = PhotonRegistries.VFX_REACTIONS.get(name).value().get();
         }, "sound", true, List.copyOf(PhotonRegistries.VFX_REACTIONS.keys()), name -> "photon.vfx_reaction." + name,

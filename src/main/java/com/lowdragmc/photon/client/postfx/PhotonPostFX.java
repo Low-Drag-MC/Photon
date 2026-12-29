@@ -5,11 +5,11 @@ import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.photon.PhotonConfig;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
+import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.FXCompositeMode;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
 import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
 import com.lowdragmc.photon.client.postfx.runtime.PostFXTargetPool;
 import com.lowdragmc.photon.client.postfx.runtime.SceneBlit;
-import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
@@ -94,8 +94,9 @@ public final class PhotonPostFX {
         // be re-exposed and re-tonemapped by the pack. onLevelRenderComplete() takes over.
         if (IrisCompat.isUsingShaderPack()) return;
         // Same reasoning for a parked FXCompositeMode.LATE layer: the FX are not in the frame yet, so
-        // effects run here would simply not see them. onLevelRenderComplete() takes over.
-        if (RenderPassPipeline.isLateLayerPending()) return;
+        // effects run here would simply not see them. And without any FX the clouds and the weather would
+        // still be drawn over what the effects have made of the picture. onLevelRenderComplete() takes over.
+        if (RenderPassPipeline.isLateLayerPending() || waitsForTheClouds()) return;
         runChainOverMainTarget();
     }
 
@@ -125,11 +126,15 @@ public final class PhotonPostFX {
         RenderPassPipeline.endLevel();
         if (shaderPack) {
             if (!PhotonConfig.INSTANCE.enableCustomEffectsWithShaderPack.get()) return;
-        } else if (!hadPendingLayer) {
+        } else if (!hadPendingLayer && !waitsForTheClouds()) {
             // nothing was deferred, so the chain already ran at AFTER_PARTICLES
             return;
         }
         runChainOverMainTarget();
+    }
+
+    private static boolean waitsForTheClouds() {
+        return FXCompositeMode.INHERIT.resolve() == FXCompositeMode.LATE;
     }
 
     private static void runChainOverMainTarget() {

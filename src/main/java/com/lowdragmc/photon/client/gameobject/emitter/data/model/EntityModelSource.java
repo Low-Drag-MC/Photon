@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigNumber;
 import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.photon.client.vfx.runtime.HiddenEntities;
+import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -42,6 +43,9 @@ public final class EntityModelSource implements IModelSource {
     private boolean layers = true;
     @Configurable(name = "EntityModelSource.hides", tips = "photon.model_source.entity_model.hides.tips")
     private boolean hides;
+    @Configurable(name = "EntityModelSource.hidesAfter", tips = "photon.model_source.entity_model.hidesAfter.tips")
+    @ConfigNumber(range = {0, 3600}, wheel = 0.1)
+    private float hidesAfter;
     @Configurable(name = "EntityModelSource.hidesFor", tips = "photon.model_source.entity_model.hidesFor.tips")
     @ConfigNumber(range = {0, 3600}, wheel = 0.1)
     private float hidesFor;
@@ -79,6 +83,12 @@ public final class EntityModelSource implements IModelSource {
         return this;
     }
 
+    /** Leaves it to be seen for the first seconds. */
+    public EntityModelSource setHidesAfter(float seconds) {
+        this.hidesAfter = seconds;
+        return this;
+    }
+
     /** Hides it only that many seconds. 0 for as long as the effect plays. */
     public EntityModelSource setHidesFor(float seconds) {
         this.hidesFor = seconds;
@@ -97,7 +107,7 @@ public final class EntityModelSource implements IModelSource {
     /** In the pose it has then, in the space of the object. */
     @Override
     public IModelSource taken(Moment moment) {
-        var entity = entity(moment.level(), moment.owner(), moment.place());
+        var entity = whom(moment.level(), moment.owner(), moment.place());
         var form = entity == null ? figure() : EntityForm.of(entity, layers);
         if (form == null || form.mesh().isEmpty()) return new TakenMeshSource(PhotonMesh.EMPTY, false);
         var place = entity == null ? new Matrix4f() : moment.toLocal(form.place());
@@ -112,24 +122,31 @@ public final class EntityModelSource implements IModelSource {
         }
         var whom = new WeakReference<>(entity);
         var seen = TextureHoles.seen(form.mesh().withGeometry(geometry, null, 0), form.textures());
-        return TakenMeshSource.of(seen.mesh(), seen.textures(), now -> hide(whom.get(), now.seconds()));
+        return TakenMeshSource.of(seen.mesh(), seen.textures(), now -> hide(whom.get(), now.seconds(), null));
+    }
+
+    /** The same for whoever stands for no effect. */
+    @Nullable
+    public EntityForm find(@Nullable Level level, @Nullable Entity owner, Vector3d place, double seconds) {
+        return find(level, owner, place, seconds, null);
     }
 
     /** The entity as it is now, for an effect of {@code owner} at {@code place} that plays for {@code seconds}. Null when there is none. */
     @Nullable
-    public EntityForm find(@Nullable Level level, @Nullable Entity owner, Vector3d place, double seconds) {
-        var entity = entity(level, owner, place);
+    public EntityForm find(@Nullable Level level, @Nullable Entity owner, Vector3d place, double seconds, @Nullable VFXInstance effect) {
+        var entity = whom(level, owner, place);
         if (entity == null) return null;
-        hide(entity, seconds);
+        hide(entity, seconds, effect);
         return EntityForm.of(entity, layers);
     }
 
-    private void hide(@Nullable Entity entity, double seconds) {
-        if (entity != null && hides && (hidesFor <= 0 || seconds < hidesFor)) HiddenEntities.hide(entity);
+    private void hide(@Nullable Entity entity, double seconds, @Nullable VFXInstance by) {
+        if (entity != null && hides && seconds >= hidesAfter && (hidesFor <= 0 || seconds < hidesAfter + hidesFor)) HiddenEntities.hide(entity, by);
     }
 
+    /** The entity it is now, for an effect of {@code owner} at {@code place}. */
     @Nullable
-    private Entity entity(@Nullable Level level, @Nullable Entity owner, Vector3d place) {
+    public Entity whom(@Nullable Level level, @Nullable Entity owner, Vector3d place) {
         return given != null ? given.get() : switch (whose) {
             case Owner -> owner;
             case Nobody -> null;
@@ -183,6 +200,7 @@ public final class EntityModelSource implements IModelSource {
         copy.range = range;
         copy.layers = layers;
         copy.hides = hides;
+        copy.hidesAfter = hidesAfter;
         copy.hidesFor = hidesFor;
         copy.standIn = standIn;
         copy.figure = figure;
@@ -192,7 +210,7 @@ public final class EntityModelSource implements IModelSource {
     @Override
     public boolean equals(Object o) {
         return o instanceof EntityModelSource other && whose == other.whose && range == other.range && layers == other.layers
-                && hides == other.hides && hidesFor == other.hidesFor && standIn == other.standIn && figure == other.figure && entity() == other.entity();
+                && hides == other.hides && hidesAfter == other.hidesAfter && hidesFor == other.hidesFor && standIn == other.standIn && figure == other.figure && entity() == other.entity();
     }
 
     @Nullable
@@ -202,6 +220,6 @@ public final class EntityModelSource implements IModelSource {
 
     @Override
     public int hashCode() {
-        return Objects.hash(whose, range, layers, hides, hidesFor, standIn, figure);
+        return Objects.hash(whose, range, layers, hides, hidesAfter, hidesFor, standIn, figure);
     }
 }

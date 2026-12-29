@@ -3,6 +3,8 @@ package com.lowdragmc.photon.client.vfx.compiler;
 import com.lowdragmc.kilagraph.rendertype.compiler.ComputeGraphCompiler;
 import com.lowdragmc.kilagraph.rendertype.compiler.StageError;
 import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
+import com.lowdragmc.photon.client.gpu.ComputeCompileException;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.Reactions;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.RibbonSection;
 import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.vfx.attribute.AttributeLayout;
@@ -42,12 +44,12 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
                 && inputs.samplers().equals(other.inputs.samplers()) && inputs.samplerDefaults().equals(other.inputs.samplerDefaults())
                 && inputs.variableFields().equals(other.inputs.variableFields()) && inputs.variableSamplers().equals(other.inputs.variableSamplers())
                 && objects.equals(other.objects) && queues.equals(other.queues) && inputEvents.equals(other.inputEvents)
-                && outputEvents.equals(other.outputEvents) && alike(systems, other.systems, ParticleSystem::isLike);
+                && alike(outputEvents, other.outputEvents, OutputEvent::isLike) && alike(systems, other.systems, ParticleSystem::isLike);
     }
 
     /** The same with the values of another that {@link #isLike} it. */
     public CompiledVFX with(CompiledVFX other) {
-        return new CompiledVFX(other.inputs, objects, systems, queues, inputEvents, outputEvents, errors, other.borrowed, other.tuned);
+        return new CompiledVFX(other.inputs, objects, systems, queues, inputEvents, other.outputEvents, errors, other.borrowed, other.tuned);
     }
 
     /** Writes {@link #tuned} into the block of variables that begins at {@code base}. */
@@ -150,7 +152,10 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
     }
 
     /** Its queue is in world axes. */
-    public record OutputEvent(String name, int queue) {
+    public record OutputEvent(String name, int queue, Reactions reactions) {
+        private boolean isLike(OutputEvent other) {
+            return name.equals(other.name) && queue == other.queue;
+        }
     }
 
     public enum Shape {
@@ -198,7 +203,8 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
      * The options of a {@link RibbonOutputContext}.
      *
      * @param section null for a band that faces the camera
+     * @param carried whether each point takes the way it lies from the one before it
      */
-    public record Ribbon(String connect, String texture, @Nullable RibbonSection section) {
+    public record Ribbon(String connect, String texture, @Nullable RibbonSection section, boolean carried) {
     }
 }

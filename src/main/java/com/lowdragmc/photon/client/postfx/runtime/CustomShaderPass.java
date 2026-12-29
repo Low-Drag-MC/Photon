@@ -50,6 +50,7 @@ public final class CustomShaderPass {
             "photon:postfx/brightness_contrast",
             "photon:postfx/hue_saturation",
             "photon:postfx/vignette",
+            "photon:postfx/edge_glow",
             "photon:postfx/rgb_shift",
             "photon:postfx/pixelate",
             "photon:postfx/dot_screen",
@@ -67,7 +68,8 @@ public final class CustomShaderPass {
             "photon:postfx/add_mix",
             "photon:postfx/dof_composite",
             "photon:postfx/show_mask",
-            "photon:postfx/mask_outline");
+            "photon:postfx/mask_outline",
+            "photon:postfx/impact_frames");
 
     /** One introspected uniform: {@code count} 1..4 maps to FLOAT/VEC2/VEC3/VEC4 ports. */
     public record UniformSpec(String name, int count, float[] defaults) {}

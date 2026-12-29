@@ -235,6 +235,7 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
             if (played != null) context.whenReady(played.program()::isReady, () -> preloadOutputs(context));
         });
         for (var reaction : config.getReactions()) reaction.getAction().preload(context);
+        for (var event : toldEvents()) for (var reaction : event.reactions().source()) reaction.getAction().preload(context);
     }
 
     private void preloadOutputs(PreloadContext context) {
@@ -561,8 +562,15 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
         instance.setSilent(PhotonParticleManager.isFastSimulation());
         instance.setDistance(distance);
         instance.setDetail(rehearsed != null ? 1 : (float) (config.getDetail().births(distance) * PhotonConfig.INSTANCE.gpuParticleDensity.get()));
+        if (heard.isEmpty()) {
+            for (var reaction : config.getReactions()) reaction.getAction().warm();
+            for (var event : toldEvents()) for (var reaction : event.reactions().source()) reaction.getAction().warm();
+        }
         for (var reaction : config.getReactions()) {
             if (heard.add(reaction.getEvent())) instance.listen(reaction.getEvent(), reported::add);
+        }
+        for (var event : toldEvents()) {
+            if (!event.reactions().source().isEmpty() && heard.add(event.name())) instance.listen(event.name(), reported::add);
         }
         for (var event : sent) instance.send(event.event, event.count, event.position, event.values);
         sent.clear();
@@ -606,6 +614,13 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
         var events = List.copyOf(reported);
         reported.clear();
         for (var reaction : List.copyOf(config.getReactions())) reaction.react(this, events);
+        for (var told : toldEvents()) for (var reaction : told.reactions().source()) reaction.react(this, told.name(), events);
+    }
+
+    /** What its graph reports, with what is to happen then. */
+    private List<CompiledVFX.OutputEvent> toldEvents() {
+        var playing = program();
+        return playing == null ? List.of() : playing.program().compiled().outputEvents();
     }
 
     public void trackSpawned(FXRuntime effect) {

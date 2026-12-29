@@ -98,6 +98,25 @@ public class VfxRibbonShapesScenario implements UIScenario {
                     ctx.check("ten degrees on at each point", wrong == 0, 0, wrong);
                     closes(ctx, segments, new RibbonSection(false, 1));
                 });
+        shown(s, "with least twist in a loop", LOOP, (band, way) -> band.option(RibbonOutputContext.FACING, RibbonOutputContext.LEAST_TWIST),
+                (ctx, segments) -> {
+                    closes(ctx, segments, new RibbonSection(false, 1));
+                    ctx.check("up at first, down at the top", segments.getFirst().from.up.y > 0.99f && segments.get(COUNT / 2).from.up.y < -0.99f);
+                    ctx.check("never out of the plane of the loop", segments.stream().allMatch(each -> Math.abs(each.from.up.z) < 1e-3f));
+                });
+        shown(s, "with least twist around a tube", HELIX, (band, way) -> band.option(RibbonOutputContext.SECTION, RibbonOutputContext.TUBE)
+                        .option(RibbonOutputContext.SIDES, 6).option(RibbonOutputContext.FACING, RibbonOutputContext.LEAST_TWIST),
+                (ctx, segments) -> {
+                    closes(ctx, segments, new RibbonSection(true, 6));
+                    // seen along the way, one end lies like the other
+                    double most = segments.stream().mapToDouble(each -> {
+                        var along = new Vector3f(each.to.at).sub(each.from.at).normalize();
+                        var a = new Vector3f(each.from.up).sub(new Vector3f(along).mul(each.from.up.dot(along))).normalize();
+                        var b = new Vector3f(each.to.up).sub(new Vector3f(along).mul(each.to.up.dot(along))).normalize();
+                        return Math.toDegrees(a.angle(b));
+                    }).max().orElse(180);
+                    ctx.check("hardly turned between two points", most < 0.5, "below 0.5 degrees", most);
+                });
         rims(s, "lit from the side", null);
         IrisPackSceneScenario.packs(s).stream().limit(1).forEach(pack -> rims(s, "in a pack", pack));
         s.step("a band to the camera is none of these", ctx -> {

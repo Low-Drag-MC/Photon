@@ -193,6 +193,7 @@ public final class VFXProgram {
             outputOf(output, variant);
             if (output.ribbon() == null) return;
             ribbonOrderOf(output.ribbon());
+            if (output.ribbon().carried()) carriedOf(output.ribbon(), variant.custom());
             segmentsOf(output, variant);
         }
 
@@ -256,6 +257,15 @@ public final class VFXProgram {
 
         private Later ribbonOrderOf(CompiledVFX.Ribbon ribbon) {
             return drawing.computeIfAbsent(new Part(ribbon, null), key -> new Later("ribbon order", RibbonGlsl.orderProgram(system, ribbon)));
+        }
+
+        @Nullable
+        public ComputePipeline carried(CompiledVFX.Ribbon ribbon, OutputGlsl.Variant variant) {
+            return carriedOf(ribbon, variant.custom()).getIfReady();
+        }
+
+        private Later carriedOf(CompiledVFX.Ribbon ribbon, boolean custom) {
+            return drawing.computeIfAbsent("carried " + ribbon + custom, key -> new Later("ribbon carried", RibbonGlsl.carryProgram(ribbon, custom)));
         }
 
         @Nullable

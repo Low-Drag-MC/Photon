@@ -19,6 +19,8 @@ public class UpdateContext extends VFXContext {
     /** Within how many seconds after the end of the effect those are gone that would never end by themselves. */
     public static final String LEAVES = "leaves";
     public static final float USUALLY_LEAVES = 1.5f;
+    /** Whether they shrink away one after the other, or stay as they are until that time is over: for those that have an end of their own drawn. */
+    public static final String SHRINKS = "shrinks";
 
     public boolean does(String option) {
         return option(option, Boolean.class, true);
@@ -39,6 +41,7 @@ public class UpdateContext extends VFXContext {
         context.addOption(AGE, TypeHandles.BOOL).withDefaultValue(true).build();
         context.addOption(REAP, TypeHandles.BOOL).withDefaultValue(true).build();
         context.addOption(LEAVES, TypeHandles.FLOAT).withDefaultValue(USUALLY_LEAVES).build();
+        context.addOption(SHRINKS, TypeHandles.BOOL).withDefaultValue(true).build();
     }
 
     @Override

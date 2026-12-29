@@ -251,7 +251,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
                 .storage(ORDER, buffers.order.all(), GpuAccess.READ_WRITE)
                 .uniform(VIEW_BINDING, view)
                 .dispatchIndirect(state.groups());
-        if (ribbon == null && sort().equals(OutputContext.SORT_OFF)) return null;
+        if (ribbon == null && (sort().equals(OutputContext.SORT_OFF) || capacity == 1)) return null;
         var sorter = GpuSort.get(device());
         if (sorter == null) {
             // unsorted particles still look like something, an unsorted ribbon does not
@@ -319,6 +319,15 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         if (kernel == null || step == null) {
             ready = false;
             return;
+        }
+        if (output.ribbon().carried()) {
+            var carried = system.carried(output.ribbon(), variant);
+            if (carried == null) {
+                ready = false;
+                return;
+            }
+            commands.kernel(carried).storage(RibbonGlsl.POINTS, buffers.points.all(), GpuAccess.READ_WRITE)
+                    .storage(DRAW_ARGUMENTS, buffers.arguments.all(), GpuAccess.READ).dispatchIndirect(draw.state().groups());
         }
         var dispatch = commands.kernel(kernel).uniform(VIEW_BINDING, view).uniform(STEP_BINDING, step)
                 .storage(RibbonGlsl.POINTS, buffers.points.all(), GpuAccess.READ)
@@ -538,6 +547,9 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         /** The pieces of the mesh as the effect took it; each particle shows one of them. */
         @Nullable
         private PieceSource pieces;
+        /** The same for one that is shown as a whole, when it is something the effect had to take. */
+        @Nullable
+        private IModelSource whole;
         private boolean ownTexture;
 
         private Source(CompiledVFX.Output output, VFXOutputSetting.Runtime renderer, int capacity, int mesh) {
@@ -554,8 +566,14 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
 
         private void settle(VFXInstance instance) {
             ownTexture = isModel() && renderer.showsOwnTexture();
-            if (!output.pieces()) return;
-            var taken = instance.taken(renderer.getModelSource());
+            var model = renderer.getModelSource();
+            if (!output.pieces()) {
+                // an entity goes on moving, a mesh of it does not: that stays the figure of its kind
+                var now = !isModel() || model.asEntityModel() != null ? model : instance.taken(model);
+                whole = now == model ? null : now;
+                return;
+            }
+            var taken = instance.taken(model);
             if (ownTexture) taken = taken.textured();
             var now = new PieceSource(MeshPieces.of(taken.getMesh()), taken.hasAtlasUV(), taken);
             if (!now.equals(pieces)) pieces = now;
@@ -568,7 +586,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         @Override
         public IModelSource modelSource() {
             if (pieces != null) return pieces;
-            var model = renderer.getModelSource();
+            var model = whole == null ? renderer.getModelSource() : whole;
             var several = model.asMultiMesh();
             var one = several == null ? model : several.meshAt(mesh);
             return ownTexture ? one.textured() : one;

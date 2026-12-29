@@ -3,11 +3,14 @@ package com.lowdragmc.photon.client.fx;
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.fx.timeline.AnimationTrack;
+import com.lowdragmc.photon.client.fx.timeline.PostProcessClip;
+import com.lowdragmc.photon.client.fx.timeline.PostProcessTrack;
 import com.lowdragmc.photon.client.fx.timeline.Timeline;
 import com.lowdragmc.photon.client.gameobject.FXInstanceObject;
 import com.lowdragmc.photon.client.fx.timeline.property.ConfigPropertyType;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
+import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
 import com.lowdragmc.photon.client.shadergraph.ShaderGraph;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.Util;
@@ -146,6 +149,9 @@ public final class FXPreloader {
         }
         for (var timeline : timelines) {
             for (var track : timeline.leafTracks(false)) {
+                if (!track.mute() && track instanceof PostProcessTrack) {
+                    for (var clip : track.clips()) if (clip instanceof PostProcessClip post) sink.render(() -> PostEffectStack.warm(post.effectPath()));
+                }
                 if (track.mute() || !(track instanceof AnimationTrack animation) || animation.targetId() == null) continue;
                 for (var property : animation.properties()) {
                     if (property.type() instanceof ConfigPropertyType config) {

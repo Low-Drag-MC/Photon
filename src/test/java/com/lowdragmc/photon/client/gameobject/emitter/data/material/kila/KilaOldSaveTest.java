@@ -113,9 +113,11 @@ class KilaOldSaveTest {
     private static final String CAMERA_POS = "{\"name\":\"KilaCameraPos\",\"type\":\"float\",\"count\":3,\"values\":[0.0,0.0,0.0]}";
     private static final String CAMERA_LOW = "{\"name\":\"KilaCameraLow\",\"type\":\"float\",\"count\":3,\"values\":[0.0,0.0,0.0]}";
 
-    /** The recorded program with what changed on purpose since: a world-space slot also takes the camera's low half. */
+    /** The recorded program with what changed on purpose since: a world-space slot also takes the camera's low half,
+     *  and what a polar uv is scaled by is the skew of others, which starts at none. */
     private static String sinceRecorded(String json) {
-        return json.replace(CAMERA_POS, CAMERA_POS + "," + CAMERA_LOW);
+        return json.replace(CAMERA_POS, CAMERA_POS + "," + CAMERA_LOW)
+                .replaceAll("(Polar\",\"type\":\"float\",\"count\":4,\"values\":\\[0\\.5,0\\.5,)1\\.0,1\\.0]", "$10.0,0.0]");
     }
 
     @ParameterizedTest

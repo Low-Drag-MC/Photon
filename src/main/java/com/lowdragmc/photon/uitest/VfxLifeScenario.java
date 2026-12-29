@@ -235,6 +235,8 @@ public class VfxLifeScenario implements UIScenario {
                 .ticks(10)
                 .step("they are there", ctx -> equal(ctx, "particles", 5, alive(emitter(ctx))))
                 .ticks(15)
+                .step("shrink away for a while", ctx -> ctx.check("still there", emitter(ctx).instance() != null && !ctx.<FXRuntime>get("runtime").isFinished()))
+                .ticks(35)
                 .step("and go with it", ctx -> {
                     ctx.check("no buffers", emitter(ctx).instance() == null);
                     ctx.check("the effect is over", ctx.<FXRuntime>get("runtime").isFinished());

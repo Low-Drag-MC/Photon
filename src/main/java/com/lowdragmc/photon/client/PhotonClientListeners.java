@@ -8,6 +8,7 @@ import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.IrisOverlay;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.fx.FXPreloader;
+import com.lowdragmc.photon.client.fx.ScreenEffects;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityForm;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMeshCache;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.OpaqueDepthCapture;
@@ -38,6 +39,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.neoforged.neoforge.client.event.RenderHandEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.event.TagsUpdatedEvent;
@@ -63,6 +65,17 @@ public class PhotonClientListeners {
         VFXScheduler.frameBegins();
         FXPreloader.onFrameStart();
         CameraMotion.beginFrame();
+        ScreenEffects.onFrame();
+    }
+
+    @SubscribeEvent
+    public static void onCameraAngles(ViewportEvent.ComputeCameraAngles event) {
+        ScreenEffects.onCamera(event);
+    }
+
+    @SubscribeEvent
+    public static void onRenderHand(RenderHandEvent event) {
+        ScreenEffects.onHand(event);
     }
 
     /** Fires once per render frame (in-world and in the editor screen alike) — the post-effect

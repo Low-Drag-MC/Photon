@@ -33,7 +33,7 @@ public final class OutputLook extends SourceValue<VFXOutputSetting> {
         slot.setDepthMask(blend == BlendMode.Preset.OPAQUE);
         var own = material.getPreferredRenderState();
         if (own != null && !(own.blendMode().equals(slot.getBlendMode()) && own.depthMask() == slot.isDepthMask())) {
-            slot.setRenderStateSource(MaterialSetting.RenderStateSource.CUSTOM).setCull(own.cull()).setDepthTest(own.depthTest());
+            slot.setRenderStateSource(MaterialSetting.RenderStateSource.CUSTOM).setCull(own.cull() && !own.backFacesFirst()).setDepthTest(own.depthTest());
         }
         setting.getMaterials().clear();
         setting.getMaterials().add(slot);

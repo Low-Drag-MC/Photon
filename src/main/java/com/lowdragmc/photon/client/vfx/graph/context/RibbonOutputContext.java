@@ -52,6 +52,8 @@ public class RibbonOutputContext extends OutputContext {
     public static final String CAMERA = "Camera";
     public static final String AXIS = "Axis";
     public static final String PARTICLE = "Particle";
+    /** As the first point says, and from there on as little turned as the way allows. */
+    public static final String LEAST_TWIST = "Least Twist";
 
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
@@ -64,13 +66,13 @@ public class RibbonOutputContext extends OutputContext {
             case TUBE -> context.addOption(SIDES, TypeHandles.INT).withDefaultValue(8).build();
             default -> { }
         }
-        choices.add(context, FACING, List.of(CAMERA, AXIS, PARTICLE));
+        choices.add(context, FACING, List.of(CAMERA, AXIS, PARTICLE, LEAST_TWIST));
     }
 
     @Override
     public void onDefinePorts(IPortDefinitionContext context) {
         super.onDefinePorts(context);
-        if (facing().equals(AXIS)) context.addInputPort("axis", RenderTypeGraphTypes.VEC3).withDefaultValue(new Vector3f(0, 1, 0));
+        if (facing().equals(AXIS) || carried()) context.addInputPort("axis", RenderTypeGraphTypes.VEC3).withDefaultValue(new Vector3f(0, 1, 0));
         if (section() != null) context.addInputPort("twist", TypeHandles.FLOAT).withDefaultValue(0f);
     }
 
@@ -84,6 +86,11 @@ public class RibbonOutputContext extends OutputContext {
         };
     }
 
+    /** Whether each point takes the way it lies from the one before it. */
+    public boolean carried() {
+        return facing().equals(LEAST_TWIST);
+    }
+
     private String facing() {
         return option(FACING, String.class, CAMERA);
     }
@@ -92,7 +99,7 @@ public class RibbonOutputContext extends OutputContext {
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
         if (section() == null) return;
         var facing = switch (facing()) {
-            case AXIS -> ctx.input("axis").code();
+            case AXIS, LEAST_TWIST -> ctx.input("axis").code();
             case PARTICLE -> "pv_rotate(pv_unitTurn(" + vfx.read(VFXAttributes.ORIENTATION) + "), vec3(0.0, 0.0, 1.0))";
             default -> null;
         };

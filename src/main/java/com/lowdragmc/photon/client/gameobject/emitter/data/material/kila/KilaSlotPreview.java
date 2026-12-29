@@ -52,7 +52,7 @@ public final class KilaSlotPreview implements IGuiTexture {
         } else {
             shader.safeGetUniform("KilaPreviewST").set(1f, 1f, 0f, 0f);
             shader.safeGetUniform("KilaPreviewAnim").set(0f, 0f, 0f, 0f);
-            shader.safeGetUniform("KilaPreviewPolar").set(0.5f, 0.5f, 1f, 1f);
+            shader.safeGetUniform("KilaPreviewPolar").set(0.5f, 0.5f, 0f, 0f);
         }
         int flags = (uvChain ? texture.flags() & PREVIEW_FLAGS : 0) | texture.flags() & KilaTexture.FLAG_SRGB;
         shader.safeGetUniform("KilaPreviewOpts").set(flags, kind.ordinal(), texture.colorMode.ordinal(), procedural ? 1 : 0);

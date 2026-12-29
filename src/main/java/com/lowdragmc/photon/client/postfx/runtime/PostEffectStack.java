@@ -8,6 +8,8 @@ import com.lowdragmc.photon.client.postfx.shadergraph.runtime.FullscreenGraphRun
 import com.lowdragmc.photon.client.postprocessing.PhotonPostProcessing;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
@@ -16,6 +18,7 @@ import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -102,6 +105,8 @@ public final class PostEffectStack {
     private static final Map<IResourcePath, AdapterEntry> ADAPTERS = new HashMap<>();
 
     private final List<Request> requests = new ArrayList<>();
+    private final List<EntityMask.Masked> masked = new ArrayList<>();
+    private boolean wantsMask;
     private long consumedFrame = -1;
     /** The pooled target the main blit is still reading this frame; recycled at the frame boundary. */
     @Nullable
@@ -117,6 +122,18 @@ public final class PostEffectStack {
     public void submit(@Nullable IResourcePath effect, Map<String, Object> params, float weight) {
         if (effect == null || weight <= 0) return;
         requests.add(new Request(effect, Map.copyOf(params), Math.min(1f, weight)));
+    }
+
+    /**
+     * Writes entities into the CustomMask of THIS frame, for the effects requested in it that read the mask or are
+     * culled by it. Costs nothing while there are none.
+     *
+     * @param group        blank for the default one
+     * @param throughWalls whether they are in the mask even where something stands in front of them
+     */
+    public void mask(Collection<? extends Entity> entities, String group, boolean throughWalls) {
+        wantsMask = true;
+        for (var entity : entities) masked.add(new EntityMask.Masked(entity, group, throughWalls));
     }
 
     public boolean hasPending() {
@@ -142,7 +159,8 @@ public final class PostEffectStack {
     }
 
     public RenderTarget consumeAndExecute(HDRTarget chainInput, boolean doBuiltinBloom) {
-        return consumeAndExecute(chainInput, doBuiltinBloom, chainInput.getDepthTextureId());
+        return consumeAndExecute(chainInput, doBuiltinBloom,
+                chainInput.hasOtherAttachedDepthTexture() ? chainInput.getAttachedDepthTexture() : chainInput.getDepthTextureId());
     }
 
     /**
@@ -172,6 +190,9 @@ public final class PostEffectStack {
         RenderTarget chain = chainInput;
         HDRTarget pooledChain = null;
         boolean bloomDone = !doBuiltinBloom;
+        if (wantsMask && invocations.stream().anyMatch(each -> each.maskGroups() != null || each.effect().usesCustomMask())) {
+            EntityMask.draw(masked, this, chainInput.width, chainInput.height, sceneDepthTexture);
+        }
         setPostRenderState();
         try {
             for (var invocation : invocations) {
@@ -206,6 +227,10 @@ public final class PostEffectStack {
                     owned.put(CompiledEffect.MASK_FILTER_PARAM, maskGroups.size() == 1
                             ? (float) MaskGroups.idOf(maskGroups.iterator().next()) : 0f);
                     params = owned;
+                }
+                if (params.containsKey(CompiledEffect.FLASHES_PARAM) && Minecraft.getInstance().options.hideLightningFlash().get()) {
+                    params = new HashMap<>(params);
+                    params.put(CompiledEffect.FLASHES_PARAM, 0f);
                 }
 
                 var output = RenderGraphExecutor.execute(invocation.effect(), invocation.weight(),
@@ -282,6 +307,8 @@ public final class PostEffectStack {
             retiredOutput = null;
         }
         requests.clear();
+        masked.clear();
+        wantsMask = false;
     }
 
     /** Number of distinct groups one baked union mask can express (two vec4 id uniforms). */
@@ -421,6 +448,13 @@ public final class PostEffectStack {
     }
 
     // ---- effect resolution -----------------------------------------------------------------------
+
+    /** Makes an effect's shaders now, rather than in the moment it is first shown. Render thread only. */
+    public static void warm(@Nullable IResourcePath path) {
+        var effect = path == null ? null : resolveEffect(path);
+        if (effect == null) return;
+        for (var pass : effect.passes()) if (pass.customShader() != null) CustomShaderPass.getShader(pass.customShader());
+    }
 
     /** Effect resolution: a render-graph asset wins; a bare fullscreen graph falls back to the
      *  single-pass adapter (so simple one-pass effects need no render graph at all). Public: the

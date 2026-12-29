@@ -11,6 +11,7 @@ import java.util.Random;
 import java.util.stream.IntStream;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
+import org.joml.Vector3f;
 
 /**
  * Cuts a mesh into pieces: each is what lies nearer to one of a number of points than to the others, closed again where
@@ -32,8 +33,13 @@ public final class MeshFracture {
      * @param uneven      0 for pieces of about the same size, 1 for what luck brings
      * @param insideShade how bright the new faces are, next to 1 for the old ones
      * @param insideScale how often their texture repeats in a block
+     * @param gathered    how much smaller the pieces are around {@code focus} than far from it, 0 for not at all
+     * @param hollow      only its skin, in sheets: what was cut stays open
      */
-    public record Settings(int pieces, int seed, float uneven, float insideShade, float insideScale) {
+    public record Settings(int pieces, int seed, float uneven, float insideShade, float insideScale, float gathered, Vector3f focus, boolean hollow) {
+        public Settings(int pieces, int seed, float uneven, float insideShade, float insideScale) {
+            this(pieces, seed, uneven, insideShade, insideScale, 0, new Vector3f(), false);
+        }
     }
 
     /** What is found inside at a place: the bounds of a sprite in its atlas. Null for a texture that is all its own. */
@@ -165,13 +171,13 @@ public final class MeshFracture {
         }
         int wanted = Math.max(settings.pieces, 1), enough = wanted * 6;
         var within = new ArrayList<Vector3d>();
-        for (int tries = 0; within.size() < enough && tries < 12; tries++) {
+        for (int tries = 0; !settings.hollow && within.size() < enough && tries < 12; tries++) {
             var points = new ArrayList<Vector3d>();
             for (int i = 0; i < enough; i++) points.add(new Vector3d(random.nextDouble(), random.nextDouble(), random.nextDouble()).mul(high.sub(low, new Vector3d())).add(low));
             within.addAll(points.parallelStream().filter(p -> isWithin(faces, p)).toList());
         }
         // nothing but open surfaces has no inside
-        while (within.size() < wanted) {
+        while (within.size() < (settings.hollow ? enough : wanted)) {
             var corners = faces.get(random.nextInt(faces.size())).corners;
             double s = Math.sqrt(random.nextDouble()), t = random.nextDouble();
             var a = corners[0];
@@ -179,6 +185,11 @@ public final class MeshFracture {
             var c = corners[Arrays.asList(corners).indexOf(b) + 1];
             within.add(new Vector3d(a.x + s * (b.x - a.x + t * (c.x - b.x)), a.y + s * (b.y - a.y + t * (c.y - b.y)), a.z + s * (b.z - a.z + t * (c.z - b.z))));
         }
+        var focus = new Vector3d(settings.focus);
+        double reach = 1e-9;
+        for (var point : within) reach = Math.max(reach, point.distance(focus));
+        double farthestAway = reach, power = settings.gathered * 3;
+        if (power > 0) for (var point : within) point.sub(focus).mul(Math.pow(point.length() / farthestAway, power)).add(focus);
         int candidates = Math.max(1, Math.round(10 * (1 - settings.uneven)));
         var seeds = new ArrayList<Vector3d>();
         for (int i = 0; i < wanted; i++) {
@@ -188,6 +199,8 @@ public final class MeshFracture {
                 var candidate = within.get(random.nextInt(within.size()));
                 double near = Double.MAX_VALUE;
                 for (var seed : seeds) near = Math.min(near, seed.distanceSquared(candidate));
+                // as far from the others as they are large where it is
+                if (power > 0) near /= Math.pow(Math.max(candidate.distance(focus) / farthestAway, 0.01), 2 * power / (1 + power));
                 if (near > farthest) {
                     farthest = near;
                     best = candidate;
@@ -298,7 +311,7 @@ public final class MeshFracture {
             if (out != null && in != null && out != in) cuts.add(new Corner[]{in, out});
         }
         if (kept == null) return faces;
-        if (!cuts.isEmpty()) close(kept, cuts, side > 0 ? normal : normal.negate(new Vector3d()));
+        if (!cuts.isEmpty() && !settings.hollow) close(kept, cuts, side > 0 ? normal : normal.negate(new Vector3d()));
         return kept;
     }
 

@@ -13,7 +13,7 @@ import java.util.Map;
 /**
  * Ribbons on the GPU, for the trail variants of Photon's vertex shader. Three kernels: one lists the particles by the
  * ribbon they belong to and their place in it, to be sorted; the output's own turns each into a point; the last makes
- * a segment of every point and the one after it.
+ * a segment of every point and the one after it. Where the way a ribbon lies is carried along it, one more goes before the last.
  *
  * <p>⚠️ MIRRORS the TRAIL_INSTANCE and RIBBON_SHAPE_INSTANCE branches of {@code particle.glsl},
  * {@code TrailInstanceRenderer}, {@code RibbonShapeRenderer} and {@code RibbonSides}.</p>
@@ -137,6 +137,41 @@ public final class RibbonGlsl {
             "point_t", "vec2(float(pv_n - pv_first), float(pv_n + 1 - pv_first)) / float(max(pv_last - pv_first, 1))",
             "point_life", "vec2(pv_life(pv_n), pv_life(pv_n + 1))");
 
+    /**
+     * Hands the way the first point of a ribbon faces on from one to the next. One invocation goes along a whole ribbon.
+     * Wang et al., Computation of Rotation Minimizing Frames, 2008: two reflections for each step.
+     */
+    public static String carryProgram(CompiledVFX.Ribbon ribbon, boolean custom) {
+        int words = pointWords(ribbon, custom);
+        return "#version 430\nlayout(local_size_x = " + KernelInterface.GROUP_SIZE + ") in;\n#define PV_POINT " + words + "\n#define PV_SECTION " + (words - SECTION_WORDS) + "\n"
+                + POINT_BUFFER.formatted("") + POINT + ALONG + """
+                vec3 pv_mirrored(vec3 v, vec3 across) {
+                    float l = dot(across, across);
+                    return l < 1e-14 ? v : v - across * (2.0 * dot(across, v) / l);
+                }
+                void main() {
+                    int k = int(gl_GlobalInvocationID.x);
+                    pv_count = int(pv_drawArguments[1]);
+                    if (k >= pv_count) return;
+                    pv_ribbon = pv_strip(k);
+                    if (pv_same(k - 1)) return;
+                    vec3 along = pv_along(k);
+                    vec3 facing = vec3(pv_word(k, PV_SECTION), pv_word(k, PV_SECTION + 1), pv_word(k, PV_SECTION + 2));
+                    facing -= along * dot(facing, along);
+                    if (dot(facing, facing) < 1e-8) facing = cross(along, abs(along.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0));
+                    facing = normalize(facing);
+                    for (;; k++) {
+                        for (int i = 0; i < 3; i++) pv_points[k * PV_POINT + PV_SECTION + i] = floatBitsToUint(facing[i]);
+                        if (!pv_same(k + 1)) break;
+                        vec3 way = pv_place(k + 1) - pv_place(k), next = pv_along(k + 1);
+                        facing = pv_mirrored(pv_mirrored(facing, way), next - pv_mirrored(along, way));
+                        facing = normalize(facing - next * dot(facing, next));
+                        along = next;
+                    }
+                }
+                """;
+    }
+
     /** @param index of the system in its graph */
     public static String segmentProgram(int index, CompiledVFX.Output output, OutputGlsl.Variant variant) {
         long channels = variant.channels();
@@ -147,9 +182,9 @@ public final class RibbonGlsl {
                 .append(KernelInterface.STEP.declare("PV_Step", KernelInterface.STEP_BINDING))
                 .append(KernelInterface.VIEW.declare("PV_View", KernelInterface.VIEW_BINDING));
         int words = pointWords(ribbon, variant.custom());
-        sb.append("#define PV_POINT ").append(words).append("\n").append(SEGMENTS);
+        sb.append("#define PV_POINT ").append(words).append("\n").append(POINT_BUFFER.formatted("readonly ")).append(POINT).append(SEGMENTS);
         if (ribbon.section() == null) sb.append(BAND);
-        else sb.append("#define PV_SECTION ").append(words - SECTION_WORDS).append("\n").append(SECTIONS);
+        else sb.append("#define PV_SECTION ").append(words - SECTION_WORDS).append("\n").append(ALONG).append(SECTIONS);
         sb.append(REACH);
         if (channels != 0) sb.append("layout(std430, binding = 5) writeonly buffer PV_Records { vec4 pv_records[]; };\n");
         if (variant.custom()) sb.append("layout(std430, binding = 6) writeonly buffer PV_CustomRecords { vec4 pv_customRecords[]; };\n");
@@ -247,11 +282,12 @@ public final class RibbonGlsl {
         }
     }
 
-    private static final String SEGMENTS = """
-            layout(std430, binding = 0) readonly buffer PV_Points { uint pv_points[]; };
-            layout(std430, binding = 3) writeonly buffer PV_Segments { uint pv_segments[]; };
+    private static final String POINT_BUFFER = """
+            layout(std430, binding = 0) %sbuffer PV_Points { uint pv_points[]; };
             layout(std430, binding = 4) readonly buffer PV_DrawArguments { uint pv_drawArguments[]; };
-            layout(std430, binding = 7) writeonly buffer PV_Texels { vec4 pv_texels[]; };
+            """;
+
+    private static final String POINT = """
             int pv_count = 0;
             uint pv_ribbon = 0u;
             float pv_word(int k, int word) {
@@ -270,6 +306,11 @@ public final class RibbonGlsl {
             bool pv_same(int k) {
                 return k >= 0 && k < pv_count && pv_strip(k) == pv_ribbon;
             }
+            """;
+
+    private static final String SEGMENTS = """
+            layout(std430, binding = 3) writeonly buffer PV_Segments { uint pv_segments[]; };
+            layout(std430, binding = 7) writeonly buffer PV_Texels { vec4 pv_texels[]; };
             // the first and the last point of the ribbon: they are sorted by it
             void pv_ends(int n, out int first, out int last) {
                 int low = 0, high = n;
@@ -309,6 +350,16 @@ public final class RibbonGlsl {
             }
             """;
 
+    private static final String ALONG = """
+            vec3 pv_along(int k) {
+                vec3 here = pv_place(k);
+                vec3 along = (pv_same(k + 1) ? pv_place(k + 1) : here) - (pv_same(k - 1) ? pv_place(k - 1) : here);
+                // there and back again
+                if (dot(along, along) < 1e-12 && pv_same(k + 1)) along = pv_place(k + 1) - here;
+                return dot(along, along) < 1e-12 ? vec3(0.0, 1.0, 0.0) : normalize(along);
+            }
+            """;
+
     private static final String SECTIONS = """
             #define PV_ALIGN(next, view, own) if (dot(next, own) < 0.0) { next = -next; view = -view; }
             float pv_twistOf(int k) {
@@ -316,13 +367,9 @@ public final class RibbonGlsl {
             }
             // how the ribbon lies at k: across, the way it faces, along
             mat3 pv_lie(int k) {
-                vec3 here = pv_place(k);
-                vec3 along = (pv_same(k + 1) ? pv_place(k + 1) : here) - (pv_same(k - 1) ? pv_place(k - 1) : here);
-                // there and back again
-                if (dot(along, along) < 1e-12 && pv_same(k + 1)) along = pv_place(k + 1) - here;
-                along = dot(along, along) < 1e-12 ? vec3(0.0, 1.0, 0.0) : normalize(along);
+                vec3 along = pv_along(k);
                 vec3 facing = vec3(pv_word(k, PV_SECTION), pv_word(k, PV_SECTION + 1), pv_word(k, PV_SECTION + 2));
-                if (dot(facing, facing) < 1e-12) facing = -here;
+                if (dot(facing, facing) < 1e-12) facing = -pv_place(k);
                 vec3 side = cross(facing / max(length(facing), 1e-6), along);
                 if (dot(side, side) < 1e-6) side = cross(abs(along.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), along);
                 side = normalize(side);

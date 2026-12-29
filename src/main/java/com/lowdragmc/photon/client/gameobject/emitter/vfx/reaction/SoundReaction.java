@@ -40,6 +40,15 @@ public class SoundReaction implements IVFXReaction {
     @Configurable(name = "SoundReaction.category")
     private SoundSource category = SoundSource.BLOCKS;
 
+    public SoundReaction() {
+    }
+
+    public SoundReaction(ResourceLocation sound, float volume, float lowest, float highest) {
+        this.sound = sound;
+        this.volume = NumberFunction.constant(volume);
+        this.pitch = lowest == highest ? NumberFunction.constant(lowest) : new RandomConstant(lowest, highest);
+    }
+
     @Override
     public void react(VFXEmitter emitter, VFXEvent event) {
         if (BuiltInRegistries.SOUND_EVENT.get(sound) == null) return;

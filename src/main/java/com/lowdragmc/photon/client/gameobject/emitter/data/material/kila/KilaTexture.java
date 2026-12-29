@@ -97,6 +97,9 @@ public class KilaTexture implements IPersistedSerializable {
     /** degrees per second */
     @Persisted
     public float rotationSpeed;
+    /** how far u goes on with each v and v with each u, for windings; not for a polar uv */
+    @Persisted
+    public Vector2f skew = new Vector2f(0, 0);
     @Persisted
     public boolean polar;
     @Persisted
@@ -174,7 +177,7 @@ public class KilaTexture implements IPersistedSerializable {
         shader.safeGetUniform(prefix + "ST").set(tiling.x, tiling.y, offset.x, offset.y);
         shader.safeGetUniform(prefix + "Anim").set(scroll.x, scroll.y,
                 (float) Math.toRadians(rotation), (float) Math.toRadians(rotationSpeed));
-        shader.safeGetUniform(prefix + "Polar").set(polarCenter.x, polarCenter.y, polarRadial, polarAngular);
+        shader.safeGetUniform(prefix + "Polar").set(polarCenter.x, polarCenter.y, polar ? polarRadial : skew.x, polar ? polarAngular : skew.y);
     }
 
     public void uploadChannel(ShaderInstance shader, String name, float[] scratch) {
@@ -219,6 +222,12 @@ public class KilaTexture implements IPersistedSerializable {
 
     public KilaTexture scroll(float u, float v) {
         scroll.set(u, v);
+        return this;
+    }
+
+    /** Once around a tube it goes up {@code v}: with the tiling it has to be a whole number, or there is a seam. */
+    public KilaTexture skew(float u, float v) {
+        skew.set(u, v);
         return this;
     }
 

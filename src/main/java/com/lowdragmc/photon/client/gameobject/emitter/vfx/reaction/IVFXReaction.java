@@ -30,6 +30,10 @@ public interface IVFXReaction extends IConfigurable, IPersistedSerializable, ILD
     default void preload(PreloadContext context) {
     }
 
+    /** On the render thread, when an effect begins that may do it any moment: what would hold up the frame it happens in is to be done here. */
+    default void warm() {
+    }
+
     default CompoundTag save() {
         return (CompoundTag) CODEC.encodeStart(NbtOps.INSTANCE, this).result().orElse(new CompoundTag());
     }

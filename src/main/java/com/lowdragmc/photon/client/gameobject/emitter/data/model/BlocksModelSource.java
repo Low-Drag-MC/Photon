@@ -54,6 +54,8 @@ public final class BlocksModelSource implements IModelSource {
     private Vector3i size = new Vector3i(3, 3, 3);
     @Configurable(name = "BlocksModelSource.offset", tips = "photon.model_source.blocks.offset.tips")
     private Vector3i offset = new Vector3i();
+    @Configurable(name = "BlocksModelSource.away", tips = "photon.model_source.blocks.away.tips")
+    private Vector3i away = new Vector3i();
 
     public BlocksModelSource() {
     }
@@ -69,6 +71,12 @@ public final class BlocksModelSource implements IModelSource {
         this.offset = new Vector3i(offset);
     }
 
+    /** Takes them from another place, as if the effect were that far away: to show it here. */
+    public BlocksModelSource setAway(Vector3i away) {
+        this.away = new Vector3i(away);
+        return this;
+    }
+
     @Override
     public PhotonMesh getMesh() {
         return PhotonMeshCache.INSTANCE.get(new BlockKey(block), any -> Minecraft.getInstance().getOverlay() != null ? null
@@ -79,12 +87,12 @@ public final class BlocksModelSource implements IModelSource {
     public IModelSource taken(Moment moment) {
         if (from != From.World || moment.level() == null) return this;
         var place = moment.place();
-        var foot = BlockPos.containing(place.x, place.y, place.z).offset(offset.x, offset.y, offset.z).offset(-(size.x - 1) / 2, 0, -(size.z - 1) / 2);
+        var foot = BlockPos.containing(place.x, place.y, place.z).offset(offset.x + away.x, offset.y + away.y, offset.z + away.z).offset(-(size.x - 1) / 2, 0, -(size.z - 1) / 2);
         var all = new ArrayList<BlockPos>();
         if (size.x > 0 && size.y > 0 && size.z > 0) {
             BlockPos.betweenClosed(foot, foot.offset(Math.min(size.x, 48) - 1, Math.min(size.y, 48) - 1, Math.min(size.z, 48) - 1)).forEach(at -> all.add(at.immutable()));
         }
-        return new TakenMeshSource(mesh(moment.level(), all, moment.toLocal(new Vector3d())), true);
+        return new TakenMeshSource(mesh(moment.level(), all, moment.toLocal(new Vector3d(-away.x, -away.y, -away.z))), true);
     }
 
     private record Those(Map<BlockPos, BlockState> blocks) implements BlockGetter {
@@ -175,16 +183,17 @@ public final class BlocksModelSource implements IModelSource {
         var copy = new BlocksModelSource(size, offset);
         copy.from = from;
         copy.block = block;
+        copy.away = new Vector3i(away);
         return copy;
     }
 
     @Override
     public boolean equals(Object o) {
-        return o instanceof BlocksModelSource other && from == other.from && block == other.block && size.equals(other.size) && offset.equals(other.offset);
+        return o instanceof BlocksModelSource other && from == other.from && block == other.block && size.equals(other.size) && offset.equals(other.offset) && away.equals(other.away);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(from, block, size, offset);
+        return Objects.hash(from, block, size, offset, away);
     }
 }

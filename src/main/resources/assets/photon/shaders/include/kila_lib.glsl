@@ -86,12 +86,14 @@ vec2 kila_base_uv(int flags, vec2 meshUv, vec2 screenUv, vec3 world) {
     return meshUv;
 }
 
-// The chain every texture slot runs: polar -> rotate -> tiling/offset -> scroll -> driven offset -> flow.
-// st = (tiling.xy, offset.xy), anim = (scroll.xy per second, rotation, rotation per second) in radians.
+// The chain every texture slot runs: polar -> rotate -> skew -> tiling/offset -> scroll -> driven offset -> flow.
+// st = (tiling.xy, offset.xy), anim = (scroll.xy per second, rotation, rotation per second) in radians. polar = centre
+// and radial and angular scale, or the skew in zw for a uv that is not polar.
 vec2 kila_uv(vec2 uv, vec4 st, vec4 anim, vec4 polar, int flags, vec2 offset, vec2 flow) {
     if ((flags & KILA_UV_POLAR) != 0) uv = kila_polar(uv, polar);
     float angle = anim.z + anim.w * kila_time();
     if (angle != 0.0) uv = kila_rotate(uv, angle);
+    if ((flags & KILA_UV_POLAR) == 0) uv += uv.yx * polar.zw;
     return uv * st.xy + st.zw + anim.xy * kila_time() + offset + flow;
 }
 

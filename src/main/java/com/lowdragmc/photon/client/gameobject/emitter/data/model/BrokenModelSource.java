@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.NotNull;
+import org.joml.Vector3f;
 
 import java.util.Objects;
 
@@ -31,7 +32,9 @@ public final class BrokenModelSource implements IModelSource {
         Outside,
         Block,
         /** The texture of the material, once a block. */
-        Whole_Texture
+        Whole_Texture,
+        /** There is none: the pieces are sheets of its skin, for glass, shields and eggs. */
+        Hollow
     }
 
     private IModelSource source = new JsonModelSource();
@@ -43,6 +46,11 @@ public final class BrokenModelSource implements IModelSource {
     @Configurable(name = "BrokenModelSource.uneven", tips = "photon.model_source.broken.uneven.tips")
     @ConfigNumber(range = {0, 1}, wheel = 0.05)
     private float uneven = 0.6f;
+    @Configurable(name = "BrokenModelSource.gathered", tips = "photon.model_source.broken.gathered.tips")
+    @ConfigNumber(range = {0, 1}, wheel = 0.05)
+    private float gathered;
+    @Configurable(name = "BrokenModelSource.focus", tips = "photon.model_source.broken.focus.tips")
+    private Vector3f focus = new Vector3f();
     @Configurable(name = "BrokenModelSource.inside", tips = "photon.model_source.broken.inside.tips")
     private Inside inside = Inside.Outside;
     @Configurable(name = "BrokenModelSource.block", tips = "photon.model_source.broken.block.tips")
@@ -76,6 +84,13 @@ public final class BrokenModelSource implements IModelSource {
         return this;
     }
 
+    /** The nearer to {@code focus} the smaller they are, as where something hit it: 0 for not at all, 1 for splinters. */
+    public BrokenModelSource setGathered(float gathered, Vector3f focus) {
+        this.gathered = gathered;
+        this.focus = new Vector3f(focus);
+        return this;
+    }
+
     public BrokenModelSource setInside(Inside inside, float brightness) {
         this.inside = inside;
         this.brightness = brightness;
@@ -97,7 +112,7 @@ public final class BrokenModelSource implements IModelSource {
     }
 
     private BrokenModelSource of(IModelSource other) {
-        var broken = new BrokenModelSource(other, pieces).setSeed(seed).setUneven(uneven).setInside(inside, brightness);
+        var broken = new BrokenModelSource(other, pieces).setSeed(seed).setUneven(uneven).setGathered(gathered, focus).setInside(inside, brightness);
         broken.block = block;
         broken.repeat = repeat;
         return broken;
@@ -107,13 +122,13 @@ public final class BrokenModelSource implements IModelSource {
     public PhotonMesh getMesh() {
         var whole = source.getMesh();
         if (whole.isEmpty()) return whole;
-        var cut = new Cut(new MeshFracture.Settings(pieces, seed, uneven, brightness, repeat), inside, block);
+        var cut = new Cut(new MeshFracture.Settings(pieces, seed, uneven, brightness, repeat, gathered, new Vector3f(focus), inside == Inside.Hollow), inside, block);
         return whole.keep(cut, () -> MeshFracture.cut(whole, cut.settings, insides(whole)));
     }
 
     private MeshFracture.Insides insides(PhotonMesh whole) {
         return switch (inside) {
-            case Whole_Texture -> (x, y, z) -> null;
+            case Whole_Texture, Hollow -> (x, y, z) -> null;
             case Block -> {
                 var bounds = bounds(Minecraft.getInstance().getBlockRenderer().getBlockModelShaper().getParticleIcon(block));
                 yield source.hasAtlasUV() ? (x, y, z) -> bounds : whole.spriteBounds().length > 0 ? new Nearest(whole) : (x, y, z) -> null;
@@ -217,11 +232,11 @@ public final class BrokenModelSource implements IModelSource {
     @Override
     public boolean equals(Object o) {
         return o instanceof BrokenModelSource other && pieces == other.pieces && seed == other.seed && uneven == other.uneven && inside == other.inside
-                && block == other.block && repeat == other.repeat && brightness == other.brightness && source.equals(other.source);
+                && block == other.block && gathered == other.gathered && focus.equals(other.focus) && repeat == other.repeat && brightness == other.brightness && source.equals(other.source);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(source, pieces, seed, uneven, inside, block, repeat, brightness);
+        return Objects.hash(source, pieces, seed, uneven, gathered, focus, inside, block, repeat, brightness);
     }
 }

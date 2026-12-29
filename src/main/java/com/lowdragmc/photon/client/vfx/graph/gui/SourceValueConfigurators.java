@@ -13,6 +13,8 @@ import com.lowdragmc.photon.PhotonRegistries;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshDataConfigurator;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.EventReaction;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.Reactions;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.data.ListValue;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
@@ -20,6 +22,7 @@ import com.lowdragmc.photon.client.vfx.data.points.PointsValue;
 import com.lowdragmc.photon.client.vfx.data.volume.IVolumeSource;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -143,8 +146,30 @@ public final class SourceValueConfigurators {
         });
     }
 
+    public static IConfigurable reactions(IFieldValueConfigurable value) {
+        var edited = new ArrayList<>((value.getValue() instanceof Reactions reactions ? reactions : Reactions.NONE).copy());
+        return IConfigurable.create(group -> {
+            var rows = new ArrayConfiguratorGroup<>("photon.vfx.reactions", false, () -> edited, (getter, setter) -> {
+                var row = new ConfiguratorGroup("photon.vfx_reaction." + getter.get().getAction().name(), false);
+                getter.get().buildUnnamed(row);
+                return row;
+            }, true);
+            rows.setTips("photon.vfx.reactions.tips");
+            rows.setAddDefault(EventReaction::new);
+            rows.setOnUpdate(changed -> {
+                var kept = List.copyOf(changed);
+                edited.clear();
+                edited.addAll(kept);
+                value.setValue(Reactions.of(edited));
+            });
+            rows.addEventListener(Configurator.CHANGE_EVENT, event -> value.setValue(Reactions.of(edited)));
+            group.addConfigurator(rows);
+        });
+    }
+
     /** @param given whether the graph says which mesh it is */
     public static IConfigurable look(IFieldValueConfigurable value, CompiledVFX.Shape shape, boolean given) {
+        var edited = (value.getValue() instanceof OutputLook look ? look : OutputLook.defaultValue()).copy();
         return IConfigurable.create(group -> {
             var rows = new Edited<>(value, now -> (now instanceof OutputLook look ? look : OutputLook.defaultValue()).copy(), OutputLook::new)
                     .rows("photon.vfx.look", (look, inner) -> look.buildConfigurator(inner, shape, given));

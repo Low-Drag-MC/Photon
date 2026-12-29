@@ -367,7 +367,8 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             }
             draft.outputs.add(emission);
         }
-        draft.particlesDie = particlesDie;
+        // those without an end of their own leave once the effect ends
+        draft.particlesDie = particlesDie || draft.leaving != null;
         return draft;
     }
 
@@ -397,7 +398,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         var outputEvents = new ArrayList<CompiledVFX.OutputEvent>();
         for (var event : events) {
             queueOf.put(event.model(), queues.size());
-            outputEvents.add(new CompiledVFX.OutputEvent(event.context().name(), queues.size()));
+            outputEvents.add(new CompiledVFX.OutputEvent(event.context().name(), queues.size(), event.context().reactions()));
             queues.add(new CompiledVFX.Queue(event.context().capacity(), VFXSpace.WORLD, new AttributeLayout(TOLD_TO_CODE)));
         }
 
@@ -732,7 +733,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         // a strip goes as one
         var luck = draft.perStrip() > 0 ? VFXAttributes.STRIP_INDEX : VFXAttributes.PARTICLE_ID;
         last.read.add(luck);
-        return ParticleKernels.leaving(context.map(UpdateContext::leaves).orElse(UpdateContext.USUALLY_LEAVES), ages, luck);
+        return ParticleKernels.leaving(context.map(UpdateContext::leaves).orElse(UpdateContext.USUALLY_LEAVES), context.isEmpty() || context.get().does(UpdateContext.SHRINKS), ages, luck);
     }
 
     private void integrate(VFXAttribute value, VFXAttribute rate) {
@@ -791,7 +792,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         boolean places = !Collections.disjoint(emission.written, List.of(VFXAttributes.POSITION, VFXAttributes.SIZE, VFXAttributes.SCALE, VFXAttributes.PIVOT))
                 || emission.hides;
         var sheet = sheet(draft, emission, context instanceof QuadOutputContext quad ? quad : null);
-        var ribbon = context instanceof RibbonOutputContext band ? new CompiledVFX.Ribbon(band.connect(), band.texture(), band.section()) : null;
+        var ribbon = context instanceof RibbonOutputContext band ? new CompiledVFX.Ribbon(band.connect(), band.texture(), band.section(), band.carried()) : null;
         var light = context instanceof LightOutputContext lights ? lights.settings() : context instanceof HazeOutputContext haze ? haze.settings() : null;
         var smoke = context instanceof SmokeOutputContext gas ? gas.settings() : null;
         var liquid = context instanceof LiquidOutputContext drops ? drops.settings() : null;

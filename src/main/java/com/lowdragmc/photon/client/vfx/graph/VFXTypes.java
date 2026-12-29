@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.vfx.graph;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandleHelpers;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.Reactions;
 import com.lowdragmc.photon.client.vfx.data.ListValue;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
@@ -26,6 +27,9 @@ public final class VFXTypes {
     /** Only an option of outputs: neither wired nor a variable. */
     public static final TypeHandle LOOK = TypeHandleHelpers.customType(OutputLook.class, "PHOTON_OUTPUT_LOOK", "Look");
 
+    /** Only an option of Output Events. */
+    public static final TypeHandle REACTIONS = TypeHandleHelpers.customType(Reactions.class, "PHOTON_REACTIONS", "Reactions");
+
     /** Only an option of the blocks that use one. */
     public static final TypeHandle GROUP = TypeHandleHelpers.customType(GroupRef.class, "PHOTON_MODULE_GROUP", "Module Group");
 
@@ -46,6 +50,7 @@ public final class VFXTypes {
         TypeHandleHelpers.setCustomColor(LIST, 0xFFE0A458);
         TypeHandleHelpers.setCustomConfigurable(LIST, (value, type) -> SourceValueConfigurators.list(value));
         TypeHandleHelpers.setCustomDefaultValue(LOOK, OutputLook::defaultValue);
+        TypeHandleHelpers.setCustomDefaultValue(REACTIONS, () -> Reactions.NONE);
         TypeHandleHelpers.setCustomDefaultValue(GROUP, () -> GroupRef.NONE);
         TypeHandleHelpers.setCustomDefaultValue(LINK, () -> EmitterLink.NONE);
     }

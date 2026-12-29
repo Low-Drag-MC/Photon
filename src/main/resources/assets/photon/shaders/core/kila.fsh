@@ -13,6 +13,7 @@ uniform vec4 ColorModulator;
 uniform float FogStart;
 uniform float FogEnd;
 uniform vec4 FogColor;
+uniform int FogShape;
 uniform vec2 ScreenSize;
 
 // rgb = HDR colour (intensity premultiplied), a = alpha
@@ -1594,7 +1595,12 @@ void main() {
     }
 
     if (KilaSurface.w > 0.5 && !sceneShown) {
+#ifdef KILA_PROJECTION
+        // what it is painted on, not the box it is painted with
+        c = linear_fog(c, fog_distance(kilaSurfaceRel, FogShape), FogStart, FogEnd, FogColor);
+#else
         c = linear_fog(c, vertexDistance, FogStart, FogEnd, FogColor);
+#endif
     }
 
     // ⚠️ fades act on alpha after the fog: fogging an already faded fragment would bring FogColor back

@@ -111,6 +111,12 @@ public class KilaExportScenario implements UIScenario {
                 m.main.texture.rotation = 30;
                 m.color = new HDRColor(1f, 0.6f, 0.3f, 1f, 1.5f);
             }),
+            pair("skew", m -> {
+                m.main.texture.texture = KilaTextures.NOISE_CELLS;
+                m.main.texture.tiling(2, 2).skew(0.5f, -0.25f);
+                m.mask1.setEnable(true);
+                m.mask1.texture.skew(0, 0.5f);
+            }),
             pair("polar_spin", m -> {
                 m.main.texture.texture = KilaTextures.NOISE_FLOW;
                 m.main.texture.polar = true;

@@ -69,6 +69,9 @@ public class RenderPassPipeline extends BufferBuilder {
     private static int maskColorTexture = -1;
     @Getter
     private static int maskDepthTexture = -1;
+    /** Whose frame it belongs to: the world and an editor's scene are drawn one after the other. */
+    @Nullable
+    private static PostEffectStack maskStack;
     @Nullable
     @Getter
     private static RenderPassPipeline current = null;
@@ -587,15 +590,7 @@ public class RenderPassPipeline extends BufferBuilder {
         int viewportY = GlStateManager.Viewport.y();
         int viewportWidth = GlStateManager.Viewport.width();
         int viewportHeight = GlStateManager.Viewport.height();
-        if (MASK_TARGET == null) {
-            MASK_TARGET = new FormatTarget(
-                    DRAW_TARGET.width, DRAW_TARGET.height, GL11.GL_LINEAR,
-                    TargetFormat.R8, true);
-        } else if (MASK_TARGET.width != DRAW_TARGET.width || MASK_TARGET.height != DRAW_TARGET.height) {
-            MASK_TARGET.resize(DRAW_TARGET.width, DRAW_TARGET.height, Minecraft.ON_OSX);
-        }
-        MASK_TARGET.setClearColor(0f, 0f, 0f, 0f);
-        MASK_TARGET.clear(Minecraft.ON_OSX);
+        clearMask(PostEffectStack.currentSink(), DRAW_TARGET.width, DRAW_TARGET.height);
         // Whatever depth the FX themselves were clipped against — the live scene depth in place, the
         // opaque-only snapshot on the late path — so the mask lines up with what is on screen instead
         // of being cut by a water surface the effect is allowed to draw through.
@@ -605,9 +600,26 @@ public class RenderPassPipeline extends BufferBuilder {
         maskSubPass = true;
         renderQueuedPasses();
         maskSubPass = false;
+        DRAW_TARGET.bindWrite(false);
+    }
+
+    private static void clearMask(PostEffectStack stack, int width, int height) {
+        if (MASK_TARGET == null) {
+            MASK_TARGET = new FormatTarget(width, height, GL11.GL_LINEAR, TargetFormat.R8, true);
+        } else if (MASK_TARGET.width != width || MASK_TARGET.height != height) {
+            MASK_TARGET.resize(width, height, Minecraft.ON_OSX);
+        }
+        MASK_TARGET.setClearColor(0f, 0f, 0f, 0f);
+        MASK_TARGET.clear(Minecraft.ON_OSX);
         maskColorTexture = MASK_TARGET.getColorTextureId();
         maskDepthTexture = MASK_TARGET.getDepthTextureId();
-        DRAW_TARGET.bindWrite(false);
+        maskStack = stack;
+    }
+
+    /** The mask of this frame with whatever the passes have written, an empty one when that is nothing. It has a depth of its own. */
+    public static HDRTarget maskTarget(PostEffectStack stack, int width, int height) {
+        if (maskColorTexture == -1 || maskStack != stack) clearMask(stack, width, height);
+        return MASK_TARGET;
     }
 
     /** The depth the build tests against: the attached scene depth, or the target's own. */

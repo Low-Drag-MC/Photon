@@ -81,38 +81,48 @@ public class PostProcessTrackEditor extends ClipTrackEditor {
 
     @Override
     protected void buildClipConfigurator(ConfiguratorGroup group, TimelineContext ctx, Track track, Clip clip) {
-        if (!(clip instanceof PostProcessClip post)) return;
+        if (clip instanceof PostProcessClip post) build(group, post, ctx::refreshPreview, ctx::requestRebuild);
+    }
+
+    /**
+     * Everything about a clip but when it is.
+     *
+     * @param changed told of every edit
+     * @param renamed told when it is about another effect
+     */
+    public static void build(ConfiguratorGroup group, PostProcessClip post, Runnable changed, Runnable renamed) {
         var paramsGroup = new ConfiguratorGroup("photon.gui.editor.timeline.post_process.params", false);
         paramsGroup.setTips("photon.gui.editor.timeline.post_process.params.tip");
-        group.addConfigurator(effectGraphPicker(post, paramsGroup, ctx)
+        group.addConfigurator(effectGraphPicker(post, paramsGroup, changed, renamed)
                 .setTips("photon.gui.editor.timeline.post_process.effect_graph.tip"));
         var weightRow = new NumberFunctionConfigurator(
                 "photon.gui.editor.timeline.post_process.weight",
                 post::weight,
                 fn -> {
                     post.weight(fn);
-                    ctx.refreshPreview();
+                    changed.run();
                 }, true, WEIGHT_CONFIG);
         weightRow.setTips("photon.gui.editor.timeline.post_process.weight.tip");
         group.addConfigurator(weightRow);
-        group.addConfigurator(maskFilterGroup(post, ctx));
+        group.addConfigurator(maskFilterGroup(post, changed));
+        group.addConfigurator(entitiesGroup(post, changed));
         group.addConfigurator(new com.lowdragmc.lowdraglib2.configurator.ui.BooleanConfigurator(
                 "photon.gui.editor.timeline.post_process.independent",
                 post::independent,
                 value -> {
                     post.independent(value);
-                    ctx.refreshPreview();
+                    changed.run();
                 },
                 false, true)
                 .setTips("photon.gui.editor.timeline.post_process.independent.tip"));
-        rebuildParamRows(paramsGroup, post, ctx);
+        rebuildParamRows(paramsGroup, post, changed);
         group.addConfigurator(paramsGroup);
     }
 
     /** A picker row over the render-graph library: the button shows the current effect, clicking
      *  opens the resource selector dialog. */
-    private Configurator effectGraphPicker(PostProcessClip post, ConfiguratorGroup paramsGroup,
-                                           TimelineContext ctx) {
+    private static Configurator effectGraphPicker(PostProcessClip post, ConfiguratorGroup paramsGroup,
+                                           Runnable changed, Runnable renamed) {
         var row = new Configurator("photon.gui.editor.timeline.post_process.effect_graph");
         var button = new Button();
         button.setText(PassOptionConfigurators.graphDisplayName(post.effect()), false);
@@ -124,10 +134,10 @@ public class PostProcessTrackEditor extends ClipTrackEditor {
                     post.effect(path.getPathWithType());
                     post.params().clear(); // the old schema's overrides are meaningless here
                 }
-                rebuildParamRows(paramsGroup, post, ctx);
+                rebuildParamRows(paramsGroup, post, changed);
                 button.setText(PassOptionConfigurators.graphDisplayName(post.effect()), false);
-                ctx.refreshPreview();
-                ctx.requestRebuild(); // clip label shows the effect name
+                changed.run();
+                renamed.run(); // clip label shows the effect name
             });
             var dialog = RenderGraphResource.INSTANCE.getResourceInstance()
                     .createSelectorDialog(event.x, event.y, tag -> { }, () -> { });
@@ -141,7 +151,7 @@ public class PostProcessTrackEditor extends ClipTrackEditor {
     /** CustomMask culling through the STOCK {@link IToggleConfigurable}
      *  rendering (same header toggle + collapse behavior as the renderer's Custom Mask group),
      *  adapted onto the clip's maskCulling/maskGroup fields. */
-    private Configurator maskFilterGroup(PostProcessClip post, TimelineContext ctx) {
+    private static Configurator maskFilterGroup(PostProcessClip post, Runnable changed) {
         var maskGroup = new ConfiguratorGroup("photon.gui.editor.timeline.post_process.mask_filter", false);
         maskGroup.setTips("photon.gui.editor.timeline.post_process.mask_filter.tip");
         var adapter = new IToggleConfigurable() {
@@ -154,7 +164,7 @@ public class PostProcessTrackEditor extends ClipTrackEditor {
             public void setEnable(boolean enable) {
                 if (post.maskCulling() == enable) return;
                 post.maskCulling(enable);
-                ctx.refreshPreview();
+                changed.run();
             }
 
             @Override
@@ -165,7 +175,7 @@ public class PostProcessTrackEditor extends ClipTrackEditor {
                         post::maskGroup,
                         value -> {
                             post.maskGroup(value);
-                            ctx.refreshPreview();
+                            changed.run();
                         },
                         "", true)
                         .setTips("photon.gui.editor.timeline.post_process.mask_filter.value.tip"));
@@ -173,6 +183,14 @@ public class PostProcessTrackEditor extends ClipTrackEditor {
         };
         adapter.buildConfigurator(maskGroup);
         return maskGroup;
+    }
+
+    private static Configurator entitiesGroup(PostProcessClip post, Runnable changed) {
+        var group = new ConfiguratorGroup("photon.masked_entities", true);
+        group.setTips("photon.masked_entities.tips");
+        post.entities().buildConfigurator(group);
+        group.addEventListener(Configurator.CHANGE_EVENT, event -> changed.run());
+        return group;
     }
 
     // ---- parameter overrides -----------------------------------------------------------------
@@ -183,7 +201,7 @@ public class PostProcessTrackEditor extends ClipTrackEditor {
      * every builtin function editor routes through {@code updateValue} — which promotes the seeded
      * set into a real override. Vectors get {@code .x/.y/.z/.w} rows sharing one override.
      */
-    private void rebuildParamRows(ConfiguratorGroup paramsGroup, PostProcessClip post, TimelineContext ctx) {
+    private static void rebuildParamRows(ConfiguratorGroup paramsGroup, PostProcessClip post, Runnable changed) {
         paramsGroup.removeAllConfigurators();
         var path = post.effectPath();
         var effect = path == null ? null : PostEffectStack.resolveEffect(path);
@@ -195,7 +213,7 @@ public class PostProcessTrackEditor extends ClipTrackEditor {
             // reserved: the framework fills this from the clip's 遮罩过滤 selection (group id)
             if (CompiledEffect.MASK_FILTER_PARAM.equals(name)) continue;
             if (kind == PostProcessClip.ParamKind.SAMPLER) {
-                buildSamplerRow(paramsGroup, post, ctx, name, spec);
+                buildSamplerRow(paramsGroup, post, changed, name, spec);
                 continue;
             }
             var seeded = new PostProcessClip.ParamOverride(kind, defaultChannels(kind, spec.defaultValue()));
@@ -213,9 +231,9 @@ public class PostProcessTrackEditor extends ClipTrackEditor {
                             // first edit promotes the seeded defaults into a real override
                             var current = post.params().computeIfAbsent(name, key -> seeded);
                             if (ci < current.channels().size()) current.channels().set(ci, fn);
-                            ctx.refreshPreview();
+                            changed.run();
                         }, true, kind == PostProcessClip.ParamKind.COLOR ? COLOR_CONFIG : SCALAR_CONFIG);
-                if (ci == 0) attachResetButton(configurator, paramsGroup, post, ctx, name);
+                if (ci == 0) attachResetButton(configurator, paramsGroup, post, changed, name);
                 markWhenOverridden(configurator, post, name);
                 paramsGroup.addConfigurator(configurator);
             }
@@ -225,12 +243,12 @@ public class PostProcessTrackEditor extends ClipTrackEditor {
     /** Property#createConfigurator-style reset: a small REPLAY square at the row end. It lives in
      *  the label line (NOT the inline content, which function-type switches rebuild), and only
      *  shows while the parameter is overridden. */
-    private void attachResetButton(NumberFunctionConfigurator configurator, ConfiguratorGroup paramsGroup,
-                                   PostProcessClip post, TimelineContext ctx, String name) {
+    private static void attachResetButton(NumberFunctionConfigurator configurator, ConfiguratorGroup paramsGroup,
+                                   PostProcessClip post, Runnable changed, String name) {
         var reset = new Button().noText().setOnClick(event -> {
             post.params().remove(name);
-            rebuildParamRows(paramsGroup, post, ctx);
-            ctx.refreshPreview();
+            rebuildParamRows(paramsGroup, post, changed);
+            changed.run();
         });
         reset.layout(layout -> {
             layout.height(14);
@@ -287,7 +305,7 @@ public class PostProcessTrackEditor extends ClipTrackEditor {
      * the group header clears it back to the default. Samplers can't interpolate, so there is one static
      * value — no sampling function.
      */
-    private void buildSamplerRow(ConfiguratorGroup paramsGroup, PostProcessClip post, TimelineContext ctx,
+    private static void buildSamplerRow(ConfiguratorGroup paramsGroup, PostProcessClip post, Runnable changed,
                                  String name, CompiledEffect.ParamSpec spec) {
         var defaultValue = spec.defaultValue() instanceof RenderTypeGraphTypes.Sampler2DValue s
                 ? s : RenderTypeGraphTypes.Sampler2DValue.defaultValue();
@@ -296,7 +314,7 @@ public class PostProcessTrackEditor extends ClipTrackEditor {
             public void setValue(Object value) {
                 if (!(value instanceof RenderTypeGraphTypes.Sampler2DValue s)) return;
                 post.params().put(name, PostProcessClip.ParamOverride.sampler(s));
-                ctx.refreshPreview();
+                changed.run();
             }
 
             @SuppressWarnings("unchecked")
@@ -324,18 +342,18 @@ public class PostProcessTrackEditor extends ClipTrackEditor {
             var configurable = resolved.createConfigurable(adapter, RenderTypeGraphTypes.SAMPLER2D);
             if (configurable != null) configurable.buildConfigurator(sub);
         }
-        attachSamplerReset(sub, paramsGroup, post, ctx, name);
+        attachSamplerReset(sub, paramsGroup, post, changed, name);
         paramsGroup.addConfigurators(sub);
     }
 
     /** REPLAY reset on the sampler group header (mirrors the shader-graph variable reset): shows while
      *  overridden (orange title); clicking drops the override and rebuilds the rows. */
-    private void attachSamplerReset(ConfiguratorGroup sub, ConfiguratorGroup paramsGroup, PostProcessClip post,
-                                    TimelineContext ctx, String name) {
+    private static void attachSamplerReset(ConfiguratorGroup sub, ConfiguratorGroup paramsGroup, PostProcessClip post,
+                                    Runnable changed, String name) {
         var reset = new Button().noText().setOnClick(event -> {
             if (post.params().remove(name) == null) return;
-            rebuildParamRows(paramsGroup, post, ctx);
-            ctx.refreshPreview();
+            rebuildParamRows(paramsGroup, post, changed);
+            changed.run();
         });
         reset.layout(layout -> {
             layout.height(14);

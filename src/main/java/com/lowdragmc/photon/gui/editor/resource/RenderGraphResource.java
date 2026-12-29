@@ -70,6 +70,7 @@ public class RenderGraphResource extends GraphResource<RenderGraph> {
         addVerified(provider, "brightness_contrast", () -> buildShaderEffect("photon:postfx/brightness_contrast"));
         addVerified(provider, "hue_saturation", () -> buildShaderEffect("photon:postfx/hue_saturation"));
         addVerified(provider, "vignette", () -> buildShaderEffect("photon:postfx/vignette"));
+        addVerified(provider, "edge_glow", () -> buildShaderEffect("photon:postfx/edge_glow"));
         addVerified(provider, "rgb_shift", () -> buildShaderEffect("photon:postfx/rgb_shift"));
         addVerified(provider, "pixelate", () -> buildShaderEffect("photon:postfx/pixelate"));
         addVerified(provider, "dot_screen", () -> buildShaderEffect("photon:postfx/dot_screen"));
@@ -86,7 +87,8 @@ public class RenderGraphResource extends GraphResource<RenderGraph> {
         addVerified(provider, "depth_of_field", this::buildDepthOfField);
         // CustomMask samples (per-object effects: flag an emitter renderer's writeCustomMask)
         addVerified(provider, "show_mask", this::buildShowMask);
-        addVerified(provider, "mask_outline", this::buildMaskOutline);
+        addVerified(provider, "mask_outline", () -> buildMaskReader("photon:postfx/mask_outline"));
+        addVerified(provider, "impact_frames", () -> buildMaskReader("photon:postfx/impact_frames"));
     }
 
     /** Build + round-trip-verify a builtin (deserialize the serialized tag and compile it) —
@@ -287,8 +289,8 @@ public class RenderGraphResource extends GraphResource<RenderGraph> {
 
     /** SceneColor + CustomMaskInput -> mask_outline pass -> Output: the per-object outline sample
      *  (MaskValue/OutlineColor/Thickness promoted, so clips can pick the group and animate color). */
-    private RenderGraph buildMaskOutline() {
-        var graph = buildShaderEffect("photon:postfx/mask_outline");
+    private RenderGraph buildMaskReader(String shaderLocation) {
+        var graph = buildShaderEffect(shaderLocation);
         var mask = graph.addNode(com.lowdragmc.photon.client.postfx.graph.nodes.CustomMaskInputNode.class, -160, 20);
         NodeModel pass = null;
         for (var model : graph.graphModel.getNodeModels()) {

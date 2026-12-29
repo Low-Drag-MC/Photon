@@ -8,6 +8,8 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.IVFXReaction;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.Reactions;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.InheritBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
@@ -15,6 +17,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
@@ -239,6 +242,12 @@ public final class VFXSystemBuilder {
         return this;
     }
 
+    /** The same without shrinking: they stay as they are until then, and what they look like has them come to an end. */
+    public VFXSystemBuilder ends(float seconds) {
+        updater().option(UpdateContext.SHRINKS, false);
+        return leaves(seconds);
+    }
+
     /** Runs in each step, before any {@link #stage stages}. */
     public Node update(Class<? extends BlockNode> block) {
         return updater().block(block);
@@ -260,6 +269,18 @@ public final class VFXSystemBuilder {
     public Node trigger(String when, VFXSystemBuilder other) {
         var block = update(TriggerBlock.class).option(TriggerBlock.WHEN, when);
         graph.connect(block.model(), TriggerBlock.EVENT, other.initialize.model(), VFXContext.FLOW_IN);
+        return block;
+    }
+
+    /**
+     * Has the effect do something, such as shaking the camera, and tells the code that listens to it.
+     *
+     * @return the block, to say how often or under which condition
+     */
+    public Node tells(String when, String event, IVFXReaction... reactions) {
+        var told = context(OutputEventContext.class).option(OutputEventContext.NAME, event).option(OutputEventContext.REACTIONS, Reactions.of(reactions));
+        var block = update(TriggerBlock.class).option(TriggerBlock.WHEN, when);
+        graph.connect(block.model(), TriggerBlock.EVENT, told.model(), VFXContext.FLOW_IN);
         return block;
     }
 

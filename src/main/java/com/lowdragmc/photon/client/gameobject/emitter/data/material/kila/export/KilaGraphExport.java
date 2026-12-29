@@ -287,7 +287,7 @@ public final class KilaGraphExport {
             at = "vec2(length(" + at + " - polar.xy) * 2.0 * polar.z, atan((" + at + " - polar.xy).x, (" + at
                     + " - polar.xy).y) * 0.15915494 * polar.w)";
         }
-        at = "((pr * (" + at + " - 0.5) + 0.5) * st.xy + st.zw + anim.xy * t)";
+        at = "((" + (t.polar ? "" : "mat2(1.0, polar.w, polar.z, 1.0) * ") + "(pr * (" + at + " - 0.5) + 0.5)) * st.xy + st.zw + anim.xy * t)";
         String texel = t.srgb ? "vec4(mix((c).rgb / 12.92, pow(((c).rgb + 0.055) / 1.055, vec3(2.4)), step(0.04045, (c).rgb)), (c).a)" : "(c)";
         String height = "clamp(dot(" + texel + ", channel), 0.0, 1.0)";
         var body = new StringBuilder();
@@ -372,7 +372,7 @@ public final class KilaGraphExport {
                         in("anim", VEC4, vector("Parallax Height Motion", new Vector4f(t.scroll.x, t.scroll.y,
                                 (float) Math.toRadians(t.rotation), (float) Math.toRadians(t.rotationSpeed)))),
                         in("polar", VEC4, vector("Parallax Height Polar", new Vector4f(t.polarCenter.x, t.polarCenter.y,
-                                t.polarRadial, t.polarAngular))),
+                                t.polar ? t.polarRadial : t.skew.x, t.polar ? t.polarAngular : t.skew.y))),
                         in("channel", VEC4, vector("Parallax Height Channel", new Vector4f(channel))),
                         in("params", VEC4, vector("Parallax Layers", new Vector4f(fewest,
                                 Math.max(fewest, Math.min(p.maxLayers, 64)), Math.max(0, Math.min(p.refine, 8)), 0))),
@@ -520,6 +520,9 @@ public final class KilaGraphExport {
             }
             w.wire(rotate, "rotation", angle);
             uv = out(rotate, "out");
+        }
+        if (!t.polar && (t.skew.x != 0 || t.skew.y != 0)) {
+            uv = expr("skewed", VEC2, "skewed = uv + uv.yx * skew;", in("uv", VEC2, uv), in("skew", VEC2, vector(name + " Skew", t.skew)));
         }
         var tiling = w.node(TilingAndOffsetNode.class);
         w.wire(tiling, "uv", uv);

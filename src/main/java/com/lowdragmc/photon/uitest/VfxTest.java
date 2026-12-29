@@ -165,6 +165,16 @@ final class VfxTest {
         return !PLAYING.isEmpty();
     }
 
+    /** What was played last goes at this rate from now on; 0 holds it still. */
+    static void rate(float rate) {
+        for (var executor : PLAYING) executor.getRuntime().setRate(rate);
+    }
+
+    /** All that plays may finish what it has begun. */
+    static void leave() {
+        for (var executor : PLAYING) executor.getRuntime().destroy(false);
+    }
+
     static VFXEmitter playing() {
         return playing(PLAYING.getLast());
     }

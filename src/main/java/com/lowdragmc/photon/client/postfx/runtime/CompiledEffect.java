@@ -56,6 +56,10 @@ public record CompiledEffect(
      *  masking itself ({@link #declaresMaskFilter}). */
     public static final String MASK_FILTER_PARAM = "MaskFilter";
 
+    /** Reserved float param of effects that let the whole screen flash: 1, but 0 for whoever has the game's own option
+     *  against flashes on. Such an effect has to do without them then. */
+    public static final String FLASHES_PARAM = "Flashes";
+
     /** Whether the schema declares the reserved MaskFilter param — "the graph matches the mask
      *  itself" (needed when the effect draws OUTSIDE the mask, e.g. outlines): the stack injects
      *  the resolved group id and skips the universal mix culling. */
