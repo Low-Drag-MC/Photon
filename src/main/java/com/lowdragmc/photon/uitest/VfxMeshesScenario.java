@@ -192,7 +192,7 @@ public class VfxMeshesScenario implements UIScenario {
         return builder.triangle(0, 1, 2).endSubmesh().triangle(3, 4, 5).endSubmesh().build();
     }
 
-    private static IModelSource source(PhotonMesh mesh, long[] revision, float[] lift) {
+    static IModelSource source(PhotonMesh mesh, long[] revision, float[] lift) {
         return new DynamicMeshSource(new IDynamicMesh() {
             @Override
             public PhotonMesh topology() {

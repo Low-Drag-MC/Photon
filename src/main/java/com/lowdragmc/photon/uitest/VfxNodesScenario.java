@@ -35,6 +35,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.ColorFromTextureBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FloatBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FoamBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.FollowTrailBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.JaggedBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PathBlock;
@@ -135,7 +136,7 @@ public class VfxNodesScenario implements UIScenario {
                 // where a particle is on its strip is known at birth only if it is born as one
                 if (ON_STRIPS.contains(type)) VFXGraph.setOption(system.initialize, InitializeContext.ARRANGED, InitializeContext.STRIPS);
                 var block = graph.addBlock(place.apply(system), type);
-                if (type == AddToGridBlock.class || type == FloatBlock.class) {
+                if (type == AddToGridBlock.class || type == FloatBlock.class || type == FollowTrailBlock.class) {
                     var grid = new VfxGraphs(graph);
                     arrange(grid);
                     if (type == FloatBlock.class) graph.addBlock(grid.update, WavesBlock.class);

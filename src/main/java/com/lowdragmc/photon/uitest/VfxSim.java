@@ -66,9 +66,21 @@ final class VfxSim implements AutoCloseable {
         return new VfxSim(build, 12345, true);
     }
 
+    VfxSim(VFXGraph graph) {
+        this(graph, 12345, false);
+    }
+
     private VfxSim(Consumer<VFXGraph> build, int seed, boolean keep) {
+        this(built(build), seed, keep);
+    }
+
+    private static VFXGraph built(Consumer<VFXGraph> build) {
         var graph = new VFXGraph(false);
         build.accept(graph);
+        return graph;
+    }
+
+    private VfxSim(VFXGraph graph, int seed, boolean keep) {
         var kept = new HashSet<VFXAttribute>();
         for (var model : graph.graphModel.getNodeModels()) {
             if (!keep || !(model instanceof ContextNodeModel context)) continue;
