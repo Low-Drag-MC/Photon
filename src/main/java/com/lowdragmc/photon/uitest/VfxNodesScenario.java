@@ -26,12 +26,20 @@ import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CarriedBySmokeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.ColorFromTextureBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.FloatBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.FoamBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.ShallowWaterBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SwellBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.WavesBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.WetGroundBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
+import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SurfaceOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
 import com.lowdragmc.photon.client.vfx.graph.operator.CellNode;
@@ -97,17 +105,24 @@ public class VfxNodesScenario implements UIScenario {
                 default -> system.output;
             };
             settings(ctx, cases, type.getSimpleName() + " in " + context.getSimpleName(), (graph, set) -> {
-                var system = new VfxGraphs(graph);
+                boolean onSurface = context == SurfaceOutputContext.class;
+                var system = new VfxGraphs(graph, onSurface ? SurfaceOutputContext.class : QuadOutputContext.class);
                 // forces and collisions only do all they do to a particle that moves
                 system.burst(1).start(SetAttributeBlock.Velocity.class, new org.joml.Vector3f(1));
                 if (type == CarriedBySmokeBlock.class) new VfxGraphs(graph, SmokeOutputContext.class).burst(1);
-                if (GridBlock.class.isAssignableFrom(type)) arrange(system);
+                if (GridBlock.class.isAssignableFrom(type) || onSurface) arrange(system);
+                if (type == SwellBlock.class) graph.addBlock(system.update, WavesBlock.class);
+                if (type == WetGroundBlock.class) {
+                    graph.addBlock(system.update, FoamBlock.class);
+                    graph.addBlock(system.stage(4), ShallowWaterBlock.class);
+                }
                 // where a particle is on its strip is known at birth only if it is born as one
                 if (type == AttributeOverLifeBlock.class) VFXGraph.setOption(system.initialize, InitializeContext.ARRANGED, InitializeContext.STRIPS);
                 var block = graph.addBlock(place.apply(system), type);
-                if (type == AddToGridBlock.class) {
+                if (type == AddToGridBlock.class || type == FloatBlock.class) {
                     var grid = new VfxGraphs(graph);
                     arrange(grid);
+                    if (type == FloatBlock.class) graph.addBlock(grid.update, WavesBlock.class);
                     VFXGraph.setOption(grid.initialize, InitializeContext.NAME, "grid");
                     VFXGraph.setOption((NodeModel) block, SystemReference.SYSTEM, "grid");
                 }

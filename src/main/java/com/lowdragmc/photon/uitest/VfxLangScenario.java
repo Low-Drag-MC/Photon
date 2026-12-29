@@ -23,6 +23,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SurfaceOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.CommonGroups;
@@ -100,7 +101,7 @@ public class VfxLangScenario implements UIScenario {
     /** A context that takes the block. */
     private static Class<? extends VFXContext> home(Class<? extends Node> block) {
         var fits = block.getAnnotation(UseWithContext.class);
-        for (var context : List.of(UpdateContext.class, SimulationStageContext.class, InitializeContext.class, SpawnContext.class, QuadOutputContext.class)) {
+        for (var context : List.of(UpdateContext.class, SimulationStageContext.class, InitializeContext.class, SpawnContext.class, QuadOutputContext.class, SurfaceOutputContext.class)) {
             if (fits == null) return context;
             for (var type : fits.value()) if (type.isAssignableFrom(context)) return context;
         }
