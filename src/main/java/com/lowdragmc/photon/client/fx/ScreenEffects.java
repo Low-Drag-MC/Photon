@@ -223,9 +223,9 @@ public final class ScreenEffects {
     }
 
     public static void onHand(RenderHandEvent event) {
-        for (var moment : MOMENTS) {
-            if (moment instanceof Flare flare && flare.hidesHand && flare.stack == PostEffectStack.GLOBAL && PhotonConfig.INSTANCE.enableCustomEffects.get()) event.setCanceled(true);
-        }
+        if (MOMENTS.isEmpty() || !PhotonConfig.INSTANCE.enableCustomEffects.get()) return;
+        var level = Minecraft.getInstance().level;
+        for (var moment : MOMENTS) if (moment.level == level && moment instanceof Flare flare && flare.hidesHand) event.setCanceled(true);
     }
 
     /** What the camera is turned by now, in degrees. */

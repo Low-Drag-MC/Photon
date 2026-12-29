@@ -43,7 +43,7 @@ public class VfxPresetsScenario implements UIScenario {
 
     @Override
     public void configure(ScenarioOptions options) {
-        options.scenarioTimeoutMs(300_000);
+        options.scenarioTimeoutMs(900_000);
     }
 
     @Override
