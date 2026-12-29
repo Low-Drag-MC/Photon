@@ -701,7 +701,7 @@ abstract class InstancedRenderBackend {
     }
 
     void drawIndirect(ShaderInstance shader, int arguments, long offset) {
-        if (resource == null) return;
+        if (resource == null || modelEboSize == 0) return;
         prepareDraw(shader, 0);
         glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, arguments);
         GL40.glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, offset);
@@ -710,7 +710,7 @@ abstract class InstancedRenderBackend {
     }
 
     void drawIndirect(ShaderInstance shader, int arguments, int count) {
-        if (resource == null) return;
+        if (resource == null || modelEboSize == 0) return;
         prepareDraw(shader, 0);
         glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, arguments);
         if (GL.getCapabilities().glMultiDrawElementsIndirect != 0) {
