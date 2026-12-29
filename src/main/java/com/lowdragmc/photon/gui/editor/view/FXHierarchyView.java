@@ -2,6 +2,7 @@ package com.lowdragmc.photon.gui.editor.view;
 
 import com.lowdragmc.lowdraglib2.configurator.EditAction;
 import com.lowdragmc.lowdraglib2.editor.ClipboardManager;
+import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.editor.ui.View;
 import com.lowdragmc.lowdraglib2.editor.ui.browser.AssetBrowser;
 import com.lowdragmc.lowdraglib2.editor.ui.sceneeditor.sceneobject.ISceneObject;
@@ -17,6 +18,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.math.Transform;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResourceProviderContainer;
 import com.lowdragmc.photon.PhotonRegistries;
 import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.fx.FX;
@@ -24,15 +26,18 @@ import com.lowdragmc.photon.client.fx.FXData;
 import com.lowdragmc.photon.client.fx.FXRuntime;
 import com.lowdragmc.photon.client.gameobject.FXInstanceObject;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
 import com.lowdragmc.photon.gui.editor.FXEditor;
 import com.lowdragmc.photon.gui.editor.FXFileActions;
 import com.lowdragmc.photon.gui.editor.FXInstanceEditing;
 import com.lowdragmc.photon.gui.editor.FXInstanceInspector;
 import com.lowdragmc.photon.gui.editor.FXInstanceStyle;
 import com.lowdragmc.photon.gui.editor.FXObjectClipboard;
+import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import lombok.Getter;
 import net.minecraft.network.chat.Component;
+import org.joml.Vector3f;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -69,7 +74,7 @@ public class FXHierarchyView extends View {
         this.addChild(this.scrollerView);
         scrollerView.addEventListener(UIEvents.MOUSE_DOWN, this::onMouseDown, true);
         addEventListener(UIEvents.DRAG_PERFORM, e -> {
-            if (runtime != null && dropFx(e.dragHandler.getDraggingObject(), runtime.root.transform())) {
+            if (drop(e.dragHandler.getDraggingObject(), null, null)) {
                 e.stopPropagation();
             }
         });
@@ -148,7 +153,7 @@ public class FXHierarchyView extends View {
                     });
                     nodeUI.addChildAt(eyeButton, 0);
                     nodeUI.addEventListener(UIEvents.DRAG_PERFORM, e -> {
-                        if (dropFx(e.dragHandler.getDraggingObject(), node.getKey().transform())) {
+                        if (drop(e.dragHandler.getDraggingObject(), node.getKey().transform(), null)) {
                             e.stopPropagation();
                         }
                     });
@@ -160,19 +165,7 @@ public class FXHierarchyView extends View {
                         // Drive the single-object main inspector here (not from onSelectedChanged,
                         // whose selection updates only on the following CLICK). The onClose callback
                         // deselects the row when the inspector later switches away or is cleared.
-                        updatingInspector = true;
-                        try {
-                            if (e.isCtrlDown() || e.isShiftDown()) {
-                                // building a multi-selection: the single-object inspector doesn't apply
-                                fxEditor.inspectorView.clear();
-                            } else if (fxEditor.inspectorView.inspector.getInspectedConfigurable() != fxObject) {
-                                var group = fxEditor.inspectorView.inspect(fxObject, null, this::onNodeInspectorClosed);
-                                FXInstanceInspector.decorate(fxEditor, group, fxObject);
-                                fxEditor.sceneView.sceneEditor.setTransformGizmoTarget(fxObject.transform());
-                            }
-                        } finally {
-                            updatingInspector = false;
-                        }
+                        inspect(e.isCtrlDown() || e.isShiftDown() ? null : fxObject);
                     });
                 }));
     }
@@ -308,17 +301,7 @@ public class FXHierarchyView extends View {
                                 .map(ISceneObject::transform)
                                 .map(Transform::parent)
                                 .orElse(runtime.getRoot().transform());
-                        fxEditor.historyView.pushHistory(Component.translatable("photon.add_fx_object"), EditAction.of(
-                                () -> {
-                                    fxObject.transform().parent(father, false);
-                                    addSceneObject(fxObject);
-                                    fxEditor.reloadEffect();
-                                },
-                                () -> {
-                                    removeSceneObject(fxObject);
-                                    fxEditor.reloadEffect();
-                                }
-                        ));
+                        add(fxObject, father);
                     }));
                 }
             });
@@ -430,6 +413,22 @@ public class FXHierarchyView extends View {
         return true;
     }
 
+    /** @param object null while several are being selected: they have no inspector */
+    private void inspect(@Nullable IFXObject object) {
+        updatingInspector = true;
+        try {
+            if (object == null) {
+                fxEditor.inspectorView.clear();
+            } else if (fxEditor.inspectorView.inspector.getInspectedConfigurable() != object) {
+                var group = fxEditor.inspectorView.inspect(object, null, this::onNodeInspectorClosed);
+                FXInstanceInspector.decorate(fxEditor, group, object);
+                fxEditor.sceneView.sceneEditor.setTransformGizmoTarget(object.transform());
+            }
+        } finally {
+            updatingInspector = false;
+        }
+    }
+
     /** Selected objects minus the root and any with a selected ancestor, in tree order. */
     private List<IFXObject> selectedRoots() {
         if (runtime == null) return List.of();
@@ -532,14 +531,34 @@ public class FXHierarchyView extends View {
         };
     }
 
-    /** Places every {@code .fx} the drag carries under {@code parent}; whether it carried any. */
-    private boolean dropFx(@Nullable Object payload, Transform parent) {
-        if (runtime == null || !(payload instanceof AssetBrowser.DraggedAssets assets)) return false;
-        var any = false;
+    /** Whether a dragged thing makes objects: effects from the assets, VFX graphs from the resources. */
+    public static boolean makesObjects(@Nullable Object payload) {
+        return payload instanceof AssetBrowser.DraggedAssets assets && assets.files().stream().anyMatch(file -> file.getName().endsWith(FX.SUFFIX))
+                || payload instanceof GraphResourceProviderContainer.DraggingGraph graph && graph.graphResource() == VFXGraphResource.INSTANCE;
+    }
+
+    /**
+     * Makes objects of what was dropped, see {@link #makesObjects}, and selects them.
+     *
+     * @param place in the world, null for that of the parent
+     */
+    public boolean drop(@Nullable Object payload, @Nullable Transform parent, @Nullable Vector3f place) {
+        if (runtime == null || !makesObjects(payload)) return false;
+        if (parent == null) parent = runtime.root.transform();
+        var created = payload instanceof GraphResourceProviderContainer.DraggingGraph graph ? add(graph.path(), parent)
+                : addInstances((AssetBrowser.DraggedAssets) payload, parent);
+        if (created == null) return true;
+        if (place != null) created.transform().position(place);
+        select(List.of(created));
+        inspect(created);
+        return true;
+    }
+
+    @Nullable
+    private IFXObject addInstances(AssetBrowser.DraggedAssets assets, Transform parent) {
         IFXObject last = null;
         for (var file : assets.files()) {
             if (!file.getName().endsWith(FX.SUFFIX)) continue;
-            any = true;
             var id = FXInstanceEditing.idOf(file);
             if (id == null) {
                 FXFileActions.notifyOutsideAssets(fxEditor, file);
@@ -548,8 +567,29 @@ public class FXHierarchyView extends View {
             var created = fxEditor.instances.create(id, parent);
             if (created != null) last = created;
         }
-        if (last != null) select(List.of(last));
-        return any;
+        return last;
+    }
+
+    private IFXObject add(IResourcePath graph, Transform parent) {
+        var emitter = new VFXEmitter();
+        emitter.getConfig().setGraph(graph);
+        emitter.setName(VFXGraphResource.nameOf(graph).getString());
+        add(emitter, parent);
+        return emitter;
+    }
+
+    private void add(IFXObject object, Transform parent) {
+        fxEditor.historyView.pushHistory(Component.translatable("photon.add_fx_object"), EditAction.of(
+                () -> {
+                    object.transform().parent(parent, false);
+                    addSceneObject(object);
+                    fxEditor.reloadEffect();
+                },
+                () -> {
+                    removeSceneObject(object);
+                    fxEditor.reloadEffect();
+                }
+        ));
     }
 
     private void appendInstanceMenu(TreeBuilder.Menu menu, IFXObject object) {

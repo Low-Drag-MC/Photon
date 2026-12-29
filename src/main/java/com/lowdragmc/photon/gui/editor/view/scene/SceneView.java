@@ -20,17 +20,18 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.FXSceneOptions;
 import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.PhotonParticleManager;
-import com.lowdragmc.photon.client.gameobject.FXObject;
-import com.lowdragmc.photon.client.gameobject.light.LightObject;
 import com.lowdragmc.photon.client.collision.CollisionDebug;
 import com.lowdragmc.photon.client.collision.CollisionWorld;
+import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.collider.ColliderObject;
+import com.lowdragmc.photon.client.gameobject.light.LightObject;
 import com.lowdragmc.photon.client.light.DynamicLightManager;
 import com.lowdragmc.photon.gui.editor.FXEditor;
 import com.lowdragmc.photon.gui.editor.FXProjectEffectExecutor;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.*;
 import dev.vfyjxf.taffy.style.FlexDirection;
+import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.client.Minecraft;
@@ -41,13 +42,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL11;
-
-import java.util.List;
 
 public class SceneView extends View implements FXSceneOptions {
     public enum SceneMode {
@@ -130,9 +130,20 @@ public class SceneView extends View implements FXSceneOptions {
         var gizmo = sceneEditor.getTransformGizmo();
         gizmo.setOnDragStart(this::onGizmoDragStart);
         gizmo.setOnDragEnd(this::onGizmoDragEnd);
+        sceneEditor.addEventListener(UIEvents.DRAG_PERFORM, event -> {
+            if (fxEditor.hierarchyView.drop(event.dragHandler.getDraggingObject(), null, underMouse())) event.stopPropagation();
+        });
         this.addChild(sceneEditor);
         this.addChild(fxObjectInfoView);
         this.addChild(fxObjectAnimationView);
+    }
+
+    /** The place on a block. */
+    @Nullable
+    private Vector3f underMouse() {
+        var renderer = sceneEditor.scene.getRenderer();
+        var hit = renderer == null ? null : renderer.getLastTraceResult();
+        return hit == null || hit.getType() == HitResult.Type.MISS ? null : hit.getLocation().toVector3f();
     }
 
     private void onGizmoDragStart() {

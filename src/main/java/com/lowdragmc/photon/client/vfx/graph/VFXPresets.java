@@ -1,13 +1,5 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
-import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.circle;
-import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.down;
-import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.fade;
-import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.gradient;
-import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.overLife;
-import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.puffs;
-import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.texture;
-
 import com.lowdragmc.lowdraglib2.editor.resource.BuiltinPath;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
@@ -54,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Vector3f;
 
@@ -173,6 +166,11 @@ public final class VFXPresets {
 
     public static boolean isOne(String name) {
         return PATHS.containsKey(name);
+    }
+
+    /** What there is to see and to learn from it. */
+    public static Component about(String name) {
+        return Component.translatable("photon.vfx.preset." + name + ".about");
     }
 
     /** Where the library has it. */

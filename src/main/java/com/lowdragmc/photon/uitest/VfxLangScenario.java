@@ -12,13 +12,17 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableScope;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
+import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
+import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillShapeBlock;
@@ -40,6 +44,7 @@ import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -62,13 +67,25 @@ public class VfxLangScenario implements UIScenario {
     private final Map<String, Map<String, Object>> catalog = new TreeMap<>();
     /** For the reference in the wiki: what everything is at first, and the sections a module goes into. */
     private final Map<String, Map<String, Object>> defaults = new TreeMap<>(), places = new TreeMap<>();
+    /** The graphs of each page of the library, with what can be set and sent from outside. */
+    private final Map<String, List<Object>> examples = new LinkedHashMap<>();
 
     @Override
     public void define(ScenarioBuilder s) {
         s.step("ask every node", ctx -> {
             for (var type : VFXGraph.NODE_REGISTRY.getNodeClasses()) ask(type);
             ctx.check("there are many", catalog.size() > 80, "> 80", catalog.size());
-        }).step("in both languages", this::compare);
+        }).step("ask every graph that comes with it", ctx -> VFXPresets.groups().forEach((group, graphs) -> examples.put(group, graphs.entrySet().stream()
+                .map(each -> example(each.getKey(), each.getValue().get())).toList()))).step("in both languages", this::compare);
+    }
+
+    private Object example(String name, VFXGraph graph) {
+        need("photon.vfx.preset." + name, "the name of a graph");
+        need("photon.vfx.preset." + name + ".about", "what a graph shows");
+        var compiled = VFXCompiler.compile(graph);
+        return Map.of("name", name, "events", compiled.inputEvents().stream().map(CompiledVFX.InputEvent::name).toList(),
+                "sends", compiled.outputEvents().stream().map(CompiledVFX.OutputEvent::name).toList(),
+                "variables", graph.graphModel.getGraphVariableModels().stream().filter(variable -> variable.getScope() == VariableScope.EXPOSED).map(variable -> variable.getName()).toList());
     }
 
     @SuppressWarnings("unchecked")
@@ -210,7 +227,7 @@ public class VfxLangScenario implements UIScenario {
         try {
             Files.createDirectories(ctx.outDir());
             Files.writeString(ctx.outDir().resolve("vfx_lang.json"), new GsonBuilder().setPrettyPrinting().create()
-                    .toJson(Map.of("missing", missing, "nodes", catalog, "defaults", defaults, "places", places)));
+                    .toJson(Map.of("missing", missing, "nodes", catalog, "defaults", defaults, "places", places, "examples", examples)));
         } catch (Exception e) {
             ctx.log("not written: " + e);
         }

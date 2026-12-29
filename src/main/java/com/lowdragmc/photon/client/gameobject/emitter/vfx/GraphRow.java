@@ -11,7 +11,9 @@ import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
+import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResourceProviderContainer;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaUI;
 import com.lowdragmc.photon.gui.editor.resource.GraphLibrary;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
@@ -46,6 +48,11 @@ final class GraphRow extends Configurator {
         var row = new UIElement();
         Style.defaultPipeline(row.getLayout(), layout -> layout.flexDirection(FlexDirection.ROW).alignItems(AlignItems.CENTER).gapAll(2).widthPercent(100));
         addInlineChild(row.addChildren(select, edit, add));
+        addEventListener(UIEvents.DRAG_PERFORM, event -> {
+            if (!(event.dragHandler.getDraggingObject() instanceof GraphResourceProviderContainer.DraggingGraph graph) || graph.graphResource() != LIBRARY) return;
+            set(graph.path());
+            event.stopPropagation();
+        });
         show();
     }
 

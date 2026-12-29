@@ -20,6 +20,7 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.lowdraglib2.uitest.input.Keys;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.gui.editor.FXEditor;
 import com.lowdragmc.photon.gui.editor.FXProject;
@@ -39,6 +40,54 @@ public class VfxEditorLibraryScenario implements UIScenario {
     @Override
     public void configure(ScenarioOptions options) {
         options.tags("photon", "editor").requiresWorld(true).scenarioTimeoutMs(120_000);
+    }
+
+    /** Out of the library into the effect. */
+    private static void dropped(ScenarioBuilder s) {
+        s.drag("one onto the objects", ctx -> cell(ctx, "flame"), ctx -> at(editor(ctx).hierarchyView, 0.5f, 0.7f))
+                .waitUntil("something plays it", ctx -> playing(ctx).size() == 1)
+                .step("it is the selected one", ctx -> {
+                    equal(ctx, "its graph", "flame", playing(ctx).getFirst().getConfig().getGraph().getResourceName().replaceAll("\\..*", ""));
+                    equal(ctx, "its name", "flame", playing(ctx).getFirst().getName());
+                    ctx.check("selected", editor(ctx).hierarchyView.treeList.getSelected().stream().anyMatch(node -> node.getKey() == playing(ctx).getFirst()));
+                })
+                .screenshot("dropped on the objects")
+                .step("undo: the inspector, then the object", VfxEditorLibraryScenario::undoTwice)
+                .waitUntil("it is gone", ctx -> playing(ctx).isEmpty())
+                .drag("one into the scene", ctx -> cell(ctx, "flame"), ctx -> at(editor(ctx).sceneView.sceneEditor, 0.6f, 0.55f))
+                .waitUntil("something plays it there", ctx -> playing(ctx).size() == 1)
+                .ticks(5)
+                .step("it stands on the blocks", ctx -> {
+                    var at = playing(ctx).getFirst().transform().position();
+                    ctx.log("dropped at " + at);
+                    ctx.check("on top of one", Math.abs(at.y - Math.round(at.y)) < 1e-3, "a whole number", at.y);
+                    ctx.check("not where the effect is", at.distance(editor(ctx).hierarchyView.getRuntime().root.transform().position()) > 0.2);
+                })
+                .check("the inspector shows it", ctx -> editor(ctx).inspectorView.inspector.getInspectedConfigurable() == playing(ctx).getFirst())
+                .screenshot("dropped into the scene")
+                .drag("another one onto its graph", ctx -> cell(ctx, "rain"), ctx -> at(ctx.query().withClass("__vfx-graph-row_select__").one().element(), 0.5f, 0.5f))
+                .waitUntil("it plays that", ctx -> playing(ctx).getFirst().getConfig().getGraph().getResourceName().startsWith("rain"))
+                .screenshot("another graph dropped on it")
+                .step("undo the graph", ctx -> editor(ctx).historyView.undo())
+                .waitUntil("the first graph is back", ctx -> playing(ctx).size() == 1 && playing(ctx).getFirst().getConfig().getGraph().getResourceName().startsWith("flame"))
+                .step("undo the rest", VfxEditorLibraryScenario::undoTwice)
+                .waitUntil("it is gone again", ctx -> playing(ctx).isEmpty());
+    }
+
+    /** To inspect something is a step of its own, as after a click on a row. */
+    private static void undoTwice(TestContext ctx) {
+        editor(ctx).historyView.undo();
+        editor(ctx).historyView.undo();
+    }
+
+    private static float[] at(UIElement element, float across, float down) {
+        var bounds = ElementBounds.of(element);
+        return new float[]{bounds.x() + bounds.width() * across, bounds.y() + bounds.height() * down};
+    }
+
+    private static List<VFXEmitter> playing(TestContext ctx) {
+        var runtime = editor(ctx).hierarchyView.getRuntime();
+        return runtime == null ? List.of() : runtime.fxData.objects().stream().filter(VFXEmitter.class::isInstance).map(VFXEmitter.class::cast).toList();
     }
 
     @Override
@@ -122,8 +171,9 @@ public class VfxEditorLibraryScenario implements UIScenario {
                 .frames(3)
                 .key(GLFW.GLFW_KEY_Z, Keys.MOD_CONTROL)
                 .waitUntil("and back", ctx -> cell(ctx, "smoke_two") != null)
-                .screenshot("back again")
-                .step("open the choice of a graph", ctx -> {
+                .screenshot("back again");
+        dropped(s);
+        s.step("open the choice of a graph", ctx -> {
                     var provider = ctx.<FileResourceProvider<CompoundTag>>get("provider");
                     ctx.put("dialog", VFXGraphResource.INSTANCE.getResourceInstance()
                             .createSelectorDialog(300, 100, tag -> { }, null, provider.createSubPath("rain")).show(ctx.requireUI()));

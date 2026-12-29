@@ -11,6 +11,7 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraphModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXLibrary;
+import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.io.IOException;
 import java.util.function.Supplier;
@@ -54,8 +55,11 @@ public final class GraphPicture extends UIElement {
     public static GraphPicture of(IResourcePath path, Supplier<CompoundTag> graph) {
         if (path.getType() == BuiltinResourceProvider.TYPE) {
             var name = path.getResourceName();
-            var picture = builtIn(name.substring(name.indexOf(':') + 1));
-            return new GraphPicture(picture == null ? PhotonIcons.VFX_GRAPH : picture);
+            name = name.substring(name.indexOf(':') + 1);
+            var saved = builtIn(name);
+            var picture = new GraphPicture(saved == null ? PhotonIcons.VFX_GRAPH : saved);
+            if (VFXPresets.isOne(name)) picture.getStyle().tooltips(VFXPresets.about(name));
+            return picture;
         }
         var picture = new GraphPicture(PhotonIcons.VFX_GRAPH);
         picture.graph = graph;
