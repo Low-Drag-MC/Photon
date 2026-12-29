@@ -30,6 +30,7 @@ import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
 import java.util.ArrayList;
 import java.util.List;
 import org.joml.Vector2f;
+import org.joml.Vector3f;
 
 /** Graphs that do their sums with ordinary nodes, as one put together by hand does. */
 abstract class PresetNodes extends PresetBuilder {
@@ -99,45 +100,55 @@ abstract class PresetNodes extends PresetBuilder {
 
     // ---- sums --------------------------------------------------------------------------------
 
+    /** The ports of sums take whatever is wired to them, but what is typed there is a number. */
+    private Object whole(Object value) {
+        return value instanceof Vector3f vector ? vec3(vector.x, vector.y, vector.z) : value;
+    }
+
+    private Value math(Class<? extends Node> type, String output, Object... inputs) {
+        for (int i = 1; i < inputs.length; i += 2) inputs[i] = whole(inputs[i]);
+        return value(type, output, inputs);
+    }
+
     protected final Value sum(Object a, Object b) {
-        return value(AddNode.class, "out", "a", a, "b", b);
+        return math(AddNode.class, "out", "a", a, "b", b);
     }
 
     protected final Value minus(Object a, Object b) {
-        return value(SubtractNode.class, "out", "a", a, "b", b);
+        return math(SubtractNode.class, "out", "a", a, "b", b);
     }
 
     protected final Value times(Object a, Object b) {
-        return value(MultiplyNode.class, "out", "a", a, "b", b);
+        return math(MultiplyNode.class, "out", "a", a, "b", b);
     }
 
     protected final Value over(Object a, Object b) {
-        return value(DivideNode.class, "out", "a", a, "b", b);
+        return math(DivideNode.class, "out", "a", a, "b", b);
     }
 
     protected final Value rest(Object a, Object b) {
-        return value(ModNode.class, "out", "a", a, "b", b);
+        return math(ModNode.class, "out", "a", a, "b", b);
     }
 
     protected final Value least(Object a, Object b) {
-        return value(MinNode.class, "out", "a", a, "b", b);
+        return math(MinNode.class, "out", "a", a, "b", b);
     }
 
     protected final Value most(Object a, Object b) {
-        return value(MaxNode.class, "out", "a", a, "b", b);
+        return math(MaxNode.class, "out", "a", a, "b", b);
     }
 
     protected final Value lerp(Object a, Object b, Object t) {
-        return value(LerpNode.class, "out", "a", a, "b", b, "t", t);
+        return math(LerpNode.class, "out", "a", a, "b", b, "t", t);
     }
 
     protected final Value smoothstep(Object from, Object to, Object x) {
-        return value(SmoothstepNode.class, "out", "edge0", from, "edge1", to, "x", x);
+        return math(SmoothstepNode.class, "out", "edge0", from, "edge1", to, "x", x);
     }
 
     protected final Value isLess(Object a, Object b) {
         var node = graph.node(CompareNode.class).option("op", "less");
-        return new Value(with(node, "a", a, "b", b), "out");
+        return new Value(with(node, "a", whole(a), "b", whole(b)), "out");
     }
 
     protected final Value both(Object a, Object b) {
@@ -145,11 +156,15 @@ abstract class PresetNodes extends PresetBuilder {
     }
 
     protected final Value either(Value yes, Object then, Object otherwise) {
-        return value(BranchNode.class, "out", "predicate", yes, "t", then, "f", otherwise);
+        return math(BranchNode.class, "out", "predicate", yes, "t", then, "f", otherwise);
     }
 
     protected final Value vec3(Object x, Object y, Object z) {
         return value(CombineNode.class, "rgb", "r", x, "g", y, "b", z);
+    }
+
+    protected final Value vec2(Object x, Object y) {
+        return value(CombineNode.class, "rg", "r", x, "g", y);
     }
 
     protected final Value part(Value of, String channel) {
@@ -159,7 +174,8 @@ abstract class PresetNodes extends PresetBuilder {
     // ---- times and chances -------------------------------------------------------------------
 
     protected final Value random(Object min, Object max) {
-        return value(RandomNode.class, "value", "min", min, "max", max);
+        var node = graph.node(RandomNode.class).option("type", min instanceof Vector3f ? "Vec3" : "Float");
+        return new Value(with(node, "min", min, "max", max), "value");
     }
 
     protected final Value chance(Object chance) {

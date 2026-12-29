@@ -1,7 +1,10 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
+import com.lowdragmc.kilagraph.rendertype.nodes.math.advanced.LengthNode;
+import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
@@ -9,14 +12,22 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTex
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.vfx.graph.block.AddToGridBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.block.ApproachBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.FunnelBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.OrientBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PositionShapeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.Sampling;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SpeedBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SpinBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.StretchBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
@@ -24,21 +35,22 @@ import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SurfaceOutputContext;
-import com.lowdragmc.photon.client.vfx.graph.operator.EffectTimeNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.EnvelopeNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.NoiseNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RaycastBlocksNode;
+import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
+import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
 import org.joml.Vector3f;
 
 /** Something heavy comes down: the ground cracks open and glows, pieces of it fly, and columns of fire rise around it. */
-final class HammerPreset extends PresetBuilder {
-    private static final String CRACKED = "cracked";
+final class HammerPreset extends PresetNodes {
+    private static final String CRACKED = "cracked", HEAT = "heat", OPEN = "open", LEVEL = "level";
     private static final int CELLS = 256, TRUNKS = 11, PATHS = TRUNKS * 5, LINKS = 170, COLUMNS = 5;
-    private static final float SIDE = 15f, LASTS = 8f, FIRE = 1.1f, FIRE_OVER = 3.6f;
-
-    private final VFXSystemBuilder.Node time;
+    private static final float SIDE = 15f, LASTS = 8f, FIRE = 1.1f, FIRE_OVER = 3.6f, CRACKING = 0.3f;
 
     private HammerPreset(VFXGraph graph) {
         super(graph);
-        time = graph.node(EffectTimeNode.class);
     }
 
     static void build(VFXGraph graph) {
@@ -54,68 +66,69 @@ final class HammerPreset extends PresetBuilder {
         graph.arrange();
     }
 
-    private static VFXSystemBuilder.Node code(VFXSystemBuilder.Node block, String name, String inputs, String attributes, String body) {
-        return block.called(name).option(CustomBlock.SPEC, VFXSystemBuilder.spec(inputs, attributes, body));
+    private VFXSystemBuilder.Node own(VFXSystemBuilder.Node block, String name, Object value) {
+        return with(custom(block, name, "Float"), "value", value);
     }
 
-    private static VFXSystemBuilder.Node own(VFXSystemBuilder.Node node, String name, String type) {
-        return node.option(AttributeOption.ATTRIBUTE, AttributeOption.CUSTOM).option(AttributeOption.NAME, name).option(AttributeOption.TYPE, type);
+    private Value own(String name) {
+        return get(name, "Float");
+    }
+
+    private Value length(Object of) {
+        return value(LengthNode.class, "out", "v", of);
+    }
+
+    private static VFXSystemBuilder.Node circle(VFXSystemBuilder.Node block, float radius, float height) {
+        return block.option(ShapePorts.OPTION, VFXShapes.CIRCLE.id()).input("radius", radius).input("center", new Vector3f(0, height, 0));
     }
 
     /** What the cells hold: how open the ground is, and how hot. */
     private void ground() {
         var ground = graph.system().named(CRACKED).grid(CELLS, 1, CELLS, new Vector3f(SIDE, 1, SIDE)).lasts(LASTS);
-        var above = expression("place:VEC3", "above:VEC3", "above = vec3(place.x, 2.5, place.z);").called("From above");
-        wire(attribute("position"), "value", above, "place");
-        var ray = graph.node(RaycastBlocksNode.class).input("distance", 6f);
-        wire(above, "above", ray, "position");
-        var cool = code(ground.update(CustomBlock.class), "Cools down", "point:VEC3", "position:VEC3 heat:FLOAT open:FLOAT ground:FLOAT known:BOOL", """
-                ground = point.y;
-                if (!known) {
-                    // where it hits
-                    float away = length(position.xz) + 0.18 * sin(atan(position.z, position.x) * 7.0) + 0.1 * sin(atan(position.z, position.x) * 17.0);
-                    heat = 1.5 * (1.0 - smoothstep(0.3, 1.0, away));
-                    // and the plates it breaks into, open along their borders
-                    vec2 near = vec2(9.0), cell = floor(position.xz / 0.62);
-                    for (int i = 0; i < 9; i++) {
-                        vec2 other = cell + vec2(i % 3 - 1, i / 3 - 1);
-                        float off = length(position.xz / 0.62 - other - fract(sin(vec2(dot(other, vec2(127.1, 311.7)), dot(other, vec2(269.5, 183.3)))) * 43758.5453));
-                        near = off < near.x ? vec2(off, near.x) : vec2(near.x, min(near.y, off));
-                    }
-                    float border = 1.0 - smoothstep(0.03, 0.13, near.y - near.x);
-                    heat = heat * mix(0.4, 1.0, border) + border * 0.75 * (1.0 - smoothstep(0.9, 2.3, away));
-                }
-                known = true;
-                open = max(open, min(heat * 1.5, 1.0));
-                heat *= exp(-0.62 * pv_dt);""");
-        wire(ray, "point", cool, "point");
+        var place = get("position");
+        var ragged = sum(length(place), times(value(NoiseNode.class, "value", "frequency", 2.4f), 0.3f)).called("How far from where it hits");
+        var plates = graph.node(NoiseNode.class).option(NoiseNode.KIND, NoiseNode.CRACKS).input("frequency", 1.6f);
+        var border = minus(1f, smoothstep(0.03f, 0.13f, new Value(plates, "value"))).called("Where it breaks to plates");
+        var hit = times(minus(1f, smoothstep(0.3f, 1f, ragged)), lerp(0.6f, 1.5f, border));
+        own(ground.start(SetAttributeBlock.Any.class), HEAT, sum(hit, times(times(border, 0.75f), minus(1f, smoothstep(0.9f, 2.3f, ragged)))));
 
-        code(ground.output(SurfaceOutputContext.class).called("Broken ground").option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
-                .material(new TextureMaterial(KilaTextures.WHITE), BlendMode.Preset.ALPHA).block(CustomBlock.class), "Burnt", "",
-                "position:VEC3 color:VEC4 open:FLOAT ground:FLOAT age:FLOAT", """
-                        float away = length(position.xz), gone = smoothstep(%1$s, %2$s, age);
-                        position.y = ground + 0.012;
-                        color = vec4(0.03, 0.022, 0.018, max(smoothstep(0.1, 0.55, open) * 0.95, 0.5 * exp(-away * away * 0.16)) * (1.0 - gone));"""
-                        .formatted(LASTS - 1.5f, LASTS - 0.1f));
-        code(ground.output(SurfaceOutputContext.class).called("Glow").option(OutputContext.LIGHTING, OutputContext.LIGHT_FULL)
-                .material(new TextureMaterial(KilaTextures.WHITE), BlendMode.Preset.ADDITIVE).block(CustomBlock.class), "Molten", "",
-                "position:VEC3 color:VEC4 heat:FLOAT ground:FLOAT", """
-                        position.y = ground + 0.02;
-                        float hot = max(heat - 0.05, 0.0);
-                        color = vec4(mix(vec3(1.0, 0.13, 0.015), vec3(1.0, 0.62, 0.2), smoothstep(0.1, 0.9, hot)) * hot * 2.6, 1.0);""");
+        var above = graph.node(RaycastBlocksNode.class).input("distance", 6f);
+        put(above, "position", sum(place, new Vector3f(0, 2.5f, 0)));
+        own(ground.update(SetAttributeBlock.Any.class), LEVEL, part(new Value(above, "point"), "g"));
+        own(ground.update(SetAttributeBlock.Any.class), OPEN, most(own(OPEN), least(times(own(HEAT), 1.5f), 1f)));
+        custom(ground.update(ApproachBlock.class), HEAT, "Float").called("Cools down").input("to", 0f).input("speed", 0.62f);
+
+        var burnt = sheet(ground, "Broken ground", OutputContext.LIGHT_WORLD, BlendMode.Preset.ALPHA, 0.012f);
+        burnt.block(SetAttributeBlock.Color.class).input("value", new HDRColor(0.03f, 0.022f, 0.018f, 1, 1));
+        var dark = most(times(smoothstep(0.1f, 0.55f, own(OPEN)), 0.95f), times(minus(1f, smoothstep(0f, 5f, length(place))), 0.5f));
+        change(burnt, "alpha", Composition.OVERWRITE, times(dark, envelope(EnvelopeNode.AGE, 0f, 0f, LASTS - 0.1f, 1.4f)));
+        var hot = most(minus(own(HEAT), 0.05f), 0f);
+        glowing(sheet(ground, "Glow", OutputContext.LIGHT_FULL, BlendMode.Preset.ADDITIVE, 0.02f),
+                new Vector3f(1, 0.13f, 0.015f), new Vector3f(1, 0.62f, 0.2f), smoothstep(0.1f, 0.9f, hot), times(hot, 2.6f));
     }
 
-    /** Points along paths that part from one another. Each gives its place heat when the crack gets there. */
+    /** Lies on the ground, whatever that is like. */
+    private VFXSystemBuilder.Context sheet(VFXSystemBuilder grid, String name, String lighting, BlendMode.Preset blend, float over) {
+        var sheet = grid.output(SurfaceOutputContext.class).called(name).option(OutputContext.LIGHTING, lighting).material(new TextureMaterial(KilaTextures.WHITE), blend);
+        change(sheet, SetAttributeBlock.Position.class, Composition.OVERWRITE, vec3(part(get("position"), "r"), sum(own(LEVEL), over), part(get("position"), "b")));
+        return sheet;
+    }
+
+    private void glowing(VFXSystemBuilder.Context output, Vector3f cool, Vector3f hot, Value heat, Value bright) {
+        change(output, SetAttributeBlock.Color.class, Composition.OVERWRITE, times(lerp(cool, hot, heat), bright).called("Glows"));
+    }
+
+    /** Points along paths that part from one another, born one after the other. Each gives its place heat. */
     private void cracks() {
-        var cracks = graph.system().named("cracks").capacity(PATHS * LINKS);
-        cracks.spawn(SpawnBurstBlock.class).input("count", (float) (PATHS * LINKS));
-        code(cracks.start(CustomBlock.class), "Along a path", "", "particleId:INT position:VEC3 lifetime:FLOAT delay:FLOAT gives:FLOAT", """
-                int path = particleId / %1$d, link = particleId %% %1$d, trunk = path %% %2$d;
+        var cracks = graph.system().named("cracks").capacity(4096);
+        put(cracks.spawn(SpawnRateBlock.class), "rate", either(isLess(effectTime(), CRACKING + 0.1f), PATHS * LINKS / CRACKING, 0f));
+        cracks.start(CustomBlock.class).called("Along a path").option(CustomBlock.SPEC, VFXSystemBuilder.spec("", "particleId:INT position:VEC3 lifetime:FLOAT gives:FLOAT", """
+                int path = particleId %% %3$d, link = particleId / %3$d, trunk = path %% %2$d;
                 vec4 own = fract(sin(vec4(float(path)) * vec4(12.9898, 78.233, 37.719, 59.133) + 1.3) * 43758.5453);
                 float around = (float(trunk) + 0.6 * fract(sin(float(trunk) * 91.7) * 4375.5)) / %2$d.0 * 6.2831853;
                 float parts = path < %2$d ? 1e9 : mix(0.05, 0.6, own.x) * %1$d.0, aside = path < %2$d ? 0.0 : (own.y < 0.5 ? -1.0 : 1.0) * mix(0.45, 0.95, own.z);
                 vec2 at = vec2(cos(around), sin(around)) * 0.6;
-                for (int i = 0; i < link; i++) {
+                for (int i = 0; i < min(link, %1$d); i++) {
                     bool parted = float(i) > parts;
                     float seed = float(parted ? path + 40 : trunk), stretch = floor(float(i) * 0.13 + seed * 0.37);
                     float kink = fract(sin(stretch * 17.31 + seed * 7.77) * 24634.63) - 0.5;
@@ -124,14 +137,10 @@ final class HammerPreset extends PresetBuilder {
                 }
                 position = vec3(at.x, 0.0, at.y);
                 float along = float(link) / %1$d.0;
-                delay = along * 0.3;
-                gives = 0.0;
-                lifetime = along < (path < %2$d ? mix(0.75, 1.0, own.w) : mix(0.35, 0.95, own.w)) ? 1.0 : 0.0;""".formatted(LINKS, TRUNKS));
-        code(cracks.update(CustomBlock.class), "When it gets there", "", "particleId:INT age:FLOAT lifetime:FLOAT delay:FLOAT gives:FLOAT", """
-                if (gives > 0.0) lifetime = 0.0;
-                gives = gives <= 0.0 && age >= delay ? mix(0.75, 0.3, float(particleId %% %1$d) / %1$d.0) : 0.0;""".formatted(LINKS));
-        var add = own(cracks.update(AddToGridBlock.class).option(SystemReference.SYSTEM, CRACKED), "heat", "Float").option(AddToGridBlock.PER_SECOND, false);
-        wire(own(attribute("position"), "gives", "Float"), "value", add, "value");
+                lifetime = 0.0;
+                gives = along < (path < %2$d ? mix(0.75, 1.0, own.w) : mix(0.35, 0.95, own.w)) ? mix(0.75, 0.3, along) : 0.0;""".formatted(LINKS, TRUNKS, PATHS)));
+        put(custom(cracks.start(AddToGridBlock.class).option(SystemReference.SYSTEM, CRACKED), HEAT, "Float"), "value", own("gives"));
+        cracks.updater();
     }
 
     private static KilaMaterial stone() {
@@ -144,19 +153,13 @@ final class HammerPreset extends PresetBuilder {
         return material;
     }
 
-    private static MeshData model(String name) {
-        return new MeshData(new ObjModelSource(Photon.id("models/" + name + ".obj")));
+    private static VFXSystemBuilder.Context pieces(VFXSystemBuilder system, String model, String lighting, IMaterial material, BlendMode.Preset blend) {
+        return system.output(MeshOutputContext.class).option(OutputContext.LIGHTING, lighting).material(material, blend)
+                .look(look -> look.setModel(new MeshData(new ObjModelSource(Photon.id("models/" + model + ".obj")))));
     }
 
-    /** Lit as stone, with a glow over it for as long as it is hot. */
-    private static void pieces(VFXSystemBuilder system, String model) {
-        system.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).material(stone(), BlendMode.Preset.OPAQUE)
-                .look(look -> look.setModel(model(model)));
-        code(system.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_FULL)
-                .material(new TextureMaterial(KilaTextures.WHITE), BlendMode.Preset.ADDITIVE).look(look -> look.setModel(model(model))).block(CustomBlock.class), "Hot", "",
-                "color:VEC4 size:FLOAT heat:FLOAT", """
-                        size *= 1.01;
-                        color = vec4(mix(vec3(0.9, 0.1, 0.01), vec3(1.0, 0.5, 0.13), heat) * heat * heat * 2.6, 1.0);""");
+    private static void grey(VFXSystemBuilder system, float dark, float light) {
+        system.start(SetAttributeBlock.Color.class).onTheWay(new HDRColor(dark, dark * 0.95f, dark * 0.9f, 1, 1), new HDRColor(light, light * 0.95f, light * 0.9f, 1, 1));
     }
 
     /** What is pressed up around the place. */
@@ -164,63 +167,54 @@ final class HammerPreset extends PresetBuilder {
         var slabs = graph.system().named("slabs").capacity(64);
         slabs.spawn(SpawnBurstBlock.class).input("count", 52f);
         slabs.start(SetAttributeBlock.Lifetime.class).input("value", LASTS);
-        var lay = code(slabs.start(CustomBlock.class), "In a ring", "luck:VEC3 more:VEC3", "particleId:INT position:VEC3 scale:VEC3 size:FLOAT orientation:VEC4 color:VEC4 rest:VEC3 heat:FLOAT", """
-                float turn = (float(particleId) + luck.x * 0.7) * 2.3999632, away = mix(1.15, 3.1, sqrt(luck.y));
-                rest = vec3(cos(turn) * away, %s, sin(turn) * away);
-                position = rest - vec3(0.0, 0.6, 0.0);
-                size = mix(1.0, 0.55, (away - 1.1) / 2.0);
-                scale = vec3(mix(0.45, 0.95, luck.z), mix(0.12, 0.24, more.x), mix(0.4, 0.8, more.y));
-                float tilt = mix(18.0, 48.0, more.z) * (1.3 - away * 0.3);
-                orientation = pv_multiply(pv_axisAngle(vec3(-sin(turn), 0.0, cos(turn)), tilt), pv_axisAngle(vec3(0.0, 1.0, 0.0), luck.x * 360.0));
-                color = vec4(vec3(mix(0.16, 0.3, more.x)) * vec3(1.0, 0.95, 0.9), 1.0);
-                heat = 0.0;""".formatted(GROUND));
-        wire(random3(), "value", lay, "luck");
-        wire(random3(), "value", lay, "more");
-        code(slabs.update(CustomBlock.class), "Up, and down again at the end", "", "position:VEC3 rest:VEC3 age:FLOAT", """
-                float up = 1.0 - pow(1.0 - clamp((age - length(rest.xz) * 0.03) / 0.14, 0.0, 1.0), 3.0);
-                position = rest - vec3(0.0, 0.6 * (1.0 - up) + 0.8 * smoothstep(%s, %s, age), 0.0);""".formatted(LASTS - 1.6f, LASTS));
-        pieces(slabs, "cube");
+        circle(slabs.start(PositionShapeBlock.class).called("In a ring").option(Sampling.OPTION, Sampling.EVEN), 3.1f, GROUND).input("thickness", 0.63f);
+        put(custom(slabs.start(SetAttributeBlock.Any.class), "rest", "Vec3"), "value", get("position"));
+        var out = smoothstep(1.1f, 3.1f, length(get("position"))).called("How far out");
+        change(slabs.starter(), SetAttributeBlock.Size.class, Composition.OVERWRITE, lerp(1f, 0.55f, out));
+        set(slabs.start(SetAttributeBlock.Any.class), "scale", Composition.OVERWRITE).between(new Vector3f(0.45f, 0.4f, 0.12f), new Vector3f(0.95f, 0.8f, 0.24f));
+        with(slabs.start(OrientBlock.class).called("Leans in").option(OrientBlock.MODE, OrientBlock.AXES),
+                "forward", minus(new Vector3f(0, 1, 0), times(get("direction"), random(0.25f, 0.9f))), "up", random(new Vector3f(-1), new Vector3f(1)));
+        grey(slabs, 0.16f, 0.3f);
+
+        var up = graph.node(EnvelopeNode.class).option(EnvelopeNode.BY, EnvelopeNode.AGE).option(EnvelopeNode.UNTIL, EnvelopeNode.FOREVER);
+        with(up, "begins", times(length(get("rest", "Vec3")), 0.03f), "rise", 0.14f);
+        var under = sum(times(minus(1f, new Value(up, "value")), 0.6f), times(smoothstep(LASTS - 1.6f, LASTS, get("age")), 0.8f));
+        put(slabs.update(SetAttributeBlock.Position.class).called("Up, and down again at the end"), "value", minus(get("rest", "Vec3"), vec3(0f, under, 0f)));
+        pieces(slabs, "cube", OutputContext.LIGHT_WORLD, stone(), BlendMode.Preset.OPAQUE);
     }
 
     private void rocks() {
         var rocks = graph.system().named("rocks").capacity(256);
         rocks.spawn(SpawnBurstBlock.class).input("count", 170f);
         rocks.start(SetAttributeBlock.Lifetime.class).onTheWay(LASTS - 3, LASTS);
-        var fly = code(rocks.start(CustomBlock.class), "Thrown up", "luck:VEC3 more:VEC3", "position:VEC3 velocity:VEC3 size:FLOAT scale:VEC3 orientation:VEC4 color:VEC4 heat:FLOAT spin:VEC3", """
-                float turn = luck.x * 6.2831853, away = mix(0.2, 1.6, luck.y);
-                vec3 way = vec3(cos(turn), 0.0, sin(turn));
-                position = way * away + vec3(0.0, %s, 0.0);
-                velocity = way * mix(1.5, 6.5, luck.z) + vec3(0.0, mix(4.0, 12.0, more.x * more.x), 0.0);
-                size = mix(0.12, 0.62, more.y * more.y * more.y);
-                scale = mix(vec3(0.7), vec3(1.2), more.zxy);
-                orientation = normalize(vec4(luck - 0.5, more.x + 0.1));
-                spin = (more - 0.5) * 900.0;
-                color = vec4(vec3(mix(0.14, 0.27, more.z)) * vec3(1.0, 0.95, 0.9), 1.0);
-                heat = luck.x + luck.y > 0.8 ? mix(0.6, 1.0, more.z) : 0.0;""".formatted(GROUND + 0.35f));
-        wire(random3(), "value", fly, "luck");
-        wire(random3(), "value", fly, "more");
+        circle(rocks.start(PositionShapeBlock.class), 1.6f, GROUND + 0.35f).input("thickness", 0.875f);
+        rocks.start(SpeedBlock.class).input("min", 1.5f).input("max", 6.5f);
+        mostly(rocks.start(AttributeOverLifeBlock.class), "velocity", Composition.ADD, new Vector3f(0, 4, 0), new Vector3f(0, 14, 0)).called("And up");
+        mostly(rocks.start(AttributeOverLifeBlock.class), "size", Composition.OVERWRITE, 0.14f, 0.65f);
+        set(rocks.start(SetAttributeBlock.Any.class), "scale", Composition.OVERWRITE).between(new Vector3f(0.7f), new Vector3f(1.2f));
+        rocks.start(OrientBlock.class).option(OrientBlock.MODE, OrientBlock.RANDOM);
+        grey(rocks, 0.14f, 0.27f);
+        own(rocks.start(SetAttributeBlock.Any.class), HEAT, either(chance(0.68f), random(0.6f, 1f), 0f));
+
         rocks.update(GravityBlock.class);
         rocks.update(CollideBlocksBlock.class).input("bounce", 0.28f).input("friction", 0.35f);
-        var tumble = code(rocks.update(CustomBlock.class), "Tumbles and cools", "collided:BOOL", "orientation:VEC4 spin:VEC3 velocity:VEC3 heat:FLOAT", """
-                if (collided) spin *= exp(-9.0 * pv_dt);
-                float fast = length(spin);
-                if (fast > 1.0) orientation = normalize(pv_multiply(pv_axisAngle(spin / fast, fast * pv_dt), orientation));
-                heat *= exp(-0.75 * pv_dt);""");
-        wire(attribute("collided"), "value", tumble, "collided");
-        pieces(rocks, "pebble");
+        rocks.update(SpinBlock.class).input("max", 700f);
+        custom(rocks.update(ApproachBlock.class), HEAT, "Float").called("Cools down").input("to", 0f).input("speed", 0.75f);
+        pieces(rocks, "pebble", OutputContext.LIGHT_WORLD, stone(), BlendMode.Preset.OPAQUE);
+        // a glow over the stone for as long as it is hot
+        var glow = pieces(rocks, "pebble", OutputContext.LIGHT_FULL, new TextureMaterial(KilaTextures.WHITE), BlendMode.Preset.ADDITIVE);
+        change(glow, SetAttributeBlock.Size.class, Composition.MULTIPLY, 1.01f);
+        glowing(glow, new Vector3f(0.9f, 0.1f, 0.01f), new Vector3f(1, 0.5f, 0.13f), own(HEAT), times(times(own(HEAT), own(HEAT)), 2.6f));
     }
 
     private void dust() {
         var dust = graph.system().named("dust").capacity(1024).world();
         dust.spawn(SpawnBurstBlock.class).input("count", 420f);
-        var out = code(dust.start(CustomBlock.class), "Blown out", "luck:VEC3", "position:VEC3 velocity:VEC3 lifetime:FLOAT color:VEC4", """
-                float turn = luck.x * 6.2831853;
-                vec3 way = vec3(cos(turn), 0.0, sin(turn));
-                position = way * mix(0.4, 1.6, luck.y) + vec3(0.0, %s, 0.0);
-                velocity = way * mix(4.0, 13.0, luck.z) + vec3(0.0, mix(0.4, 3.0, luck.y), 0.0);
-                lifetime = mix(0.2, 0.7, luck.z);
-                color = vec4(vec3(0.42, 0.36, 0.31) * mix(0.7, 1.0, luck.x), 1.0);""".formatted(GROUND + 0.25f)).option(CustomBlock.SPACE, VFXSpace.LOCAL.id());
-        wire(random3(), "value", out, "luck");
+        circle(dust.start(PositionShapeBlock.class), 1.6f, GROUND + 0.25f).input("thickness", 0.75f);
+        dust.start(SpeedBlock.class).input("min", 4f).input("max", 13f);
+        change(dust.starter(), SetAttributeBlock.Velocity.class, Composition.ADD, vec3(0f, random(0.4f, 3f), 0f));
+        dust.start(SetAttributeBlock.Lifetime.class).onTheWay(0.2f, 0.7f);
+        dust.start(SetAttributeBlock.Color.class).onTheWay(new HDRColor(0.294f, 0.252f, 0.217f, 1, 1), new HDRColor(0.42f, 0.36f, 0.31f, 1, 1));
         dust.update(DragBlock.class).input("drag", 2.5f);
         dust.output(SmokeOutputContext.class).input("radius", 0.45f).input("smokeRate", 2.2f).input("heatRate", 0f).input("carry", 7f)
                 .option(SmokeOutputContext.BOX_SIZE, new Vector3f(16, 7, 16)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 2.8f, 0))
@@ -233,83 +227,68 @@ final class HammerPreset extends PresetBuilder {
         var sparks = graph.system().named("sparks").capacity(4096);
         sparks.spawn(SpawnBurstBlock.class).input("count", 2600f);
         sparks.start(SetAttributeBlock.Lifetime.class).onTheWay(0.3f, 1.6f);
-        var fly = code(sparks.start(CustomBlock.class), "Out of the crack", "luck:VEC3 more:VEC3", "position:VEC3 velocity:VEC3 size:FLOAT", """
-                float turn = luck.x * 6.2831853, rise = mix(0.15, 1.45, luck.y);
-                vec3 way = vec3(cos(turn) * cos(rise), sin(rise), sin(turn) * cos(rise));
-                position = vec3(way.x, 0.0, way.z) * more.x + vec3(0.0, %s, 0.0);
-                velocity = way * mix(3.0, 17.0, luck.z * luck.z);
-                size = mix(0.015, 0.045, more.y);""".formatted(GROUND + 0.1f));
-        wire(random3(), "value", fly, "luck");
-        wire(random3(), "value", fly, "more");
+        circle(sparks.start(PositionShapeBlock.class), 1, GROUND + 0.1f);
+        sparks.start(SpeedBlock.class).option(SpeedBlock.MODE, SpeedBlock.AWAY).input("center", new Vector3f(0, GROUND - 0.5f, 0)).input("spread", 25f);
+        mostly(sparks.start(AttributeOverLifeBlock.class), "velocity", Composition.MULTIPLY, new Vector3f(3), new Vector3f(20)).called("A few of them fast");
+        sparks.start(SetAttributeBlock.Size.class).onTheWay(0.015f, 0.045f);
         sparks.update(GravityBlock.class);
         sparks.update(DragBlock.class).input("drag", 0.8f);
         sparks.update(CollideBlocksBlock.class).input("bounce", 0.4f).input("friction", 0.2f);
-        glowing(sparks, 3f, 0.05f);
+        burning(sparks, 3f, 0.05f);
     }
 
-    private static void glowing(VFXSystemBuilder system, float bright, float stretch) {
+    private static void burning(VFXSystemBuilder system, float bright, float stretch) {
+        system.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 1, bright));
         var output = system.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE);
         output.block(StretchBlock.class).input("bySpeed", stretch).input("most", 14f);
-        code(output.block(CustomBlock.class), "Burns out", "", "color:VEC4 size:FLOAT age:FLOAT lifetime:FLOAT", """
-                float life = age / max(lifetime, 0.01);
-                color = vec4(mix(mix(vec3(1.0, 0.72, 0.32), vec3(1.0, 0.34, 0.06), smoothstep(0.0, 0.45, life)), vec3(0.55, 0.05, 0.01), smoothstep(0.45, 1.0, life)) * %s, 1.0);
-                size *= smoothstep(0.0, 0.08, life) * (1.0 - life * life);""".formatted(bright));
+        fade(output, 0xFFFFB852, 0xFFFF570F, 0xFF8C0D03);
+        overLife(output, "size", 0, 1).input("curve", curve(0, 0, 0.08f, 1, 0.5f, 0.75f, 1, 0));
     }
 
     /** Fire that winds up around a few places, each of which sways: streaks, and a soft glow among them. */
     private void fire() {
-        var streaks = column("fire", 30_000, 26_000f, 0.03f, 0.1f, 1.15f);
-        glowing(streaks, 1f, 1.3f);
-        var glow = column("glow", 3000, 2400f, 0.5f, 1.3f, 0.85f);
-        glowing(glow, 0.07f, 0.1f);
+        burning(column("fire", 30_000, 26_000f, 0.04f, 0.14f), 1f, 1.3f);
+        burning(column("glow", 3000, 2400f, 0.5f, 1.3f), 0.07f, 0.1f);
     }
 
-    private VFXSystemBuilder column(String name, int capacity, float rate, float smallest, float largest, float wide) {
+    private VFXSystemBuilder column(String name, int capacity, float rate, float smallest, float largest) {
         var fire = graph.system().named(name).capacity(capacity);
-        fire.spawn(SpawnRateBlock.class).input("rate", rate);
-        var kindle = code(fire.start(CustomBlock.class), "While it burns", "time:FLOAT luck:VEC3 more:VEC3", "lifetime:FLOAT size:FLOAT chance:VEC4", """
-                float burns = smoothstep(%1$s, %1$s + 0.5, time) * (1.0 - smoothstep(%2$s - 0.7, %2$s, time));
-                lifetime = more.x < burns ? mix(0.5, 1.35, more.y) : 0.0;
-                size = mix(%3$s, %4$s, more.z * more.z);
-                chance = vec4(luck, more.y);""".formatted(FIRE, FIRE_OVER, smallest, largest));
-        wire(time, "time", kindle, "time");
-        wire(random3(), "value", kindle, "luck");
-        wire(random3(), "value", kindle, "more");
-        var wind = code(fire.update(CustomBlock.class), "Winds up", "time:FLOAT", "particleId:INT position:VEC3 velocity:VEC3 age:FLOAT chance:VEC4", """
-                int column = particleId %% %1$d;
-                float turn = (float(column) + 0.2) / %1$d.0 * 6.2831853, own = float(column) * 2.1;
-                vec3 now = vec3(0.0), soon = vec3(0.0);
-                for (int i = 0; i < 2; i++) {
-                    float later = 0.02 * float(i), at = age + later, clock = time + later;
-                    float high = mix(4.0, 9.0, chance.x) * at * (0.25 + 0.85 * at);
-                    vec2 middle = vec2(cos(turn), sin(turn)) * 4.4 + (0.1 + 0.1 * high) * vec2(sin(high * 0.8 - clock * 3.1 + own), cos(high * 0.7 - clock * 2.6 + own));
-                    // wide where it leaves the ground, then in strands
-                    float away = (0.42 + 0.07 * high + 1.0 * exp(-high * 1.5)) * mix(0.35, 1.0, sqrt(chance.y)) * %3$s;
-                    float strand = floor(chance.z * 4.0) / 4.0 * 6.2831853 + (chance.w - 0.5) * 1.3;
-                    float phase = strand + at * 8.0 + clock * 2.2 + 0.3 * sin(high * 2.0 + own + chance.x * 9.0);
-                    vec3 place = vec3(middle.x + cos(phase) * away, %2$s + high, middle.y + sin(phase) * away);
-                    if (i == 0) now = place; else soon = place;
-                }
-                position = now;
-                velocity = (soon - now) / 0.02;""".formatted(COLUMNS, GROUND, wide));
-        wire(time, "time", wind, "time");
+        put(fire.spawn(SpawnRateBlock.class), "rate", times(envelope(EnvelopeNode.EFFECT_TIME, FIRE, 0.5f, FIRE_OVER, 0.7f), rate));
+        fire.start(SetAttributeBlock.Lifetime.class).onTheWay(0.5f, 1.35f);
+        mostly(fire.start(AttributeOverLifeBlock.class), "size", Composition.OVERWRITE, smallest, largest);
+        around(fire, 4.4f, GROUND);
+        var column = custom(fire.start(SetAttributeBlock.Any.class), "column", "Vec3").called("The one it is of");
+        put(column, "value", get("position"));
+        circle(fire.start(PositionShapeBlock.class), 1.6f, 0.05f).option(Composition.OPTION, Composition.ADD);
+        put(fire.start(SpeedBlock.class).option(SpeedBlock.MODE, SpeedBlock.AROUND).input("min", 5f).input("max", 8f), "center", get("column", "Vec3"));
+        put(fire.update(FunnelBlock.class).input("height", 15f).input("radius", 0.45f).input("topRadius", 1f).input("around", 9f).input("rise", 10f).input("pull", 3f)
+                .input("sway", 2.4f).input("drag", 6f), "center", get("column", "Vec3"));
         return fire;
     }
 
+    /** One after the other on the places where it burns. */
+    private static void around(VFXSystemBuilder system, float radius, float height) {
+        circle(system.start(PositionShapeBlock.class).option(Sampling.OPTION, Sampling.SEQUENCE), radius, height).input("count", COLUMNS).input("angles", new Vector3f(0, -14, 0));
+    }
+
     private void lights() {
-        var lights = graph.system().named("lights").capacity(1 + COLUMNS);
-        lights.spawn(SpawnBurstBlock.class).input("count", (float) (1 + COLUMNS));
-        lights.start(SetAttributeBlock.Lifetime.class).input("value", LASTS);
-        code(lights.start(CustomBlock.class), "Where it burns", "", "particleId:INT position:VEC3", """
-                float turn = (float(particleId - 1) + 0.2) / %d.0 * 6.2831853;
-                position = particleId == 0 ? vec3(0.0, 0.4, 0.0) : vec3(cos(turn) * 4.3, 1.0, sin(turn) * 4.3);""".formatted(COLUMNS));
-        var glow = expression("time:FLOAT id:INT", "intensity:FLOAT", """
-                float fire = smoothstep(%1$s, %1$s + 0.5, time) * (1.0 - smoothstep(%2$s - 0.6, %2$s + 0.3, time)) * (0.8 + 0.2 * sin(time * 23.0 + float(id) * 2.0));
-                intensity = id == 0 ? 12.0 * exp(-time * 2.6) + 3.5 * exp(-time * 0.6) : 4.5 * fire;""".formatted(FIRE, FIRE_OVER)).called("How bright");
-        wire(time, "time", glow, "time");
-        wire(attribute("particleId"), "value", glow, "id");
-        var output = lights.output(LightOutputContext.class).option(LightOutputContext.MOST, 1 + COLUMNS).input("range", 9f);
-        wire(glow, "intensity", output, "intensity");
-        code(output.block(CustomBlock.class), "Orange", "", "color:VEC4", "color = vec4(1.0, 0.48, 0.16, 1.0);");
+        var flash = graph.system().named("flash").capacity(1);
+        flash.spawn(SpawnBurstBlock.class).input("count", 1f);
+        flash.start(SetAttributeBlock.Position.class).input("value", new Vector3f(0, 0.4f, 0));
+        own(flash.start(SetAttributeBlock.Any.class), HEAT, 15f);
+        custom(flash.update(ApproachBlock.class), HEAT, "Float").input("to", 0f).input("speed", 1.3f);
+        light(flash, 1, own(HEAT));
+
+        var lights = graph.system().named("lights").capacity(COLUMNS);
+        lights.spawn(SpawnBurstBlock.class).input("count", (float) COLUMNS);
+        around(lights, 4.3f, 1);
+        var flickers = graph.node(RandomNode.class).option(RandomNode.CHANGES, RandomNode.AT_A_RATE).input("min", 3.2f).input("max", 4.6f).input("rate", 14f);
+        light(lights, COLUMNS, times(envelope(EnvelopeNode.EFFECT_TIME, FIRE, 0.5f, FIRE_OVER + 0.3f, 0.9f), new Value(flickers, "value")));
+    }
+
+    private void light(VFXSystemBuilder system, int most, Value intensity) {
+        system.start(SetAttributeBlock.Lifetime.class).input("value", LASTS);
+        system.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 0.48f, 0.16f, 1, 1));
+        put(system.output(LightOutputContext.class).option(LightOutputContext.MOST, most).input("range", 9f), "intensity", intensity);
     }
 }

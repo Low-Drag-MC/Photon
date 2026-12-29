@@ -16,7 +16,7 @@ public final class Contact {
     public static final String THIN = "Thinnest Side";
     private static final String NONE = "Nothing";
     private static final String SIZE = "Size";
-    private static final String INPUT = "Input";
+    public static final String INPUT = "Input";
     private static final String KILL = "kill";
 
     private Contact() {

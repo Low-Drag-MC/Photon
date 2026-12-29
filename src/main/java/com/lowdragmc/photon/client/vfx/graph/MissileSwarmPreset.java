@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.vfx.graph;
 
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CarriedBySmokeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
@@ -19,12 +20,11 @@ import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
-import com.lowdragmc.photon.client.vfx.graph.operator.AgeNode;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import org.joml.Vector3f;
 
 /** A shell bursts overhead; over a hundred burning pieces rain down around it, every one with smoke of its own in one gas. */
-final class MissileSwarmPreset extends PresetBuilder {
+final class MissileSwarmPreset extends PresetNodes {
     private static final float PERIOD = 8;
     private static final Vector3f BURST = new Vector3f(0, 6.8f, 0);
     private static final String GAS = "exhaust";
@@ -53,13 +53,11 @@ final class MissileSwarmPreset extends PresetBuilder {
             missiles.spawn(SpawnPeriodicBlock.class).input("count", 52f).input("period", PERIOD).input("first", 0.2f + i * 0.35f);
         }
         missiles.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "sphere").input("radius", 0.5f).input("center", BURST);
-        var umbrella = expression("luck:VEC3", "velocity:VEC3", """
-                float turn = luck.x * 6.2831853;
-                float up = luck.z * luck.z;
-                float outward = (0.5 + 4.4 * sqrt(luck.y)) * (1.0 - 0.4 * up);
-                velocity = vec3(cos(turn) * outward, 0.5 + 4.0 * up, sin(turn) * outward);""").called("Umbrella");
-        wire(random3(), "value", umbrella, "luck");
-        wire(umbrella, "velocity", missiles.start(SetAttributeBlock.Velocity.class), "value");
+        // as an umbrella: outwards, and some of them up first
+        var outward = new Vector3f(1, 0, 1);
+        missiles.start(SpeedBlock.class).option(SpeedBlock.MODE, SpeedBlock.RANDOM).input("min", 2f).input("max", 5.8f);
+        change(missiles.starter(), SetAttributeBlock.Velocity.class, Composition.MULTIPLY, outward);
+        mostly(missiles.start(AttributeOverLifeBlock.class), "velocity", Composition.ADD, new Vector3f(0, 0.5f, 0), new Vector3f(0, 4.5f, 0));
         missiles.start(SetAttributeBlock.Lifetime.class).input("value", 6f);
         missiles.start(SetAttributeBlock.Size.class).onTheWay(0.13f, 0.22f);
         missiles.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 0.8f, 0.5f, 1, 5));
@@ -111,13 +109,8 @@ final class MissileSwarmPreset extends PresetBuilder {
         fires.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").option(Composition.OPTION, Composition.ADD).input("radius", 0.22f).input("center", new Vector3f(0, 0.18f, 0));
         fires.start(SetAttributeBlock.Lifetime.class).onTheWay(0.5f, 3.5f);
         fires.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.2f, 0.19f, 0.19f, 1, 1));
-        var dying = expression("share:FLOAT", "heat:FLOAT smoke:FLOAT", """
-                heat = 26.0 * (1.0 - share);
-                smoke = 0.5 + 1.2 * share;""").called("Burning down");
-        wire(graph.node(AgeNode.class), "share", dying, "share");
-        var flames = fires.output(FeedSmokeContext.class).option(SystemReference.SYSTEM, GAS).input("radius", 0.15f);
-        wire(dying, "heat", flames, "heatRate");
-        wire(dying, "smoke", flames, "smokeRate");
+        with(fires.output(FeedSmokeContext.class).option(SystemReference.SYSTEM, GAS), "radius", 0.15f,
+                "heatRate", lerp(26f, 0f, lived()).called("Burns down"), "smokeRate", lerp(0.5f, 1.7f, lived()));
     }
 
     private void sparks() {

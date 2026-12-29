@@ -219,13 +219,23 @@ public final class VFXSystemBuilder {
         return initialize.block(block);
     }
 
-    /** Runs in each step, before any {@link #stage stages}. */
-    public Node update(Class<? extends BlockNode> block) {
+    /** What runs once for every particle, when it is born. */
+    public Context starter() {
+        return initialize;
+    }
+
+    /** What runs in each step. Without it nothing grows old, not even what has a lifetime. */
+    public Context updater() {
         if (updater == null) {
             if (last != initialize) throw new IllegalStateException("The update comes before stages and outputs");
             updater = next(UpdateContext.class);
         }
-        return updater.block(block);
+        return updater;
+    }
+
+    /** Runs in each step, before any {@link #stage stages}. */
+    public Node update(Class<? extends BlockNode> block) {
+        return updater().block(block);
     }
 
     /** Another round over all particles in each step. Add the outputs last. */
