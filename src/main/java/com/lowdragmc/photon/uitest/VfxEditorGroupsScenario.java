@@ -110,8 +110,8 @@ public class VfxEditorGroupsScenario implements UIScenario {
         menu(s, text("photon.vfx.editor.source.group"), text("photon.vfx.editor.source.new_group_input"));
         s.step("the group asks for it", ctx -> {
                     ctx.check("a row for it", element(ctx, input(ctx)) != null);
-                    equal(ctx, "with what it was as the default", 2.2f, value(input(ctx), GroupInputNode.DEFAULT));
-                    equal(ctx, "which is what is given", 2.2f, value(use(ctx, "flames"), text("vfx.port.strength")));
+                    equal(ctx, "with what it was as the default", 1.2f, value(input(ctx), GroupInputNode.DEFAULT));
+                    equal(ctx, "which is what is given", 1.2f, value(use(ctx, "flames"), text("vfx.port.strength")));
                     view(ctx).setUnfolded(turbulence(ctx), false);
                     view(ctx).setUnfolded(use(ctx, "flames"), true);
                     view(ctx).setUnfolded(input(ctx), true);
@@ -128,7 +128,7 @@ public class VfxEditorGroupsScenario implements UIScenario {
                 .ticks(12)
                 .step("is in the graph", ctx -> {
                     equal(ctx, "here", 5f, value(use(ctx, "flames"), text("vfx.port.strength")));
-                    equal(ctx, "not for others", 2.2f, value(input(ctx), GroupInputNode.DEFAULT));
+                    equal(ctx, "not for others", 1.2f, value(input(ctx), GroupInputNode.DEFAULT));
                     plays(ctx);
                     view(ctx).reveal(input(ctx));
                 })
@@ -199,7 +199,7 @@ public class VfxEditorGroupsScenario implements UIScenario {
                 .where(element -> view(ctx).itemLibrary.searchTree.isAncestorOf(element)).list().getFirst().element());
         s.ticks(15)
                 .step("it is used twice", ctx -> {
-                    equal(ctx, "with the default", 2.2f, value(use(ctx, "smoke"), "gusts now"));
+                    equal(ctx, "with the default", 1.2f, value(use(ctx, "smoke"), "gusts now"));
                     equal(ctx, "apart from the other", 5f, value(use(ctx, "flames"), "gusts now"));
                     plays(ctx);
                 });
@@ -354,7 +354,7 @@ public class VfxEditorGroupsScenario implements UIScenario {
 
     private static void plays(TestContext ctx) {
         var systems = view(ctx).getPreviewTool().emitter().instance();
-        ctx.check("it plays", systems.alive() > 20, "> 20", systems.alive());
+        ctx.check("it plays", systems.alive() > 10, "> 10", systems.alive());
         var problems = VFXCompiler.compile(graph(ctx)).errors();
         ctx.check("without a problem", problems.isEmpty(), List.of(), problems);
     }

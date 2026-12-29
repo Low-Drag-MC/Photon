@@ -42,8 +42,8 @@ public class VfxBasicScenario implements UIScenario {
                 .screenshot("playing")
                 .step("they are there, and on screen", ctx -> {
                     int alive = emitter(ctx).instance().alive();
-                    // 32 a second that live 1 to 2 seconds
-                    ctx.check("as many as rate and lifetime make", alive >= 36 && alive <= 60, "about 48", alive);
+                    // 80 a second that live 1.2 to 1.8 seconds
+                    ctx.check("as many as rate and lifetime make", alive >= 100 && alive <= 140, "about 120", alive);
                     ctx.check("nothing went wrong in OpenGL", VfxTest.glError() == 0);
                     var before = ScreenshotCompare.load(ctx, "empty");
                     var after = ScreenshotCompare.load(ctx, "playing");

@@ -170,7 +170,6 @@ public final class MaterialLibrary {
         m.cameraOffset = 0.06f;
     }
 
-    /** Solid, so its parts hide each other in the right order. */
     /**
      * White and shaded by its own shape, for models and sheets in the color of their particles.
      *
@@ -187,6 +186,7 @@ public final class MaterialLibrary {
         return material;
     }
 
+    /** Its parts hide each other in the right order. */
     private static void solid(KilaMaterial m) {
         m.doubleSided = true;
         m.alphaClip = 0.4f;

@@ -62,7 +62,7 @@ public class VfxEditorPreviewScenario implements UIScenario {
                 .step("and once more", ctx -> preview(ctx).seek(ctx.get("then")))
                 .ticks(8)
                 .step("exactly as many", ctx -> equal(ctx, "alive", ctx.get("alive"), alive(ctx)))
-                .step("change it", ctx -> view(ctx).edit(() -> VFXGraph.setInput(emitters(ctx).getFirst().sources().getFirst().getBlocks().getFirst(), "rate", 64f)))
+                .step("change it", ctx -> view(ctx).edit(() -> VFXGraph.setInput(emitters(ctx).getFirst().sources().getFirst().getBlocks().getFirst(), "rate", 160f)))
                 .waitUntil("twice as many at the same time", ctx -> preview(ctx).instance() != null && alive(ctx) > ctx.<Integer>get("alive") * 1.6f)
                 .step("still there", ctx -> near(ctx, "seconds", ctx.get("then"), preview(ctx).seconds(), 0.01f))
                 .click("one tick", ctx -> preview(ctx).getBar().getStepButton(), 0)
@@ -95,7 +95,7 @@ public class VfxEditorPreviewScenario implements UIScenario {
         s.ticks(20).screenshot("bright without a floor");
         s.step("a number changes while it plays", ctx -> {
             ctx.put("seconds", preview(ctx).seconds());
-            view(ctx).edit(() -> VFXGraph.setInput(emitters(ctx).getFirst().sources().getFirst().getBlocks().getFirst(), "rate", 32f));
+            view(ctx).edit(() -> VFXGraph.setInput(emitters(ctx).getFirst().sources().getFirst().getBlocks().getFirst(), "rate", 80f));
         }).ticks(20).step("it goes on with it", ctx -> {
             float seconds = ctx.<Float>get("seconds");
             ctx.check("later", preview(ctx).seconds() > seconds + 0.5f, "> " + seconds, preview(ctx).seconds());

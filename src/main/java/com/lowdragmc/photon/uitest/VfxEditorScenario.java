@@ -77,7 +77,7 @@ public class VfxEditorScenario implements UIScenario {
                     var contexts = view.getGraph().graphModel.getNodeModels().stream().filter(ContextNodeModel.class::isInstance).map(ContextNodeModel.class::cast).toList();
                     var blocks = contexts.stream().flatMap(context -> context.getBlocks().stream()).toList();
                     ctx.check("contexts", contexts.size() == 4, 4, contexts.size());
-                    ctx.check("blocks", blocks.size() == 5, 5, blocks.size());
+                    ctx.check("blocks", blocks.size() == 6, 6, blocks.size());
                     ctx.check("all shown", Stream.concat(contexts.stream(), blocks.stream()).allMatch(node -> view.getModelElement(node) != null));
                 })
                 .step("select the output", ctx -> {

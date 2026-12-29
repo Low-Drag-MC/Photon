@@ -217,7 +217,8 @@ public class VfxWorldScenario implements UIScenario {
     private static boolean grazes(Level level, Vec3... places) {
         double close = 2e-3;
         for (var place : places) {
-            for (var pos : BlockPos.betweenClosed(BlockPos.containing(place.subtract(close, close, close)), BlockPos.containing(place.add(close, close, close)))) {
+            // from one lower: a wall reaches up into the block above it
+            for (var pos : BlockPos.betweenClosed(BlockPos.containing(place.subtract(close, 1, close)), BlockPos.containing(place.add(close, close, close)))) {
                 for (var box : level.getBlockState(pos).getCollisionShape(level, pos).move(pos.getX(), pos.getY(), pos.getZ()).toAabbs()) {
                     if (!box.inflate(close).contains(place)) continue;
                     int sides = 0;

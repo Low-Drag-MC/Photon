@@ -243,27 +243,36 @@ public class VfxPacksScenario implements UIScenario {
                 .frames(5);
     }
 
-    /** CPU, GPU, and the CPU once more: how much of a difference there is between two pictures of the same. */
+    /**
+     * CPU and GPU in turn, and how much of a difference there is between two pictures of the same. Inside of a pack each
+     * twice, of which the two most alike count: its tone curve is measured anew now and then, which moves strong colours.
+     */
     private static void compared(ScenarioBuilder s, String name, String route, boolean pack) {
         String suffix = "_" + route + "_" + name;
         shown(s, "cpu" + suffix, false);
         shown(s, "gpu" + suffix, true);
         shown(s, "again" + suffix, false);
+        if (pack) shown(s, "gpu_again" + suffix, true);
         s.step("nothing" + suffix, ctx -> stop())
                 .frames(30)
                 .screenshot("vfxpack_nothing" + suffix)
                 .step("the pictures" + suffix, ctx -> {
                     var cpu = load(ctx, "vfxpack_cpu" + suffix);
-                    var gpu = load(ctx, "vfxpack_gpu" + suffix);
+                    var gpus = pack ? List.of(load(ctx, "vfxpack_gpu" + suffix), load(ctx, "vfxpack_gpu_again" + suffix)) : List.of(load(ctx, "vfxpack_gpu" + suffix));
                     var again = load(ctx, "vfxpack_again" + suffix);
                     var nothing = load(ctx, "vfxpack_nothing" + suffix);
                     for (var thing : THINGS) {
                         var region = square(thing.at, thing.size * 0.65);
                         double seen = cpu.diff(nothing, 8, region).fraction();
-                        double off = cpu.diff(gpu, 12, region).fraction();
                         double noise = cpu.diff(again, 12, region).fraction();
-                        double[] a = cpu.mean(region), b = gpu.mean(region), c = again.mean(region);
-                        double mean = apart(a, b), drift = apart(a, c);
+                        double drift = apart(cpu.mean(region), again.mean(region));
+                        double off = 1, mean = 255;
+                        for (var gpu : gpus) {
+                            for (var other : List.of(cpu, again)) {
+                                off = Math.min(off, other.diff(gpu, 12, region).fraction());
+                                mean = Math.min(mean, apart(other.mean(region), gpu.mean(region)));
+                            }
+                        }
                         ctx.log("%s%s: it changes %.2f; off in %.3f (twice the same: %.3f), on average by %.1f (%.1f)".formatted(
                                 thing.name, suffix, seen, off, noise, mean, drift));
                         ctx.check(thing.name + " can be seen" + suffix, seen > 0.05, "> 0.05", seen);

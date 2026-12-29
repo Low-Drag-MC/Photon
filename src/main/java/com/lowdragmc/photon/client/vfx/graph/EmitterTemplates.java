@@ -142,13 +142,15 @@ public final class EmitterTemplates {
 
     private static void flames(VFXSystemBuilder system) {
         system.world().capacity(512).spawn(SpawnRateBlock.class).input("rate", 28f);
-        system.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").input("radius", 0.22f).input("center", new Vector3f(0, 0.4f, 0));
+        system.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").input("radius", 0.22f).input("center", new Vector3f(0, 0.15f, 0));
         system.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.1f, 0.3f, -0.1f), new Vector3f(0.1f, 1f, 0.1f));
         system.start(SetAttributeBlock.Lifetime.class).onTheWay(0.7f, 1.2f);
         system.start(SetAttributeBlock.Size.class).onTheWay(0.8f, 1.5f);
         system.start(SetAttributeBlock.Angle.class).between(new Vector3f(0, 0, -14), new Vector3f(0, 0, 14));
         system.update(TurbulenceBlock.class).input("strength", 0.9f).input("frequency", 0.9f).input("evolution", 1.2f);
-        PresetBuilder.fade(sprites(system, "fire:flame"), 0x90FFFFFF, 0x80FFFFFF);
+        var output = sprites(system, "fire:flame");
+        PresetBuilder.overLife(output, "size", 0.3f, 1f).input("curve", new CurveValue(List.of(PresetBuilder.easeOut()), 0, 1));
+        PresetBuilder.fade(output, 0xFFFFE8C8, 0xFFFFE0B8);
     }
 
     private static void puffs(VFXSystemBuilder system) {
@@ -166,10 +168,10 @@ public final class EmitterTemplates {
     }
 
     private static void dust(VFXSystemBuilder system) {
-        system.world().capacity(1024).spawn(SpawnRateBlock.class).input("rate", 60f);
+        system.world().capacity(1024).spawn(SpawnRateBlock.class).input("rate", 120f);
         system.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "box").input("size", new Vector3f(10, 5, 10)).input("center", new Vector3f(0, 2, 0));
         system.start(SetAttributeBlock.Lifetime.class).onTheWay(4f, 8f);
-        system.start(SetAttributeBlock.Size.class).onTheWay(0.03f, 0.08f);
+        system.start(SetAttributeBlock.Size.class).onTheWay(0.04f, 0.12f);
         system.update(TurbulenceBlock.class).input("strength", 0.25f).input("frequency", 0.3f).input("evolution", 0.2f);
         system.update(DragBlock.class).input("drag", 0.5f);
         PresetBuilder.fade(sprites(system, "light:glow"),

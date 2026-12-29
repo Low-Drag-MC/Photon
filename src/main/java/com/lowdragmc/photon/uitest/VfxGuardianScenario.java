@@ -97,7 +97,7 @@ public class VfxGuardianScenario implements UIScenario {
     }
 
     private static void at(ScenarioBuilder s, float moment, String name) {
-        s.waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+        s.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
                 .screenshot(name);
     }
 

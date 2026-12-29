@@ -25,9 +25,10 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModelBase;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableScope;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
 import com.lowdragmc.photon.client.vfx.compiler.Problem;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
-import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
@@ -283,12 +284,13 @@ public class VFXGraph extends Graph {
 
     private void buildDefault() {
         var fountain = system();
-        fountain.spawn(SpawnRateBlock.class).input("rate", 32f);
-        fountain.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.6f, 1.6f, -0.6f), new Vector3f(0.6f, 2.6f, 0.6f));
-        fountain.start(SetAttributeBlock.Lifetime.class).onTheWay(1f, 2f);
-        fountain.update(GravityBlock.class).input("force", new Vector3f(0, -1.5f, 0));
-        fountain.output(QuadOutputContext.class).block(AttributeOverLifeBlock.class)
-                .option(AttributeOverLifeBlock.ATTRIBUTE, "alpha");
+        fountain.spawn(SpawnRateBlock.class).input("rate", 80f);
+        fountain.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-1, 3.4f, -1), new Vector3f(1, 5, 1));
+        fountain.start(SetAttributeBlock.Lifetime.class).onTheWay(1.2f, 1.8f);
+        fountain.start(SetAttributeBlock.Size.class).onTheWay(0.1f, 0.26f);
+        fountain.update(GravityBlock.class).input("force", PresetBuilder.down(5));
+        var output = fountain.output(QuadOutputContext.class).material(MaterialLibrary.get("light:orb"), BlendMode.Preset.ALPHA);
+        PresetBuilder.fade(output, 0xFFFFF0C0, 0xFFFFA040, 0xFFFF4878, 0x006038FF);
         arrange();
     }
 

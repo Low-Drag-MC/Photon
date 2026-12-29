@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.CurveValue;
 import com.lowdragmc.lowdraglib2.editor.resource.BuiltinPath;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
@@ -7,21 +8,26 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlockTextureSheetMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.AnimatedEntityModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.graph.block.AbstractForceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.AttractBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CarriedBySmokeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FlockBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillInBlocksBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.LimitSpeedBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.OrientBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionMeshBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.ScreenSizeBlock;
@@ -40,18 +46,22 @@ import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
 import org.joml.Vector3f;
 
 import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.circle;
 import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.down;
+import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.easeOut;
 import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.fade;
 import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.gradient;
 import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.overLife;
@@ -187,67 +197,139 @@ public final class VFXPresets {
 
     // ---- the graphs --------------------------------------------------------------------------
 
+    /** Sprites of a material of the library. */
+    private static VFXSystemBuilder.Context quads(VFXSystemBuilder system, String material) {
+        return system.output(QuadOutputContext.class).material(MaterialLibrary.get(material), BlendMode.Preset.ALPHA);
+    }
+
+    /** Each another way up, and turning by up to {@code most} degrees in a second. */
+    private static void turned(VFXSystemBuilder system, float most) {
+        system.start(SetAttributeBlock.Angle.class).between(new Vector3f(), new Vector3f(0, 0, 360));
+        if (most > 0) system.start(SetAttributeBlock.AngularVelocity.class).between(new Vector3f(0, 0, -most), new Vector3f(0, 0, most));
+    }
+
+    /** The {@code most} brightest of them light up what is around them, in these colors over their life. */
+    private static void light(VFXSystemBuilder system, int most, float range, float intensity, int... argb) {
+        var light = system.output(LightOutputContext.class).option(LightOutputContext.MOST, most).input("range", range).input("intensity", intensity);
+        fade(light, argb);
+    }
+
     private static void sparks(VFXGraph graph) {
         var sparks = graph.system().capacity(4096).world();
-        sparks.spawn(SpawnPeriodicBlock.class).input("count", 220f).input("period", 1.2f);
+        sparks.spawn(SpawnPeriodicBlock.class).input("count", 260f).input("period", 1.2f);
         sparks.start(SpeedBlock.class).option(SpeedBlock.MODE, SpeedBlock.VECTOR).input("spread", 65f).input("min", 2f).input("max", 8f);
-        sparks.start(SetAttributeBlock.Lifetime.class).onTheWay(0.5f, 1.6f);
-        sparks.start(SetAttributeBlock.Size.class).onTheWay(0.02f, 0.05f);
-        sparks.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 1, 3));
+        sparks.start(SetAttributeBlock.Lifetime.class).onTheWay(0.5f, 1.8f);
+        sparks.start(SetAttributeBlock.Size.class).onTheWay(0.05f, 0.12f);
+        sparks.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 1, 2.5f));
         sparks.update(GravityBlock.class).input("force", down(12));
         sparks.update(DragBlock.class).input("drag", 0.6f);
         sparks.update(CollideBlocksBlock.class).input("bounce", 0.45f).input("friction", 0.25f);
-        var streaks = sparks.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE);
-        streaks.block(StretchBlock.class).input("bySpeed", 0.9f).input("most", 9f);
+        var streaks = quads(sparks, "light:streak");
+        streaks.block(StretchBlock.class).input("bySpeed", 0.5f).input("most", 6f);
         fade(streaks, 0xFFFFF4D8, 0xFFFFB347, 0xFFFF5A1E, 0x00C01800);
+        light(sparks, 2, 5, 0.6f, 0xFFFFC070, 0x40FF7020, 0x00FF4000);
     }
 
     private static void fire(VFXGraph graph) {
-        var flames = graph.system().named("flames").capacity(1024).world();
-        flames.spawn(SpawnRateBlock.class).input("rate", 130f);
-        flames.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").input("radius", 0.35f);
-        flames.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.15f, 1.3f, -0.15f), new Vector3f(0.15f, 2.7f, 0.15f));
-        flames.start(SetAttributeBlock.Lifetime.class).onTheWay(0.45f, 0.95f);
-        flames.start(SetAttributeBlock.Size.class).onTheWay(0.5f, 0.9f);
-        flames.start(SetAttributeBlock.Angle.class).between(new Vector3f(), new Vector3f(0, 0, 360));
-        flames.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 0.34f, 1.3f));
-        flames.update(TurbulenceBlock.class).input("strength", 2.2f).input("frequency", 0.9f).input("evolution", 1.2f);
-        flames.update(AttractBlock.class).input("center", new Vector3f(0, 1.6f, 0)).input("strength", 1.8f);
-        var burning = puffs(flames, BlendMode.Preset.ADDITIVE);
-        overLife(burning, "size", 1f, 0.25f);
-        fade(burning, 0x00FFE9A0, 0xFFFFC04A, 0xFFFF6A14, 0x80B01C04, 0x00300400);
-        flames.output(LightOutputContext.class).option(LightOutputContext.MOST, 4).input("range", 7f).input("intensity", 1.4f)
-                .block(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 0.55f, 0.2f, 1, 1));
+        var flames = graph.system().named("flames").capacity(512).world();
+        flames.spawn(SpawnRateBlock.class).input("rate", 34f);
+        flames.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").input("radius", 0.35f).input("center", new Vector3f(0, 0.15f, 0));
+        flames.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.15f, 0.4f, -0.15f), new Vector3f(0.15f, 1.3f, 0.15f));
+        flames.start(SetAttributeBlock.Lifetime.class).onTheWay(0.7f, 1.2f);
+        flames.start(SetAttributeBlock.Size.class).onTheWay(1f, 1.9f);
+        flames.start(SetAttributeBlock.Angle.class).between(new Vector3f(0, 0, -14), new Vector3f(0, 0, 14));
+        flames.update(TurbulenceBlock.class).input("strength", 1.2f).input("frequency", 0.9f).input("evolution", 1.2f);
+        flames.update(AttractBlock.class).input("center", new Vector3f(0, 1.6f, 0)).input("strength", 1.2f);
+        var burning = quads(flames, "fire:flame");
+        overLife(burning, "size", 0.3f, 1f).input("curve", new CurveValue(List.of(easeOut()), 0, 1));
+        fade(burning, 0xFFFFE8C8, 0xFFFFE0B8);
+        light(flames, 4, 7, 1.4f, 0xFFFF8C33);
 
         var smoke = graph.system().named("smoke").capacity(512).world();
-        smoke.spawn(SpawnRateBlock.class).input("rate", 16f);
-        smoke.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").input("radius", 0.3f).input("center", new Vector3f(0, 1, 0));
+        smoke.spawn(SpawnRateBlock.class).input("rate", 11f);
+        smoke.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").input("radius", 0.3f).input("center", new Vector3f(0, 1.5f, 0));
         smoke.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.1f, 0.8f, -0.1f), new Vector3f(0.1f, 1.3f, 0.1f));
         smoke.start(SetAttributeBlock.Lifetime.class).onTheWay(1.8f, 3f);
         smoke.start(SetAttributeBlock.Size.class).onTheWay(0.6f, 0.9f);
-        smoke.start(SetAttributeBlock.Angle.class).between(new Vector3f(), new Vector3f(0, 0, 360));
-        smoke.start(SetAttributeBlock.AngularVelocity.class).between(new Vector3f(0, 0, -30), new Vector3f(0, 0, 30));
+        turned(smoke, 30);
         smoke.update(TurbulenceBlock.class).input("strength", 0.5f).input("frequency", 0.5f);
-        var clouds = puffs(smoke, BlendMode.Preset.ALPHA).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD);
+        var clouds = quads(smoke, "fire:smoke_cloud").option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD);
         overLife(clouds, "size", 1f, 2.6f);
-        fade(clouds, 0x00302A26, 0x70383430, 0x50484440, 0x00585450);
+        fade(clouds, 0x00504A46, 0x80504A46, 0x50605C58, 0x00706C68);
 
         var embers = graph.system().named("embers").capacity(512).world();
-        embers.spawn(SpawnRateBlock.class).input("rate", 22f);
+        embers.spawn(SpawnRateBlock.class).input("rate", 26f);
         embers.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").input("radius", 0.4f);
         embers.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.3f, 1.4f, -0.3f), new Vector3f(0.3f, 2.6f, 0.3f));
         embers.start(SetAttributeBlock.Lifetime.class).onTheWay(1.2f, 2.8f);
-        embers.start(SetAttributeBlock.Size.class).onTheWay(0.02f, 0.05f);
-        embers.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 1, 3));
+        embers.start(SetAttributeBlock.Size.class).onTheWay(0.03f, 0.08f);
+        embers.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 1, 2.5f));
         embers.update(TurbulenceBlock.class).input("strength", 5f).input("frequency", 0.8f).input("octaves", 2);
         embers.update(DragBlock.class).input("drag", 0.8f);
-        fade(embers.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE),
-                0xFFFFD27A, 0xFFFF7A1E, 0xFFD03008, 0x00400800);
+        fade(quads(embers, "light:spark"), 0xFFFFD27A, 0xFFFF7A1E, 0xFFD03008, 0x00400800);
     }
 
     private static void explosion(VFXGraph graph) {
+        final float period = 4;
+        var flash = graph.system().named("flash").capacity(8).world();
+        flash.spawn(SpawnPeriodicBlock.class).input("count", 1f).input("period", period);
+        flash.start(SetAttributeBlock.Lifetime.class).input("value", 0.22f);
+        flash.start(SetAttributeBlock.Size.class).input("value", 7f);
+        flash.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 0.86f, 0.62f, 1, 2));
+        var glare = quads(flash, "light:burst");
+        overLife(glare, "size", 0.6f, 1.2f);
+        overLife(glare, "alpha", 1f, 0f);
+        light(flash, 1, 16, 4, 0xFFFFD090, 0x00FF7020);
+
+        var fire = graph.system().named("fire").capacity(256).world();
+        fire.spawn(SpawnPeriodicBlock.class).input("count", 16f).input("period", period);
+        fire.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "sphere").input("radius", 0.7f).input("center", new Vector3f(0, 0.8f, 0));
+        fire.start(SpeedBlock.class).input("min", 0.5f).input("max", 3.5f);
+        fire.start(SetAttributeBlock.Lifetime.class).onTheWay(0.9f, 1.5f);
+        fire.start(SetAttributeBlock.Size.class).onTheWay(1.8f, 3f);
+        turned(fire, 20);
+        fire.update(DragBlock.class).input("drag", 3f);
+        fire.update(GravityBlock.class).input("force", down(-1.2f));
+        overLife(quads(fire, "fire:explosion"), "size", 0.8f, 1.25f);
+        light(fire, 3, 12, 1.6f, 0xFFFFB060, 0xC0FF7028, 0x00FF4000);
+
+        var smoke = graph.system().named("smoke").capacity(512).world();
+        smoke.spawn(SpawnPeriodicBlock.class).input("count", 34f).input("period", period).input("first", 0.25f);
+        smoke.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "sphere").input("radius", 1.1f).input("center", new Vector3f(0, 1.1f, 0));
+        smoke.start(SpeedBlock.class).input("min", 0.4f).input("max", 1.8f);
+        smoke.start(SetAttributeBlock.Lifetime.class).onTheWay(1.6f, 3.2f);
+        smoke.start(SetAttributeBlock.Size.class).onTheWay(0.9f, 1.7f);
+        turned(smoke, 25);
+        smoke.update(GravityBlock.class).input("force", down(-0.9f));
+        smoke.update(DragBlock.class).input("drag", 1.6f);
+        var clouds = quads(smoke, "fire:smoke_cloud").option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD);
+        overLife(clouds, "size", 0.7f, 2f);
+        fade(clouds, 0x00585048, 0x90504A44, 0x60646058, 0x00706C68);
+
+        var ring = graph.system().named("shock wave").capacity(8).world();
+        ring.spawn(SpawnPeriodicBlock.class).input("count", 1f).input("period", period);
+        ring.start(SetAttributeBlock.Lifetime.class).input("value", 0.6f);
+        ring.start(SetAttributeBlock.Size.class).input("value", 12f);
+        var wave = quads(ring, "ground:shockwave");
+        wave.block(OrientBlock.class).option(OrientBlock.MODE, OrientBlock.GROUND);
+        overLife(wave, "size", 0.05f, 1f).input("curve", new CurveValue(List.of(easeOut()), 0, 1));
+        fade(wave, 0xFFFFE8C0, 0xA0FFB070, 0x00FF7030);
+
+        var sparks = graph.system().named("sparks").capacity(1024).world();
+        sparks.spawn(SpawnPeriodicBlock.class).input("count", 120f).input("period", period);
+        sparks.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "sphere").input("radius", 0.4f).input("center", new Vector3f(0, 0.6f, 0));
+        sparks.start(SpeedBlock.class).input("min", 5f).input("max", 15f);
+        sparks.start(SetAttributeBlock.Lifetime.class).onTheWay(0.5f, 1.3f);
+        sparks.start(SetAttributeBlock.Size.class).onTheWay(0.06f, 0.14f);
+        sparks.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 1, 2.5f));
+        sparks.update(GravityBlock.class).input("force", down(9));
+        sparks.update(DragBlock.class).input("drag", 1.6f);
+        var streaks = quads(sparks, "light:streak");
+        streaks.block(StretchBlock.class).input("bySpeed", 0.35f).input("most", 6f);
+        fade(streaks, 0xFFFFF4D8, 0xFFFFB347, 0xFFFF5A1E, 0x00C01800);
+
         var pieces = graph.system().named("pieces").capacity(256).world();
-        pieces.spawn(SpawnPeriodicBlock.class).input("count", 34f).input("period", 4f);
+        pieces.spawn(SpawnPeriodicBlock.class).input("count", 34f).input("period", period);
         pieces.start(SpeedBlock.class).option(SpeedBlock.MODE, SpeedBlock.VECTOR).input("spread", 75f).input("min", 5f).input("max", 11f);
         pieces.start(SetAttributeBlock.Lifetime.class).onTheWay(2.4f, 3.6f);
         pieces.start(SetAttributeBlock.Size.class).onTheWay(0.08f, 0.24f);
@@ -264,45 +346,15 @@ public final class VFXPresets {
         overLife(cobble, "size", 1f, 0f, 0.8f);
 
         var trail = graph.system().named("trail").capacity(4096).world();
-        pieces.trigger(TriggerBlock.OVER_DISTANCE, trail).input("rate", 5f);
+        pieces.trigger(TriggerBlock.OVER_DISTANCE, trail).input("rate", 4f);
         trail.inherit("position");
         trail.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.2f, 0, -0.2f), new Vector3f(0.2f, 0.5f, 0.2f));
         trail.start(SetAttributeBlock.Lifetime.class).onTheWay(0.4f, 1.1f);
         trail.start(SetAttributeBlock.Size.class).onTheWay(0.15f, 0.3f);
-        trail.start(SetAttributeBlock.Angle.class).between(new Vector3f(), new Vector3f(0, 0, 360));
-        var wisps = puffs(trail, BlendMode.Preset.ALPHA).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD);
+        turned(trail, 0);
+        var wisps = quads(trail, "fire:smoke_cloud").option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD);
         overLife(wisps, "size", 1f, 2.2f);
-        fade(wisps, 0xA0FFB060, 0x90605850, 0x00505050);
-
-        var fire = graph.system().named("fire").capacity(1024).world();
-        fire.spawn(SpawnPeriodicBlock.class).input("count", 130f).input("period", 4f);
-        fire.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "sphere").input("radius", 0.4f);
-        fire.start(SpeedBlock.class).input("min", 1f).input("max", 7f);
-        fire.start(SetAttributeBlock.Lifetime.class).onTheWay(0.35f, 1.1f);
-        fire.start(SetAttributeBlock.Size.class).onTheWay(0.6f, 1.4f);
-        fire.start(SetAttributeBlock.Angle.class).between(new Vector3f(), new Vector3f(0, 0, 360));
-        fire.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 0.8f, 2));
-        fire.update(DragBlock.class).input("drag", 4.5f);
-        fire.update(TurbulenceBlock.class).input("strength", 3f).input("frequency", 0.7f);
-        var ball = puffs(fire, BlendMode.Preset.ADDITIVE);
-        overLife(ball, "size", 0.6f, 1.6f);
-        fade(ball, 0xFFFFF2C8, 0xFFFFA436, 0xC0E04A0C, 0x40701004, 0x00200000);
-        fire.output(LightOutputContext.class).option(LightOutputContext.MOST, 3).input("range", 14f).input("intensity", 3f)
-                .block(AttributeOverLifeBlock.class).input("gradient", gradient(0xFFFFC070, 0xC0FF8030, 0x00FF4000));
-
-        var smoke = graph.system().named("smoke").capacity(512).world();
-        smoke.spawn(SpawnPeriodicBlock.class).input("count", 60f).input("period", 4f).input("first", 0.12f);
-        smoke.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "sphere").input("radius", 0.9f);
-        smoke.start(SpeedBlock.class).input("min", 0.5f).input("max", 2.5f);
-        smoke.start(SetAttributeBlock.Lifetime.class).onTheWay(1.6f, 3.2f);
-        smoke.start(SetAttributeBlock.Size.class).onTheWay(0.9f, 1.7f);
-        smoke.start(SetAttributeBlock.Angle.class).between(new Vector3f(), new Vector3f(0, 0, 360));
-        smoke.start(SetAttributeBlock.AngularVelocity.class).between(new Vector3f(0, 0, -25), new Vector3f(0, 0, 25));
-        smoke.update(GravityBlock.class).input("force", down(-0.9f));
-        smoke.update(DragBlock.class).input("drag", 1.6f);
-        var clouds = puffs(smoke, BlendMode.Preset.ALPHA).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD);
-        overLife(clouds, "size", 0.7f, 2f);
-        fade(clouds, 0x00302C28, 0xB0403A36, 0x70504C48, 0x00605C58);
+        fade(wisps, 0x90FFC890, 0x70807468, 0x00706C68);
     }
 
     private static void fireworks(VFXGraph graph) {
@@ -310,34 +362,33 @@ public final class VFXPresets {
         shells.spawn(SpawnPeriodicBlock.class).input("count", 1f).input("period", 0.9f);
         shells.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-3, 15, -3), new Vector3f(3, 19, 3));
         shells.start(SetAttributeBlock.Lifetime.class).onTheWay(1.1f, 1.5f);
-        shells.start(SetAttributeBlock.Size.class).input("value", 0.25f);
-        shells.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 1, 3));
+        shells.start(SetAttributeBlock.Size.class).input("value", 0.6f);
+        shells.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 1, 2.5f));
         shells.start(AttributeOverLifeBlock.class).option(AttributeOverLifeBlock.ATTRIBUTE, "color")
                 .option(AttributeOverLifeBlock.BY, AttributeOverLifeBlock.RANDOM)
                 .input("gradient", gradient(0xFFFF3040, 0xFFFFB020, 0xFF60FF40, 0xFF30C8FF, 0xFF6050FF, 0xFFFF40D0));
         shells.update(GravityBlock.class).input("force", down(9));
-        shells.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE);
+        quads(shells, "light:orb");
 
         var tail = graph.system().named("tail").capacity(4096).world();
         shells.trigger(TriggerBlock.OVER_TIME, tail).input("rate", 110f);
         tail.inherit("position");
         tail.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.5f, -1, -0.5f), new Vector3f(0.5f, 0.5f, 0.5f));
         tail.start(SetAttributeBlock.Lifetime.class).onTheWay(0.3f, 0.9f);
-        tail.start(SetAttributeBlock.Size.class).onTheWay(0.06f, 0.14f);
+        tail.start(SetAttributeBlock.Size.class).onTheWay(0.1f, 0.24f);
         tail.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 1, 2));
         tail.update(GravityBlock.class).input("force", down(3));
-        fade(tail.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE),
-                0xFFFFE2A0, 0xFFFF9A40, 0x00FF5010);
+        fade(quads(tail, "light:spark"), 0xFFFFE2A0, 0xFFFF9A40, 0x00FF5010);
 
         var stars = graph.system().named("stars").capacity(16384).world();
-        shells.trigger(TriggerBlock.DEATH, stars).input("count", 1000);
+        shells.trigger(TriggerBlock.DEATH, stars).input("count", 900);
         stars.inherit("position", "color");
-        stars.start(SpeedBlock.class).option(SpeedBlock.MODE, SpeedBlock.RANDOM).input("min", 8f).input("max", 10.5f);
-        stars.start(SetAttributeBlock.Lifetime.class).onTheWay(1.1f, 2.1f);
-        stars.start(SetAttributeBlock.Size.class).onTheWay(0.1f, 0.2f);
+        stars.start(SpeedBlock.class).option(SpeedBlock.MODE, SpeedBlock.RANDOM).input("min", 7f).input("max", 10.5f);
+        stars.start(SetAttributeBlock.Lifetime.class).onTheWay(1.1f, 2.3f);
+        stars.start(SetAttributeBlock.Size.class).onTheWay(0.16f, 0.32f);
         stars.update(GravityBlock.class).input("force", down(3.2f));
         stars.update(DragBlock.class).input("drag", 1.7f);
-        var burst = stars.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE);
+        var burst = quads(stars, "light:streak");
         burst.block(StretchBlock.class).input("bySpeed", 0.35f).input("most", 5f);
         fade(burst, 0xFFFFFFFF, 0xFFFFFFFF, 0xC0FFFFFF, 0x00FFFFFF);
     }
@@ -349,13 +400,13 @@ public final class VFXPresets {
                 .input("center", new Vector3f(0, 10, 0));
         snow.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.2f, -1.7f, -0.2f), new Vector3f(0.2f, -1, 0.2f));
         snow.start(SetAttributeBlock.Lifetime.class).input("value", 11f);
-        snow.start(SetAttributeBlock.Size.class).onTheWay(0.04f, 0.1f);
+        snow.start(SetAttributeBlock.Size.class).onTheWay(0.09f, 0.2f);
+        turned(snow, 60);
         snow.update(TurbulenceBlock.class).input("strength", 0.7f).input("frequency", 0.25f).input("evolution", 0.2f);
         snow.update(GravityBlock.class).input("force", down(0.5f));
         snow.update(DragBlock.class).input("drag", 0.35f);
         snow.update(KillInBlocksBlock.class).option(KillInBlocksBlock.WHEN, KillInBlocksBlock.IN_EITHER);
-        var flakes = snow.output(QuadOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
-                .option(OutputContext.CULL, true).material(circle(), BlendMode.Preset.ALPHA);
+        var flakes = quads(snow, "nature:snowflake").option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).option(OutputContext.CULL, true);
         flakes.block(ScreenSizeBlock.class).option("mode", "At Least").input("pixels", 1.5f);
         fade(flakes, 0x00FFFFFF, 0xE6FFFFFF, 0xE6FFFFFF, 0xE6FFFFFF, 0xE6FFFFFF, 0x00FFFFFF);
     }
@@ -367,37 +418,46 @@ public final class VFXPresets {
                 .input("center", new Vector3f(-1, 14, 0));
         drops.start(SetAttributeBlock.Velocity.class).between(new Vector3f(1, -21, -0.3f), new Vector3f(1.6f, -17, 0.3f));
         drops.start(SetAttributeBlock.Lifetime.class).input("value", 1.6f);
-        drops.start(SetAttributeBlock.Size.class).onTheWay(0.018f, 0.03f);
+        drops.start(SetAttributeBlock.Size.class).onTheWay(0.03f, 0.05f);
         drops.update(CollideBlocksBlock.class).option(CollideBlocksBlock.WITH, CollideBlocksBlock.BOTH)
                 .option("kill", true).option("radiusFrom", "Nothing");
         var streaks = drops.output(QuadOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
                 .option(OutputContext.CULL, true).material(circle(), BlendMode.Preset.ALPHA);
-        streaks.block(StretchBlock.class).input("bySpeed", 1.4f).input("most", 30f);
+        streaks.block(StretchBlock.class).input("bySpeed", 0.9f).input("most", 18f);
         streaks.block(SetAttributeBlock.Color.class).input("value", new HDRColor(0.62f, 0.74f, 0.9f, 0.5f, 1));
 
-        var splashes = graph.system().named("splashes").capacity(8192).world();
-        drops.trigger(TriggerBlock.COLLISION, splashes).input("count", 3);
+        var splashes = graph.system().named("splashes").capacity(4096).world();
+        drops.trigger(TriggerBlock.COLLISION, splashes).input("count", 1);
         splashes.inherit("position");
-        splashes.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-1.1f, 1, -1.1f), new Vector3f(1.1f, 2.4f, 1.1f));
-        splashes.start(SetAttributeBlock.Lifetime.class).onTheWay(0.15f, 0.32f);
-        splashes.start(SetAttributeBlock.Size.class).onTheWay(0.02f, 0.045f);
-        splashes.update(GravityBlock.class).input("force", down(14));
-        fade(splashes.output(QuadOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
-                .option(OutputContext.CULL, true).material(circle(), BlendMode.Preset.ALPHA), 0xB0B8D0EC, 0x00B8D0EC);
+        splashes.start(SetAttributeBlock.Position.class).option(Composition.OPTION, Composition.ADD).input("value", new Vector3f(0, 0.12f, 0));
+        splashes.start(SetAttributeBlock.Lifetime.class).onTheWay(0.25f, 0.4f);
+        splashes.start(SetAttributeBlock.Size.class).onTheWay(0.22f, 0.4f);
+        splashes.start(SetAttributeBlock.Alpha.class).input("value", 0.7f);
+        quads(splashes, "water:splash").option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).option(OutputContext.CULL, true);
+
+        var ripples = graph.system().named("ripples").capacity(4096).world();
+        drops.trigger(TriggerBlock.COLLISION, ripples).input("count", 1);
+        ripples.inherit("position");
+        ripples.start(SetAttributeBlock.Lifetime.class).onTheWay(0.4f, 0.7f);
+        ripples.start(SetAttributeBlock.Size.class).onTheWay(0.35f, 0.7f);
+        var rings = quads(ripples, "water:ripples").option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).option(OutputContext.CULL, true);
+        rings.block(OrientBlock.class).option(OrientBlock.MODE, OrientBlock.GROUND);
+        overLife(rings, "size", 0.2f, 1f);
+        fade(rings, 0x90FFFFFF, 0x00FFFFFF);
     }
 
     private static void vortex(VFXGraph graph) {
-        var vortex = graph.system().capacity(131072);
-        vortex.spawn(SpawnRateBlock.class).input("rate", 24000f);
+        var vortex = graph.system().capacity(65536);
+        vortex.spawn(SpawnRateBlock.class).input("rate", 12000f);
         vortex.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "torus").input("radius", 5f).input("tubeRadius", 0.7f);
         vortex.start(SetAttributeBlock.Lifetime.class).onTheWay(3.4f, 4.8f);
-        vortex.start(SetAttributeBlock.Size.class).onTheWay(0.015f, 0.035f);
-        vortex.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 0.8f, 1.4f));
+        vortex.start(SetAttributeBlock.Size.class).onTheWay(0.04f, 0.1f);
+        vortex.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 0.8f, 1));
         vortex.update(VortexBlock.class).option(AbstractForceBlock.FLOW, AbstractForceBlock.WIND)
                 .input("strength", 4f).input("pull", 2f).input("drag", 8f);
         vortex.update(TurbulenceBlock.class).input("strength", 1.6f).input("frequency", 0.45f).input("octaves", 2);
         vortex.update(KillShapeBlock.class).option(ShapePorts.OPTION, "sphere").input("radius", 0.35f);
-        fade(vortex.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE),
+        fade(quads(vortex, "light:spark"),
                 0x001E3CFF, 0xFF2858FF, 0xFF7A3CFF, 0xFFFF5AA8, 0xFFFFE0B0);
     }
 
@@ -408,12 +468,12 @@ public final class VFXPresets {
         heads.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "sphere").input("radius", 0.3f);
         heads.start(SpeedBlock.class).input("min", 2f).input("max", 3.5f);
         heads.start(SetAttributeBlock.Lifetime.class).onTheWay(2f, 3f);
-        heads.start(SetAttributeBlock.Size.class).input("value", 0.16f);
+        heads.start(SetAttributeBlock.Size.class).input("value", 0.3f);
         heads.start(SetAttributeBlock.Color.class).between(new HDRColor(0.1f, 0.5f, 1, 1, 1.5f), new HDRColor(0.7f, 1, 1, 1, 1.5f));
         heads.update(TurbulenceBlock.class).input("strength", 14f).input("frequency", 0.35f);
         heads.update(AttractBlock.class).input("center", new Vector3f(0, 0.5f, 0)).input("strength", 5f);
         heads.update(DragBlock.class).input("drag", 1f);
-        overLife(heads.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE), "size", 1f, 0f);
+        overLife(quads(heads, "light:orb"), "size", 1f, 0f);
 
         var points = graph.system().named("points").capacity(8192).world();
         heads.trigger(TriggerBlock.OVER_DISTANCE, points).input("rate", 14f);
@@ -426,20 +486,27 @@ public final class VFXPresets {
     }
 
     private static void flock(VFXGraph graph) {
-        var birds = graph.system().capacity(1024);
-        birds.spawn(SpawnBurstBlock.class).input("count", 700f);
-        birds.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "sphere").input("radius", 4f).input("center", new Vector3f(0, 3, 0));
-        birds.start(SpeedBlock.class).option(SpeedBlock.MODE, SpeedBlock.RANDOM).input("min", 2f).input("max", 4f);
+        var birds = graph.system().named("birds").capacity(1024);
+        birds.spawn(SpawnBurstBlock.class).input("count", 420f);
+        birds.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "sphere").input("radius", 5f).input("center", new Vector3f(0, 5, 0));
+        birds.start(SpeedBlock.class).option(SpeedBlock.MODE, SpeedBlock.RANDOM).input("min", 3f).input("max", 5f);
         birds.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
-        birds.start(SetAttributeBlock.Size.class).onTheWay(0.09f, 0.15f);
-        birds.start(SetAttributeBlock.Color.class).between(new HDRColor(0.12f, 0.14f, 0.2f, 1, 1), new HDRColor(0.3f, 0.34f, 0.42f, 1, 1));
-        birds.update(FlockBlock.class).input("radius", 1.1f).input("separation", 9f).input("alignment", 3f).input("cohesion", 2.5f);
-        birds.update(AttractBlock.class).input("center", new Vector3f(0, 3, 0)).input("strength", 2.2f);
-        birds.update(TurbulenceBlock.class).input("strength", 2.5f).input("frequency", 0.2f);
-        birds.update(LimitSpeedBlock.class).input("limit", 4.5f).input("damping", 6f);
-        var shapes = birds.output(QuadOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
-                .material(circle(), BlendMode.Preset.ALPHA);
-        shapes.block(StretchBlock.class).input("bySpeed", 0.5f).input("most", 4f);
+        birds.start(SetAttributeBlock.Size.class).onTheWay(0.8f, 1.1f);
+        birds.start(AttributeOverLifeBlock.class).option(AttributeOverLifeBlock.ATTRIBUTE, "color").option(AttributeOverLifeBlock.BY, AttributeOverLifeBlock.RANDOM)
+                .input("gradient", gradient(0xFFFF7050, 0xFFFFC040, 0xFFFFF6E8, 0xFF60D8C0, 0xFF50A0FF));
+        birds.update(FlockBlock.class).input("radius", 2.2f).input("separation", 22f).input("alignment", 2f).input("cohesion", 3f);
+        birds.update(AttractBlock.class).input("center", new Vector3f(0, 5, 0)).input("strength", 5f);
+        birds.update(TurbulenceBlock.class).input("strength", 6f).input("frequency", 0.22f).input("evolution", 0.2f);
+        birds.update(LimitSpeedBlock.class).option(LimitSpeedBlock.KEEPS_MOVING, true).input("limit", 5.5f).input("least", 3f).input("damping", 0.9f);
+        var shapes = birds.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
+                .look(look -> look.setModel(new MeshData(new AnimatedEntityModelSource(EntityType.PARROT).setFlies(true))));
+        var feathers = PresetBuilder.lit(0.6f, 0.25f);
+        feathers.main.texture.texture = ResourceLocation.withDefaultNamespace("textures/entity/parrot/parrot_grey.png");
+        feathers.main.texture.nearest = true;
+        feathers.alphaClip = 0.5f;
+        shapes.material(feathers, BlendMode.Preset.OPAQUE);
+        graph.connect(graph.node(GetAttributeNode.class).option(AttributeOption.ATTRIBUTE, "velocity").model(), "value",
+                shapes.block(OrientBlock.class).option(OrientBlock.MODE, OrientBlock.AXES).model(), "forward");
     }
 
     private static void meshDust(VFXGraph graph) {
@@ -449,12 +516,10 @@ public final class VFXPresets {
         graph.expose("mesh", VFXTypes.MESH, new MeshValue(new ObjModelSource(Photon.id("models/sphere.obj"))), place.model(), "mesh");
         dust.start(SpeedBlock.class).input("min", 0f).input("max", 0.25f);
         dust.start(SetAttributeBlock.Lifetime.class).onTheWay(0.8f, 2.6f);
-        dust.start(SetAttributeBlock.Size.class).onTheWay(0.015f, 0.035f);
-        dust.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 1, 1.4f));
+        dust.start(SetAttributeBlock.Size.class).onTheWay(0.03f, 0.07f);
         dust.update(TurbulenceBlock.class).input("strength", 1.3f).input("frequency", 0.9f).input("octaves", 2);
         dust.update(GravityBlock.class).input("force", down(-0.5f));
-        fade(dust.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE),
-                0x0060FFF0, 0xFF40E8D8, 0xFF2090FF, 0x002030FF);
+        fade(quads(dust, "light:spark"), 0x0060FFF0, 0xFF40E8D8, 0xFF2090FF, 0x002030FF);
     }
 
     private static void smoke(VFXGraph graph) {
@@ -486,10 +551,10 @@ public final class VFXPresets {
         embers.spawn(SpawnRateBlock.class).input("rate", 35f);
         embers.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").input("radius", 0.45f);
         embers.start(SetAttributeBlock.Lifetime.class).onTheWay(0.8f, 2.6f);
-        embers.start(SetAttributeBlock.Size.class).onTheWay(0.025f, 0.055f);
-        embers.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 1, 4));
+        embers.start(SetAttributeBlock.Size.class).onTheWay(0.035f, 0.08f);
+        embers.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 1, 3));
         embers.update(CarriedBySmokeBlock.class).input("drag", 7f);
         embers.update(TurbulenceBlock.class).input("strength", 3f).input("frequency", 1.4f).input("evolution", 1f);
-        fade(embers.output(QuadOutputContext.class).material(circle(), BlendMode.Preset.ADDITIVE), 0xFFFFE0A0, 0xFFFFA030, 0xFFFF5010, 0x00801000);
+        fade(quads(embers, "light:spark"), 0xFFFFE0A0, 0xFFFFA030, 0xFFFF5010, 0x00801000);
     }
 }

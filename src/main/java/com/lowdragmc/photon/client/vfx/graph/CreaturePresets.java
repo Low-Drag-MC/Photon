@@ -419,7 +419,7 @@ final class CreaturePresets extends PresetNodes {
         shades.start(SetAttributeBlock.Lifetime.class).onTheWay(0.45f, 0.65f);
         // as bright as the texel, all of one shade in the color of the moment
         var bright = preset.value(DotNode.class, "out", "a", preset.get("color"), "b", preset.vec3(0.3f, 0.6f, 0.1f));
-        preset.put(set(shades.start(SetAttributeBlock.Any.class), "color", Composition.OVERWRITE), "value", preset.sum(preset.times(bright, 1.1f), 0.05f));
+        preset.put(set(shades.start(SetAttributeBlock.Any.class), "color", Composition.OVERWRITE), "value", preset.sum(preset.times(bright, 2f), 0.12f));
         shades.start(AttributeOverLifeBlock.class).option(AttributeOverLifeBlock.ATTRIBUTE, "color").option(AttributeOverLifeBlock.BY, AttributeOverLifeBlock.EFFECT_TIME)
                 .option(AttributeOverLifeBlock.REPEAT, true).input("duration", 2.2f)
                 .input("gradient", gradient(0xff0308c8, 0xff34004d, 0xffa90309, 0xfffd3200, 0xffcba703, 0xff51fd31));

@@ -18,6 +18,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
@@ -33,23 +34,23 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialContext;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaColorLink;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDissolve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDistortion;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaColorLink;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDriver;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLink;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLayer;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLayout;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaModule;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLink;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaModule;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaPresets;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaProjection;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaScreenDistortion;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShaders;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
-import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction3;
+import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.CpuParticleRecords;
 import com.lowdragmc.photon.client.postfx.shadergraph.FullscreenShaderGraph;
@@ -57,18 +58,17 @@ import com.lowdragmc.photon.client.shadergraph.PhotonShaderCompiler;
 import com.lowdragmc.photon.client.shadergraph.PhotonShaderFunctionGraph;
 import com.lowdragmc.photon.client.shadergraph.ShaderGraph;
 import com.lowdragmc.photon.client.shadergraph.nodes.CustomDataNode;
-import org.lwjgl.opengl.GL20;
-import net.minecraft.client.renderer.ShaderInstance;
-import net.minecraft.resources.ResourceLocation;
-import org.jetbrains.annotations.Nullable;
-import net.minecraft.network.chat.contents.TranslatableContents;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
+import org.lwjgl.opengl.GL20;
 
 /**
  * KilaMaterial end to end: every variant compiles on every path with every declared uniform and sampler live,
@@ -114,6 +114,11 @@ public class KilaMaterialScenario implements UIScenario {
             new Round("grey_raw", Path.INSTANCED, 0.35f, false),
             new Round("grey_srgb", Path.INSTANCED, 0.35f, true),
             new Round("grey_srgb_cpu", Path.CPU, 0.35f, true));
+
+    @Override
+    public void configure(ScenarioOptions options) {
+        options.scenarioTimeoutMs(900_000).defaultTimeoutMs(400_000);
+    }
 
     @Override
     public void define(ScenarioBuilder s) {
@@ -485,31 +490,50 @@ public class KilaMaterialScenario implements UIScenario {
         return configs;
     }
 
+    /** A few in a frame: all at once they take longer than a frame may take where the driver has not seen them before. */
     private static void compileMatrix(TestContext ctx) {
-        int before = KilaShaders.compiledCount();
-        configurations().forEach((name, material) -> {
-            var layout = material.layout();
-            var problems = new ArrayList<String>();
-            for (var context : CONTEXTS) {
-                var path = context.getVariantKey().isEmpty() ? "(cpu)" : context.getVariantKey();
-                var variant = KilaShaders.get(layout, context);
-                if (variant == null) {
-                    problems.add(path + ": did not compile");
-                    continue;
-                }
-                var shader = variant.shader();
-                for (var uniform : layout.uniforms) {
-                    if (shader.getUniform(uniform.name()) == null) problems.add(path + ": uniform " + uniform.name() + " unused");
-                }
-                var live = shader.getShaderInstanceAccessor().getSamplerNames();
-                for (var sampler : layout.samplers) {
-                    if (!live.contains(sampler)) problems.add(path + ": sampler " + sampler + " unused");
-                }
+        if (ctx.get("toCompile") == null) {
+            ctx.put("toCompile", new ArrayList<>(configurations().entrySet()));
+            ctx.put("compiledBefore", KilaShaders.compiledCount());
+        }
+        List<Map.Entry<String, KilaMaterial>> left = ctx.get("toCompile");
+        long until = System.currentTimeMillis() + 1000;
+        while (!left.isEmpty()) {
+            if (System.currentTimeMillis() > until) {
+                ctx.repeat(left.size() + " left");
+                return;
             }
-            ctx.check("'%s' compiles on all %d paths, nothing unused".formatted(name, CONTEXTS.size()),
-                    problems.isEmpty(), "no problems", problems.toString());
-        });
-        ctx.log("compiled " + (KilaShaders.compiledCount() - before) + " Kila variants");
+            var next = left.removeFirst();
+            compile(ctx, next.getKey(), next.getValue());
+        }
+        ctx.log("compiled " + (KilaShaders.compiledCount() - ctx.<Integer>get("compiledBefore")) + " Kila variants");
+        budget(ctx);
+    }
+
+    private static void compile(TestContext ctx, String name, KilaMaterial material) {
+        var layout = material.layout();
+        var problems = new ArrayList<String>();
+        for (var context : CONTEXTS) {
+            var path = context.getVariantKey().isEmpty() ? "(cpu)" : context.getVariantKey();
+            var variant = KilaShaders.get(layout, context);
+            if (variant == null) {
+                problems.add(path + ": did not compile");
+                continue;
+            }
+            var shader = variant.shader();
+            for (var uniform : layout.uniforms) {
+                if (shader.getUniform(uniform.name()) == null) problems.add(path + ": uniform " + uniform.name() + " unused");
+            }
+            var live = shader.getShaderInstanceAccessor().getSamplerNames();
+            for (var sampler : layout.samplers) {
+                if (!live.contains(sampler)) problems.add(path + ": sampler " + sampler + " unused");
+            }
+        }
+        ctx.check("'%s' compiles on all %d paths, nothing unused".formatted(name, CONTEXTS.size()),
+                problems.isEmpty(), "no problems", problems.toString());
+    }
+
+    private static void budget(TestContext ctx) {
         var all = configurations().get("everything");
         var everything = all.layout();
         // the scene colour and the lights' four buffers do not fit beside every texture
