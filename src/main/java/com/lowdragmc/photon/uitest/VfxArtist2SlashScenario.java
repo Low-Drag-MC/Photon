@@ -28,9 +28,9 @@ public class VfxArtist2SlashScenario implements UIScenario {
             set field "Arc" 200
             set field "Center"[1] 1.1
             menu ring "End" -> Curve over Life
-            curve "curve" 0.45:1
+            curve "Curve" 0.45:1
             menu ring "Start" -> Curve over Life
-            curve "curve" 0.35:0
+            curve "Curve" 0.35:0
             shot ends
             # thin at both ends
             add "slash/Update" attribute over

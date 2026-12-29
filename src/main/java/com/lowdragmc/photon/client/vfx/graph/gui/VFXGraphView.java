@@ -1349,7 +1349,7 @@ public class VFXGraphView extends KGGraphView {
             }
         });
         // a new line may be below what is seen of a tall card
-        if (place == null && models.length > 0 && models[0] instanceof BlockNodeModel module) bring(module);
+        if (place == null && models.length > 0 && models[0] != null && getModelElement(models[0]) != null) bring(models[0]);
     }
 
     boolean takes(ContextNodeModel section, BlockNodeModel module) {
@@ -1444,7 +1444,6 @@ public class VFXGraphView extends KGGraphView {
         var added = new ContextNodeModel[1];
         edit("photon.vfx.editor.add_emitter", () -> added[0] = build(at, name, build, trigger));
         choose(added[0]);
-        if (added[0] != null) bring(added[0]);
     }
 
     @Nullable
@@ -1475,7 +1474,6 @@ public class VFXGraphView extends KGGraphView {
         edit("photon.vfx.editor.leave_trail", () -> added[0] = build(at, EmitterTemplates.nameOf(EmitterTemplates.TRAIL).getString(), EmitterTemplates.all().get(EmitterTemplates.TRAIL),
                 edits().add(section, TriggerBlock.class, index)));
         choose(added[0]);
-        if (added[0] != null) bring(added[0]);
     }
 
     void follow(Parent parent, Vector2f at, @Nullable NodeModel trigger) {
@@ -1489,7 +1487,6 @@ public class VFXGraphView extends KGGraphView {
             if (trigger != null && !pasted.isEmpty()) edits().leaveTo(trigger, pasted.getFirst());
         });
         choose(pasted.toArray(GraphElementModel[]::new));
-        if (!pasted.isEmpty()) bring(pasted.getFirst());
     }
 
     /** The first place from {@code at} to the right where a card has room. */

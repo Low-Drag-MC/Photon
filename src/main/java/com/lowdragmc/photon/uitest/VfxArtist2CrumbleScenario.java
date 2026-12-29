@@ -33,7 +33,7 @@ public class VfxArtist2CrumbleScenario implements UIScenario {
             add "Breaking Apart/Update" hold together
             menu ring "Loosen" -> More than a Number > Effect Time
             wait 3
-            menu ring "b" -> Other Nodes…
+            menu ring "B" -> Other Nodes…
             await search
             type sweep
             await item "Order"
@@ -41,7 +41,7 @@ public class VfxArtist2CrumbleScenario implements UIScenario {
             click arrow "Order"
             dclick item "When"
             wait 8
-            open "b"
+            open "B"
             click box "Backwards"
             set field "Center"[1] 1
             set field "Begins" 0.6

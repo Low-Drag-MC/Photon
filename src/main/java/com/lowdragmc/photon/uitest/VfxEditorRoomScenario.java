@@ -3,6 +3,7 @@ package com.lowdragmc.photon.uitest;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphPanel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphViewPreferences;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.Model;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ElementBounds;
@@ -17,7 +18,9 @@ import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpeedBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import java.util.function.Supplier;
 import org.lwjgl.glfw.GLFW;
 
@@ -96,7 +99,7 @@ public class VfxEditorRoomScenario implements UIScenario {
                 .screenshot("one is off");
     }
 
-    /** Where a new module ends up that is added to a card taller than the canvas, above the bar with the problems. */
+    /** Where a new module and a new section end up that are added to a card taller than the canvas, above the bar with the problems. */
     private static void below(ScenarioBuilder s) {
         open(s, "tall", () -> {
             var graph = new VFXGraph(false);
@@ -113,13 +116,27 @@ public class VfxEditorRoomScenario implements UIScenario {
                 .step("the new one is in sight", ctx -> {
                     var added = emitter(ctx, "tall").updates().getFirst().getBlocks().getLast();
                     ctx.check("the module", VFXGraph.nodeOf(added) instanceof DragBlock);
-                    var line = ElementBounds.of(view(ctx).getModelElement(added));
-                    var room = ElementBounds.of(view(ctx).canvas);
-                    float bottom = Math.min(ElementBounds.of(bar(ctx, "__node-graph-view_log-footer__")).y(), ElementBounds.of(bar(ctx, "__vfx-editor_hint__")).y());
-                    ctx.check("above the bars", line.y() > room.y() && line.bottom() <= bottom, "over " + bottom, line);
-                    free(ctx, line);
+                    aboveBars(ctx, added);
                 })
-                .screenshot("below");
+                .screenshot("below")
+                .step("back to where the card starts", ctx -> view(ctx).fitGraphChildren()).ticks(3)
+                .click("add to the emitter", ctx -> plus(view(ctx).getModelElement(emitter(ctx, "tall").initialize())), 0).frames(5);
+        menu(s, text("vfx_output_light"));
+        s.ticks(10)
+                .step("the new section is in sight", ctx -> {
+                    var added = emitter(ctx, "tall").sections().getLast();
+                    ctx.check("the section", VFXContext.of(added) instanceof LightOutputContext);
+                    aboveBars(ctx, added);
+                })
+                .screenshot("a section below");
+    }
+
+    private static void aboveBars(TestContext ctx, Model added) {
+        var line = ElementBounds.of(view(ctx).getModelElement(added));
+        var room = ElementBounds.of(view(ctx).canvas);
+        float bottom = Math.min(ElementBounds.of(bar(ctx, "__node-graph-view_log-footer__")).y(), ElementBounds.of(bar(ctx, "__vfx-editor_hint__")).y());
+        ctx.check("above the bars", line.y() > room.y() && line.bottom() <= bottom, "over " + bottom, line);
+        free(ctx, line);
     }
 
     /** What the cards and the bar below them say. */

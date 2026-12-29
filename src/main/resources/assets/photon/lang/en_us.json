@@ -7082,7 +7082,7 @@
 
   "vfx.error.no_pieces": "Needs particles that are the pieces of a mesh: put Position: Pieces of a Mesh into the Initialize",
   "vfx.warn.opaque_alpha": "The material is opaque and cannot fade: this does nothing until it is gone at once",
-  "vfx.warn.thin_smoke": "Hardly any smoke to see: about %s particles feed it at a time, and each gives little",
+  "vfx.warn.thin_smoke": "Hardly any smoke to see: only about %s of its particles feed it at a time, and each gives little",
   "vfx.fix.smoke": "Set Smoke per Second to %s",
   "vfx.fix.dissolve": "Dissolve Instead",
   "vfx.fix.see_through": "Make It See-Through",

@@ -69,7 +69,7 @@ public class VfxArtist2PresetsScenario implements UIScenario {
             click variable "Mesh"
             set field "Pieces" 1600
             # the editor says what is missing and does it
-            click "Warning: The mesh falls into 1600 pieces, but there is only room for 1024: raise its Capacity"
+            click "statue · Warning: The mesh falls into 1600 pieces, but there is only room for 1024: raise its Capacity"
             wait 4
             shot fix
             click "Set Capacity to 1600"

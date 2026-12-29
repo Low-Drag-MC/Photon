@@ -133,7 +133,7 @@ public class VfxEditorQuickScenario implements UIScenario {
     }
 
     private static UIElement green(TestContext ctx) {
-        var name = " · " + ((NodeModel) source(ctx).getNodeModel()).getOutputsById().get("g").getDisplayName().getString();
+        var name = " · G";
         var found = ctx.query().type(TextElement.class).visible().where(element -> ((TextElement) element).getText().getString().endsWith(name)
                 && element.getFirstAncestorOfType(Menu.class) != null).list();
         ctx.require("the menu has it", !found.isEmpty());
