@@ -12,6 +12,7 @@ import com.lowdragmc.lowdraglib2.uitest.ElementBounds;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
@@ -59,6 +60,16 @@ public class VfxComputationsScenario implements UIScenario {
                     ctx.check("the random number is gone", graph(ctx).graphModel.getModel(ctx.<AbstractNodeModel>get("random").getUid()) == null);
                 })
                 .screenshot("a curve");
+        for (var name : List.of("curve_time", "in_and_out", "flicker", "beat")) {
+            source(s, "photon.vfx.editor.source.time", "photon.vfx.editor.source." + name);
+            s.frames(2).step("goes by the effect's time: " + name, ctx -> {
+                var source = (NodeModel) VFXOutline.sourceOf(drag(ctx).getInputsById().get("drag")).getNodeModel();
+                equal(ctx, "nodes", name.equals("curve_time") ? 2 : 1, VFXOutline.of(graph(ctx)).nodesOf(drag(ctx)).size());
+                equal(ctx, "up to what it was", 1.1f, name.equals("curve_time") ? ((CurveValue) value(source, "curve")).upper() : value(source, "highest"));
+                ctx.check("without an error", VFXCompiler.compile(graph(ctx)).errors().isEmpty());
+            });
+            click(s, UNDO);
+        }
         source(s, "photon.vfx.editor.source.attribute", "vfx.attribute.mass");
         s.step("is an attribute now", ctx -> equal(ctx, "nodes", 1, VFXOutline.of(graph(ctx)).nodesOf(drag(ctx)).size()));
         source(s, "photon.vfx.editor.source.value");

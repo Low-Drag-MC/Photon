@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDe
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
+import com.lowdragmc.photon.client.vfx.compiler.SystemValue;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.compiler.VFXStage;
 import com.lowdragmc.photon.client.vfx.graph.Choices;
@@ -24,6 +25,13 @@ import org.joml.Vector3f;
 /** Means nothing outside a VFX graph. */
 public abstract class VFXOperator extends ShaderNode {
     public static final String SPACE = "space";
+    /** Which seconds are counted. */
+    public static final String TIME = "time";
+    public static final String EFFECT_TIME = "Effect Time";
+    public static final String AGE = "Age";
+    public static final String CUSTOM = "Custom";
+    protected static final List<String> SECONDS = List.of(EFFECT_TIME, AGE, CUSTOM);
+    private static final String OWN_TIME = "seconds";
     private final Choices choices = new Choices();
 
     protected abstract void emit(ShaderCompileContext ctx, VFXScope vfx);
@@ -65,6 +73,18 @@ public abstract class VFXOperator extends ShaderNode {
 
     protected final VFXSpace space(String id) {
         return VFXSpace.of(option(id, String.class, VFXSpace.LOCAL.id()));
+    }
+
+    protected final void secondsPort(IPortDefinitionContext context) {
+        if (option(TIME, String.class, EFFECT_TIME).equals(CUSTOM)) number(context, OWN_TIME, 0f);
+    }
+
+    protected final ShaderExpr seconds(ShaderCompileContext ctx, VFXScope vfx) {
+        return switch (option(TIME, String.class, EFFECT_TIME)) {
+            case AGE -> vfx.read(VFXAttributes.AGE);
+            case CUSTOM -> ctx.input(OWN_TIME);
+            default -> vfx.system(SystemValue.TIME);
+        };
     }
 
     @Override

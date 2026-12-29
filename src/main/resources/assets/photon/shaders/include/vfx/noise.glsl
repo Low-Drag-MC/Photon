@@ -92,3 +92,11 @@ vec3 pv_curlNoise(vec3 p, int octaves, float lacunarity, float roughness, float 
     pv_octaves(0, p + vec3(63.7, -11.3, 37.1) - time * vec3(0.21, -0.29, 0.13), octaves, lacunarity, roughness, b);
     return cross(a, b);
 }
+
+// Along a line, 0..1, for each key another.
+float pv_flicker(float t, uint key) {
+    float i = floor(t);
+    float f = t - i;
+    uint n = uint(int(i));
+    return mix(pv_unit(pv_hash(pv_hash(n) ^ key)), pv_unit(pv_hash(pv_hash(n + 1u) ^ key)), f * f * (3.0 - 2.0 * f));
+}

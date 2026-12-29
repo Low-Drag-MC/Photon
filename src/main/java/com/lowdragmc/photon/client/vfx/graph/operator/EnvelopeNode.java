@@ -18,14 +18,13 @@ import java.util.List;
 public class EnvelopeNode extends VFXOperator {
     public static final String BY = "by";
     public static final String LIFE = "Life";
-    public static final String AGE = "Age";
-    public static final String EFFECT_TIME = "Effect Time";
-    public static final String CUSTOM = "Custom";
     public static final String UNTIL = "until";
     public static final String MOMENT = "A Moment";
     public static final String STOPPED = "Stopped";
     public static final String FOREVER = "Forever";
     public static final String EASED = "eased";
+    public static final String LOWEST = "lowest";
+    public static final String HIGHEST = "highest";
 
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
@@ -45,6 +44,8 @@ public class EnvelopeNode extends VFXOperator {
         number(context, "rise", 0.2f);
         if (until().equals(MOMENT)) number(context, "ends", 1f);
         if (!until().equals(FOREVER)) number(context, "fall", 0.3f);
+        number(context, LOWEST, 0f);
+        number(context, HIGHEST, 1f);
         context.addOutputPort("value", TypeHandles.FLOAT);
         context.addOutputPort("over", TypeHandles.BOOL);
     }
@@ -68,7 +69,8 @@ public class EnvelopeNode extends VFXOperator {
             default -> ctx.temp(GlslType.FLOAT, ctx.input("ends") + " - " + time);
         };
         if (left != null) ctx.line(value + " = min(" + value + ", " + ramp(ctx, left.code(), "fall") + ");");
-        ctx.output("value", option(EASED, Boolean.class, true) ? new ShaderExpr("(" + value + " * " + value + " * (3.0 - 2.0 * " + value + "))", GlslType.FLOAT) : value);
+        ctx.output("value", ctx.temp(GlslType.FLOAT, "mix(" + ctx.input(LOWEST) + ", " + ctx.input(HIGHEST) + ", "
+                + (option(EASED, Boolean.class, true) ? value + " * " + value + " * (3.0 - 2.0 * " + value + ")" : value.code()) + ")"));
         ctx.output("over", new ShaderExpr(left == null ? "false" : "(" + left + " <= 0.0)", GlslType.BOOL));
     }
 

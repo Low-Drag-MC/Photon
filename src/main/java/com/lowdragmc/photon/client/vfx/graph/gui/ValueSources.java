@@ -16,6 +16,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.NodeItemLibrary
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.NodeModelLibraryItem;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.SpawnFlags;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.InputOutputPortsNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
@@ -26,13 +27,20 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
+import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupInputNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.AgeNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.EnvelopeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.RepeatNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.RhythmNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.SpawnStateNode;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 import net.minecraft.network.chat.Component;
@@ -68,14 +76,26 @@ final class ValueSources {
             menu.leaf("photon.vfx.editor.source.value", () -> view.edit("photon.vfx.editor.source.value", () -> new VFXEdits(graph).release(input)));
             menu.crossLine();
         }
+        // no particle is there yet for a spawner to ask
+        boolean spawns = spawns();
         if (type.equals(TypeHandles.FLOAT)) {
-            menu.leaf("photon.vfx.editor.source.curve", () -> feed("photon.vfx.editor.source.curve", this::curve));
+            if (!spawns) leaf(menu, "curve", () -> curve(overLife()));
+            menu.branch("photon.vfx.editor.source.time", branch -> {
+                if (spawns) leaf(branch, "curve_loop", () -> curve(node(SpawnStateNode.class).getOutputsById().get("share")));
+                leaf(branch, "curve_time", () -> curve(overTime()));
+                leaf(branch, "in_and_out", this::inAndOut);
+                for (var shape : List.of(RhythmNode.FLICKER, RhythmNode.WAVE, RhythmNode.PULSE, RhythmNode.BEAT)) {
+                    leaf(branch, shape.toLowerCase(Locale.ROOT), () -> rhythm(shape));
+                }
+            });
         }
-        if (type.equals(TypeHandles.HDR_COLOR) || type.equals(TypeHandles.COLOR) || type.equals(RenderTypeGraphTypes.VEC4)) {
-            menu.leaf("photon.vfx.editor.source.gradient", () -> feed("photon.vfx.editor.source.gradient", this::gradient));
+        if (FOUR.contains(type)) {
+            if (!spawns) leaf(menu, "gradient", () -> gradient(overLife()));
+            leaf(menu, "gradient_time", () -> gradient(overTime()));
         }
         if (RANDOM.containsKey(type)) {
-            menu.leaf("photon.vfx.editor.source.random", () -> feed("photon.vfx.editor.source.random", () -> {
+            var random = spawns ? "photon.vfx.editor.source.random_spawn" : "photon.vfx.editor.source.random";
+            menu.leaf(random, () -> feed(random, () -> {
                 var node = node(RandomNode.class);
                 VFXGraph.setOption(node, "type", RANDOM.get(type));
                 // what was set so far is the most there will be
@@ -86,7 +106,7 @@ final class ValueSources {
                 return node.getOutputsById().get("value");
             }));
         }
-        attributes(menu);
+        if (!spawns) attributes(menu);
         groupInputs(menu);
         parameters(menu);
         computations(menu);
@@ -108,34 +128,72 @@ final class ValueSources {
         return graph.addNode(type, at.x, at.y);
     }
 
-    private PortModel overLife(Class<? extends Node> type, String output) {
-        var node = node(type);
-        var age = graph.addNode(AgeNode.class, node.getPosition().x - VFXArrangement.NODE_WIDTH - VFXArrangement.NODE_GAP, node.getPosition().y);
-        graph.connect(age, "share", node, "time");
-        return node.getOutputsById().get(output);
+    private void leaf(TreeBuilder.Menu menu, String name, Supplier<PortModel> source) {
+        var text = "photon.vfx.editor.source." + name;
+        menu.leaf(text, () -> feed(text, source));
+    }
+
+    private boolean spawns() {
+        var user = (AbstractNodeModel) input.getNodeModel();
+        var place = VFXOutline.of(graph).placeOf(user);
+        return VFXContext.of(place instanceof BlockNodeModel block ? block.getContextNodeModel() : place) instanceof SpawnContext;
+    }
+
+    private PortModel overLife() {
+        return node(AgeNode.class).getOutputsById().get("share");
+    }
+
+    private PortModel overTime() {
+        return node(RepeatNode.class).getOutputsById().get("share");
+    }
+
+    private NodeModel readAt(PortModel time, Class<? extends Node> type) {
+        var from = (NodeModel) time.getNodeModel();
+        var at = from.getPosition();
+        var node = graph.addNode(type, at.x, at.y);
+        from.setPosition(new Vector2f(at.x - VFXArrangement.NODE_WIDTH - VFXArrangement.NODE_GAP, at.y));
+        graph.connect(from, time.getUniqueName(), node, "time");
+        return node;
     }
 
     /** Up to what was set so far. */
-    private PortModel curve() {
-        var output = overLife(SampleCurveNode.class, "value");
+    private PortModel curve(PortModel time) {
+        var node = readAt(time, SampleCurveNode.class);
         if (constant() instanceof Float most && most != 0) {
             var ramp = CurveValue.defaultValue();
-            VFXGraph.setInput((NodeModel) output.getNodeModel(), "curve", new CurveValue(ramp.segments(), Math.min(most, 0), Math.max(most, 0)));
+            VFXGraph.setInput(node, "curve", new CurveValue(ramp.segments(), Math.min(most, 0), Math.max(most, 0)));
         }
-        return output;
+        return node.getOutputsById().get("value");
+    }
+
+    private PortModel inAndOut() {
+        var node = node(EnvelopeNode.class);
+        VFXGraph.setOption(node, EnvelopeNode.BY, EnvelopeNode.EFFECT_TIME);
+        VFXGraph.setOption(node, EnvelopeNode.UNTIL, EnvelopeNode.STOPPED);
+        if (constant() instanceof Float most && most != 0) VFXGraph.setInput(node, EnvelopeNode.HIGHEST, most);
+        return node.getOutputsById().get("value");
+    }
+
+    private PortModel rhythm(String shape) {
+        var node = node(RhythmNode.class);
+        VFXGraph.setOption(node, RhythmNode.SHAPE, shape);
+        if (constant() instanceof Float most && most != 0) {
+            VFXGraph.setInput(node, RhythmNode.LOWEST, most * 0.5f);
+            VFXGraph.setInput(node, RhythmNode.HIGHEST, most);
+        }
+        return node.getOutputsById().get("value");
     }
 
     /** From the colour that was set so far to nothing. */
-    private PortModel gradient() {
-        var output = overLife(SampleGradientNode.class, "color");
+    private PortModel gradient(PortModel time) {
+        var node = readAt(time, SampleGradientNode.class);
         int argb = switch (constant()) {
             case HDRColor color -> FastColor.ARGB32.colorFromFloat(share(color.getA()), share(color.getR()), share(color.getG()), share(color.getB()));
             case Integer color -> color;
             case null, default -> -1;
         };
-        VFXGraph.setInput((NodeModel) output.getNodeModel(), "gradient",
-                new GradientValue(new GradientColor(argb, argb & 0xFFFFFF), RenderTypeGraphTypes.BlendMode.BLEND));
-        return output;
+        VFXGraph.setInput(node, "gradient", new GradientValue(new GradientColor(argb, argb & 0xFFFFFF), RenderTypeGraphTypes.BlendMode.BLEND));
+        return node.getOutputsById().get("color");
     }
 
     private static float share(float value) {
