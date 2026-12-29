@@ -90,6 +90,12 @@ public final class VFXPresets {
         BUILDERS.put("afterimage", CreaturePresets::afterimage);
         BUILDERS.put("colliding_balls", SwarmPresets::collidingBalls);
         BUILDERS.put("living_picture", SwarmPresets::livingPicture);
+        BUILDERS.put("fish_school", FishPreset::build);
+        BUILDERS.put("silverfish_horde", HordePreset::build);
+        BUILDERS.put("haunted_shelf", BooksPreset::build);
+        BUILDERS.put("swimming_cells", CellsPreset::build);
+        BUILDERS.put("scan_morph", PointsPreset::build);
+        BUILDERS.put("fire_ribbons", FireRibbonsPreset::build);
         BUILDERS.put("smoke", VFXPresets::smoke);
         BUILDERS.put("water_jet", LiquidPresets::jet);
         BUILDERS.put("force_field", LiquidPresets::forceField);

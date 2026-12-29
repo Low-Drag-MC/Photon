@@ -14,6 +14,7 @@ import com.lowdragmc.kilagraph.rendertype.nodes.logic.OrNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.advanced.ExpNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.advanced.LengthNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.advanced.ModNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.math.advanced.NormalizeNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.basic.AddNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.basic.DivideNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.basic.MultiplyNode;
@@ -28,13 +29,18 @@ import com.lowdragmc.kilagraph.rendertype.nodes.math.range.SaturateNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.round.FloorNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.trigonometry.SinNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.vector.DistanceNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.math.vector.DotNode;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.math.curve.ExplicitCubicBezierCurve2;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.Node;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.photon.client.vfx.data.ListValue;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
+import com.lowdragmc.photon.client.vfx.graph.block.KillBlock;
 import com.lowdragmc.photon.client.vfx.graph.operator.CountNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.EffectTimeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
 import java.util.ArrayList;
@@ -49,7 +55,11 @@ abstract class WiredPreset extends PresetBuilder {
     record Out(VFXSystemBuilder.Node node, String port) {
     }
 
-    private final Set<String> lists = new HashSet<>();
+    /** One of the numbers of the graph that whoever plays it can change. Read in several places it is still one. */
+    record Parameter(String name, TypeHandle type, Object initial) {
+    }
+
+    private final Set<String> parameters = new HashSet<>();
 
     protected WiredPreset(VFXGraph graph) {
         super(graph);
@@ -61,8 +71,18 @@ abstract class WiredPreset extends PresetBuilder {
 
     protected final <T extends VFXSystemBuilder.Node> T give(T node, String input, Object value) {
         if (value instanceof Out out) wire(out.node(), out.port(), node, input);
+        else if (value instanceof Parameter(var name, var type, var initial)) parameter(name, type, initial, node, input);
         else node.input(input, value);
         return node;
+    }
+
+    static Parameter parameter(String name, float initial) {
+        return new Parameter(name, TypeHandles.FLOAT, initial);
+    }
+
+    private void parameter(String name, TypeHandle type, Object initial, VFXSystemBuilder.Node node, String port) {
+        if (parameters.add(name)) graph.expose(name, type, initial, node.model(), port);
+        else graph.read(name, node.model(), port);
     }
 
     /** One whose ports take numbers and vectors alike and leave a constant vector be. */
@@ -143,6 +163,14 @@ abstract class WiredPreset extends PresetBuilder {
         return math(LengthNode.class, "v", v);
     }
 
+    protected final Out unit(Object v) {
+        return math(NormalizeNode.class, "v", v);
+    }
+
+    protected final Out dot(Object a, Object b) {
+        return math(DotNode.class, "a", a, "b", b);
+    }
+
     protected final Out vec2(Object x, Object y) {
         return math(Vec2Node.class, "x", x, "y", y);
     }
@@ -215,8 +243,7 @@ abstract class WiredPreset extends PresetBuilder {
 
     /** A list that whoever plays the effect can change, by its name. */
     protected final void list(String name, ListValue initial, VFXSystemBuilder.Node node) {
-        if (lists.add(name)) graph.expose(name, VFXTypes.LIST, initial, node.model(), "list");
-        else graph.read(name, node.model(), "list");
+        parameter(name, VFXTypes.LIST, initial, node, "list");
     }
 
     protected final Out color(HDRColor color) {
@@ -241,6 +268,13 @@ abstract class WiredPreset extends PresetBuilder {
         var lines = new ArrayList<ExplicitCubicBezierCurve2>();
         for (int i = 2; i < points.length; i += 2) lines.add(line(points[i - 2], points[i - 1], points[i], points[i + 1]));
         return new CurveValue(lines, 0, 1);
+    }
+
+    /** 1 until the effect is told to end, and 0 so many seconds later. Particles without an end of their own are gone then. */
+    protected final Out whileItLasts(VFXSystemBuilder system, float ends) {
+        var stopped = out(graph.node(EffectTimeNode.class), "stopped");
+        give(system.update(KillBlock.class).called("Gone once the effect has ended"), "condition", compare(stopped, "greater", ends));
+        return minus(1f, rise(0f, ends, stopped));
     }
 
     /** Has an attribute be so many times of what it is. */

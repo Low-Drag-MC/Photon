@@ -67,8 +67,10 @@ final class SwarmPresets extends PresetBuilder {
         return node.option(AttributeOption.ATTRIBUTE, AttributeOption.CUSTOM).option(AttributeOption.NAME, name).option(AttributeOption.TYPE, type);
     }
 
-    private static KilaMaterial lit(float ambient) {
+    static KilaMaterial lit(float ambient) {
         var material = new KilaMaterial();
+        // or it brings its own and writes no depth
+        material.slotRenderState = true;
         material.main.texture.texture = KilaTextures.WHITE;
         material.shading.setEnable(true);
         material.shading.normal = KilaShading.Normal.MESH;

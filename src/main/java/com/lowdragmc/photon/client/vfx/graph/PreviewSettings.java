@@ -40,6 +40,12 @@ public final class PreviewSettings {
         of("floodgate").from(1.6f, 10, 45, 22);
         of("wind_field").from(1, 12, 45, 26);
         of("sea_shore").from(0.5f, 14, 45, 32);
+        of("fish_school").from(6, 24, 45, 0).with(BRIGHT);
+        of("silverfish_horde").from(1, 17, 45, 38);
+        of("haunted_shelf").from(2.6f, 7, 45, 8);
+        of("swimming_cells").from(4, 17, 45, 4);
+        of("scan_morph").from(1.8f, 9, 45, 12);
+        of("fire_ribbons").from(1.6f, 6, 45, 16);
     }
 
     private final CompoundTag tag = new CompoundTag();
