@@ -452,7 +452,7 @@ public class VFXGraphView extends KGGraphView {
         for (var node : nodes) {
             createAndAddModelElement(node);
             left = Math.min(left, node.getPosition().x);
-            right = Math.max(right, node.getPosition().x + VFXArrangement.NODE_WIDTH);
+            right = Math.max(right, node.getPosition().x + VFXArrangement.width(node));
             top = Math.min(top, node.getPosition().y);
         }
         if (nodes.isEmpty()) {
@@ -462,7 +462,7 @@ public class VFXGraphView extends KGGraphView {
         if (module) place((NodeModel) place, false, new Vector2f(right + VFXArrangement.NODE_GAP, top));
         else createAndAddModelElement(place);
         for (var source : sources) {
-            place((NodeModel) source, true, new Vector2f(left - VFXArrangement.NODE_WIDTH, top));
+            place((NodeModel) source, true, new Vector2f(left - VFXArrangement.width(source) - VFXArrangement.NODE_GAP / 2, top));
             top += PlacedElement.sourceHeight((NodeModel) source) + 12;
         }
         // before the wires, which follow them

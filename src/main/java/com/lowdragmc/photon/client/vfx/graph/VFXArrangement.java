@@ -154,7 +154,7 @@ public final class VFXArrangement {
     }
 
     /** A long name makes a node wider. */
-    private static float width(AbstractNodeModel node) {
+    public static float width(AbstractNodeModel node) {
         int letters = node.getTitle().getString().length() + (node instanceof NodeModel model ? model.getName().length() : 0);
         float width = NODE_WIDTH;
         if (node instanceof NodeModel model) {
@@ -162,7 +162,7 @@ public final class VFXArrangement {
                 if (!port.isConnected()) width = Math.max(width, NODE_WIDTH + WIDE.getOrDefault(port.getDataTypeHandle(), 0f));
             }
         }
-        return Math.max(width, 50 + 6 * letters);
+        return Math.max(width, 60 + 7 * letters);
     }
 
     public static float height(AbstractNodeModel node) {
