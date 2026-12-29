@@ -48,6 +48,10 @@ public class VfxTargetsScenario implements UIScenario {
 
     @Override
     public void define(ScenarioBuilder s) {
+        script(s);
+    }
+
+    static void script(ScenarioBuilder s) {
         var pack = System.getProperty("photon.vfx.pack", "");
         s.step("shader pack " + pack, ctx -> LightTestConfig.selectShaderPack(pack.isEmpty() ? null : pack)).ticks(pack.isEmpty() ? 0 : 100);
         var wanted = List.of(System.getProperty(WANTED, "").split(","));
@@ -81,6 +85,11 @@ public class VfxTargetsScenario implements UIScenario {
                     clear(sc.level());
                     LightSite.release(sc.player());
                 });
+    }
+
+    /** A video of its own when this runs as {@link VfxTargetsRecording}, nothing more than its steps otherwise. */
+    private static void film(ScenarioBuilder s, String name, Consumer<ScenarioBuilder> body) {
+        s.take(name, options -> options.size(1920, 1080).cursor(false).noPoster(), take -> body.accept(take.hold(500)));
     }
 
     // ---- places ------------------------------------------------------------------------------
@@ -144,15 +153,18 @@ public class VfxTargetsScenario implements UIScenario {
             stand(level, EntityType.VILLAGER, 0.3, 0.2, 200);
         }, new Vec3(0, 1.7, 11), new Vec3(0, 3.6, 0));
         builds(s, "missile_swarm");
-        s.step("play the missiles", ctx -> {
-            VfxTest.glError();
-            VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("missile_swarm")));
+        film(s, "missiles", t -> {
+            t.step("play the missiles", ctx -> {
+                VfxTest.glError();
+                VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("missile_swarm")));
+            });
+            for (var moment : new float[]{0.7f, 1f, 1.3f, 1.7f, 2.2f, 3f, 4.5f}) {
+                t.waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                        .screenshot("missiles_%03.1f".formatted(moment));
+            }
+            t.hold(2500);
+            t.step("stop", ctx -> VfxTest.stop());
         });
-        for (var moment : new float[]{0.7f, 1f, 1.3f, 1.7f, 2.2f, 3f, 4.5f}) {
-            s.waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
-                    .screenshot("missiles_%03.1f".formatted(moment));
-        }
-        s.step("stop", ctx -> VfxTest.stop());
     }
 
     private static void builds(ScenarioBuilder s, String name) {
@@ -205,8 +217,10 @@ public class VfxTargetsScenario implements UIScenario {
             stand(level, EntityType.VILLAGER, -4, 0, 90);
         }, new Vec3(0.2, 1.6, 3.3), new Vec3(-0.1, 0.7, 0));
         builds(s, "anemones");
-        s.step("play them", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("anemones"))));
-        crossed(s, "anemones", -3, 3, -0.2);
+        film(s, "anemones", t -> {
+            t.step("play them", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("anemones"))));
+            crossed(t, "anemones", -3, 3, -0.2);
+        });
     }
 
     private static void curtain(ScenarioBuilder s) {
@@ -215,14 +229,16 @@ public class VfxTargetsScenario implements UIScenario {
             stand(level, EntityType.VILLAGER, 0, -4, 0);
         }, new Vec3(0.4, 1.5, 4.3), new Vec3(0, 1.9, 0));
         builds(s, "strand_curtain");
-        s.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(3), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("strand_curtain"))));
-        s.ticks(60).screenshot("curtain_rests");
-        for (int i = 0; i <= 12; i++) {
-            double z = -3 + i * 0.5;
-            s.server("walk", sc -> walk(sc.level(), Math.sin(z) * 0.8, z)).ticks(4);
-            if (i % 3 == 0) s.screenshot("curtain_walk%02d".formatted(i));
-        }
-        s.ticks(30).screenshot("curtain_after").step("stop", ctx -> VfxTest.stop());
+        film(s, "curtain", t -> {
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(3), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("strand_curtain"))));
+            t.ticks(60).screenshot("curtain_rests");
+            for (int i = 0; i <= 12; i++) {
+                double z = -3 + i * 0.5;
+                t.server("walk", sc -> walk(sc.level(), Math.sin(z) * 0.8, z)).ticks(4);
+                if (i % 3 == 0) t.screenshot("curtain_walk%02d".formatted(i));
+            }
+            t.ticks(30).screenshot("curtain_after").step("stop", ctx -> VfxTest.stop());
+        });
     }
 
     // ---- 05 ----------------------------------------------------------------------------------
@@ -236,19 +252,22 @@ public class VfxTargetsScenario implements UIScenario {
             stand(level, EntityType.VILLAGER, -2.5, 3, 150);
         }, new Vec3(-1.5, 4.6, 8.2), new Vec3(-0.3, 0, 0.6));
         builds(s, "pond");
-        s.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("pond"))));
-        s.ticks(40).screenshot("pond_rests");
-        for (int i = 0; i <= 40; i++) {
-            double turn = i * 0.08;
-            s.server("wade", sc -> walk(sc.level(), -2.5 + turn * 1.6, 3 - Math.sin(turn) * 2.6)).ticks(1);
-            if (i % 10 == 9) s.screenshot("pond_wade%02d".formatted(i));
-        }
-        s.ticks(60).screenshot("pond_after");
-        s.server("look along it", sc -> look(sc.player(), at(-4.5, 1.5, 5.5), at(1, 0.2, 0))).ticks(6).screenshot("pond_low");
-        s.server("a pillar", sc -> {
-            for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) set(sc.level(), ORIGIN.get().offset(x, y, 1), Blocks.QUARTZ_PILLAR.defaultBlockState());
-        }).ticks(60).screenshot("pond_pillar");
-        s.step("stop", ctx -> VfxTest.stop());
+        film(s, "pond", t -> {
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("pond"))));
+            t.ticks(40).screenshot("pond_rests");
+            for (int i = 0; i <= 40; i++) {
+                double turn = i * 0.08;
+                t.server("wade", sc -> walk(sc.level(), -2.5 + turn * 1.6, 3 - Math.sin(turn) * 2.6)).ticks(1);
+                if (i % 10 == 9) t.screenshot("pond_wade%02d".formatted(i));
+            }
+            t.ticks(60).screenshot("pond_after");
+            t.server("look along it", sc -> look(sc.player(), at(-4.5, 1.5, 5.5), at(1, 0.2, 0))).ticks(6).screenshot("pond_low").hold(2000);
+            t.server("a pillar", sc -> {
+                for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) set(sc.level(), ORIGIN.get().offset(x, y, 1), Blocks.QUARTZ_PILLAR.defaultBlockState());
+            }).ticks(60).screenshot("pond_pillar");
+            t.hold(1500);
+            t.step("stop", ctx -> VfxTest.stop());
+        });
     }
 
     // ---- 45 ----------------------------------------------------------------------------------
@@ -261,13 +280,16 @@ public class VfxTargetsScenario implements UIScenario {
             }
         }, new Vec3(0, 3.5, 3.9), new Vec3(0, 3.5, 0));
         builds(s, "mycelium");
-        s.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(3), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("mycelium"))));
-        for (var moment : new float[]{1.5f, 3f, 5f, 8f, 12f, 18f, 25f}) {
-            s.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
-                    .screenshot("mycelium_%04.1f".formatted(moment));
-        }
-        s.server("look closely", sc -> look(sc.player(), at(1.4, 3.2, 1.5), at(0.6, 3.2, 0))).ticks(6).screenshot("mycelium_close");
-        s.step("stop", ctx -> VfxTest.stop());
+        film(s, "mycelium", t -> {
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(3), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("mycelium"))));
+            for (var moment : new float[]{1.5f, 3f, 5f, 8f, 12f, 18f, 25f}) {
+                t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                        .screenshot("mycelium_%04.1f".formatted(moment));
+            }
+            t.server("look closely", sc -> look(sc.player(), at(1.4, 3.2, 1.5), at(0.6, 3.2, 0))).ticks(6).screenshot("mycelium_close");
+            t.hold(2500);
+            t.step("stop", ctx -> VfxTest.stop());
+        });
     }
 
     // ---- 38 ----------------------------------------------------------------------------------
@@ -283,23 +305,26 @@ public class VfxTargetsScenario implements UIScenario {
             stand(level, EntityType.VILLAGER, -6, 1, 270);
         }, new Vec3(-1, 4.2, 10.5), new Vec3(0.3, 0.2, 0));
         builds(s, "wind_field");
-        s.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("wind_field"))));
-        s.ticks(80).screenshot("wind_breeze");
-        for (int i = 0; i <= 24; i++) {
-            double x = -6 + i * 0.42;
-            s.server("run", sc -> walk(sc.level(), x, 1 + Math.sin(x) * 0.6)).ticks(1);
-            if (i % 8 == 7) s.screenshot("wind_run%02d".formatted(i));
-        }
-        s.ticks(10).screenshot("wind_wake");
-        s.step("strike", ctx -> VfxTest.playing().send("slash", 1200, null, Map.of())).ticks(3).screenshot("wind_slash").ticks(8).screenshot("wind_slashed");
-        s.ticks(40).step("blast", ctx -> VfxTest.playing().send("blast", 3000, null, Map.of())).ticks(4).screenshot("wind_blast04")
-                .ticks(6).screenshot("wind_blast10").ticks(12).screenshot("wind_blast22").ticks(30).screenshot("wind_after");
-        s.step("show the wind", ctx -> {
-            VfxTest.playing().getRuntime().setVariable("showWind", true);
-            VfxTest.playing().send("blast", 3000, null, Map.of());
-        }).ticks(6).screenshot("wind_shown06").ticks(10).screenshot("wind_shown16");
-        s.server("look along the ground", sc -> look(sc.player(), at(-5, 1.3, 5), at(1, 0.4, 0))).step("hide it", ctx -> VfxTest.playing().getRuntime().setVariable("showWind", null)).ticks(40).screenshot("wind_low");
-        s.step("stop", ctx -> VfxTest.stop());
+        film(s, "wind", t -> {
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("wind_field"))));
+            t.ticks(80).screenshot("wind_breeze");
+            for (int i = 0; i <= 24; i++) {
+                double x = -6 + i * 0.42;
+                t.server("run", sc -> walk(sc.level(), x, 1 + Math.sin(x) * 0.6)).ticks(1);
+                if (i % 8 == 7) t.screenshot("wind_run%02d".formatted(i));
+            }
+            t.ticks(10).screenshot("wind_wake");
+            t.step("strike", ctx -> VfxTest.playing().send("slash", 1200, null, Map.of())).ticks(3).screenshot("wind_slash").ticks(8).screenshot("wind_slashed");
+            t.ticks(40).step("blast", ctx -> VfxTest.playing().send("blast", 3000, null, Map.of())).ticks(4).screenshot("wind_blast04")
+                    .ticks(6).screenshot("wind_blast10").ticks(12).screenshot("wind_blast22").ticks(30).screenshot("wind_after");
+            t.step("show the wind", ctx -> {
+                VfxTest.playing().getRuntime().setVariable("showWind", true);
+                VfxTest.playing().send("blast", 3000, null, Map.of());
+            }).ticks(6).screenshot("wind_shown06").ticks(10).screenshot("wind_shown16").hold(1500);
+            t.server("look along the ground", sc -> look(sc.player(), at(-5, 1.3, 5), at(1, 0.4, 0))).step("hide it", ctx -> VfxTest.playing().getRuntime().setVariable("showWind", null)).ticks(40).screenshot("wind_low");
+            t.hold(2000);
+            t.step("stop", ctx -> VfxTest.stop());
+        });
     }
 
     // ---- 04 ----------------------------------------------------------------------------------
@@ -334,19 +359,22 @@ public class VfxTargetsScenario implements UIScenario {
             stand(level, EntityType.VILLAGER, 7, 1, 90);
         }, new Vec3(10.5, 4.6, 7.5), new Vec3(-2, -0.6, -1));
         builds(s, "sea_shore");
-        s.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("sea_shore"))));
-        s.ticks(20).screenshot("shore_begins").ticks(100);
-        for (int i = 0; i < 6; i++) s.ticks(14).screenshot("shore_waves" + i);
-        for (int i = 0; i <= 40; i++) {
-            double x = 7 - i * 0.22;
-            s.server("wade in", sc -> wade(sc.level(), x, 1 + Math.sin(x) * 0.5)).ticks(1);
-            if (i % 10 == 9) s.screenshot("shore_wade%02d".formatted(i));
-        }
-        s.server("look along the water", sc -> look(sc.player(), at(5.5, 1.5, 4.5), at(-4, -0.2, -3)));
-        for (int i = 0; i < 4; i++) s.ticks(14).screenshot("shore_low" + i);
-        s.step("the tide rises", ctx -> VfxTest.playing().getRuntime().setVariable("tide", 0.9f)).server("look from above", sc -> look(sc.player(), at(9, 9, 9), at(-1, -1, -1)));
-        for (int i = 0; i < 3; i++) s.ticks(60).screenshot("shore_tide" + i);
-        s.step("stop", ctx -> VfxTest.stop());
+        film(s, "shore", t -> {
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("sea_shore"))));
+            t.ticks(20).screenshot("shore_begins").ticks(100);
+            for (int i = 0; i < 6; i++) t.ticks(14).screenshot("shore_waves" + i);
+            for (int i = 0; i <= 40; i++) {
+                double x = 7 - i * 0.22;
+                t.server("wade in", sc -> wade(sc.level(), x, 1 + Math.sin(x) * 0.5)).ticks(1);
+                if (i % 10 == 9) t.screenshot("shore_wade%02d".formatted(i));
+            }
+            t.server("look along the water", sc -> look(sc.player(), at(5.5, 1.5, 4.5), at(-4, -0.2, -3)));
+            for (int i = 0; i < 4; i++) t.ticks(14).screenshot("shore_low" + i);
+            t.step("the tide rises", ctx -> VfxTest.playing().getRuntime().setVariable("tide", 0.9f)).server("look from above", sc -> look(sc.player(), at(9, 9, 9), at(-1, -1, -1)));
+            for (int i = 0; i < 3; i++) t.ticks(60).screenshot("shore_tide" + i);
+            t.hold(1000);
+            t.step("stop", ctx -> VfxTest.stop());
+        });
     }
 
     // ---- 06 ----------------------------------------------------------------------------------
@@ -366,13 +394,16 @@ public class VfxTargetsScenario implements UIScenario {
             stand(level, EntityType.VILLAGER, 6, 6, 60);
         }, new Vec3(12, 9, 15), new Vec3(0, 1.5, 0));
         builds(s, "rotor_wash");
-        s.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(4), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("rotor_wash"))));
-        for (var moment : new float[]{0.6f, 1.5f, 3f, 5f}) {
-            s.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
-                    .screenshot("rotor_%04.1f".formatted(moment));
-        }
-        s.server("from the ground", sc -> look(sc.player(), at(9, 1.6, 9), at(0, 2.6, 0))).ticks(20).screenshot("rotor_low").ticks(60).screenshot("rotor_low_later");
-        s.step("stop", ctx -> VfxTest.stop());
+        film(s, "rotor", t -> {
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(4), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("rotor_wash"))));
+            for (var moment : new float[]{0.6f, 1.5f, 3f, 5f}) {
+                t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                        .screenshot("rotor_%04.1f".formatted(moment));
+            }
+            t.server("from the ground", sc -> look(sc.player(), at(9, 1.6, 9), at(0, 2.6, 0))).ticks(20).screenshot("rotor_low").ticks(60).screenshot("rotor_low_later");
+            t.hold(1500);
+            t.step("stop", ctx -> VfxTest.stop());
+        });
     }
 
     // ---- 49 ----------------------------------------------------------------------------------
@@ -385,12 +416,15 @@ public class VfxTargetsScenario implements UIScenario {
             for (int x = -5; x <= -4; x++) for (int z = -6; z <= 2; z++) set(level, ORIGIN.get().offset(x, 0, z), Blocks.DEEPSLATE.defaultBlockState());
         }, new Vec3(0, 6.2, 10.5), new Vec3(0, 0.8, 0));
         builds(s, "hammer_strike");
-        s.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("hammer_strike"))));
-        for (var moment : new float[]{0.08f, 0.2f, 0.45f, 0.9f, 1.6f, 2.3f, 3.2f, 4.5f, 6f}) {
-            s.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
-                    .screenshot("hammer_%04.2f".formatted(moment));
-        }
-        s.step("stop", ctx -> VfxTest.stop());
+        film(s, "hammer", t -> {
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("hammer_strike"))));
+            for (var moment : new float[]{0.08f, 0.2f, 0.45f, 0.9f, 1.6f, 2.3f, 3.2f, 4.5f, 6f}) {
+                t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                        .screenshot("hammer_%04.2f".formatted(moment));
+            }
+            t.hold(2000);
+            t.step("stop", ctx -> VfxTest.stop());
+        });
     }
 
     // ---- 41 ----------------------------------------------------------------------------------
@@ -409,14 +443,17 @@ public class VfxTargetsScenario implements UIScenario {
             stand(level, EntityType.COW, 3, 8, 20);
         }, new Vec3(0.8, 2.3, 2.7), new Vec3(0, 0.95, 0));
         builds(s, "hologram_map");
-        s.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("hologram_map"))));
-        for (var moment : new float[]{1.2f, 2.5f, 5f, 7.3f}) {
-            s.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
-                    .screenshot("hologram_%04.1f".formatted(moment));
-        }
-        s.server("from the side", sc -> look(sc.player(), at(-3.2, 1.6, 1.6), at(0, 0.95, 0))).ticks(6).screenshot("hologram_side");
-        s.server("look closely", sc -> look(sc.player(), at(0.3, 2, 1.9), at(-0.5, 1, -0.4))).ticks(6).screenshot("hologram_close");
-        s.step("stop", ctx -> VfxTest.stop());
+        film(s, "hologram", t -> {
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("hologram_map"))));
+            for (var moment : new float[]{1.2f, 2.5f, 5f, 7.3f}) {
+                t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                        .screenshot("hologram_%04.1f".formatted(moment));
+            }
+            t.server("from the side", sc -> look(sc.player(), at(-3.2, 1.6, 1.6), at(0, 0.95, 0))).ticks(6).screenshot("hologram_side").hold(2000);
+            t.server("look closely", sc -> look(sc.player(), at(0.3, 2, 1.9), at(-0.5, 1, -0.4))).ticks(6).screenshot("hologram_close");
+            t.hold(2000);
+            t.step("stop", ctx -> VfxTest.stop());
+        });
     }
 
     // ---- 33 ----------------------------------------------------------------------------------
@@ -424,22 +461,24 @@ public class VfxTargetsScenario implements UIScenario {
     private static void stones(ScenarioBuilder s) {
         build(s, "a dark floor", level -> {
             for (int x = -WIDE; x <= WIDE; x++) for (int z = -WIDE; z <= WIDE; z++) set(level, ORIGIN.get().offset(x, -1, z), Blocks.BLACK_CONCRETE.defaultBlockState());
-            for (int x = -9; x <= 9; x += 6) for (int z = -9; z <= 9; z += 6) {
-                set(level, ORIGIN.get().offset(x, 5, z), Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 15));
+            for (int x = -12; x <= 12; x += 3) for (int z = -12; z <= 12; z += 3) {
+                set(level, ORIGIN.get().offset(x, 1, z), Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 15));
             }
         }, new Vec3(0, 11, 0.05), new Vec3(0, 0, 0));
         builds(s, "stone_patterns");
-        s.step("play them", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("stone_patterns"))));
-        // the later patterns only for one who asks for this scene
-        for (var moment : System.getProperty(WANTED, "").isEmpty() ? new float[]{1f, 3f, 8.8f, 10.5f} : new float[]{1f, 3f, 8.8f, 10.5f, 17.8f, 26.8f, 35.8f}) {
-            s.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
-                    .screenshot("stones_%04.1f".formatted(moment));
-            if (moment == 8.8f) {
-                s.server("look closely", sc -> look(sc.player(), at(2.2, 1.75, 2.2), at(0.9, 0, 0.5))).ticks(6).screenshot("stones_close");
-                s.server("look down again", sc -> look(sc.player(), at(0, 11, 0.05), at(0, 0, 0)));
+        film(s, "stones", t -> {
+            t.step("play them", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("stone_patterns"))));
+            // the later patterns only for one who asks for this scene
+            for (var moment : System.getProperty(WANTED, "").isEmpty() ? new float[]{1f, 3f, 8.8f, 10.5f} : new float[]{1f, 3f, 8.8f, 10.5f, 17.8f, 26.8f, 35.8f}) {
+                t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                        .screenshot("stones_%04.1f".formatted(moment));
+                if (moment == 8.8f) {
+                    t.server("look closely", sc -> look(sc.player(), at(2.2, 1.75, 2.2), at(0.9, 0, 0.5))).ticks(6).screenshot("stones_close").hold(1500);
+                    t.server("look down again", sc -> look(sc.player(), at(0, 11, 0.05), at(0, 0, 0)));
+                }
             }
-        }
-        s.step("stop", ctx -> VfxTest.stop());
+            t.step("stop", ctx -> VfxTest.stop());
+        });
     }
 
     // ---- 35 ----------------------------------------------------------------------------------
@@ -452,14 +491,17 @@ public class VfxTargetsScenario implements UIScenario {
             stand(sc.level(), EntityType.VILLAGER, 1.8, -4.6, -30);
         });
         builds(s, "chain_lightning");
-        s.step("cast it", ctx -> VfxTest.play(ctx, ORIGIN.get().offset(-4, 1, 1), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("chain_lightning"))));
-        for (var moment : new float[]{0.16f, 0.3f, 0.6f, 1f, 1.35f, 1.8f}) {
-            s.waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
-                    .screenshot("lightning_%04.2f".formatted(moment));
-        }
-        s.server("look closely", sc -> look(sc.player(), at(4.2, 2, 6.2), at(2.8, 0.9, 2))).waitUntil("the next one", ctx -> VfxTest.playing().instance().clock() >= 3.2f)
-                .screenshot("lightning_close");
-        s.step("stop", ctx -> VfxTest.stop());
+        film(s, "lightning", t -> {
+            t.step("cast it", ctx -> VfxTest.play(ctx, ORIGIN.get().offset(-4, 1, 1), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("chain_lightning"))));
+            for (var moment : new float[]{0.16f, 0.3f, 0.6f, 1f, 1.35f, 1.8f}) {
+                t.waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                        .screenshot("lightning_%04.2f".formatted(moment));
+            }
+            t.server("look closely", sc -> look(sc.player(), at(4.2, 2, 6.2), at(2.8, 0.9, 2))).waitUntil("the next one", ctx -> VfxTest.playing().instance().clock() >= 3.2f)
+                    .screenshot("lightning_close");
+            t.hold(1500);
+            t.step("stop", ctx -> VfxTest.stop());
+        });
     }
 
     // ---- 26, 27, 28 --------------------------------------------------------------------------
@@ -487,6 +529,7 @@ public class VfxTargetsScenario implements UIScenario {
             var fx = new FX();
             fx.getFxData().objects().add(VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath(name)));
             var executor = new EntityEffectExecutor(fx, ctx.level(), someone(ctx), EntityEffectExecutor.AutoRotate.NONE);
+            executor.setAllowMulti(true);
             executor.start();
             ctx.put("effect", executor);
         });
@@ -510,10 +553,13 @@ public class VfxTargetsScenario implements UIScenario {
     private static void gommage(ScenarioBuilder s) {
         stage(s, EntityType.VILLAGER, 15, new Vec3(-0.9, 1.5, 2.7), new Vec3(0.7, 1.45, 0));
         builds(s, "gommage");
-        s.screenshot("gommage_before");
-        playOn(s, "gommage");
-        moments(s, "gommage", 0.3f, 1f, 1.8f, 2.6f, 3.4f, 4.2f, 5.2f, 6.5f);
-        stopIt(s);
+        film(s, "gommage", t -> {
+            t.screenshot("gommage_before");
+            playOn(t, "gommage");
+            moments(t, "gommage", 0.3f, 1f, 1.8f, 2.6f, 3.4f, 4.2f, 5.2f, 6.5f);
+            t.hold(800);
+            stopIt(t);
+        });
     }
 
     private static void ink(ScenarioBuilder s) {
@@ -526,41 +572,51 @@ public class VfxTargetsScenario implements UIScenario {
         }, new Vec3(-0.9, 1.7, 3), new Vec3(0.1, 1.15, 0));
         s.waitUntil("someone is there", ctx -> someone(ctx) != null);
         builds(s, "ink_dissolve");
-        s.screenshot("ink_before");
-        playOn(s, "ink_dissolve");
-        moments(s, "ink", 0.1f, 0.4f, 1.2f, 2f, 2.7f, 3.1f, 3.4f, 3.9f, 4.6f, 5.4f, 6.4f);
-        stopIt(s);
+        film(s, "ink", t -> {
+            t.screenshot("ink_before");
+            playOn(t, "ink_dissolve");
+            moments(t, "ink", 0.1f, 0.4f, 1.2f, 2f, 2.7f, 3.1f, 3.4f, 3.9f, 4.6f, 5.4f, 6.4f);
+            t.hold(800);
+            stopIt(t);
+        });
     }
 
     private static void teleport(ScenarioBuilder s) {
         stage(s, EntityType.WANDERING_TRADER, 12, new Vec3(-0.8, 1.7, 3.8), new Vec3(0.1, 1.5, 0));
         builds(s, "teleport_out");
         builds(s, "teleport_in");
-        playOn(s, "teleport_out");
-        moments(s, "teleport_out", 0.2f, 0.5f, 0.8f, 1.1f, 1.4f, 1.8f);
-        stopIt(s);
-        playOn(s, "teleport_in");
-        moments(s, "teleport_in", 0.2f, 0.5f, 0.8f, 1.1f, 1.4f, 1.8f);
-        stopIt(s);
+        film(s, "teleport", t -> {
+            playOn(t, "teleport_out");
+            moments(t, "teleport_out", 0.2f, 0.5f, 0.8f, 1.1f, 1.4f, 1.8f);
+            t.hold(600).step("while that goes on", ctx -> ctx.put("first", ctx.get("effect")));
+            playOn(t, "teleport_in");
+            t.step("stop the first", ctx -> ctx.<EntityEffectExecutor>get("first").getRuntime().destroy(true));
+            moments(t, "teleport_in", 0.2f, 0.5f, 0.8f, 1.1f, 1.4f, 1.8f);
+            t.hold(800);
+            stopIt(t);
+        });
     }
 
     private static void afterimage(ScenarioBuilder s) {
         stage(s, EntityType.HORSE, 11, new Vec3(0, 2.2, 5.6), new Vec3(0, 0.9, 0));
         builds(s, "afterimage");
-        playOn(s, "afterimage");
-        for (int i = 0; i <= 48; i++) {
-            double turn = i * 0.13;
-            s.server("run", sc -> sc.level().getEntitiesOfClass(Mob.class, new AABB(ORIGIN.get()).inflate(48)).forEach(mob -> {
-                var at = at(Math.sin(turn) * 4, 0, Math.cos(turn * 2) * 1.5);
-                var way = at.subtract(mob.position());
-                float yaw = (float) Math.toDegrees(Math.atan2(-way.x, way.z));
-                mob.moveTo(at.x, at.y, at.z, yaw, 0);
-                mob.setYHeadRot(yaw);
-                mob.setYBodyRot(yaw);
-            })).ticks(1);
-            if (i % 8 == 7) s.screenshot("afterimage_%02d".formatted(i));
-        }
-        stopIt(s);
+        film(s, "afterimage", t -> {
+            playOn(t, "afterimage");
+            for (int i = 0; i <= 48; i++) {
+                double turn = i * 0.13;
+                t.server("run", sc -> sc.level().getEntitiesOfClass(Mob.class, new AABB(ORIGIN.get()).inflate(48)).forEach(mob -> {
+                    var at = at(Math.sin(turn) * 4, 0, Math.cos(turn * 2) * 1.5);
+                    var way = at.subtract(mob.position());
+                    float yaw = (float) Math.toDegrees(Math.atan2(-way.x, way.z));
+                    mob.moveTo(at.x, at.y, at.z, yaw, 0);
+                    mob.setYHeadRot(yaw);
+                    mob.setYBodyRot(yaw);
+                })).ticks(1);
+                if (i % 8 == 7) t.screenshot("afterimage_%02d".formatted(i));
+            }
+            t.hold(1200);
+            stopIt(t);
+        });
     }
 
     // ---- 42 ----------------------------------------------------------------------------------
@@ -627,19 +683,21 @@ public class VfxTargetsScenario implements UIScenario {
     private static void lidar(ScenarioBuilder s) {
         build(s, "a street at night", VfxTargetsScenario::street, new Vec3(2.2, 4.2, -25), new Vec3(0, 0.8, -8));
         builds(s, "lidar");
-        s.waitUntil("there is a cart", ctx -> cart(ctx) != null).step("play the scanner", ctx -> {
-            var fx = new FX();
-            fx.getFxData().objects().add(VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("lidar")));
-            var executor = new EntityEffectExecutor(fx, ctx.level(), cart(ctx), EntityEffectExecutor.AutoRotate.NONE);
-            executor.start();
-            ctx.put("scanner", executor);
+        film(s, "lidar", t -> {
+            t.waitUntil("there is a cart", ctx -> cart(ctx) != null).step("play the scanner", ctx -> {
+                var fx = new FX();
+                fx.getFxData().objects().add(VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("lidar")));
+                var executor = new EntityEffectExecutor(fx, ctx.level(), cart(ctx), EntityEffectExecutor.AutoRotate.NONE);
+                executor.start();
+                ctx.put("scanner", executor);
+            });
+            t.ticks(12).screenshot("lidar_begins").ticks(40).screenshot("lidar_behind");
+            for (int i = 0; i < 6; i++) t.server("drive on", sc -> drive(sc.level(), 0.35)).ticks(12);
+            t.screenshot("lidar_drives");
+            t.server("look down on it", sc -> look(sc.player(), at(0.5, 24, -6), at(0, 0, 3))).ticks(10).screenshot("lidar_above").hold(2000);
+            t.server("look along the street", sc -> look(sc.player(), at(-1.5, 1.8, 17), at(0.6, 2.4, 0))).ticks(10).screenshot("lidar_ahead").hold(2000);
+            t.server("look at the creatures", sc -> look(sc.player(), at(1.2, 2.2, 1.5), at(-1, 1.2, 8))).ticks(6).screenshot("lidar_creatures").hold(2000);
+            t.step("stop it", ctx -> ctx.<EntityEffectExecutor>get("scanner").getRuntime().destroy(true)).ticks(3);
         });
-        s.ticks(12).screenshot("lidar_begins").ticks(40).screenshot("lidar_behind");
-        for (int i = 0; i < 6; i++) s.server("drive on", sc -> drive(sc.level(), 0.35)).ticks(12);
-        s.screenshot("lidar_drives");
-        s.server("look down on it", sc -> look(sc.player(), at(0.5, 24, -6), at(0, 0, 3))).ticks(10).screenshot("lidar_above");
-        s.server("look along the street", sc -> look(sc.player(), at(-1.5, 1.8, 17), at(0.6, 2.4, 0))).ticks(10).screenshot("lidar_ahead");
-        s.server("look at the creatures", sc -> look(sc.player(), at(1.2, 2.2, 1.5), at(-1, 1.2, 8))).ticks(6).screenshot("lidar_creatures");
-        s.step("stop it", ctx -> ctx.<EntityEffectExecutor>get("scanner").getRuntime().destroy(true)).ticks(3);
     }
 }
