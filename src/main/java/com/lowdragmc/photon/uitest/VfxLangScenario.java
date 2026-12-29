@@ -3,6 +3,7 @@ package com.lowdragmc.photon.uitest;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParser;
 import com.lowdragmc.kilagraph.graph.util.INodeDescription;
+import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.BlockNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.Node;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
@@ -22,8 +23,13 @@ import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
+import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.LiquidOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SurfaceOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
@@ -33,6 +39,7 @@ import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -41,6 +48,7 @@ import java.util.function.Consumer;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
 
 /**
  * Every node of the VFX graph has a name and a documentation in both languages, with whatever options are set. What is
@@ -52,6 +60,8 @@ public class VfxLangScenario implements UIScenario {
     /** Each key that has to be there, with what it is for. */
     private final Map<String, String> needed = new TreeMap<>();
     private final Map<String, Map<String, Object>> catalog = new TreeMap<>();
+    /** For the reference in the wiki: what everything is at first, and the sections a module goes into. */
+    private final Map<String, Map<String, Object>> defaults = new TreeMap<>(), places = new TreeMap<>();
 
     @Override
     public void define(ScenarioBuilder s) {
@@ -80,11 +90,29 @@ public class VfxLangScenario implements UIScenario {
         var seen = new TreeMap<String, Object>();
         seen.put("group", attribute.group());
         catalog.put(name, seen);
+        defaults.put(name, defaults(model));
+        if (BlockNode.class.isAssignableFrom(type)) {
+            var fits = type.getAnnotation(UseWithContext.class);
+            places.put(name, Map.of("in", SECTIONS.stream().filter(section -> fits == null || Arrays.stream(fits.value()).anyMatch(section::isAssignableFrom)
+                    || Arrays.stream(fits.value()).anyMatch(fit -> fit.isAssignableFrom(section))).map(section -> section.getAnnotation(NodeAttribute.class).name()).toList()));
+        }
         look(name, model, seen);
         each(model, null, id -> {
             look(name, model, seen);
             each(model, id, other -> look(name, model, seen));
         });
+    }
+
+    private static Map<String, Object> defaults(NodeModel model) {
+        var values = new TreeMap<String, Object>();
+        for (var option : model.getNodeOptions()) values.put("option " + option.getId(), String.valueOf(option.tryGetValue(Object.class).result().orElse("")));
+        for (var port : model.getInputsByDisplayOrder()) {
+            var value = port.getEmbeddedValue() == null ? null : port.getEmbeddedValue().getValue();
+            if (value instanceof Number || value instanceof Boolean || value instanceof String || value instanceof Vector3f || value instanceof HDRColor) {
+                values.put("in " + port.getName(), value.toString());
+            }
+        }
+        return values;
     }
 
     /** Each value of each option on its own. What comes and goes with two of them takes two rounds of this, one in the other. */
@@ -100,6 +128,9 @@ public class VfxLangScenario implements UIScenario {
             if (before != null) VFXGraph.setOption(model, id, before);
         }
     }
+
+    private static final List<Class<? extends VFXContext>> SECTIONS = List.of(SpawnContext.class, InitializeContext.class, UpdateContext.class, SimulationStageContext.class,
+            QuadOutputContext.class, MeshOutputContext.class, RibbonOutputContext.class, LightOutputContext.class, SurfaceOutputContext.class, SmokeOutputContext.class, LiquidOutputContext.class);
 
     /** A context that takes the block. */
     private static Class<? extends VFXContext> home(Class<? extends Node> block) {
@@ -179,7 +210,7 @@ public class VfxLangScenario implements UIScenario {
         try {
             Files.createDirectories(ctx.outDir());
             Files.writeString(ctx.outDir().resolve("vfx_lang.json"), new GsonBuilder().setPrettyPrinting().create()
-                    .toJson(Map.of("missing", missing, "nodes", catalog)));
+                    .toJson(Map.of("missing", missing, "nodes", catalog, "defaults", defaults, "places", places)));
         } catch (Exception e) {
             ctx.log("not written: " + e);
         }
