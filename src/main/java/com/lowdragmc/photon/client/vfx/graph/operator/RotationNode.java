@@ -13,10 +13,10 @@ import java.util.List;
 
 @NodeAttribute(name = "vfx_rotation", group = "vfx_operator/vfx_rotation", graphTypes = VFXGraph.class, priority = 10)
 public class RotationNode extends VFXOperator {
-    private static final String FROM = "from";
-    private static final String ANGLES = "Angles";
-    private static final String AXIS = "Axis And Angle";
-    private static final String LOOK = "Forward And Up";
+    public static final String FROM = "from";
+    public static final String ANGLES = "Angles";
+    public static final String AXIS = "Axis And Angle";
+    public static final String LOOK = "Forward And Up";
 
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {

@@ -28,7 +28,6 @@ import com.lowdragmc.photon.client.vfx.graph.operator.EffectTimeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.EntityAtNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.EnvelopeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.OnStripNode;
-import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
 
@@ -154,7 +153,7 @@ final class LightningPreset extends WiredPreset {
     private void sparks() {
         var sparks = graph.system().named("sparks").capacity(6000).world();
         sparks.spawn(SpawnRateBlock.class).input("rate", 4500f);
-        var link = out(graph.node(RandomNode.class).option("type", "Int").input("max", LINKS - 1), "value");
+        var link = randomIndex(Per.PARTICLE, LINKS);
         var target = target(link);
         var box = sparks.start(PositionShapeBlock.class).option(ShapePorts.OPTION, VFXShapes.BOX.id());
         give(give(box, "center", out(target, "center")), "size", times(out(target, "size"), 0.95f));

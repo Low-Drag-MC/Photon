@@ -691,6 +691,7 @@ public class VfxTargetsScenario implements UIScenario {
                 fx.getFxData().objects().add(VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("lidar")));
                 var executor = new EntityEffectExecutor(fx, ctx.level(), cart(ctx), EntityEffectExecutor.AutoRotate.NONE);
                 executor.start();
+                VfxCost.begin();
                 ctx.put("scanner", executor);
             });
             t.ticks(12).screenshot("lidar_begins").ticks(40).screenshot("lidar_behind");
@@ -699,7 +700,10 @@ public class VfxTargetsScenario implements UIScenario {
             t.server("look down on it", sc -> look(sc.player(), at(0.5, 24, -6), at(0, 0, 3))).ticks(10).screenshot("lidar_above").hold(2000);
             t.server("look along the street", sc -> look(sc.player(), at(-1.5, 1.8, 17), at(0.6, 2.4, 0))).ticks(10).screenshot("lidar_ahead").hold(2000);
             t.server("look at the creatures", sc -> look(sc.player(), at(1.2, 2.2, 1.5), at(-1, 1.2, 8))).ticks(6).screenshot("lidar_creatures").hold(2000);
-            t.step("stop it", ctx -> ctx.<EntityEffectExecutor>get("scanner").getRuntime().destroy(true)).ticks(3);
+            t.step("stop it", ctx -> {
+                VfxCost.end("lidar");
+                ctx.<EntityEffectExecutor>get("scanner").getRuntime().destroy(true);
+            }).ticks(3);
         });
     }
 }

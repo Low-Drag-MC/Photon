@@ -37,7 +37,6 @@ import com.lowdragmc.photon.client.vfx.graph.operator.MeshPointNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.NearestEntityNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.NoiseNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.OtherParticleNode;
-import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import org.joml.Vector3f;
 
@@ -194,7 +193,7 @@ final class GuardianPreset extends WiredPreset {
         give(bolts.spawn(SpawnPeriodicBlock.class).input("period", 0.12f), "count", when(both(compare(now, "greater", 7.8f), compare(now, "less", 15f)), 3f, 0f));
 
         var grain = graph.node(OtherParticleNode.class).option(OtherParticleNode.SYSTEM, "dust").option(AttributeOption.ATTRIBUTE, "position");
-        give(grain, "index", out(graph.node(RandomNode.class).option("type", "Int").option(Per.OPTION, Per.STRIP).input("max", GRAINS - 1), "value"));
+        give(grain, "index", randomIndex(Per.STRIP, GRAINS));
         var from = out(grain, "value");
         var visitor = give(graph.node(NearestEntityNode.class).option(EntityOptions.WHO, EntityOptions.LIVING), "position", from);
         var luck = out(random3().option(Per.OPTION, Per.STRIP).input("min", new Vector3f(-0.5f)).input("max", new Vector3f(0.5f)), "value");

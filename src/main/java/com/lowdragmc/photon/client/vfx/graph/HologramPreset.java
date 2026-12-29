@@ -1,12 +1,15 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
+import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
-import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
-import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.ApproachBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.EntityOptions;
 import com.lowdragmc.photon.client.vfx.graph.block.OrientBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PathBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpreadBlock;
@@ -17,169 +20,165 @@ import com.lowdragmc.photon.client.vfx.graph.operator.CellNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.EffectTimeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.EntityAtNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GridValueNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.OnStripNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RaycastBlocksNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.RotateNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.RotationNode;
 import org.joml.Vector3f;
 
 /** A map of the land around it as light above a table, with everyone who is there. */
-final class HologramPreset extends PresetBuilder {
-    private static final int AROUND = 241, RINGS = 40, BEACONS = 24, ARCS = 7, ARC_POINTS = 40;
-    /** How large it is, how many blocks it shows to each side, and where its table is. */
-    private static final float RADIUS = 1.7f, REACH = 28f, TABLE = GROUND + 1.15f;
+final class HologramPreset extends WiredPreset {
     private static final String MAP = "map";
-    /** Where on the map something is, and back to the cell there. */
-    private static final String PLACE = """
-            const float SCALE = %s;
-            const float STEEP = 1.7;
-            """.formatted(RADIUS / REACH);
-
-    private final VFXSystemBuilder.Node time;
+    /** How large the map is, and the land it shows. */
+    private static final float RADIUS = 1.7f, REACH = 28;
+    /** Where the map lies, and how much steeper than the land it is. */
+    private static final float TABLE = GROUND + 1.15f, STEEP = 1.7f, SCALE = RADIUS / REACH;
+    /** Its cells are rings about the middle: the first and the last of each are in one place. */
+    private static final int AROUND = 241, RINGS = 40;
+    private static final int BEACONS = 24;
+    private static final int FLIGHTS = 7, FLIGHT_POINTS = 40;
 
     private HologramPreset(VFXGraph graph) {
         super(graph);
-        time = graph.node(EffectTimeNode.class);
     }
 
     static void build(VFXGraph graph) {
         var preset = new HologramPreset(graph);
         preset.map();
         preset.beacons();
-        preset.arcs();
+        preset.flights();
         graph.arrange();
-    }
-
-    private static VFXSystemBuilder.Node own(VFXSystemBuilder.Node node, String name, String type) {
-        return node.option(AttributeOption.ATTRIBUTE, AttributeOption.CUSTOM).option(AttributeOption.NAME, name).option(AttributeOption.TYPE, type);
     }
 
     private static TextureMaterial glow() {
         return new TextureMaterial(KilaTextures.SOFT_CIRCLE);
     }
 
+    private Out time() {
+        return out(graph.node(EffectTimeNode.class), "time");
+    }
+
+    /** So far from the middle, so much of a turn around it. */
+    private Out around(Object turn, Object away) {
+        var rotation = give(graph.node(RotationNode.class).option(RotationNode.FROM, RotationNode.AXIS), "angle", times(turn, -360f));
+        return out(give(give(graph.node(RotateNode.class), "rotation", out(rotation, "rotation")), "in", vec3(away, 0f, 0f)), "out");
+    }
+
+    /** How high something is on the map that is so high above the ground. */
+    private Out height(Object above) {
+        return least(most(times(above, SCALE * STEEP), -0.45f), 1.6f);
+    }
+
     private void map() {
         var map = graph.system().named(MAP).grid(AROUND, 1, RINGS, new Vector3f(RADIUS * 2, 1, RADIUS * 2));
-        var ring = expression("cell:VEC3 cells:VEC3", "spot:VEC3", """
-                float turn = 6.2831853 * cell.x / (cells.x - 1.0);
-                spot = vec3(cos(turn), 0.0, sin(turn)) * %s * (cell.z + 0.35) / (cells.z - 0.65);""".formatted(RADIUS)).called("In rings");
-        var cell = graph.node(CellNode.class);
-        wire(cell, "cell", ring, "cell");
-        wire(cell, "cells", ring, "cells");
-        wire(ring, "spot", own(map.start(SetAttributeBlock.Any.class), "spot", "Vec3").called("Place on the map"), "value");
+        var cell = out(graph.node(CellNode.class), "cell");
+        give(own(map.start(SetAttributeBlock.Any.class), "spot", "Vec3").called("Place on the map"), "value",
+                around(over(part(cell, "r"), AROUND - 1f), times(add(part(cell, "b"), 0.35f), RADIUS / (RINGS - 0.65f))));
 
-        var above = expression("spot:VEC3", "place:VEC3", "place = vec3(spot.x, 0.0, spot.z) * %s + vec3(0.0, 48.0, 0.0);".formatted(REACH / RADIUS)).called("High above that place");
-        wire(own(attribute("position"), "spot", "Vec3"), "value", above, "spot");
-        var ray = graph.node(RaycastBlocksNode.class).input("distance", 80f);
-        wire(above, "place", ray, "position");
         own(map.update(SpreadBlock.class), "tall", "Float").input("rate", 12f);
-        var measure = map.update(CustomBlock.class).called("How high the land is").option(CustomBlock.SPEC, VFXSystemBuilder.spec("hit:BOOL point:VEC3", "tall:FLOAT known:FLOAT", """
-                %s
-                float wanted = hit ? clamp((point.y - %s) * SCALE * STEEP, -0.45, 1.6) : 0.0;
-                tall = mix(tall, wanted, 1.0 - exp(-10.0 * pv_dt));
-                known = mix(known, float(hit), 1.0 - exp(-3.0 * pv_dt));""".formatted(PLACE, GROUND)));
-        wire(ray, "hit", measure, "hit");
-        wire(ray, "point", measure, "point");
+        var ray = graph.node(RaycastBlocksNode.class).input("distance", 80f);
+        give(ray, "position", add(times(get("spot", "Vec3"), 1 / SCALE), new Vector3f(0, 48, 0)));
+        // kept, for the ray not to be cast twice
+        give(own(map.update(SetAttributeBlock.Any.class), "land", "Vec2").called("How high the land is, and whether there is any"), "value",
+                vec2(when(out(ray, "hit"), height(minus(part(out(ray, "point"), "g"), GROUND)), 0f), when(out(ray, "hit"), 1f, 0f)));
+        give(own(map.update(ApproachBlock.class), "tall", "Float").input("speed", 10f), "to", part(get("land", "Vec2"), "r"));
+        give(own(map.update(ApproachBlock.class), "known", "Float").input("speed", 3f), "to", part(get("land", "Vec2"), "g"));
 
         var sheet = map.output(SurfaceOutputContext.class).material(new TextureMaterial(KilaTextures.WHITE), BlendMode.Preset.ADDITIVE);
-        look(sheet, "Body of light", "", """
-                color = vec4(mix(vec3(0.0, 0.09, 0.2), vec3(0.02, 0.3, 0.42), lift) * (0.35 + wave), 1.0) * shown;""");
+        var seen = new Seen();
+        give(sheet.block(SetAttributeBlock.Position.class), "value", seen.place);
+        give(sheet.block(SetAttributeBlock.Color.class), "value", mix(color(light(0, 0.09f, 0.2f)), color(light(0.02f, 0.3f, 0.42f)), seen.lift));
+        multiply(sheet.block(SetAttributeBlock.Color.class), bright(times(add(seen.wave, 0.35f), seen.shown), seen.shown));
+
         var dots = map.output(QuadOutputContext.class).material(glow(), BlendMode.Preset.ADDITIVE);
-        look(dots, "Points of light", "size:FLOAT particleId:INT", """
-                int column = particleId %% %1$d, row = particleId / %1$d;
-                bool spoke = column %% 8 == 0;
-                shown *= column == %1$d - 1 || (!spoke && away < 0.25) ? 0.0 : 1.0;
-                size = (spoke ? 0.017 : 0.012) * (0.6 + 0.5 * away) * (1.0 + wave);
-                color = vec4(mix(vec3(0.03, 0.35, 0.75), vec3(0.45, 1.0, 1.0), lift) * (spoke ? 1.7 : 0.8) * (0.7 + 2.0 * wave), 1.0) * shown;"""
-                .formatted(AROUND));
+        var column = out(count(Per.PARTICLE, AROUND), "place");
+        var spoke = compare(mod(column, 8f), "less", 0.5f);
+        var there = both(compare(column, "less", AROUND - 1.5f), either(spoke, compare(seen.away, "greater", 0.25f)));
+        give(dots.block(SetAttributeBlock.Position.class), "value", seen.place);
+        give(dots.block(SetAttributeBlock.Size.class), "value", times(times(when(spoke, 0.017f, 0.012f), add(times(seen.away, 0.5f), 0.6f)), add(seen.wave, 1f)));
+        give(dots.block(SetAttributeBlock.Color.class), "value", mix(color(light(0.03f, 0.35f, 0.75f)), color(light(0.45f, 1, 1)), seen.lift));
+        var shown = when(there, seen.shown, 0f);
+        multiply(dots.block(SetAttributeBlock.Color.class), bright(times(times(when(spoke, 1.7f, 0.8f), add(times(seen.wave, 2f), 0.7f)), shown), shown));
     }
 
-    private void look(VFXSystemBuilder.Context output, String name, String more, String body) {
-        var look = output.block(CustomBlock.class).called(name).option(CustomBlock.SPEC, VFXSystemBuilder.spec("time:FLOAT", "position:VEC3 color:VEC4 spot:VEC3 tall:FLOAT known:FLOAT " + more, """
-                float away = length(spot.xz) / %1$s;
-                position = vec3(spot.x, %2$s + tall, spot.z);
-                float lift = clamp(tall * 1.6 + 0.12, 0.0, 1.0);
-                // a wave runs outwards again and again, and shows the map for the first time
-                float since = time * 0.45 - away;
-                float wave = exp(-14.0 * fract(since * 0.4)) * step(0.0, since);
-                float shown = known * smoothstep(1.0, 0.72, away) * smoothstep(0.0, 0.15, since);
-                """.formatted(RADIUS, TABLE) + body));
-        wire(time, "time", look, "time");
-    }
-
-    private VFXSystemBuilder.Node heightAt(VFXSystemBuilder.Node of, String cell) {
-        var height = own(graph.node(GridValueNode.class).option(SystemReference.SYSTEM, MAP).option("at", "Cell"), "tall", "Float");
-        wire(of, cell, height, "cell");
-        return height;
+    /** What the outputs of the map need to know about a cell of it. */
+    private final class Seen {
+        final Out away = times(length(get("spot", "Vec3")), 1 / RADIUS), tall = get("tall", "Float");
+        final Out place = add(get("spot", "Vec3"), vec3(0f, add(tall, TABLE), 0f));
+        final Out lift = saturate(add(times(tall, 1.6f), 0.12f));
+        // a wave runs outwards again and again, and shows the map for the first time
+        final Out since = minus(times(time(), 0.45f), away);
+        final Out wave = when(compare(since, "greater", 0f), exp(times(fract(times(since, 0.4f)), -14f)), 0f);
+        final Out shown = times(times(get("known", "Float"), minus(1f, rise(0.72f, 1f, away))), rise(0f, 0.15f, since));
     }
 
     private void beacons() {
         var beacons = graph.system().named("beacons").capacity(BEACONS);
         beacons.spawn(SpawnBurstBlock.class).input("count", (float) BEACONS);
         beacons.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
-        var who = graph.node(EntityAtNode.class).option(EntityOptions.WHO, EntityOptions.LIVING).option(EntityOptions.OWNER, true).option(EntityOptions.RANGE, REACH);
-        wire(attribute("particleId"), "value", who, "index");
-        var stand = beacons.update(CustomBlock.class).called("Where they are").option(CustomBlock.SPEC, VFXSystemBuilder.spec("found:BOOL center:VEC3 extent:VEC3", "position:VEC3 there:FLOAT", """
-                %s
-                vec3 feet = vec3(center.x, center.y - extent.y * 0.5 - %s, center.z) * SCALE;
-                position = vec3(feet.x, %s + clamp(feet.y * STEEP, -0.45, 1.6), feet.z);
-                there = found && length(feet.xz) < %s ? 1.0 : 0.0;""".formatted(PLACE, GROUND, TABLE, RADIUS * 0.95f)));
-        wire(who, "found", stand, "found");
-        wire(who, "center", stand, "center");
-        wire(who, "size", stand, "extent");
+        var who = give(graph.node(EntityAtNode.class).option(EntityOptions.WHO, EntityOptions.LIVING).option(EntityOptions.OWNER, true).option(EntityOptions.RANGE, REACH),
+                "index", out(count(Per.PARTICLE, 1), "number"));
+        var center = out(who, "center");
+        var feet = minus(part(center, "g"), times(part(out(who, "size"), "g"), 0.5f));
+        give(beacons.update(SetAttributeBlock.Position.class), "value",
+                vec3(times(part(center, "r"), SCALE), add(height(minus(feet, GROUND)), TABLE), times(part(center, "b"), SCALE)));
+        var away = length(times(center, vec3(1f, 0f, 1f)));
+        give(own(beacons.update(SetAttributeBlock.Any.class), "there", "Float"), "value",
+                when(both(out(who, "found"), compare(away, "less", REACH * 0.95f)), 1f, 0f));
+
+        var beat = sine(add(times(time(), 3f), times(out(count(Per.PARTICLE, 1), "number"), 1.7f)));
         var beam = beacons.output(QuadOutputContext.class).material(glow(), BlendMode.Preset.ADDITIVE);
         beam.block(OrientBlock.class).option(OrientBlock.MODE, OrientBlock.AXIS);
-        shine(beam, "Beam", "scale:VEC3", """
-                scale = vec3(0.09, 1.0, 1.0);
-                position.y += 0.22;
-                size = 0.62 * (0.92 + 0.08 * beat);
-                color = vec4(vec3(1.0, 0.42, 0.12) * 1.6, 1.0) * there;""");
-        shine(beacons.output(QuadOutputContext.class).material(glow(), BlendMode.Preset.ADDITIVE), "Glow", "", """
-                size = 0.2 + 0.05 * beat;
-                color = vec4(vec3(1.0, 0.36, 0.1) * 0.7, 1.0) * there;""");
-        shine(beacons.output(QuadOutputContext.class).material(glow(), BlendMode.Preset.ADDITIVE), "Point", "", """
-                size = 0.05;
-                color = vec4(vec3(1.0, 0.85, 0.6) * 2.5, 1.0) * there;""");
+        beam.block(SetAttributeBlock.Scale.class).input("value", new Vector3f(0.09f, 1, 1));
+        beam.block(SetAttributeBlock.Position.class).option(Composition.OPTION, Composition.ADD).input("value", new Vector3f(0, 0.22f, 0));
+        shine(beam, add(times(beat, 0.05f), 0.57f), light(1.6f, 0.67f, 0.19f));
+        shine(beacons.output(QuadOutputContext.class).material(glow(), BlendMode.Preset.ADDITIVE), add(times(beat, 0.05f), 0.2f), light(0.7f, 0.25f, 0.07f));
+        shine(beacons.output(QuadOutputContext.class).material(glow(), BlendMode.Preset.ADDITIVE), 0.05f, light(2.5f, 2.1f, 1.5f));
     }
 
-    private void shine(VFXSystemBuilder.Context output, String name, String more, String body) {
-        var look = output.block(CustomBlock.class).called(name).option(CustomBlock.SPEC, VFXSystemBuilder.spec("time:FLOAT", "position:VEC3 size:FLOAT color:VEC4 there:FLOAT particleId:INT " + more,
-                "float beat = sin(time * 3.0 + float(particleId) * 1.7);\n" + body));
-        wire(time, "time", look, "time");
+    private void shine(VFXSystemBuilder.Context output, Object size, HDRColor color) {
+        give(output.block(SetAttributeBlock.Size.class), "value", size);
+        output.block(SetAttributeBlock.Color.class).input("value", color);
+        multiply(output.block(SetAttributeBlock.Color.class), get("there", "Float"));
     }
 
-    private void arcs() {
-        var arcs = graph.system().named("flights").capacity(ARCS * ARC_POINTS);
-        arcs.spawn(SpawnBurstBlock.class).input("count", (float) (ARCS * ARC_POINTS));
-        arcs.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
-        var strip = expression("id:INT", "strip:INT", "strip = id / %d;".formatted(ARC_POINTS)).called("Which flight");
-        wire(attribute("particleId"), "value", strip, "id");
-        wire(strip, "strip", arcs.start(SetAttributeBlock.Any.class).option(AttributeOption.ATTRIBUTE, "stripIndex"), "value");
-        var route = expression("id:INT time:FLOAT", "from:VEC3 to:VEC3 along:FLOAT", """
-                float flight = float(id / %1$d), t = time * 0.22 + flight * 0.391;
-                vec4 luck = fract(sin(vec4(12.99, 78.23, 37.72, 93.98) * (flight + 1.0) + floor(t) * vec4(3.17, 5.71, 7.33, 2.91)) * 43758.545);
-                float a = 6.2831853 * luck.x, b = a + 1.6 + 3.0 * luck.y;
-                from = vec3(floor(a / 6.2831853 * %2$s.0), 0.0, floor((0.35 + 0.5 * luck.z) * %3$s.0));
-                to = vec3(floor(fract(b / 6.2831853) * %2$s.0), 0.0, floor((0.35 + 0.5 * luck.w) * %3$s.0));
-                along = fract(t) * 1.5 - float(id %% %1$d) * 0.009;""".formatted(ARC_POINTS, AROUND - 1, RINGS)).called("From where to where");
-        wire(attribute("particleId"), "value", route, "id");
-        wire(time, "time", route, "time");
-        var fly = arcs.update(CustomBlock.class).called("Fly").option(CustomBlock.SPEC, VFXSystemBuilder.spec(
-                "from:VEC3 to:VEC3 along:FLOAT start:FLOAT end:FLOAT", "position:VEC3 size:FLOAT color:VEC4 particleId:INT head:FLOAT", """
-                        float t = clamp(along, 0.0, 1.0), a = 6.2831853 * from.x / %1$s.0, b = 6.2831853 * to.x / %1$s.0;
-                        vec3 p = vec3(cos(a), 0.0, sin(a)) * from.z / %2$s.0 * %3$s, q = vec3(cos(b), 0.0, sin(b)) * to.z / %2$s.0 * %3$s;
-                        p.y = %4$s + start;
-                        q.y = %4$s + end;
-                        position = mix(p, q, t) + vec3(0.0, 4.0 * t * (1.0 - t) * (0.3 + 0.3 * length(p - q)), 0.0);
-                        float back = float(particleId %% %5$d) / %5$s.0;
-                        float shown = step(0.001, along) * step(along, 0.999);
-                        size = 0.012 * (1.0 - back) * shown;
-                        color = vec4(vec3(0.35, 0.8, 1.0) * (1.0 - back) * 1.2, 1.0) * shown;
-                        head = particleId %% %5$d == 0 ? shown : 0.0;""".formatted(AROUND - 1, RINGS, RADIUS, TABLE, ARC_POINTS)));
-        for (var port : new String[]{"from", "to", "along"}) wire(route, port, fly, port);
-        wire(heightAt(route, "from"), "value", fly, "start");
-        wire(heightAt(route, "to"), "value", fly, "end");
-        arcs.output(RibbonOutputContext.class).material(new TextureMaterial(KilaTextures.TRAIL), BlendMode.Preset.ADDITIVE);
-        var head = arcs.output(QuadOutputContext.class).material(glow(), BlendMode.Preset.ADDITIVE);
-        head.block(CustomBlock.class).called("Its light").option(CustomBlock.SPEC, VFXSystemBuilder.spec("", "size:FLOAT color:VEC4 head:FLOAT", """
-                size = 0.06 * head;
-                color = vec4(vec3(0.8, 0.95, 1.0) * 2.0, 1.0) * head;"""));
+    private void flights() {
+        var flights = graph.system().named("flights").strips(FLIGHTS, FLIGHT_POINTS);
+        flights.spawn(SpawnBurstBlock.class).input("count", (float) FLIGHTS);
+        flights.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
+        var flight = out(graph.node(OnStripNode.class), "strip");
+        var clock = add(times(time(), 0.22f), times(flight, 0.391f));
+        // each trip is another one
+        var trip = add(times(floor(clock), (float) FLIGHTS), flight);
+        var turn = luck(trip, 0, 1);
+        var from = place(turn, luck(trip, 0.35f, 0.85f));
+        var to = place(add(turn, luck(trip, 0.25f, 0.73f)), luck(trip, 0.35f, 0.85f));
+        var head = times(fract(clock), 1.5f);
+        var path = flights.update(PathBlock.class).option(PathBlock.BOW, PathBlock.ARC).input("up", new Vector3f(0, 1, 0));
+        give(give(give(path, "from", from), "to", to), "height", add(times(distance(from, to), 0.3f), 0.3f));
+        give(give(path, "start", head), "end", minus(head, 0.35f));
+        var first = compare(out(graph.node(OnStripNode.class), "along"), "equal", 0f);
+        give(own(flights.update(SetAttributeBlock.Any.class), "head", "Float"), "value", when(both(first, compare(head, "less", 1f)), 1f, 0f));
+
+        var trail = flights.output(RibbonOutputContext.class).material(new TextureMaterial(KilaTextures.TRAIL), BlendMode.Preset.ADDITIVE);
+        trail.block(SetAttributeBlock.Size.class).input("value", 0.012f);
+        trail.block(SetAttributeBlock.Color.class).input("value", light(0.42f, 0.96f, 1.2f));
+        overLife(trail, "size", 1, 0).option(AttributeOverLifeBlock.BY, AttributeOverLifeBlock.ALONG_STRIP);
+        overLife(trail, "alpha", 1, 0).option(AttributeOverLifeBlock.BY, AttributeOverLifeBlock.ALONG_STRIP);
+        var light = flights.output(QuadOutputContext.class).material(glow(), BlendMode.Preset.ADDITIVE);
+        give(light.block(SetAttributeBlock.Size.class), "value", times(get("head", "Float"), 0.06f));
+        light.block(SetAttributeBlock.Color.class).input("value", light(1.6f, 1.9f, 2));
+    }
+
+    private Out luck(Out number, float from, float to) {
+        return out(give(graph.node(RandomNode.class).option(Per.OPTION, Per.NUMBER).input("min", from).input("max", to), "number", number), "value");
+    }
+
+    /** On the map, so much of a turn around it and so much of the way to its edge. */
+    private Out place(Out turn, Out away) {
+        var height = own(graph.node(GridValueNode.class).option(SystemReference.SYSTEM, MAP).option("at", "Cell"), "tall", "Float");
+        give(height, "cell", vec3(floor(times(fract(turn), AROUND - 1f)), 0f, floor(times(away, (float) RINGS))));
+        return add(around(turn, times(away, RADIUS)), vec3(0f, add(out(height, "value"), TABLE), 0f));
     }
 }
