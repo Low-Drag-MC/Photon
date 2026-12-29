@@ -354,7 +354,7 @@ if __name__ == "__main__":
     book()
     page()
     book_pictures()
-    cell("cell", 8, 15, 8)
+    cell("cell", 9, 15, 14)
     cell("cell_mid", 4, 12, 4)
     cell("cell_far", 2, 7, 3)
     cell("cell_tiny", 1, 4, 3)

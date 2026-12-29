@@ -42,7 +42,7 @@ final class CellsPreset extends WiredPreset {
     private static final float FOREVER = 1e6f;
     private static final int STRANDS = 19;
     /** How long the way is, about, and how many are on it. */
-    private static final float WAY = 47, CELLS = 100_000;
+    private static final float WAY = 47, CELLS = 60_000;
     /** The last number is how wide the cave is there, of its usual width. */
     private static final ListValue THROUGH = new ListValue(List.of(new Vector4f(0, 0, 0, 0.8f), new Vector4f(-2, 0.6f, -9, 1), new Vector4f(2.2f, -0.6f, -18, 1),
             new Vector4f(-1.8f, 0.6f, -27, 1.1f), new Vector4f(0.6f, 0.4f, -36, 1), new Vector4f(0, 0, -45, 0.55f)));
@@ -121,7 +121,7 @@ final class CellsPreset extends WiredPreset {
         give(cells.update(SetAttributeBlock.Size.class), "value", times(get("grown", "Float"), times(times(rise(3f, 7f, far), rise(0f, 0.7f, get("age"))), whileItLasts(cells, 2.5f))));
 
         var bodies = cells.output(MeshOutputContext.class).option(MeshOutputContext.MESH_BY, MeshOutputContext.SCREEN_SIZE)
-                .option(MeshOutputContext.SIZES, new Vector4f(0.1f, 0.045f, 0.02f, 0)).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).option(OutputContext.CULL, true)
+                .option(MeshOutputContext.SIZES, new Vector4f(0.16f, 0.08f, 0.04f, 0)).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).option(OutputContext.CULL, true)
                 .look(look -> look.setModel(FishPreset.swimmers("cell", "cell_mid", "cell_far", "cell_tiny")));
         var skin = SwarmPresets.lit(0.45f);
         skin.main.texture.texture = MaterialLibrary.texture("cell");
