@@ -4235,7 +4235,7 @@
   "kg.node.vfx_output_smoke.option.lighting.tooltip": "游戏的哪种光照落在烟上。",
   "kg.node.vfx_output_smoke.option.lighting.tooltip.Object": "整团烟都使用发射器所在位置的光照。",
   "kg.node.vfx_output_smoke.option.lighting.tooltip.Full Bright": "始终和白天一样亮。",
-  "kg.node.vfx_output_smoke.option.look.tooltip": "材质、层级等渲染设置，网格输出还包括网格。播放这个图的物体可以改用自己的设置。",
+  "kg.node.vfx_output_smoke.option.look.tooltip": "与其他半透明物体之间的绘制先后。播放这个图的物体可以改用自己的设置。",
   "kg.node.vfx_output_smoke.option.name.tooltip": "发射器设置中显示的输出名称。",
   "kg.node.vfx_output_smoke.option.pressureRounds.tooltip": "每一步计算压力的次数。太少时气体像被压扁，大多数特效 20 次就够。",
   "kg.node.vfx_output_smoke.option.resolution.tooltip": "盒子最长边上有多少个格子。越多，涡旋越细腻，开销也大得多。",
@@ -6401,7 +6401,7 @@
   "kg.node.vfx_output_liquid.option.lighting.tooltip.Object": "特效物体所在处的光照。",
   "kg.node.vfx_output_liquid.option.lighting.tooltip.World": "每个粒子所在处的光照。",
   "kg.node.vfx_output_liquid.option.lighting.tooltip.Particle": "每个粒子的“光照”属性。",
-  "kg.node.vfx_output_liquid.option.look.tooltip": "材质、层级等渲染设置，网格输出还包括网格。播放这个图的物体可以改用自己的设置。",
+  "kg.node.vfx_output_liquid.option.look.tooltip": "与其他半透明物体之间的绘制先后。播放这个图的物体可以改用自己的设置。",
   "kg.node.vfx_output_liquid.option.mirrorsScene.tooltip": "除了天空，也反射画面中的方块和生物。",
   "kg.node.vfx_output_liquid.option.name.tooltip": "发射器设置中显示的输出名称。",
   "kg.node.vfx_output_liquid.option.surfaceKind.tooltip": "表面的样子。",
@@ -7359,7 +7359,6 @@
   "kg.node.vfx_trigger.option.when.tooltip.Every Step": "每一步都触发，数量会很快累积。",
 
   "photon.vfx.look.order": "绘制顺序",
-  "photon.vfx.look.order.tips": "与其他半透明物体之间的绘制先后。播放它的物体可以改用自己的设置。",
   "photon.vfx.editor.mesh_of_look": "用下方外观里的模型",
 
   "vfx.port.vfx_output_smoke.look": "绘制顺序",

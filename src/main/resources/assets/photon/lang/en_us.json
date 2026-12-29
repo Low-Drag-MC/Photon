@@ -4235,7 +4235,7 @@
   "kg.node.vfx_output_smoke.option.lighting.tooltip": "What light of the game falls on the smoke.",
   "kg.node.vfx_output_smoke.option.lighting.tooltip.Object": "That of where the emitter is, for all of it.",
   "kg.node.vfx_output_smoke.option.lighting.tooltip.Full Bright": "It is always as bright as by day.",
-  "kg.node.vfx_output_smoke.option.look.tooltip": "The material, the layer and the other render settings, and the mesh of a mesh output. An object that plays the graph can have its own instead.",
+  "kg.node.vfx_output_smoke.option.look.tooltip": "In which order it is drawn among other see-through things. An object that plays the graph can have its own instead.",
   "kg.node.vfx_output_smoke.option.name.tooltip": "What the emitter's settings call this output.",
   "kg.node.vfx_output_smoke.option.pressureRounds.tooltip": "How often the pressure is worked out for each step. With too few the gas looks squashed; most effects need no more than 20.",
   "kg.node.vfx_output_smoke.option.resolution.tooltip": "How many cells the longest side of the box has. More show finer swirls and cost much more.",
@@ -6401,7 +6401,7 @@
   "kg.node.vfx_output_liquid.option.lighting.tooltip.Object": "The light where the effect object is.",
   "kg.node.vfx_output_liquid.option.lighting.tooltip.World": "The light where each particle is.",
   "kg.node.vfx_output_liquid.option.lighting.tooltip.Particle": "Each particle's Light attribute.",
-  "kg.node.vfx_output_liquid.option.look.tooltip": "The material, the layer and the other render settings, and the mesh of a mesh output. An object that plays the graph can have its own instead.",
+  "kg.node.vfx_output_liquid.option.look.tooltip": "In which order it is drawn among other see-through things. An object that plays the graph can have its own instead.",
   "kg.node.vfx_output_liquid.option.mirrorsScene.tooltip": "Reflects blocks and creatures in the picture, too, not only the sky.",
   "kg.node.vfx_output_liquid.option.name.tooltip": "What the emitter's settings call this output.",
   "kg.node.vfx_output_liquid.option.surfaceKind.tooltip": "What the surface looks like.",
@@ -7359,7 +7359,6 @@
   "kg.node.vfx_trigger.option.when.tooltip.Every Step": "In every step, which soon adds up.",
 
   "photon.vfx.look.order": "Drawing Order",
-  "photon.vfx.look.order.tips": "When it is drawn among other see-through things. An object that plays the graph can have its own instead.",
   "photon.vfx.editor.mesh_of_look": "The one of the look below",
 
   "vfx.port.vfx_output_smoke.look": "Drawing Order",

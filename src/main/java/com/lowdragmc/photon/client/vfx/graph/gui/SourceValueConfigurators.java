@@ -174,7 +174,7 @@ public final class SourceValueConfigurators {
             var rows = new Edited<>(value, now -> (now instanceof OutputLook look ? look : OutputLook.defaultValue()).copy(), OutputLook::new)
                     .rows("photon.vfx.look", (look, inner) -> look.buildConfigurator(inner, shape, given));
             // without a material what is left is in which order it is drawn
-            rows.setTips(shape.hasMaterial() ? "photon.vfx.look.tips" : "photon.vfx.look.order.tips");
+            if (shape.hasMaterial()) rows.setTips("photon.vfx.look.tips");
             rows.setCollapse(!shape.hasMaterial());
             group.addConfigurator(rows);
         });
