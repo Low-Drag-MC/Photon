@@ -35,6 +35,7 @@ import com.lowdragmc.photon.client.vfx.graph.operator.MeshInfoNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.OtherParticleNode;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import net.minecraft.network.chat.contents.TranslatableContents;
 
@@ -44,6 +45,8 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 public class VfxAdviceScenario implements UIScenario {
     private static final String ROOM = "vfx.warn.no_room", OUTPUT = "vfx.warn.no_output", BIRTHS = "vfx.warn.no_births", TARGET = "vfx.warn.no_target",
             FRAMES = "vfx.warn.no_frames", PIECES = "vfx.warn.few_pieces", PIECE_ROOM = "vfx.warn.no_room_for_pieces", DEPTH = "vfx.warn.no_depth";
+    /** Nobody but the one who made it knows what it should be. */
+    private static final Set<String> UP_TO_YOU = Set.of(TARGET, FRAMES);
 
     @Override
     public void configure(ScenarioOptions options) {
@@ -181,12 +184,32 @@ public class VfxAdviceScenario implements UIScenario {
         var graph = new VFXGraph(false);
         build.accept(graph);
         says(ctx, what, expected, graph);
+        for (int i = 0; i < expected.size(); i++) {
+            int fixes = logged(graph).get(i).fixes().size();
+            for (int which = 0; which < fixes; which++) {
+                var mended = new VFXGraph(false);
+                build.accept(mended);
+                var fix = logged(mended).get(i).fixes().get(which);
+                fix.change().run();
+                var left = keys(logged(mended));
+                ctx.check(what + ", then \"" + fix.name().getString() + "\"", !left.contains(expected.get(i)), "not " + expected.get(i), left);
+            }
+            ctx.check(what + ": something to do about it", fixes > 0 || UP_TO_YOU.contains(expected.get(i)));
+        }
     }
 
     private static void says(TestContext ctx, String what, List<String> expected, VFXGraph graph) {
+        var said = keys(logged(graph));
+        ctx.check(what, Objects.equals(expected, said), expected, said);
+    }
+
+    private static List<String> keys(List<GraphLogger.Entry> entries) {
+        return entries.stream().map(entry -> entry.message().getContents() instanceof TranslatableContents text ? text.getKey() : entry.message().getString()).toList();
+    }
+
+    private static List<GraphLogger.Entry> logged(VFXGraph graph) {
         var log = new GraphLogger();
         graph.onGraphChanged(log);
-        var said = log.getEntries().stream().map(entry -> entry.message().getContents() instanceof TranslatableContents text ? text.getKey() : entry.message().getString()).toList();
-        ctx.check(what, Objects.equals(expected, said), expected, said);
+        return log.getEntries();
     }
 }

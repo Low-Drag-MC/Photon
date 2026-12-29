@@ -7,8 +7,8 @@ final class GraphEdit extends UndoableGraphCommand {
     private final Component name;
     private final Runnable change;
 
-    GraphEdit(String name, Runnable change) {
-        this.name = Component.translatable(name);
+    GraphEdit(Component name, Runnable change) {
+        this.name = name;
         this.change = change;
     }
 

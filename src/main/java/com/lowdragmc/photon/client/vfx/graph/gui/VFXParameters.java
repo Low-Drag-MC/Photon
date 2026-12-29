@@ -34,10 +34,12 @@ final class VFXParameters {
     /** Where someone was typing when the rows should have become others, as the name of an input: they do once that is over. */
     @Nullable
     private TextField typing;
+    private final ProblemRows problems;
 
     VFXParameters(VFXGraphView view) {
         this.view = view;
         settings = new SettingRows(view, new HashMap<>());
+        problems = new ProblemRows(view);
     }
 
     void show(AbstractNodeModel node) {
@@ -65,6 +67,8 @@ final class VFXParameters {
     }
 
     void catchUp() {
+        // rows must not move away from under a hand
+        if (rows != null && !view.isHandOn() && EditorParts.typedIn(rows) == null) tellProblems();
         if (typing == null || !view.hasEntered() && rows != null && EditorParts.typedIn(rows) == typing) return;
         typing = null;
         if (rows != null && shown != null && view.model(shown) instanceof AbstractNodeModel node) remake(node);
@@ -75,8 +79,26 @@ final class VFXParameters {
         build(node);
     }
 
+    private void tellProblems() {
+        if (shown == null || !(view.model(shown) instanceof AbstractNodeModel node)) return;
+        var emitter = view.emitterOf(node);
+        var said = new ArrayList<ProblemRows.Problem>();
+        for (var section : emitter != null && emitter.initialize() == node ? emitter.sections() : node instanceof ContextNodeModel own ? List.of(own) : List.<ContextNodeModel>of()) {
+            for (var entry : view.problemsOf(section)) said.add(new ProblemRows.Problem(section == node ? null : SectionRow.title(section), entry));
+            for (var module : section.getBlocks()) {
+                for (var entry : view.problemsOf(module)) said.add(new ProblemRows.Problem(ValueText.title(module), entry));
+            }
+        }
+        if (!(node instanceof ContextNodeModel)) {
+            for (var entry : node instanceof BlockNodeModel ? view.problemsOf(node) : view.getLogged(node)) said.add(new ProblemRows.Problem(null, entry));
+        }
+        problems.show(said);
+    }
+
     private void build(AbstractNodeModel node) {
         shape = shape(node);
+        rows.addConfigurator(problems);
+        tellProblems();
         var emitter = view.emitterOf(node);
         if (emitter != null && emitter.initialize() == node) {
             if (EmitterParents.isFollowing(emitter)) {

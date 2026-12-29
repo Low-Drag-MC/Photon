@@ -7015,5 +7015,11 @@
   "photon.vfx.preset.scan_morph.about": "A scan comes apart into a cloud of points and gathers as another one. Reads .ply files.",
   "photon.vfx.preset.strand_curtain.about": "A curtain of glowing strands that part when somebody walks through, and light up where they are touched.",
   "photon.vfx.preset.living_picture.about": "A picture made of particles. Whoever walks through tears a hole into it, and it heals.",
-  "photon.vfx.preset.common_groups.about": "Module groups for other graphs, not an effect. Add them from the \"Add Module\" panel."
+  "photon.vfx.preset.common_groups.about": "Module groups for other graphs, not an effect. Add them from the \"Add Module\" panel.",
+
+  "vfx.fix.depth": "Turn On Depth Write",
+  "vfx.fix.output": "Add a Quad Output",
+  "vfx.fix.room": "Set Capacity to %s",
+  "vfx.fix.pieces": "Count the Pieces",
+  "photon.library.texture.puff_folds": "Folds of a Cloud"
 }

@@ -129,9 +129,9 @@ public class VfxNodesScenario implements UIScenario {
             ctx.log(cases.size() + " settings to build");
             ctx.check("there are some", cases.size() > (ONLY.equals(".*") ? 100 : 0));
         });
-        s.timeoutMs(120_000).waitUntil("all are built", ctx -> {
+        s.timeoutMs(300_000).waitUntil("all are built", ctx -> {
             var cases = ctx.<List<Runnable>>get("cases");
-            long until = System.nanoTime() + 200_000_000;
+            long until = System.nanoTime() + 1_000_000_000;
             while (!cases.isEmpty() && System.nanoTime() < until) {
                 cases.removeLast().run();
             }

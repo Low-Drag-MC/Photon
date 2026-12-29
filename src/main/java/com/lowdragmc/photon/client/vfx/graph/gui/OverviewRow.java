@@ -28,6 +28,7 @@ import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector4f;
@@ -187,9 +188,15 @@ abstract class OverviewRow<T extends AbstractNodeModel> extends GraphElement<T> 
         EditorParts.setStyle(value, "__vfx-editor_computed__", set.computed());
         EditorParts.setStyle(line, "__vfx-editor_off__", !isInUse());
         mark = view.parents.markOf(getModel());
-        Style.defaultPipeline(line.getStyle(), style -> style.opacity(isInUse() ? 1 : 0.4f).tooltips(view.parents.explain(getModel())));
+        Style.defaultPipeline(line.getStyle(), style -> style.opacity(isInUse() ? 1 : 0.4f).tooltips(tips()));
         typing = settings == null || shape.equals(shape()) ? null : EditorParts.typedIn(settings);
         if (settings != null && typing == null && !shape.equals(shape())) fill();
+    }
+
+    private Component[] tips() {
+        var problems = view.problemsOf(getModel()).stream().map(entry -> entry.message().copy()
+                .withColor(entry.level() == GraphLogger.Level.ERROR ? EditorParts.ERROR : EditorParts.WARNING));
+        return Stream.concat(problems, Stream.of(view.parents.explain(getModel()))).toArray(Component[]::new);
     }
 
     @Override
@@ -260,7 +267,7 @@ abstract class OverviewRow<T extends AbstractNodeModel> extends GraphElement<T> 
         int fill = isSelected() ? 0xAA2F6FB8 : line.isSelfOrChildHover() ? 0x18FFFFFF : 0;
         if (fill != 0) DrawerHelper.drawSolidRect(context.graphics, x, y, width, height, fill);
         var level = view.problemOf(getModel());
-        int bar = level == null ? mark : level == GraphLogger.Level.ERROR ? 0xFFFF4040 : 0xFFE0B020;
+        int bar = level == null ? mark : level == GraphLogger.Level.ERROR ? EditorParts.ERROR : EditorParts.WARNING;
         if (bar != 0) DrawerHelper.drawSolidRect(context.graphics, x, y, 1.5f, height, bar);
     }
 }

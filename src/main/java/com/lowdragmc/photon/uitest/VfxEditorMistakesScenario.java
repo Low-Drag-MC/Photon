@@ -5,6 +5,7 @@ import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphLogger;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
@@ -18,16 +19,24 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
-import com.lowdragmc.photon.client.vfx.graph.operator.SpawnStateNode;
+import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
+import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.gui.VFXGraphView;
+import com.lowdragmc.photon.client.vfx.graph.operator.SpawnStateNode;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.equal;
 
 /** What is wrong with a graph shows on the node and in the list below the canvas, which leads to the node. */
 @LDLRegisterClient(name = "vfx_editor_mistakes", group = "photon", registry = UIScenario.REGISTRY,
@@ -104,8 +113,69 @@ public class VfxEditorMistakesScenario implements UIScenario {
                 })
                 .screenshot("driver")
                 .step("close it", ctx -> ctx.mc().setScreen(null));
+        mended(s);
         named(s);
         s.teardown("close it", ctx -> ctx.mc().setScreen(null));
+    }
+
+    /** What is known to help is a button away: next to what is selected, and in the list. */
+    private static void mended(ScenarioBuilder s) {
+        open(s, "too many for the room", ctx -> {
+            var graph = new VFXGraph(false);
+            var system = graph.system().named("many").capacity(100);
+            system.spawn(SpawnBurstBlock.class).input("count", 1234f);
+            ctx.put("node", VFXOutline.of(graph).emitters().getFirst().initialize());
+            graph.arrange();
+            return graph;
+        });
+        s.step("select it", ctx -> view(ctx).reveal(ctx.<AbstractNodeModel>get("node")))
+                .ticks(5)
+                .step("it says what is wrong", ctx -> {
+                    ctx.check("there", problems(ctx).isDisplayed());
+                    equal(ctx, "two things to do", 2, buttons(problems(ctx)).size());
+                })
+                .screenshot("what to do about it")
+                .click("the one that makes room", ctx -> fix(problems(ctx), "vfx.fix.room", 1300), 0)
+                .ticks(5)
+                .step("there is room", ctx -> {
+                    equal(ctx, "for all", 1300, VFXContext.optionOf(ctx.get("node"), InitializeContext.CAPACITY, Integer.class, 0));
+                    equal(ctx, "one thing is left", 1, buttons(problems(ctx)).size());
+                })
+                .screenshot("one of them done")
+                .step("back", ctx -> view(ctx).getHistoryStack().undo())
+                .ticks(5)
+                .step("as it was", ctx -> {
+                    var start = view(ctx).getGraph().graphModel.getModel(ctx.<AbstractNodeModel>get("node").getUid());
+                    equal(ctx, "the room", 100, VFXContext.optionOf((NodeModel) start, InitializeContext.CAPACITY, Integer.class, 0));
+                })
+                .step("find the list", ctx -> centre(ctx, FOOTER))
+                .clickAt("unfold it", ctx -> ctx.get("at"), 0)
+                .frames(5)
+                .screenshot("in the list")
+                .click("the one that shows them", ctx -> fix(ctx.query().withClass("__node-graph-view_log-list__").one().element(), "vfx.fix.output"), 0)
+                .ticks(5)
+                .step("they are drawn", ctx -> ctx.check("an output", view(ctx).getGraph().graphModel.getNodeModels().stream()
+                        .anyMatch(node -> VFXContext.of(node) instanceof QuadOutputContext)))
+                .screenshot("the other one done")
+                .step("close it", ctx -> ctx.mc().setScreen(null));
+    }
+
+    private static UIElement problems(TestContext ctx) {
+        return ctx.query().withClass("__vfx-editor_problems__").one().element();
+    }
+
+    private static List<Button> buttons(UIElement list) {
+        var found = new ArrayList<Button>();
+        for (var child : list.getChildren()) {
+            if (child instanceof Button button) found.add(button);
+            else found.addAll(buttons(child));
+        }
+        return found;
+    }
+
+    private static UIElement fix(UIElement list, String name, Object... about) {
+        var text = Component.translatable(name, about).getString();
+        return buttons(list).stream().filter(button -> button.text.getText().getString().equals(text)).findFirst().orElseThrow();
     }
 
     /** An input of code is a row of its own, which has to wait while the name of it is typed. */

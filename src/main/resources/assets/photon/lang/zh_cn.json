@@ -7015,5 +7015,11 @@
   "photon.vfx.preset.scan_morph.about": "扫描的物体散成点云，再聚成另一个物体。可以读取 .ply 文件。",
   "photon.vfx.preset.strand_curtain.about": "发光的垂帘，有人穿过就让开，被碰到的地方会亮起来。",
   "photon.vfx.preset.living_picture.about": "由粒子组成的画。有人穿过会撕开一个洞，然后慢慢愈合。",
-  "photon.vfx.preset.common_groups.about": "给别的图使用的模块组，本身不是特效。从“添加模块”面板里添加。"
+  "photon.vfx.preset.common_groups.about": "给别的图使用的模块组，本身不是特效。从“添加模块”面板里添加。",
+
+  "vfx.fix.depth": "打开深度写入",
+  "vfx.fix.output": "添加面片输出",
+  "vfx.fix.room": "容量改为 %s",
+  "vfx.fix.pieces": "按碎块数生成",
+  "photon.library.texture.puff_folds": "云团的褶皱"
 }

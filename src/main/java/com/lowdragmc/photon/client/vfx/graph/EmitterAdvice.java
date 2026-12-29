@@ -9,6 +9,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.BrokenModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
@@ -29,6 +30,8 @@ import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.operator.MeshInfoNode;
+import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.network.chat.Component;
@@ -86,22 +89,29 @@ final class EmitterAdvice {
                 if (event != null && !event.isConnected()) logger.warning(Component.translatable("vfx.warn.no_target"), block);
             }
             if (VFXContext.of(section) instanceof OutputContext output && output.shape().isDrawn() && isOpaqueWithoutDepth(output)) {
-                logger.warning(Component.translatable("vfx.warn.no_depth"), section);
+                logger.warning(Component.translatable("vfx.warn.no_depth"), section).fix(Component.translatable("vfx.fix.depth"), () -> writeDepth((NodeModel) section, output));
             }
             if (VFXContext.of(section) instanceof SpawnContext && !emitter.isGrid() && blocks(section).isEmpty()) {
                 logger.warning(Component.translatable("vfx.warn.no_births"), section);
+                for (var births : List.of(new SpawnRateBlock(), new SpawnBurstBlock())) logger.fix(births.getDisplayName(), () -> graph.addBlock(section, births.getClass()));
             }
         }
         boolean drawn = sections.stream().anyMatch(section -> VFXContext.of(section) instanceof OutputContext);
-        if (!drawn && !acts && !isRead(emitter)) logger.warning(Component.translatable("vfx.warn.no_output"), emitter.initialize());
+        if (!drawn && !acts && !isRead(emitter)) {
+            logger.warning(Component.translatable("vfx.warn.no_output"), emitter.initialize())
+                    .fix(Component.translatable("vfx.fix.output"), () -> OutputContext.dress(new VFXEdits(graph).add(emitter, QuadOutputContext.class)));
+        }
         if (emitter.isGrid()) return;
         room(emitter, sections);
         pieces(emitter, sections);
     }
 
     private static boolean isOpaqueWithoutDepth(OutputContext output) {
-        return output.look().source().getMaterials().stream().anyMatch(slot -> BlendMode.Preset.of(slot.getEffectiveBlendMode()) == BlendMode.Preset.OPAQUE
-                && slot.isEffectiveDepthTest() && !slot.isEffectiveDepthMask());
+        return output.look().source().getMaterials().stream().anyMatch(EmitterAdvice::isOpaqueWithoutDepth);
+    }
+
+    private static boolean isOpaqueWithoutDepth(MaterialSetting slot) {
+        return BlendMode.Preset.of(slot.getEffectiveBlendMode()) == BlendMode.Preset.OPAQUE && slot.isEffectiveDepthTest() && !slot.isEffectiveDepthMask();
     }
 
     /** Whether something of the graph asks for its particles by its name. */
@@ -141,7 +151,10 @@ final class EmitterAdvice {
         float steady = life > ENDLESS ? UNKNOWN : rate * spawning;
         float wanted = Float.isNaN(steady) ? burst : Float.isNaN(burst) ? steady : Math.max(burst, steady);
         int room = ((InitializeContext) VFXContext.of(emitter.initialize())).capacity();
-        if (wanted > room * SPARE) logger.warning(Component.translatable("vfx.warn.no_room", Mth.ceil(wanted), room), emitter.initialize());
+        if (wanted > room * SPARE) {
+            logger.warning(Component.translatable("vfx.warn.no_room", Mth.ceil(wanted), room), emitter.initialize());
+            makeRoom(emitter, round(wanted));
+        }
     }
 
     /** Whether each piece of a mesh has a particle, as far as the numbers are plain. */
@@ -152,12 +165,47 @@ final class EmitterAdvice {
         int room = ((InitializeContext) VFXContext.of(emitter.initialize())).capacity();
         if (broken.pieces() > room) {
             logger.warning(Component.translatable("vfx.warn.no_room_for_pieces", broken.pieces(), room), emitter.initialize());
+            makeRoom(emitter, broken.pieces());
             return;
         }
         var births = sections.stream().filter(section -> VFXContext.of(section) instanceof SpawnContext).flatMap(section -> blocks(section).stream()).toList();
         if (births.size() != 1 || !(VFXGraph.nodeOf(births.getFirst()) instanceof SpawnBurstBlock)) return;
         float count = number(births.getFirst(), "count");
-        if (count < broken.pieces()) logger.warning(Component.translatable("vfx.warn.few_pieces", broken.pieces(), Mth.floor(count)), births.getFirst());
+        if (count < broken.pieces()) {
+            logger.warning(Component.translatable("vfx.warn.few_pieces", broken.pieces(), Mth.floor(count)), births.getFirst())
+                    .fix(Component.translatable("vfx.fix.pieces"), () -> countPieces(place, births.getFirst()));
+        }
+    }
+
+    // ---- what mends it -----------------------------------------------------------------------
+
+    /** For what was logged last. */
+    private void makeRoom(Emitter emitter, int wanted) {
+        var start = (InitializeContext) VFXContext.of(emitter.initialize());
+        if (start.perStrip() > 0 || wanted > InitializeContext.MAX_CAPACITY) return;
+        logger.fix(Component.translatable("vfx.fix.room", wanted), () -> VFXGraph.setOption(emitter.initialize(), InitializeContext.CAPACITY, wanted));
+    }
+
+    /** Two digits are enough to say how many. */
+    private static int round(float number) {
+        int step = 1;
+        while (number / step > 100) step *= 10;
+        return Mth.ceil(number / step) * step;
+    }
+
+    private static void writeDepth(NodeModel section, OutputContext output) {
+        var setting = output.look().copy();
+        for (var slot : setting.getMaterials()) {
+            if (isOpaqueWithoutDepth(slot)) slot.setDepthMask(true);
+        }
+        VFXGraph.setOption(section, OutputContext.LOOK, new OutputLook(setting));
+    }
+
+    private void countPieces(NodeModel place, NodeModel births) {
+        var info = graph.addNode(MeshInfoNode.class, births.getPosition().x - 300, births.getPosition().y);
+        if (place.getInputsById().get("mesh").getFirstConnectedPort() instanceof PortModel source) graph.graphModel.createWire(info.getInputsById().get("mesh"), source);
+        else VFXGraph.setInput(info, "mesh", place.getInputsById().get("mesh").getEmbeddedValue().getValue());
+        graph.connect(info, MeshInfoNode.PIECES, births, "count");
     }
 
     @Nullable

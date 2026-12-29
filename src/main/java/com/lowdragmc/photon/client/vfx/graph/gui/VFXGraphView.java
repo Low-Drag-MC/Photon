@@ -96,6 +96,7 @@ import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -163,7 +164,7 @@ public class VFXGraphView extends KGGraphView {
     private IResourcePath source;
     @Nullable
     private VFXOutline outline;
-    private final Map<AbstractNodeModel, GraphLogger.Level> problems = new HashMap<>();
+    private final Map<AbstractNodeModel, List<GraphLogger.Entry>> problems = new HashMap<>();
     /** The module, section or shared computation whose nodes are on the canvas; null for the emitters. */
     @Nullable
     private UUID place;
@@ -426,7 +427,13 @@ public class VFXGraphView extends KGGraphView {
 
     @Nullable
     GraphLogger.Level problemOf(AbstractNodeModel node) {
-        return problems.get(node);
+        var found = problems.get(node);
+        return found == null ? null : found.getFirst().level();
+    }
+
+    /** The worst first. Those of a computation are with what it is shown at. */
+    List<GraphLogger.Entry> problemsOf(AbstractNodeModel node) {
+        return problems.getOrDefault(node, List.of());
     }
 
     @Override
@@ -447,10 +454,11 @@ public class VFXGraphView extends KGGraphView {
     }
 
     private void problem(AbstractNodeModel node, VFXOutline outline) {
-        var level = getLoggedLevel(node);
-        if (level == null) return;
-        var at = outline.placeOf(node);
-        if (problems.get(at) != GraphLogger.Level.ERROR) problems.put(at, level);
+        var logged = getLogged(node);
+        if (logged.isEmpty()) return;
+        var found = problems.computeIfAbsent(outline.placeOf(node), at -> new ArrayList<>());
+        found.addAll(logged);
+        found.sort(Comparator.comparing(GraphLogger.Entry::level));
     }
 
     // ---- what is shown -----------------------------------------------------------------------
@@ -1002,8 +1010,18 @@ public class VFXGraphView extends KGGraphView {
     // ---- changing ----------------------------------------------------------------------------
 
     void edit(String name, Runnable change) {
+        edit(Component.translatable(name), change);
+    }
+
+    private void edit(Component name, Runnable change) {
         dispatchCommand(new GraphEdit(name, change));
         outline = null;
+    }
+
+    @Override
+    public void apply(GraphLogger.Fix fix) {
+        if (vfx() == null) super.apply(fix);
+        else edit(fix.name(), fix.change());
     }
 
     /** One step of the history. */
@@ -1096,7 +1114,7 @@ public class VFXGraphView extends KGGraphView {
         return getModularUI() == null ? 0 : getModularUI().getGesture();
     }
 
-    private boolean isHandOn() {
+    boolean isHandOn() {
         return getModularUI() != null && getModularUI().getLastMouseDownButton() != -1;
     }
 
