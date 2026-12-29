@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
+import com.lowdragmc.lowdraglib2.utils.virtuallevel.DummyWorld;
 import com.lowdragmc.photon.PhotonConfig;
 import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.PhotonParticleManager;
@@ -180,6 +181,11 @@ public class VFXEmitter extends Emitter {
     private VFXBounds bounds;
     private boolean measured;
     private float shownPartialTicks;
+    @Nullable
+    private SolidOutputs solid;
+    private boolean drawsSolid;
+    /** The frame in which {@link #solid} drew its outputs. */
+    private int solidAt = -1;
     /** Waiting for the next step: there may be no instance yet. */
     private final List<Sent> sent = new ArrayList<>();
     private final Map<String, List<Consumer<VFXEvent>>> listeners = new HashMap<>();
@@ -510,6 +516,7 @@ public class VFXEmitter extends Emitter {
             return;
         }
         registerLights(lights.isEmpty() ? null : getLevel());
+        placeSolid();
         moments.add(new Moment(time(ageF), pose(), isSpawning(), runtime.set()));
         // a replay gives no frames, and what else moves in it has to be met where it was
         if (PhotonParticleManager.isFastSimulation()) catchUp();
@@ -700,21 +707,46 @@ public class VFXEmitter extends Emitter {
 
     // ---- drawing -----------------------------------------------------------------------------
 
-    @Override
-    public boolean useTranslucentPipeline() {
-        return draws.isEmpty() || !smokes.isEmpty() || !liquids.isEmpty() || draws.stream().anyMatch(draw -> draw.renderer().drawsTranslucent());
+    // its own place is among what is translucent: what it draws is not known yet when it gets that
+
+    private void placeSolid() {
+        if (draws.stream().allMatch(draw -> draw.renderer().drawsTranslucent())) {
+            solid = null;
+            return;
+        }
+        if (solid != null && !solid.isForgotten()) return;
+        solid = new SolidOutputs(this);
+        if (getLevel() instanceof DummyWorld world) world.getParticleManager().addParticle(solid);
+        else Minecraft.getInstance().particleEngine.add(solid);
+    }
+
+    boolean isDrawnBy(SolidOutputs outputs) {
+        return solid == outputs && isAlive();
+    }
+
+    void renderSolid(VertexConsumer buffer, Camera camera, float partialTicks) {
+        drawsSolid = true;
+        try {
+            render(buffer, camera, partialTicks);
+        } finally {
+            drawsSolid = false;
+        }
     }
 
     @Override
     public void prepareRenderPass(RenderPassPipeline buffer) {
+        if (drawsSolid) solidAt = VFXScheduler.frames();
         if (!isVisible() || !hasBegun() || isBeyond() || draws.isEmpty() && smokes.isEmpty() && liquids.isEmpty()) return;
         var position = getWorldPosition(new Vector3d());
         var frame = new ObjectFrame(pose(), new Quaternionf(transform().rotation()), new Vector3f(transform().scale()),
                 getLightColor(BlockPos.containing(position.x, position.y, position.z)), getT(shownPartialTicks), ageF + shownPartialTicks);
         for (var draw : draws) {
+            boolean here = draw.renderer().drawsTranslucent() ? !drawsSolid : drawsSolid || solidAt != VFXScheduler.frames();
+            if (!here) continue;
             draw.frame(frame);
             buffer.pipeQueue(draw.pass(), Collections.singleton(draw), this);
         }
+        if (drawsSolid) return;
         for (var liquid : liquids) {
             liquid.frame(frame);
             buffer.pipeQueue(liquid.getRenderType(), Collections.singleton(liquid), this);

@@ -52,7 +52,6 @@ public class JsonModelSource implements IModelSource {
 
     @ConfigSetter(field = "modelLocation")
     public void setModelLocation(ResourceLocation modelLocation) {
-        invalidate(); // drop the old key's entry before it changes
         this.modelLocation = modelLocation;
     }
 
