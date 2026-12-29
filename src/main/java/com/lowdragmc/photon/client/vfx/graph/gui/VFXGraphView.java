@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.gui.texture.SDFRectTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
@@ -97,8 +98,10 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lombok.Getter;
+import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
@@ -113,7 +116,8 @@ public class VFXGraphView extends KGGraphView {
     private static final int SETTLED = 5;
     private static final int UNDOS = 60;
     private static final float PARAMETERS_WIDTH = 230;
-    private static final float LEGIBLE = 0.6f;
+    /** Pixels of the screen a line of text has at least when something is fitted in. */
+    private static final float LEGIBLE = 13;
     /** Left free around a card that is brought into sight. */
     private static final float EDGE = 12;
     /** Below this there is no room for panels on both sides. */
@@ -167,13 +171,13 @@ public class VFXGraphView extends KGGraphView {
     /** The graph as the last step of the history has it. */
     @Nullable
     private CompoundTag recorded;
+    /** The next one to play, as long as it is being built. */
+    @Nullable
+    private VFXPrograms.Entry underWay;
     /** What was built last. */
     @Nullable
     private CompoundTag played;
 
-    /** The next one to play, as long as it is being built. */
-    @Nullable
-    private VFXPrograms.Entry underWay;
     public VFXGraphView() {
         historyStack = new HistoryStack() {
             @Override
@@ -267,12 +271,12 @@ public class VFXGraphView extends KGGraphView {
         alone = null;
         left = null;
         played = null;
+        underWay = null;
+        previewTool.setBuilding(false);
         recorded = null;
         if (graph instanceof VFXGraph loaded) {
             new Inheritance(loaded).sync();
             new GroupEdits(loaded).sync();
-        underWay = null;
-        previewTool.setBuilding(false);
         }
         super.loadGraph(graph);
         // a shader function opened from here has nothing to play
@@ -646,6 +650,7 @@ public class VFXGraphView extends KGGraphView {
                 if (model != null && getModelElement(model) != null) addSelected(model);
             }
         });
+        takeKeys();
         inspector.scrollerView.verticalScroller.setValue(scrolled);
         recorded = vfx().graphModel.serializeNBT(Platform.getFrozenRegistry());
         showTools();
@@ -768,7 +773,7 @@ public class VFXGraphView extends KGGraphView {
     }
 
     /** Moves the canvas if need be, once {@code model} is laid out. */
-    private void bring(Model model) {
+    void bring(Model model) {
         fitting = true;
         sought = model.getUid();
     }
@@ -1209,6 +1214,11 @@ public class VFXGraphView extends KGGraphView {
 
     // ---- the usual keys ----------------------------------------------------------------------
 
+    /** What had the focus may be gone, and the keys would go to whoever else takes them. */
+    private void takeKeys() {
+        if (getModularUI() != null && getModularUI().getFocusedElement() == null) focus();
+    }
+
     @Override
     public void deleteSelectedElements(Predicate<GraphElementModel> filter) {
         if (vfx() == null || isReadOnly()) {
@@ -1285,7 +1295,8 @@ public class VFXGraphView extends KGGraphView {
             return;
         }
         var ui = getModularUI();
-        put(copy, ui == null ? middle() : getContentViewContainer().worldToLocalLayoutOffset(new Vector2f(ui.getLastMouseX(), ui.getLastMouseY())));
+        boolean pointed = ui != null && graphView.isSelfOrChildHover() && graphView.isMouseOverContent(ui.getLastMouseX(), ui.getLastMouseY());
+        put(copy, pointed ? getContentViewContainer().worldToLocalLayoutOffset(new Vector2f(ui.getLastMouseX(), ui.getLastMouseY())) : middle());
     }
 
     @Override
@@ -1345,11 +1356,30 @@ public class VFXGraphView extends KGGraphView {
         // behind the module that is selected, or at the end of the section that is
         var modules = selected(BlockNodeModel.class);
         var section = !modules.isEmpty() ? modules.getLast().getContextNodeModel() : selected(ContextNodeModel.class).stream().findFirst().orElse(null);
-        if (section == null) return;
+        if (section == null) {
+            say(Component.translatable("photon.vfx.editor.paste_where"));
+            return;
+        }
         int index = modules.isEmpty() ? -1 : section.indexOf(modules.getLast()) + 1;
+        var emitter = emitterOf(section);
         var pasted = new ArrayList<BlockNodeModel>();
-        edit("graph.paste", () -> pasted.addAll(edits().pasteModules(copy, section, index)));
+        var left = new ArrayList<Component>();
+        edit("graph.paste", () -> {
+            if (emitter == null) {
+                pasted.addAll(edits().pasteModules(copy, section, index));
+                return;
+            }
+            var done = edits().pasteModules(copy, emitter, section, index);
+            pasted.addAll(done.modules());
+            left.addAll(done.left());
+        });
         choose(pasted.toArray(GraphElementModel[]::new));
+        if (!left.isEmpty()) say(Component.translatable("photon.vfx.editor.paste_left", ComponentUtils.formatList(left, Component.literal(", "))));
+    }
+
+    /** For a moment, in nobody's way. */
+    private void say(Component text) {
+        Dialog.showNotification(text.getString(), 4).show(this);
     }
 
     // ---- menus -------------------------------------------------------------------------------
@@ -1407,7 +1437,7 @@ public class VFXGraphView extends KGGraphView {
             menu.leaf("graph.delete", () -> deleteSelectedElements());
         }
         var copy = copied();
-        if (copy != null && (copy.kind() != VFXEdits.Kind.MODULES || !modules.isEmpty() || section != null)) menu.leaf("graph.paste", () -> put(copy, at));
+        if (copy != null && (copy.kind() != VFXEdits.Kind.MODULES || !modules.isEmpty() || section != null || !emitters.isEmpty())) menu.leaf("graph.paste", () -> put(copy, at));
         menu.crossLine();
         menu.leaf("photon.vfx.editor.add_emitter", () -> newEmitter(x, y, () -> at));
         menu.leaf("photon.vfx.editor.new_group", () -> newGroup(at));
@@ -1532,17 +1562,19 @@ public class VFXGraphView extends KGGraphView {
         if (behind && !isTyping()) record();
         if (fitting && isLaidOut()) {
             fitting = false;
+            takeKeys();
             var element = sought == null ? null : getModelElement(model(sought));
             sought = null;
             if (element == null) {
                 // what is too large to be read as a whole shows where it starts
-                smallest = LEGIBLE;
+                smallest = Math.min(1, LEGIBLE / (float) (8 * Minecraft.getInstance().getWindow().getGuiScale()));
                 fitGraphChildren();
                 smallest = 0;
             } else {
                 show(element);
             }
         }
+        play();
         var graph = vfx();
         if (building < 0 || building-- > 0 || graph == null) return;
         record();
@@ -1587,4 +1619,3 @@ public class VFXGraphView extends KGGraphView {
         return new VFXConfig();
     }
 }
-        play();

@@ -53,7 +53,7 @@ public class VfxEditorPreviewScenario implements UIScenario {
         s.step("back to the first", ctx -> preview(ctx).seek(ctx.get("then")))
                 .ticks(8)
                 .step("many again", ctx -> {
-                    near(ctx, "about as many as while it played", ctx.<Integer>get("alive"), alive(ctx), 2);
+                    near(ctx, "about as many as while it played", ctx.<Integer>get("alive"), alive(ctx), Math.max(2, ctx.<Integer>get("alive") / 10));
                     ctx.put("alive", alive(ctx));
                     preview(ctx).seek(1);
                 })

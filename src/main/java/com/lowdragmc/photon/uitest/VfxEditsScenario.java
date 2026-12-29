@@ -14,6 +14,7 @@ import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
+import com.lowdragmc.photon.client.vfx.compiler.VFXStage;
 import com.lowdragmc.photon.client.vfx.graph.StableIds;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
@@ -62,6 +63,7 @@ public class VfxEditsScenario implements UIScenario {
                 .step("sections come in where they belong", VfxEditsScenario::sections)
                 .step("copies of emitters", VfxEditsScenario::copies)
                 .step("copies of modules", VfxEditsScenario::moduleCopies)
+                .step("copies of modules find their place", VfxEditsScenario::copiesFindTheirPlace)
                 .step("copies keep their order", VfxEditsScenario::inOrder)
                 .step("several things go at once", VfxEditsScenario::removingSeveral)
                 .step("copies go to other graphs", VfxEditsScenario::elsewhere)
@@ -292,6 +294,34 @@ public class VfxEditsScenario implements UIScenario {
         var size = dust.initialize().getBlocks().getLast();
         var both = edits.pasteModules(edits.copyModules(List.of(homeward, size)), update, -1);
         equal(ctx, "from two sections, from top to bottom", Stream.of(size, homeward).map(block -> block.getTitle().getString()).toList(), both.stream().map(block -> block.getTitle().getString()).toList());
+    }
+
+    private static void copiesFindTheirPlace(TestContext ctx) {
+        var graph = VFXPresets.all().get("guardian").get();
+        var edits = new VFXEdits(graph);
+        var from = emitter(graph, 0);
+        var spawns = from.sources().getFirst().getBlocks().getFirst();
+        var starts = from.initialize().getBlocks().getFirst();
+        var moves = module(from, "Homeward");
+        var draws = from.outputs().getFirst().getBlocks().getFirst();
+        var copy = edits.copyModules(List.of(spawns, starts, moves, draws));
+        var other = graph.system().named("other");
+        other.spawn(SpawnRateBlock.class);
+        other.output(MeshOutputContext.class);
+        for (var update : VFXOutline.of(graph).emitters().getLast().updates()) edits.remove(VFXOutline.of(graph).emitters().getLast(), update);
+        var into = VFXOutline.of(graph).emitters().getLast();
+        var done = edits.pasteModules(copy, into, into.outputs().getFirst(), 0);
+        var sections = done.modules().stream().map(module -> VFXContext.of(module.getContextNodeModel()).stage()).toList();
+        ctx.check("each in the section of its kind", sections.contains(VFXStage.SPAWN) && sections.contains(VFXStage.INITIALIZE), "Spawn and Initialize", sections);
+        equal(ctx, "what is about sprites is not one for meshes, and there is no Update", 4, done.modules().size() + done.left().size());
+        ctx.check("says what is left out", done.left().stream().anyMatch(title -> title.getString().equals(moves.getTitle().getString())), moves.getTitle().getString(), done.left());
+        edits.add(into, UpdateContext.class);
+        var again = edits.pasteModules(copy, emitter(graph, VFXOutline.of(graph).emitters().size() - 1), into.initialize(), -1);
+        ctx.check("until there is one", again.left().stream().noneMatch(title -> title.getString().equals(moves.getTitle().getString())), "not left out", again.left());
+        var alone = edits.pasteModules(edits.copyModules(List.of(starts)), from, from.updates().getFirst(), 0);
+        ctx.check("one alone goes where it is told to, if it can", VFXEdits.fits(starts, from.updates().getFirst())
+                == (alone.modules().getFirst().getContextNodeModel() == from.updates().getFirst()));
+        equal(ctx, "nothing stays of what carried them", 0, VFXOutline.of(graph).loose().size());
     }
 
     private static void removingSeveral(TestContext ctx) {

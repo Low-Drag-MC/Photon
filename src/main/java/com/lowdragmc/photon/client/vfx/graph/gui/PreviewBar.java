@@ -22,7 +22,7 @@ import net.minecraft.network.chat.Component;
 /** Below the preview: how it plays, and where in the effect it is. */
 @Getter
 public final class PreviewBar extends UIElement {
-    /** Seconds the line is long at first, and at most: it grows with what was played. */
+    /** Seconds the line is long at first, and at most: it grows with what was played, until that is known to end. */
     private static final float SHORT = 5, LONG = 80;
     private static final float[] SPEEDS = {0.1f, 0.25f, 0.5f, 1, 2};
     private static final float[] REPEATS = {1, 2, 5, 10};
@@ -72,8 +72,9 @@ public final class PreviewBar extends UIElement {
     public void screenTick() {
         super.screenTick();
         float now = preview.seconds();
-        float length = preview.getRepeat() > 0 ? preview.getRepeat() : Math.max(SHORT, slider.getMaxValue());
-        while (preview.getRepeat() == 0 && length < Math.min(now, LONG)) length *= 2;
+        float known = preview.getRepeat() > 0 ? preview.getRepeat() : preview.getEnd();
+        float length = known > 0 ? Math.max(1, known) : Math.max(SHORT, slider.getMaxValue());
+        while (known == 0 && length < Math.min(now, LONG)) length *= 2;
         if (!slider.isDragging()) {
             if (length != slider.getMaxValue()) slider.setValue(0f, false).setRange(0, length);
             slider.setValue(now, false);

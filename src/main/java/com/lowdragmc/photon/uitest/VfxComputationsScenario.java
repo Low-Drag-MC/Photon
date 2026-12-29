@@ -6,6 +6,7 @@ import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.CurveValue;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ElementBounds;
@@ -20,6 +21,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
 import java.util.List;
 import java.util.Objects;
+import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFW;
 
 /** Where the values of a module come from: chosen beside the cards, and on its own canvas. */
@@ -70,6 +72,20 @@ public class VfxComputationsScenario implements UIScenario {
             });
             click(s, UNDO);
         }
+        s.step("a module with a vector", ctx -> {
+            var placed = emitters(ctx).stream().flatMap(emitter -> emitter.initialize().getBlocks().stream())
+                    .filter(module -> module.getInputsById().get("center") instanceof PortModel center && !center.isConnected()).findFirst().orElseThrow();
+            view(ctx).reveal(placed);
+            ctx.put("placed", placed);
+            ctx.put("center", value(placed, "center"));
+        }).frames(5).click("its source", ctx -> inside(configurator(ctx, "vfx.port.center"), SOURCE), 0).frames(5);
+        menu(s, text("photon.vfx.editor.source.parts"));
+        s.frames(3).screenshot("numbers of a vector").step("has a number for each part", ctx -> {
+            var source = (NodeModel) VFXOutline.sourceOf(ctx.<NodeModel>get("placed").getInputsById().get("center")).getNodeModel();
+            equal(ctx, "as it was", ctx.<Vector3f>get("center"), new Vector3f((Float) value(source, "x"), (Float) value(source, "y"), (Float) value(source, "z")));
+        });
+        click(s, UNDO);
+        s.step("back to the number", ctx -> view(ctx).reveal(drag(ctx))).frames(5);
         source(s, "photon.vfx.editor.source.attribute", "vfx.attribute.mass");
         s.step("is an attribute now", ctx -> equal(ctx, "nodes", 1, VFXOutline.of(graph(ctx)).nodesOf(drag(ctx)).size()));
         source(s, "photon.vfx.editor.source.value");

@@ -38,6 +38,7 @@ import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
@@ -111,6 +112,12 @@ public class VFXGraph extends Graph {
     @Override
     public List<TypeHandle> getVariableSupportTypes() {
         return VFXTypes.VARIABLES;
+    }
+
+    /** It is part of no other graph. */
+    @Override
+    public Set<VariableKind> getSupportedSubgraphVariableKinds() {
+        return Set.of();
     }
 
     @Override

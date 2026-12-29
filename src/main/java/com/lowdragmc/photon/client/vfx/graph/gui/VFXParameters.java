@@ -26,6 +26,8 @@ final class VFXParameters {
     @Nullable
     private UUID shown;
     @Nullable
+    private UUID last;
+    @Nullable
     private ConfiguratorGroup rows;
     private List<Object> shape = List.of();
 
@@ -35,7 +37,8 @@ final class VFXParameters {
     }
 
     void show(AbstractNodeModel node) {
-        shown = node.getUid();
+        if (!node.getUid().equals(last)) view.inspector.scrollerView.verticalScroller.setValue(0f);
+        last = shown = node.getUid();
         view.inspector.setHistoryStack(null);
         view.inspector.inspect(IConfigurable.create(group -> {
             rows = group;

@@ -160,6 +160,7 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
             for (int z = -RANGE; z <= RANGE; z++) blocks.add(new BlockPos(x, 0, z));
         }
         scene.createScene(level).setTickWorld(true).useCacheBuffer();
+        scene.setRenderSelect(false);
         layFloor();
         scene.setCenter(new Vector3f(0.5f, 2f, 0.5f));
         scene.setZoom(6);
@@ -193,12 +194,12 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         playAnew(!paused && startingOver ? 0 : seconds());
     }
 
-    public void play() {
     /** Whether there is something newer than what plays, on its way. */
     void setBuilding(boolean building) {
         behind = building ? behind + 1 : 0;
     }
 
+    public void play() {
         playAnew(0);
     }
 
@@ -364,8 +365,9 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
     public void screenTick() {
         super.screenTick();
         settle();
-        if (runtime == null) return;
         if (behind > NOTICED && runtime == null) count.setText("photon.vfx.preview.building");
+        if (runtime == null) return;
+        if (runtime.isAlive() ? age / 20 > end : over == 0) end = runtime.isAlive() ? 0 : age / 20;
         boolean ended = repeat > 0 ? age / 20 >= repeat : !runtime.isAlive() && ++over > PAUSE;
         if (ended && particles.isPlaying()) play();
         var instance = instance();

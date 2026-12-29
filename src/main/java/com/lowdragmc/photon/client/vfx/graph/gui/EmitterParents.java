@@ -243,6 +243,7 @@ final class EmitterParents {
         var added = new ContextNodeModel[1];
         view.edit("photon.vfx.editor.add_emitter", () -> added[0] = inheritance().inherit(parent, at));
         view.choose(added[0]);
+        if (added[0] != null) view.bring(added[0]);
     }
 
     void addPublish(TreeBuilder.Menu menu, Emitter emitter) {

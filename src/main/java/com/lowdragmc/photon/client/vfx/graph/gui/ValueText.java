@@ -9,6 +9,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.VariableNodeModel;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource;
@@ -52,6 +53,8 @@ final class ValueText {
     private static final Set<String> SECONDARY = Set.of(VFXBlock.SPACE, Composition.OPTION, SetAttributeBlock.RANDOM,
             AbstractForceBlock.FLOW, Sampling.OPTION, Per.OPTION);
 
+    private static final Set<String> PLACES = Set.of("center", "axis", "target", "position", "up", "uv", "radius", "falloff");
+
     private ValueText() {
     }
 
@@ -82,7 +85,23 @@ final class ValueText {
             return new Summary(choice == null ? range : choice.append(" ").append(range), false);
         }
         if (choice != null) return new Summary(values.size() == 1 ? choice.append(" ").append(value(values.getFirst())) : choice, false);
-        return values.isEmpty() ? Summary.NONE : new Summary(value(values.getFirst()), false);
+        return new Summary(telling(values), false);
+    }
+
+    /** Where something happens says less than how much of it there is, and nothing at all of it the least. */
+    private static Component telling(List<PortModel> values) {
+        var amounts = values.stream().filter(port -> !PLACES.contains(port.getUniqueName())).toList();
+        if (amounts.isEmpty()) return values.isEmpty() ? Component.empty() : value(values.getFirst());
+        var first = amounts.getFirst();
+        if (!isNothing(first)) return value(first);
+        for (var port : amounts) {
+            if (port.getEmbeddedValue().getValue() instanceof Float && !isNothing(port)) return Component.empty().append(port.getDisplayName()).append(" ").append(value(port));
+        }
+        return value(first);
+    }
+
+    private static boolean isNothing(PortModel port) {
+        return port.getEmbeddedValue().getValue() instanceof Number number && number.floatValue() == 0;
     }
 
     /** Of a section only what kind it is: its numbers say nothing by themselves. */
@@ -117,6 +136,8 @@ final class ValueText {
     }
 
     static Component title(AbstractNodeModel node) {
+        // it keeps the name the variable had at first
+        if (node instanceof VariableNodeModel) return node.getTitle();
         if (!node.getName().isBlank()) return Component.literal(node.getName());
         if (VFXGraph.nodeOf(node) instanceof GroupBlock use && !use.ref().name().isEmpty()) return use.ref().label();
         if (VFXGraph.nodeOf(node) instanceof GroupInputNode input && !input.name().isEmpty()) return Component.literal(input.name());

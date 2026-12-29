@@ -44,6 +44,7 @@ import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
 
@@ -499,6 +500,49 @@ public final class VFXEdits {
     /** Those that cannot be in {@code section} are left out. */
     public List<BlockNodeModel> pasteModules(Copy copy, ContextNodeModel section, int index) {
         return pasteModules(copy, section, index, null);
+    }
+
+    /** @param left what had no place there, by its title */
+    public record Pasted(List<BlockNodeModel> modules, List<Component> left) {
+    }
+
+    /**
+     * Each goes where it was: into the section of {@code into} that is of the same kind, or else into another one that
+     * takes it. What comes from one section alone goes into {@code chosen} if it can.
+     *
+     * @param chosen at {@code index}; an Initialize stands for the whole emitter
+     */
+    public Pasted pasteModules(Copy copy, Emitter into, ContextNodeModel chosen, int index) {
+        var pasted = new ArrayList<BlockNodeModel>();
+        var left = new ArrayList<Component>();
+        var carriers = paste(copy, null).values().stream().filter(ContextNodeModel.class::isInstance).map(ContextNodeModel.class::cast).toList();
+        boolean one = carriers.size() == 1 && chosen != into.initialize();
+        int at = index < 0 ? chosen.getBlockCount() : index;
+        for (var carrier : carriers) {
+            for (var block : List.copyOf(carrier.getBlocks())) {
+                var section = one && fits(block, chosen) ? chosen : like(carrier, chosen, into, block);
+                if (section == null) left.add(block.getTitle());
+                else pasted.add(move(block, section, section == chosen ? at++ : section.getBlockCount()));
+            }
+        }
+        pruning(() -> model.deleteNodes(carriers, true, true));
+        return new Pasted(pasted, left);
+    }
+
+    @Nullable
+    private static ContextNodeModel like(ContextNodeModel carrier, ContextNodeModel chosen, Emitter into, BlockNodeModel block) {
+        var kind = VFXContext.of(carrier);
+        var sections = new ArrayList<>(into.sections());
+        sections.remove(chosen);
+        sections.addFirst(chosen);
+        ContextNodeModel other = null;
+        for (var section : sections) {
+            var context = VFXContext.of(section);
+            if (kind == null || context == null || context.stage() != kind.stage() || !fits(block, section)) continue;
+            if (context.getClass() == kind.getClass()) return section;
+            if (other == null) other = section;
+        }
+        return other;
     }
 
     /** @param from the library graph it was copied from, to go on using its module groups where they are */

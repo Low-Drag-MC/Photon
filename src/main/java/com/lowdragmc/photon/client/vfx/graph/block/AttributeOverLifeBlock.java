@@ -1,8 +1,11 @@
 package com.lowdragmc.photon.client.vfx.graph.block;
 
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.BlendMode;
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.GradientValue;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
+import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.UseWithContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
@@ -60,7 +63,7 @@ public class AttributeOverLifeBlock extends VFXBlock {
     @Override
     public void onDefinePorts(IPortDefinitionContext context) {
         if (attribute() == VFXAttributes.COLOR) {
-            context.addInputPort(GRADIENT, RenderTypeGraphTypes.GRADIENT);
+            context.addInputPort(GRADIENT, RenderTypeGraphTypes.GRADIENT).withDefaultValue(new GradientValue(new GradientColor(0xFFFFFFFF, 0xFFFFFF), BlendMode.BLEND));
         } else {
             context.addInputPort(CURVE, RenderTypeGraphTypes.CURVE);
             context.addInputPort("from", portType(attribute())).withDefaultValue(AttributeOption.all(attribute().type(), 1f));

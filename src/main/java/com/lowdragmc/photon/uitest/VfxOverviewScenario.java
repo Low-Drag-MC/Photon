@@ -127,7 +127,13 @@ public class VfxOverviewScenario implements UIScenario {
                 .step("a copy is behind it", ctx -> equal(ctx, "order", List.of("Whirl", "Homeward", "Gusts", "Homeward"), names(section(ctx, "dust", "Whirl")).subList(0, 4)))
                 .key(GLFW.GLFW_KEY_DELETE)
                 .frames(3)
-                .step("and gone", ctx -> equal(ctx, "order", List.of("Whirl", "Gusts", "Homeward"), names(section(ctx, "dust", "Whirl")).subList(0, 3)));
+                .step("and gone", ctx -> equal(ctx, "order", List.of("Whirl", "Gusts", "Homeward"), names(section(ctx, "dust", "Whirl")).subList(0, 3)))
+                .step("nothing is selected", ctx -> view(ctx).batchSelection(() -> view(ctx).clearAllSelected()))
+                .key(GLFW.GLFW_KEY_V, GLFW.GLFW_MOD_CONTROL)
+                .frames(3)
+                .screenshot("where to")
+                .step("asks where to", ctx -> ctx.check("said", !ctx.query().withText(text("photon.vfx.editor.paste_where")).visible().list().isEmpty()))
+                .waitUntil("and is quiet again", ctx -> ctx.query().withText(text("photon.vfx.editor.paste_where")).visible().list().isEmpty());
 
         s.step("count the modules", ctx -> ctx.put("modules", section(ctx, "dust", "Whirl").getBlockCount()))
                 .click("the plus of a section", ctx -> plus(view(ctx).getModelElement(section(ctx, "dust", "Whirl"))), 0)
@@ -244,6 +250,8 @@ public class VfxOverviewScenario implements UIScenario {
                 .frames(3)
                 .step("and one less", ctx -> equal(ctx, "outputs", 1, emitter(ctx, "wave").outputs().size()))
                 .step("so far it plays as it did", ctx -> ctx.log("playing " + view(ctx).getPreviewTool().emitter()))
+                .step("look at all of it again", ctx -> view(ctx).fitGraphChildren())
+                .frames(3)
                 .clickAt("what an emitter offers", ctx -> title(ctx, "flames"), 1)
                 .frames(5);
         menu(s, text("photon.vfx.editor.alone"));
@@ -276,16 +284,17 @@ public class VfxOverviewScenario implements UIScenario {
                     view(ctx).pasteElementsAt(null);
                 })
                 .frames(3)
-                .step("and come back where they are put", ctx -> {
-                    equal(ctx, "in the second", ctx.<List<Integer>>get("blocks").getLast() + 1, emitter(ctx, "dust").updates().getFirst().getBlockCount());
+                .step("and come back, each where it belongs", ctx -> {
+                    equal(ctx, "in the first", ctx.<List<Integer>>get("blocks").getFirst(), emitter(ctx, "dust").initialize().getBlockCount());
+                    equal(ctx, "in the second", ctx.<List<Integer>>get("blocks").getLast(), emitter(ctx, "dust").updates().getFirst().getBlockCount());
                     ctx.check("with its name", module(ctx, "dust", "Whirl") != null);
                     select(ctx, List.of(emitter(ctx, "dust").initialize().getBlocks().getFirst(), module(ctx, "dust", "Whirl")));
                     view(ctx).duplicateSelectedElements();
                 })
                 .frames(3)
                 .step("copies stay in their sections", ctx -> {
-                    equal(ctx, "in the first", ctx.<List<Integer>>get("blocks").getFirst(), emitter(ctx, "dust").initialize().getBlockCount());
-                    equal(ctx, "in the second", ctx.<List<Integer>>get("blocks").getLast() + 2, emitter(ctx, "dust").updates().getFirst().getBlockCount());
+                    equal(ctx, "in the first", ctx.<List<Integer>>get("blocks").getFirst() + 1, emitter(ctx, "dust").initialize().getBlockCount());
+                    equal(ctx, "in the second", ctx.<List<Integer>>get("blocks").getLast() + 1, emitter(ctx, "dust").updates().getFirst().getBlockCount());
                 });
         for (int i = 0; i < 3; i++) click(s, UNDO);
         s.step("cut everything", ctx -> {

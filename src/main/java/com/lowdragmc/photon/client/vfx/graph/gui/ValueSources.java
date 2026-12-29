@@ -5,6 +5,9 @@ import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.GradientValue;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.kilagraph.rendertype.nodes.artistic.curve.SampleCurveNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.artistic.gradient.SampleGradientNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.input.basic.Vec2Node;
+import com.lowdragmc.kilagraph.rendertype.nodes.input.basic.Vec3Node;
+import com.lowdragmc.kilagraph.rendertype.nodes.input.basic.Vec4Node;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
@@ -55,6 +58,8 @@ final class ValueSources {
     private static final Map<TypeHandle, String> RANDOM = Map.of(TypeHandles.FLOAT, "Float", RenderTypeGraphTypes.VEC2, "Vec2",
             RenderTypeGraphTypes.VEC3, "Vec3", RenderTypeGraphTypes.VEC4, "Vec4", TypeHandles.INT, "Int");
 
+    private static final Map<TypeHandle, Class<? extends Node>> VECTORS = Map.of(RenderTypeGraphTypes.VEC2, Vec2Node.class,
+            RenderTypeGraphTypes.VEC3, Vec3Node.class, RenderTypeGraphTypes.VEC4, Vec4Node.class);
     private static final List<TypeHandle> FOUR = List.of(RenderTypeGraphTypes.VEC4, TypeHandles.COLOR, TypeHandles.HDR_COLOR);
     private static final List<TypeHandle> NUMBERS = List.of(TypeHandles.FLOAT, TypeHandles.INT);
 
@@ -106,6 +111,7 @@ final class ValueSources {
                 return node.getOutputsById().get("value");
             }));
         }
+        if (VECTORS.containsKey(type)) leaf(menu, "parts", this::parts);
         if (!spawns) attributes(menu);
         groupInputs(menu);
         parameters(menu);
@@ -164,6 +170,19 @@ final class ValueSources {
             VFXGraph.setInput(node, "curve", new CurveValue(ramp.segments(), Math.min(most, 0), Math.max(most, 0)));
         }
         return node.getOutputsById().get("value");
+    }
+
+    /** A number for each of x, y, z and w, as they are set now. */
+    private PortModel parts() {
+        var node = node(VECTORS.get(type));
+        var numbers = switch (constant()) {
+            case Vector2f v -> new float[]{v.x, v.y};
+            case Vector3f v -> new float[]{v.x, v.y, v.z};
+            case Vector4f v -> new float[]{v.x, v.y, v.z, v.w};
+            case null, default -> new float[0];
+        };
+        for (int i = 0; i < numbers.length; i++) VFXGraph.setInput(node, String.valueOf("xyzw".charAt(i)), numbers[i]);
+        return node.getOutputsById().get("out");
     }
 
     private PortModel inAndOut() {
@@ -273,14 +292,16 @@ final class ValueSources {
         var fed = VFXOutline.fedBy((AbstractNodeModel) input.getNodeModel());
         for (var node : graph.graphModel.getNodeModels()) {
             if (!(node instanceof NodeModel model) || !VFXOutline.computes(model) || fed.contains(model) || VFXGraph.nodeOf(model) instanceof GroupInputNode) continue;
+            // what is computed for one use has more to give than what that one takes
+            if (model.getOutputsById().values().stream().noneMatch(PortModel::isConnected)) continue;
             for (var output : model.getOutputsById().values()) {
-                if (output != current && output.isConnected() && graph.graphModel.isCompatiblePort(input, output)) outputs.add(output);
+                if (output != current && graph.graphModel.isCompatiblePort(input, output) && converts(output.getDataTypeHandle())) outputs.add(output);
             }
         }
         if (outputs.isEmpty()) return;
         menu.branch("photon.vfx.editor.source.computed", branch -> {
             for (var output : outputs) {
-                var user = output.getConnectedPorts().getFirst();
+                var user = ((NodeModel) output.getNodeModel()).getOutputsById().values().stream().filter(PortModel::isConnected).findFirst().orElseThrow().getConnectedPorts().getFirst();
                 var use = Component.empty().append(ValueText.source(output)).append(Component.literal("  → " + ValueText.title(
                         view.outline().placeOf((AbstractNodeModel) user.getNodeModel())).getString()).withColor(EditorParts.FAINT));
                 branch.leaf(use, () -> feed("photon.vfx.editor.source.computed", () -> output));
