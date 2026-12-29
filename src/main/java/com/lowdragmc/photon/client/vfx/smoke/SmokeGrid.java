@@ -274,7 +274,7 @@ public final class SmokeGrid implements AutoCloseable {
             kernel(commands, kernels.light(), grid).volume(TEXTURES, smoke, true).image(0, light, GpuAccess.WRITE).dispatchIndirect(groups(1));
             kernel(commands, kernels.bricks(), grid).volume(TEXTURES, smoke, false).volume(TEXTURES + 1, flow, false)
                     .image(0, bricks, GpuAccess.WRITE).image(1, glow, GpuAccess.WRITE)
-                    .storage(SmokeGlsl.SPLATS, plan.all(), GpuAccess.READ_WRITE).dispatchIndirect(groups(2));
+                    .storage(SmokeGlsl.SPLATS, plan.all(), GpuAccess.READ_WRITE).dispatchIndirect(groups(0));
         });
         for (int i = 0; i < GLOW_ROUNDS * 2 && settings.look().glows(); i++) {
             var spread = i % 2 == 0 ? kernels.glowEven() : kernels.glowOdd();
