@@ -1,13 +1,16 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
+import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityForm;
-import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityModelSource.Whose;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
@@ -84,6 +87,7 @@ public class VfxEntityModelsScenario implements UIScenario {
                     ctx.check("it is drawn again", ctx.mc().getEntityRenderDispatcher().shouldRender(pig, everything(), pig.getX(), pig.getY(), pig.getZ()));
                 })
                 .step("no OpenGL error", ctx -> ctx.check("none", VfxTest.glError() == 0));
+        settings(s);
     }
 
     private static void near(TestContext ctx, String what, double expected, double got, double within) {
@@ -434,6 +438,29 @@ public class VfxEntityModelsScenario implements UIScenario {
             zombie.tickCount++;
             near(ctx, "taken off again", 0, off(sim.run(0.05).particles(), EntityForm.of(zombie, false), new Matrix4f()), 1e-4);
         }
+    }
+
+    /** Only those that matter are shown. */
+    private static void settings(ScenarioBuilder s) {
+        var source = new EntityModelSource(Whose.Owner, 16, EntityType.PLAYER);
+        var group = new ConfiguratorGroup("");
+        s.openModularUI("the settings", ctx -> {
+                    source.buildConfigurator(group);
+                    return new ModularUI(UI.of(group));
+                })
+                .awaitModularUI()
+                .step("of the owner, who stays", ctx -> hidden(ctx, group, "range", "hidesAfter", "hidesFor"))
+                .step("not any more", ctx -> {
+                    source.setHides(true);
+                    group.getConfigurators().getFirst().notifyChanges();
+                }).frames(2)
+                .step("two more", ctx -> hidden(ctx, group, "range"))
+                .teardown("close it", ctx -> ctx.mc().setScreen(null));
+    }
+
+    private static void hidden(TestContext ctx, ConfiguratorGroup group, String... expected) {
+        var hidden = group.getConfigurators().stream().filter(row -> !row.isDisplayed()).map(row -> row.getSourceField().getName()).toList();
+        ctx.check("not shown", hidden.equals(List.of(expected)), List.of(expected), hidden);
     }
 
     private static void whose(TestContext ctx) {

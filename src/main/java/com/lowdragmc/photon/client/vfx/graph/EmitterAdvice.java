@@ -32,6 +32,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.FeedSmokeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
@@ -170,7 +171,8 @@ final class EmitterAdvice {
     }
 
     /** Whether what feeds smoke is enough to be seen; one particle easily takes the numbers that are right for dozens. */
-    private void smoke(List<ContextNodeModel> sections, float alive) {
+    private void smoke(Emitter emitter, List<ContextNodeModel> sections, float alive) {
+        if (isFed(emitter)) return;
         for (var section : sections) {
             var rate = VFXContext.of(section) instanceof SmokeOutputContext && section instanceof NodeModel node ? node.getInputsById().get("smokeRate") : null;
             if (rate == null) continue;
@@ -180,6 +182,12 @@ final class EmitterAdvice {
             logger.warning(Component.translatable("vfx.warn.thin_smoke", Mth.ceil(alive)), section)
                     .fix(Component.translatable("vfx.fix.smoke", Mth.ceil(enough)), () -> VFXGraph.setInput(section, "smokeRate", enough));
         }
+    }
+
+    /** Whether others may add to its smoke. */
+    private boolean isFed(Emitter emitter) {
+        return graph.graphModel.getNodeModels().stream().anyMatch(node -> node instanceof ContextNodeModel section && isOn(section)
+                && VFXContext.of(section) instanceof FeedSmokeContext feed && (feed.system().isEmpty() || feed.system().equals(emitter.name())));
     }
 
     private void room(Emitter emitter, List<ContextNodeModel> sections) {
@@ -203,7 +211,7 @@ final class EmitterAdvice {
         // without a number for one of them the other still says enough
         float steady = life > ENDLESS ? UNKNOWN : rate * spawning;
         float wanted = Float.isNaN(steady) ? burst : Float.isNaN(burst) ? steady : Math.max(burst, steady);
-        smoke(sections, wanted);
+        smoke(emitter, sections, wanted);
         int room = ((InitializeContext) VFXContext.of(emitter.initialize())).capacity();
         if (wanted > room * SPARE) {
             logger.warning(Component.translatable("vfx.warn.no_room", Mth.ceil(wanted), room), emitter.initialize());

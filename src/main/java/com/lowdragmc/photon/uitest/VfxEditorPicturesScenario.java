@@ -41,6 +41,7 @@ import net.minecraft.nbt.CompoundTag;
 @LDLRegisterClient(name = "vfx_editor_pictures", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxEditorPicturesScenario implements UIScenario {
+    private static final String NAME = "uitest_picture";
     private static IResourcePath path;
 
     @Override
@@ -54,7 +55,7 @@ public class VfxEditorPicturesScenario implements UIScenario {
                     for (var name : VFXPresets.all().keySet()) has(ctx, name);
                     for (var name : EmitterTemplates.all().keySet()) has(ctx, "template/" + name);
                 })
-                .step("a graph of one's own", ctx -> path = GraphLibrary.add(provider(), "uitest_picture", VFXGraphResource.INSTANCE.serializeGraphResource(new VFXGraph())))
+                .step("a graph of one's own", ctx -> path = GraphLibrary.add(provider(), NAME, VFXGraphResource.INSTANCE.serializeGraphResource(new VFXGraph())))
                 .openModularUI("photon editor", ctx -> new ModularUI(UI.of(EditorWindow.open(FXEditor.WINDOW_ID, FXEditor::new).setId("fx_editor")))
                         .shouldCloseOnEsc(false).shouldCloseOnKeyInventory(false))
                 .awaitScreen(ModularUIScreen.class).awaitModularUI()
@@ -75,7 +76,11 @@ public class VfxEditorPicturesScenario implements UIScenario {
                     ctx.check("its own", seen(panel) == 1, 1, seen(panel));
                     panel.setSearchText("");
                 })
-                .step("one's own", ctx -> container(ctx).selectProvider(provider()))
+                .step("one's own", ctx -> {
+                    container(ctx).selectProvider(provider());
+                    // others may have been left there
+                    panel(ctx, false).setSearchText(NAME);
+                })
                 .frames(10)
                 .step("it has none yet", ctx -> ctx.check("the icon", !hasOwn(ctx)))
                 .step("open it", ctx -> panel(ctx, false).editResource(path))
@@ -168,7 +173,7 @@ public class VfxEditorPicturesScenario implements UIScenario {
     }
 
     private static boolean hasOwn(TestContext ctx) {
-        return ctx.query().type(GraphPicture.class).list().stream().anyMatch(found -> found.as(GraphPicture.class).hasOwn());
+        return ctx.query().type(GraphPicture.class).visible().list().stream().anyMatch(found -> found.as(GraphPicture.class).hasOwn());
     }
 
     private static int seen(ResourceProviderContainer<?> panel) {

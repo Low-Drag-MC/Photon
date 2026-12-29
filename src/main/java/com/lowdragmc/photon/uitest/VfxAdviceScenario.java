@@ -28,6 +28,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.FeedSmokeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
@@ -147,6 +148,12 @@ public class VfxAdviceScenario implements UIScenario {
             says(ctx, "one particle with a wisp of smoke", List.of(THIN), graph -> smoking(graph, 1, 3));
             says(ctx, "one with more", List.of(), graph -> smoking(graph, 1, 30));
             says(ctx, "many with little each", List.of(), graph -> smoking(graph, 30, 1));
+            says(ctx, "one that others add to", List.of(), graph -> {
+                smoking(graph, 1, 3);
+                var feeds = graph.system().named("feeds");
+                feeds.spawn(SpawnBurstBlock.class);
+                feeds.output(FeedSmokeContext.class);
+            });
             says(ctx, "one with a sheet", List.of(), graph -> {
                 var system = emitter(graph);
                 system.spawn(SpawnBurstBlock.class);

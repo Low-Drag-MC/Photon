@@ -50,7 +50,7 @@ public class VfxEditorGridsScenario implements UIScenario {
         s.click("the tool for emitters", ctx -> last(ctx, text("photon.vfx.editor.add_emitter")), 0).frames(5);
         twice(s, "a grid", ctx -> last(ctx, text("photon.vfx.editor.grid_emitter")));
         s.frames(5).step("a new one", ctx -> {
-            var grid = emitter(ctx, "grid");
+            var grid = emitter(ctx, text("photon.vfx.editor.grid_emitter"));
             ctx.require("is there", grid != null);
             ctx.check("of cells", grid.isGrid());
             ctx.check("with a sheet", VFXContext.of(grid.outputs().getFirst()) instanceof SurfaceOutputContext);
@@ -58,7 +58,7 @@ public class VfxEditorGridsScenario implements UIScenario {
             float right = ElementBounds.of(view(ctx).getModelElement(grid.initialize())).right();
             ctx.check("in sight", right < ctx.mc().getWindow().getGuiScaledWidth() * 0.8f, "left of the panels", right);
         });
-        s.click("add to it", ctx -> plus(view(ctx).getModelElement(emitter(ctx, "grid").initialize())), 0).frames(5)
+        s.click("add to it", ctx -> plus(view(ctx).getModelElement(emitter(ctx, text("photon.vfx.editor.grid_emitter")).initialize())), 0).frames(5)
                 .step("nothing to spawn it with", ctx -> {
                     var menu = ctx.query().type(TextElement.class).visible().where(element -> element.getFirstAncestorOfType(Menu.class) != null).list().stream()
                             .map(found -> ((TextElement) found.element()).getText().getString()).toList();
@@ -68,7 +68,7 @@ public class VfxEditorGridsScenario implements UIScenario {
                 .screenshot("sections")
                 .clickAt("beside it", ctx -> new float[]{ctx.mc().getWindow().getGuiScaledWidth() * 0.6f, ctx.mc().getWindow().getGuiScaledHeight() * 0.9f}, 0)
                 .frames(3);
-        modules(s, "grid", true);
+        modules(s, text("photon.vfx.editor.grid_emitter"), true);
         modules(s, "stones", false);
         s.step("make one of the loose ones a grid", ctx -> VFXGraph.setOption(emitter(ctx, "stones").initialize(), InitializeContext.ARRANGED, InitializeContext.GRID))
                 .ticks(10)

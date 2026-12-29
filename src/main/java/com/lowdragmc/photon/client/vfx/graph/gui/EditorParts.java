@@ -92,6 +92,13 @@ final class EditorParts {
                 .noneMatch(next -> VFXContext.of(next) instanceof InitializeContext initialize && !initialize.isGrid());
     }
 
+    /** Whether anything comes of what it says. That of an emitter that is switched off does nothing either. */
+    static boolean isAtWork(ContextNodeModel section) {
+        if (!isOn(section) || isIdle(section)) return false;
+        var starts = VFXOutline.startsOf(section);
+        return starts.isEmpty() || starts.stream().anyMatch(EditorParts::isOn);
+    }
+
     static UIElement row(float height) {
         var row = new UIElement();
         Style.defaultPipeline(row.getLayout(), layout -> layout.flexDirection(FlexDirection.ROW).alignItems(AlignItems.CENTER)

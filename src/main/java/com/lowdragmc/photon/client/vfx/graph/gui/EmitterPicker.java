@@ -79,14 +79,14 @@ final class EmitterPicker extends ItemLibraryPanel<EmitterPicker.Start> {
     /** @param trigger what is to bring its particles; null for a spawner of its own */
     static EmitterPicker adding(VFXGraphView view, Supplier<Vector2f> at, @Nullable NodeModel trigger) {
         return new EmitterPicker(view, "photon.vfx.editor.add_emitter", "graph.double_click_add", root -> {
-            root.leaf(built(view, at, trigger, Icons.ADD, "photon.vfx.editor.empty_emitter", "", system -> {
+            root.leaf(built(view, at, trigger, Icons.ADD, "photon.vfx.editor.empty_emitter", false, system -> {
                 system.spawner();
                 system.output(QuadOutputContext.class);
             }), null);
-            if (trigger == null) root.leaf(built(view, at, null, Icons.GRID, "photon.vfx.editor.grid_emitter", "grid",
+            if (trigger == null) root.leaf(built(view, at, null, Icons.GRID, "photon.vfx.editor.grid_emitter", true,
                     system -> OutputContext.dress((ContextNodeModel) system.grid(64, 1, 64, new Vector3f(4, 1, 4)).output(SurfaceOutputContext.class).model())), null);
             root.branch(folder("photon.vfx.template"), templates -> EmitterTemplates.all().forEach((id, build) -> {
-                var template = built(view, at, trigger, Icons.NODE, "photon.vfx.template." + id, id, build);
+                var template = built(view, at, trigger, Icons.NODE, "photon.vfx.template." + id, true, build);
                 template.picture = () -> GraphPicture.ofTemplate(id);
                 templates.leaf(template, null);
             }));
@@ -103,9 +103,11 @@ final class EmitterPicker extends ItemLibraryPanel<EmitterPicker.Start> {
         return new Start(Icons.FOLDER, Component.translatable(key), key);
     }
 
-    private static Start built(VFXGraphView view, Supplier<Vector2f> at, @Nullable NodeModel trigger, IGuiTexture icon, String key, String name, Consumer<VFXSystemBuilder> build) {
-        var start = new Start(icon, Component.translatable(key), key);
-        start.chosen = () -> view.addEmitter(at.get(), name, build, trigger);
+    /** @param named whether the emitter is called what is picked */
+    private static Start built(VFXGraphView view, Supplier<Vector2f> at, @Nullable NodeModel trigger, IGuiTexture icon, String key, boolean named, Consumer<VFXSystemBuilder> build) {
+        var name = Component.translatable(key);
+        var start = new Start(icon, name, key);
+        start.chosen = () -> view.addEmitter(at.get(), named ? name.getString() : "", build, trigger);
         start.emitter = () -> {
             var graph = new VFXGraph(false);
             build.accept(graph.system());

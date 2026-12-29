@@ -3953,7 +3953,7 @@
   "photon.vfx.editor.unfold": "Show or hide the values",
   "photon.vfx.editor.hint.emitters": "Click a value to change it  ·  double-click a module for its wires  ·  + adds modules",
   "photon.vfx.editor.hint.nodes": "Right-click to add nodes  ·  drag from a port to connect  ·  the path above leads back",
-  "photon.vfx.editor.hint.library": "Read-only: Make a Copy at the top left opens one that can be changed",
+  "photon.vfx.editor.hint.library": "Read-only: Edit a Copy at the top left opens one that can be changed",
 
   "vfx.port.default": "Default",
   "vfx.port.group": "Module Group",
@@ -7088,7 +7088,7 @@
   "vfx.fix.see_through": "Make It See-Through",
   "photon.vfx.editor.leave_trail": "Trail Behind Each Particle",
   "photon.vfx.editor.leave_trail.keywords": "trail, ribbon, streak, strip, strip index, ribbon id, tail",
-  "photon.vfx.editor.copy": "Make a Copy",
+  "photon.vfx.editor.copy": "Edit a Copy",
   "photon.vfx.preview.room": "Room with a Door",
   "photon.vfx.preview.night": "Night",
   "photon.vfx.preview.walking": "Let Them Walk",

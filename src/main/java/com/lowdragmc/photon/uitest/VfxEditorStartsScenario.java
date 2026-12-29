@@ -62,7 +62,7 @@ public class VfxEditorStartsScenario implements UIScenario {
                 })
                 .key(GLFW.GLFW_KEY_ENTER).frames(5)
                 .step("there it is", ctx -> {
-                    var added = emitter(ctx, "flames");
+                    var added = emitter(ctx, text("photon.vfx.template.flames"));
                     ctx.require("the emitter", added != null);
                     ctx.check("selected", view(ctx).isSelected(added.initialize()));
                     ctx.check("nothing is wrong", view(ctx).getLoggedLevel(added.initialize()) == null);
@@ -72,15 +72,15 @@ public class VfxEditorStartsScenario implements UIScenario {
                 .step("and plays", ctx -> {
                     ctx.check("no more need to say what to do", ctx.query().withClass("__vfx-editor_beginning__").list().stream().noneMatch(found -> found.element().isDisplayed()));
                     ctx.check("beside it", view(ctx).getPreviewTool().emitter().instance().alive() > 10);
-                    var card = view(ctx).getModelElement(emitter(ctx, "flames").initialize());
+                    var card = view(ctx).getModelElement(emitter(ctx, text("photon.vfx.template.flames")).initialize());
                     ctx.check("how many there are and what they cost", line(card, "\\d+ / 512 · \\d+\\.\\d\\d ms"));
                 })
                 .screenshot("numbers")
-                .step("too little room", ctx -> VFXGraph.setOption(emitter(ctx, "flames").initialize(), InitializeContext.CAPACITY, 20))
-                .waitUntil("it says so", ctx -> line(view(ctx).getModelElement(emitter(ctx, "flames").initialize()), "20 / 20.*"))
+                .step("too little room", ctx -> VFXGraph.setOption(emitter(ctx, text("photon.vfx.template.flames")).initialize(), InitializeContext.CAPACITY, 20))
+                .waitUntil("it says so", ctx -> line(view(ctx).getModelElement(emitter(ctx, text("photon.vfx.template.flames")).initialize()), "20 / 20.*"))
                 .screenshot("full");
         click(s, UNDO);
-        s.ticks(5).step("room again", ctx -> equal(ctx, "capacity", 512, ((InitializeContext) VFXContext.of(emitter(ctx, "flames").initialize())).capacity()));
+        s.ticks(5).step("room again", ctx -> equal(ctx, "capacity", 512, ((InitializeContext) VFXContext.of(emitter(ctx, text("photon.vfx.template.flames")).initialize())).capacity()));
         s.click("the tool again", ctx -> last(ctx, text("photon.vfx.editor.add_emitter")), 0).frames(5)
                 .type("embers fire").frames(5)
                 .step("one of a graph in the library", ctx -> ctx.check("the graph and the emitter", first(ctx).equals(text("photon.vfx.preset.fire") + " ▸ embers"), "embers", first(ctx)))
@@ -99,7 +99,7 @@ public class VfxEditorStartsScenario implements UIScenario {
     /** By the names other programs have for them. */
     private static void modules(ScenarioBuilder s) {
         s.step("the modules of an update", ctx -> view(ctx).itemLibrary.hide())
-                .click("the plus of a section", ctx -> plus(view(ctx).getModelElement(emitter(ctx, "flames").updates().getFirst())), 0).frames(5);
+                .click("the plus of a section", ctx -> plus(view(ctx).getModelElement(emitter(ctx, text("photon.vfx.template.flames")).updates().getFirst())), 0).frames(5);
         for (var name : List.of("curl noise=vfx_turbulence", "sub emitter=vfx_trigger", "shrink=vfx_attribute_over_life", "boids=vfx_flock", "terrain bounce=vfx_collide_blocks", "drag=vfx_drag")) {
             var parts = name.split("=");
             s.step("look for " + parts[0], ctx -> {
@@ -114,7 +114,7 @@ public class VfxEditorStartsScenario implements UIScenario {
         }
         s.key(GLFW.GLFW_KEY_ENTER).frames(5)
                 .step("an emitter of its own", ctx -> {
-                    var trail = emitter(ctx, "trail");
+                    var trail = emitter(ctx, text("photon.vfx.template.trail"));
                     ctx.require("it is there", trail != null);
                     ctx.check("selected", view(ctx).isSelected(trail.initialize()));
                     ctx.check("without a spawner", trail.sources().isEmpty());

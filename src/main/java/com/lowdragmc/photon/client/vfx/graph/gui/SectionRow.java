@@ -62,7 +62,7 @@ final class SectionRow extends OverviewRow<ContextNodeModel> {
 
     @Override
     protected boolean isInUse() {
-        return owner == null && super.isInUse() && !EditorParts.isIdle(getModel());
+        return owner == null && EditorParts.isAtWork(getModel());
     }
 
     @Override

@@ -68,8 +68,8 @@ final class ModuleRow extends OverviewRow<AbstractNodeModel> {
 
     @Override
     protected boolean isInUse() {
-        var section = section();
-        return super.isInUse() && (section == null || EditorParts.isOn(section) && !EditorParts.isIdle(section));
+        var section = section() == null ? view.outline().cardOf(getModel()) : section();
+        return super.isInUse() && (section == null || EditorParts.isAtWork(section));
     }
 
     @Override

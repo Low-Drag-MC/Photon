@@ -12,6 +12,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.WirePortalExitModel;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionPieceBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import java.util.ArrayList;
@@ -119,17 +120,22 @@ public final class VFXOutline {
 
     /** Whether the particles {@code output} shows are born as the pieces of a mesh. */
     public static boolean placesPieces(ContextNodeModel output) {
-        var open = new ArrayList<>(List.of(output));
+        return startsOf(output).stream().flatMap(start -> start.getBlocks().stream())
+                .anyMatch(block -> block.getState() != ModelState.DISABLED && VFXGraph.nodeOf(block) instanceof PositionPieceBlock);
+    }
+
+    /** The Initialize of whatever {@code section} is about: those of all it is joined to, for a spawner. */
+    public static List<ContextNodeModel> startsOf(ContextNodeModel section) {
+        var starts = new ArrayList<ContextNodeModel>();
+        var way = VFXContext.of(section) instanceof SpawnContext ? VFXContext.FLOW_OUT : VFXContext.FLOW_IN;
+        var open = new ArrayList<>(List.of(section));
         var seen = new HashSet<>(open);
         for (int i = 0; i < open.size(); i++) {
             var context = open.get(i);
-            if (VFXContext.of(context) instanceof InitializeContext) {
-                if (context.getBlocks().stream().anyMatch(block -> block.getState() != ModelState.DISABLED && VFXGraph.nodeOf(block) instanceof PositionPieceBlock)) return true;
-            } else {
-                joined(context, VFXContext.FLOW_IN).stream().filter(seen::add).forEach(open::add);
-            }
+            if (VFXContext.of(context) instanceof InitializeContext) starts.add(context);
+            else joined(context, way).stream().filter(seen::add).forEach(open::add);
         }
-        return false;
+        return starts;
     }
 
     private static List<ContextNodeModel> joined(ContextNodeModel context, String flow) {

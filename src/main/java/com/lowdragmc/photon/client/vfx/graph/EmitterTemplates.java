@@ -52,6 +52,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Vector3f;
 
@@ -91,6 +92,10 @@ public final class EmitterTemplates {
     /** By their ids, each to be built into an emitter that is new. */
     public static Map<String, Consumer<VFXSystemBuilder>> all() {
         return ALL;
+    }
+
+    public static Component nameOf(String id) {
+        return Component.translatable("photon.vfx.template." + id);
     }
 
     private static HDRColor bright(float r, float g, float b, float intensity) {
@@ -285,7 +290,7 @@ public final class EmitterTemplates {
         heads.update(GravityBlock.class).input("force", PresetBuilder.down(9));
         PresetBuilder.overLife(sprites(heads, "light:glow"), "size", 1f, 0f);
 
-        var points = heads.graph().system().named("trails").world().capacity(8192);
+        var points = heads.graph().system().named(nameOf(TRAIL).getString()).world().capacity(8192);
         points.inherit("position", "color").inheritAs("stripIndex", "particleId");
         points.start(SetAttributeBlock.Lifetime.class).input("value", 0.45f);
         points.start(SetAttributeBlock.Size.class).input("value", 0.09f);

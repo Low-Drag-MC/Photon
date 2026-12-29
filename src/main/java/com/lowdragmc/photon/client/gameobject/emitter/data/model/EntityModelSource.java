@@ -2,11 +2,14 @@ package com.lowdragmc.photon.client.gameobject.emitter.data.model;
 
 import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigNumber;
 import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
+import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
+import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.photon.client.vfx.runtime.HiddenEntities;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import java.lang.ref.WeakReference;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -146,6 +149,24 @@ public final class EntityModelSource implements IModelSource {
 
     private void hide(@Nullable Entity entity, double seconds, @Nullable VFXInstance by) {
         if (entity != null && hides && seconds >= hidesAfter && (hidesFor <= 0 || seconds < hidesAfter + hidesFor)) HiddenEntities.hide(entity, by);
+    }
+
+    @Override
+    public void buildConfigurator(ConfiguratorGroup father) {
+        int before = father.getConfigurators().size();
+        IModelSource.super.buildConfigurator(father);
+        var rows = List.copyOf(father.getConfigurators().subList(before, father.getConfigurators().size()));
+        Runnable show = () -> rows.forEach(row -> row.setDisplay(row.getSourceField() == null || applies(row.getSourceField().getName())));
+        show.run();
+        rows.forEach(row -> row.addEventListener(Configurator.CHANGE_EVENT, event -> show.run()));
+    }
+
+    private boolean applies(String field) {
+        return switch (field) {
+            case "range" -> whose != Whose.Owner && whose != Whose.Nobody;
+            case "hidesAfter", "hidesFor" -> hides;
+            default -> true;
+        };
     }
 
     /** The entity it is now, for an effect of {@code owner} at {@code place}. */

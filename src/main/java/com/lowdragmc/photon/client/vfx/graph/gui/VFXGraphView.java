@@ -140,12 +140,14 @@ public class VFXGraphView extends KGGraphView {
     private static final float EDGE = 12;
     /** Below this there is no room for panels on both sides. */
     private static final float NARROW = 700;
+    /** What the bar with the problems takes at the bottom. */
+    private static final float WARNING_BAR = 27;
 
     @Getter
     private final VFXPreviewTool previewTool = new VFXPreviewTool();
     @Getter
     private final ParticleTable particleTable = ParticleTable.of(previewTool::instance, this::vfx);
-    private boolean tableShown;
+    private boolean tableShown, warned;
     private final Button table = new Button();
     @Getter
     private final TimingTool timingTool = new TimingTool(this);
@@ -184,7 +186,8 @@ public class VFXGraphView extends KGGraphView {
     private boolean fitting;
     /** Whether the place that is shown was just opened, so that no sight of it is to be kept. */
     private boolean arrived;
-    private boolean roomKnown;
+    @Nullable
+    private List<?> roomFor;
     /** The scale nothing is fitted in below. */
     private float smallest;
     /** What is to come into sight then instead. */
@@ -308,18 +311,26 @@ public class VFXGraphView extends KGGraphView {
         if (rows != null && rows.getTools().stream().allMatch(tool -> tool == particleTable || tool == timingTool)) {
             Style.defaultPipeline(rows.getLayout(), layout -> layout.width(Mth.clamp(width - PARAMETERS_WIDTH - 20, 200, 460)).height(130));
         }
-        if (!roomKnown) {
-            roomKnown = true;
-            var variables = dockManager.getCornerPanel(DockSlot.TOP_LEFT);
-            boolean any = getGraph() != null && !getGraph().graphModel.getGraphVariableModels().isEmpty();
-            if ((width < NARROW || !any) && variables != null && !arePanelsArranged()) variables.setCollapsed(true);
-        }
+        foldVariables(width >= NARROW);
         if (preview != null && canvas.getSizeHeight() > 0) {
             Style.defaultPipeline(preview.getLayout(), layout -> layout.height(Mth.clamp(canvas.getSizeHeight() * 0.45f, 110, 420)));
         }
         if (parameters == null || preview == null || parameters.isCollapsed()) return;
         float height = canvas.getSizeHeight() - (preview.isDisplayed() ? preview.getSizeHeight() : 0) - 4;
         if (height > 100) Style.defaultPipeline(parameters.getLayout(), layout -> layout.height(height));
+    }
+
+    /** They are open where there are any and room for them, until someone puts the panels elsewhere. */
+    private void foldVariables(boolean wide) {
+        if (getGraph() == null) return;
+        var room = List.of(getGraph().graphModel.getUid(), wide);
+        var variables = dockManager.getCornerPanel(DockSlot.TOP_LEFT);
+        if (room.equals(roomFor) || variables == null) return;
+        roomFor = room;
+        boolean folded = !wide || getGraph().graphModel.getGraphVariableModels().isEmpty();
+        if (arePanelsArranged() || variables.isCollapsed() == folded) return;
+        variables.setCollapsed(folded);
+        fitting = true;
     }
 
     @Override
@@ -353,6 +364,7 @@ public class VFXGraphView extends KGGraphView {
         sought = null;
         recorded = plays ? state() : null;
         showTools();
+        arrangePanels();
         return this;
     }
 
@@ -385,7 +397,7 @@ public class VFXGraphView extends KGGraphView {
     @Override
     public void resetPanels() {
         super.resetPanels();
-        roomKnown = false;
+        roomFor = null;
         arrangePanels();
     }
 
@@ -467,8 +479,8 @@ public class VFXGraphView extends KGGraphView {
         super.refreshGraphLogger();
         touched = true;
         gesture = gesture();
-        boolean covered = canvas.getChildren().stream().anyMatch(child -> child.hasClass("__node-graph-view_log-footer__") && child.isDisplayed());
-        Style.defaultPipeline(hint.getLayout(), layout -> layout.bottom(covered ? 27 : 3));
+        warned = canvas.getChildren().stream().anyMatch(child -> child.hasClass("__node-graph-view_log-footer__") && child.isDisplayed());
+        Style.defaultPipeline(hint.getLayout(), layout -> layout.bottom(warned ? WARNING_BAR : 3));
         problems.clear();
         if (vfx() == null) return;
         building = SETTLED;
@@ -836,7 +848,8 @@ public class VFXGraphView extends KGGraphView {
     }
 
     private List<FreeRoom> freeRooms() {
-        return FreeRoom.around(panels(), graphView.getContentWidth(), Math.max(0, graphView.getContentHeight() - 16));
+        float bottom = graphView.getContentHeight() - (warned ? WARNING_BAR : 3) - (hint.isVisible() ? Math.max(13, hint.getSizeHeight()) : 0);
+        return FreeRoom.around(panels(), graphView.getContentWidth(), Math.max(0, bottom));
     }
 
     @Override
@@ -1274,7 +1287,7 @@ public class VFXGraphView extends KGGraphView {
         if (graph.graphModel.getModel(sought) instanceof ContextNodeModel model) inner.reveal(model);
     }
 
-    private void bring(BlockNodeModel module) {
+    private void bringHere(BlockNodeModel module) {
         var card = outline().cardOf(module);
         var at = room(new Vector2f(card.getPosition()).add(VFXArrangement.CARD_WIDTH + VFXArrangement.CARD_GAP, 0));
         edit("photon.vfx.editor.bring", () -> new GroupEdits(vfx()).bring(module, at));
@@ -1300,6 +1313,8 @@ public class VFXGraphView extends KGGraphView {
                 if (model != null && getModelElement(model) != null) addSelected(model);
             }
         });
+        // a new line may be below what is seen of a tall card
+        if (place == null && models.length > 0 && models[0] instanceof BlockNodeModel module) bring(module);
     }
 
     boolean takes(ContextNodeModel section, BlockNodeModel module) {
@@ -1422,7 +1437,7 @@ public class VFXGraphView extends KGGraphView {
         var card = outline().cardOf(section);
         var at = new Vector2f(card == null ? section.getPosition() : card.getPosition()).add(VFXArrangement.CARD_WIDTH + VFXArrangement.CARD_GAP, 0);
         var added = new ContextNodeModel[1];
-        edit("photon.vfx.editor.leave_trail", () -> added[0] = build(at, EmitterTemplates.TRAIL, EmitterTemplates.all().get(EmitterTemplates.TRAIL),
+        edit("photon.vfx.editor.leave_trail", () -> added[0] = build(at, EmitterTemplates.nameOf(EmitterTemplates.TRAIL).getString(), EmitterTemplates.all().get(EmitterTemplates.TRAIL),
                 edits().add(section, TriggerBlock.class, index)));
         choose(added[0]);
         if (added[0] != null) bring(added[0]);
@@ -1727,7 +1742,7 @@ public class VFXGraphView extends KGGraphView {
         if (group == null) return;
         menu.leaf("photon.vfx.editor.enter", () -> enter(module));
         menu.leaf("photon.vfx.editor.unpack", () -> unpack(module));
-        if (group.path() != null) menu.leaf("photon.vfx.editor.bring", () -> bring(module));
+        if (group.path() != null) menu.leaf("photon.vfx.editor.bring", () -> bringHere(module));
     }
 
     public boolean isUnfolded(AbstractNodeModel node) {
