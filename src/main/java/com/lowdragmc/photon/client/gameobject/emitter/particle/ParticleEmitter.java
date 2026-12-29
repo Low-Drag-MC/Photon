@@ -680,7 +680,7 @@ public class ParticleEmitter extends Emitter {
      * Custom space falls back to world space while the referenced transform is unresolved.
      */
     @Nullable
-    protected Transform resolveSimSpaceTransform() {
+    public Transform resolveSimSpaceTransform() {
         var space = config.getSimulationSpace();
         // null-guard: unknown enum names deserialize to null (legacy data)
         if (space == null || space == ParticleConfig.Space.World) {

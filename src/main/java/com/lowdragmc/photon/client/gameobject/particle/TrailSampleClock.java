@@ -1,6 +1,8 @@
 package com.lowdragmc.photon.client.gameobject.particle;
 
+import com.lowdragmc.photon.client.gameobject.FXObject;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Quaternionfc;
 import org.joml.Vector3f;
@@ -15,6 +17,8 @@ public final class TrailSampleClock {
     public static final float MAX_RATE = 1000;
     /** The most points one call records, more than a tick at the fastest rate and time scale owes. */
     public static final int MAX_CATCH_UP = 1024;
+    /** As many ticks as one frame runs. */
+    private static final int MAX_HELD_TICKS = 10;
     private static final double EPSILON = 1e-6;
 
     @FunctionalInterface
@@ -33,16 +37,28 @@ public final class TrailSampleClock {
     private final Quaternionf cursorRotation = new Quaternionf();
     private final Vector3f position = new Vector3f();
     private final Quaternionf rotation = new Quaternionf();
+    // what carries the head, as the latest tick and frame saw it
+    @Nullable
+    private Matrix4f tickCarrier, frameCarrier;
+    private boolean framed;
+    private int heldTicks;
+    private long heldFrame;
+    private double heldTime;
+    @Nullable
+    private Vector3f heldPosition;
 
     public void reset() {
         cursor = Double.NaN;
         anchorTime = Double.NaN;
+        heldTicks = 0;
+        heldPosition = null;
     }
 
     /** Moves the poses it holds: the space they are in moved by {@code -(dx, dy, dz)}. */
     public void translate(float dx, float dy, float dz) {
         if (!Double.isNaN(anchorTime)) anchorPosition.add(dx, dy, dz);
         if (!Double.isNaN(cursor)) cursorPosition.add(dx, dy, dz);
+        if (heldPosition != null) heldPosition.add(dx, dy, dz);
     }
 
     /** The time of the newest point recorded, NaN before the first. */
@@ -59,6 +75,48 @@ public final class TrailSampleClock {
     public boolean owes(TrailSamplingMode mode, double now) {
         return mode != TrailSamplingMode.Tick && Double.isFinite(now)
                 && (mode != this.mode || Double.isNaN(anchorTime) || now > anchorTime + EPSILON);
+    }
+
+    /** To call before a frame records; {@code carrier} as for {@link #holdsTick}. */
+    public void beginFrame(@Nullable Matrix4f carrier) {
+        if (tickCarrier == null) tickCarrier = carrier;
+        frameCarrier = carrier;
+        framed = true;
+        heldTicks = 0;
+        heldPosition = null;
+    }
+
+    /**
+     * Whether a tick, asking once before it records, should leave that to the next frame: the pose it sees is the one the
+     * last frame drew, and recorded for now it would bend the path. The next frame interpolates between two real poses.
+     *
+     * @param carrier        the transform that moves the head, null when it only moves by itself
+     * @param placedByFrames {@link FXObject#isPlacedByFrames()}
+     * @param frame          a count of all frames: with none since the last tick this is a hitch and the wait goes on,
+     *                       else the trail is out of view and only ticks record it
+     */
+    public boolean holdsTick(@Nullable Matrix4f carrier, boolean placedByFrames, long frame, double now, Vector3f position) {
+        boolean holds = carrier != null && (framed
+                ? !carrier.equals(tickCarrier) && (placedByFrames || carrier.equals(frameCarrier))
+                : heldTicks > 0 && heldTicks < MAX_HELD_TICKS && frame == heldFrame);
+        tickCarrier = carrier;
+        framed = false;
+        heldTicks = holds ? heldTicks + 1 : 0;
+        heldFrame = frame;
+        heldTime = now;
+        heldPosition = holds ? new Vector3f(position) : null;
+        return holds;
+    }
+
+    /** The position of the latest tick while a frame is still to record it, else null; live. */
+    @Nullable
+    public Vector3f heldPosition() {
+        return heldPosition;
+    }
+
+    /** The time of {@link #heldPosition()}. */
+    public double heldTime() {
+        return heldTime;
     }
 
     /** Stretches the times after {@code origin} by {@code ratio}: a tick turned out to span another time than its frames took. */

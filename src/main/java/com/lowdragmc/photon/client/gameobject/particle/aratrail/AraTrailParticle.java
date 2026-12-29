@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.gameobject.particle.aratrail;
 import com.lowdragmc.photon.client.gameobject.particle.MemRandom;
 import com.lowdragmc.lowdraglib2.math.Transform;
 import com.lowdragmc.lowdraglib2.utils.ColorUtils;
+import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.IParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.aratrail.AraTrailConfig;
@@ -10,11 +11,13 @@ import com.lowdragmc.photon.client.gameobject.emitter.aratrail.AraTrailEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.aratrail.AraTrailRuntime;
 import com.lowdragmc.photon.client.gameobject.emitter.data.CustomSpace;
 import com.lowdragmc.photon.client.gameobject.emitter.data.ValueSpace;
+import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TrailPoseSampler;
 import com.lowdragmc.photon.client.gameobject.particle.TrailSampleClock;
 import com.lowdragmc.photon.client.gameobject.particle.TrailSamplingMode;
+import com.lowdragmc.photon.client.gameobject.particle.renderer.CameraMotion;
 import it.unimi.dsi.fastutil.floats.Float2ObjectFunction;
 import lombok.Getter;
 import lombok.Setter;
@@ -45,7 +48,7 @@ public class AraTrailParticle implements IParticle {
     private final ElasticArray<Point> points = new ElasticArray<>(Point.class);
     @Getter
     private final MemRandom memRandom = new MemRandom();
-    @Getter @Setter
+    @Getter
     protected boolean isRemoved;
     @Getter @Setter
     protected boolean dieWhenAllTailsRemoved = true;
@@ -91,7 +94,7 @@ public class AraTrailParticle implements IParticle {
 
     // Frame / Fixed Rate sampling: the simulation time (ticks) stepped to, and where the current game tick ends
     private double clock, tickEnd;
-    private boolean tickPending = true, pendingBirths, posedSpace;
+    private boolean tickPending = true, pendingBirths, lateBirths, posedSpace;
     // the tick span the frames since the latest tick assumed; the next tick tells the real one
     private float frameSpan = Float.NaN;
     private final TrailSampleClock sampleClock = new TrailSampleClock();
@@ -112,6 +115,11 @@ public class AraTrailParticle implements IParticle {
         this.runtime = emitter instanceof AraTrailEmitter e ? e.runtime() : new AraTrailRuntime(config);
         this.randomSource = RandomSource.create(emitter.getRandomSource().nextLong());
         setup();
+    }
+
+    public void setRemoved(boolean removed) {
+        if (removed) recordHeld();
+        isRemoved = removed;
     }
 
     @Override
@@ -215,8 +223,18 @@ public class AraTrailParticle implements IParticle {
     }
 
     private boolean pointsInFxSpace() {
-        if (config.space == null || config.space == AraTrailConfig.TrailSpace.World) return true;
-        return config.space == AraTrailConfig.TrailSpace.Custom && config.customSpace.getTransform(emitter.getScene()) == null;
+        return trailSpace() == null;
+    }
+
+    /** The transform whose space the points are in, null for World. */
+    @Nullable
+    private Transform trailSpace() {
+        if (config.space == null) return null;
+        return switch (config.space) {
+            case World -> null;
+            case Local -> getTransform();
+            case Custom -> config.customSpace.getTransform(emitter.getScene());
+        };
     }
 
     private float getFixedDeltaTime() {
@@ -346,7 +364,7 @@ public class AraTrailParticle implements IParticle {
     public void clear() {
         points.clear();
         resetSampling();
-        pendingBirths = false;
+        pendingBirths = lateBirths = false;
     }
 
     private void updateVelocity(float deltaTime) {
@@ -398,9 +416,10 @@ public class AraTrailParticle implements IParticle {
             if (!isRemoved) {
                 prevPosition = getFxPosition(); // the velocity comes from the samples
                 if (!config.emit) {
+                    recordHeld();
                     resetSampling(); // emission picks up again where the emitter is then, not with a line from here
                 } else if (tickBegins) {
-                    sampleUntil(tickEnd, tickEnd, (float) (tickEnd - clock));
+                    sampleUntil(tickEnd, tickEnd, (float) (tickEnd - clock), true);
                 }
                 if (runtime.physics.isEnable()) physicsStep(timeStep);
                 if (!config.emit && !points.isEmpty()) points.getLast().discontinuous = true;
@@ -422,11 +441,14 @@ public class AraTrailParticle implements IParticle {
      * it. The renderers call it before they read the points; calling it again for the same frame records nothing.
      */
     public void sampleFrame(float partialTicks) {
-        if (isRemoved || !config.emit || samplingMode() == TrailSamplingMode.Tick) return;
+        if (isRemoved || samplingMode() == TrailSamplingMode.Tick) return;
+        if (!config.emit) recordHeld();
+        sampleClock.beginFrame(headCarrier());
+        if (!config.emit) return;
         float span = tickSpan();
         if (!(span > 0f)) return;
         frameSpan = span;
-        sampleUntil(clock + Mth.clamp(partialTicks, 0f, 1f) * span, clock, span);
+        sampleUntil(clock + Mth.clamp(partialTicks, 0f, 1f) * span, clock, span, false);
     }
 
     @Override
@@ -461,12 +483,13 @@ public class AraTrailParticle implements IParticle {
     }
 
     // the sampler's pose wins over the transform: an executor following a body by frame has not moved it yet at the tick
-    private void sampleUntil(double now, double tickTime, float tickSpan) {
+    private void sampleUntil(double now, double tickTime, float tickSpan, boolean tick) {
         var mode = samplingMode();
         if (!sampleClock.owes(mode, now)) return;
-        if (!(poseSampler != null && tickSpan > 1e-6f
+        boolean answered = poseSampler != null && tickSpan > 1e-6f
                 && poseSampler.samplePose((float) ((now - tickTime) / tickSpan), nowPosition, nowRotation)
-                && nowPosition.isFinite() && nowRotation.isFinite() && nowRotation.lengthSquared() > 1e-12f)) {
+                && nowPosition.isFinite() && nowRotation.isFinite() && nowRotation.lengthSquared() > 1e-12f;
+        if (!answered) {
             nowPosition.set(fxPosition);
             // right, up and back are the rotation's columns, as Transform.right/up/forward read them
             basis.set(worldRight.x, worldRight.y, worldRight.z, worldUp.x, worldUp.y, worldUp.z,
@@ -474,14 +497,43 @@ public class AraTrailParticle implements IParticle {
             if (!nowRotation.isFinite()) nowRotation.identity();
         }
         nowRotation.normalize();
+        if (tick && sampleClock.holdsTick(answered ? null : headCarrier(), emitter.self().isPlacedByFrames(), CameraMotion.frame(),
+                now, nowPosition)) {
+            return;
+        }
+        recordUntil(now, tickTime, tickSpan);
+    }
+
+    // up to the pose in nowPosition and nowRotation
+    private void recordUntil(double now, double tickTime, float tickSpan) {
         posedSpace = config.space == AraTrailConfig.TrailSpace.Local && worldPositionSupplier == null && fxPositionSupplier == null;
         if (!posedSpace) {
             spaceNow.set(getFxToTrail());
             spaceThenTime = sampleClock.anchorTime();
             spaceNowTime = now;
         }
-        sampleClock.catchUp(mode, config.sampleRate, now, tickTime, tickSpan, nowPosition, nowRotation, poseSampler, sampleSink);
+        sampleClock.catchUp(samplingMode(), config.sampleRate, now, tickTime, tickSpan, nowPosition, nowRotation, poseSampler, sampleSink);
         if (!posedSpace && sampleClock.anchorTime() == now) spaceThen.set(spaceNow);
+        if (lateBirths) flyLateBirths();
+    }
+
+    /** The latest tick waits for a frame that won't record it: the trail would end short of where it was drawn. */
+    private void recordHeld() {
+        var held = sampleClock.heldPosition();
+        if (held == null) return;
+        nowPosition.set(held); // nowRotation is still that tick's
+        recordUntil(sampleClock.heldTime(), sampleClock.heldTime(), tickSpan());
+    }
+
+    /** What moves the head through the trail's space besides the particle itself; null for nothing, or in a seek. */
+    @Nullable
+    private Matrix4f headCarrier() {
+        if (PhotonParticleManager.isFastSimulation()) return null;
+        var head = emitter instanceof ParticleEmitter particles ? particles.resolveSimSpaceTransform() : getTransform();
+        var trail = trailSpace();
+        // in the head's own space only inertia still tells how that space moves
+        if (head == trail && (head == null || runtime.physics.inertia.get() == 0)) return null;
+        return FXObject.fxLocalToWorld(head != null ? head : trail, emitter);
     }
 
     // Unity Ara's Min Distance rule: from the newest point left behind, not the head, so a fast rate still spaces its points
@@ -512,17 +564,40 @@ public class AraTrailParticle implements IParticle {
         float bornAfter = (float) (time - clock);
         if (emit) {
             float texcoord = head == null ? 0 : head.texcoord + position.distance(head.position);
-            head = new Point(position, new Vector3f(velocity).mul(runtime.physics.inertia.get()).add(initialVelocity),
-                    tangent, normal, initialColor, initialThickness, texcoord, lifeTime + bornAfter / 20f);
+            head = new Point(position, pointVelocity(), tangent, normal, initialColor, initialThickness, texcoord, lifeTime + bornAfter / 20f);
             points.add(head);
         } else {
             head.position = position;
             head.normal = normal;
             head.tangent = tangent;
+            head.velocity = pointVelocity();
             if (count > 1) head.texcoord = points.get(count - 2).texcoord + position.distance(points.get(count - 2).position);
         }
-        head.bornAfter = Math.max(0f, bornAfter);
+        head.bornAfter = bornAfter;
         pendingBirths |= bornAfter > 0f;
+        lateBirths |= bornAfter < 0f;
+    }
+
+    private Vector3f pointVelocity() {
+        return new Vector3f(velocity).mul(runtime.physics.inertia.get()).add(initialVelocity);
+    }
+
+    // points recorded after the tick they belong to: the flight they missed
+    private void flyLateBirths() {
+        lateBirths = false;
+        boolean physics = runtime.physics.isEnable();
+        var gravity = physics ? getTrailGravity() : null;
+        float damping = runtime.physics.damping.get();
+        var collision = physics ? collision() : null;
+        for (Point point : points) {
+            if (point.bornAfter >= 0f) continue;
+            if (physics) {
+                for (float owed = -point.bornAfter; owed > 1e-6f; owed -= 1f) {
+                    integrate(point.position, point.velocity, gravity, damping, Math.min(owed, 1f) / 20f, collision);
+                }
+            }
+            point.bornAfter = 0f;
+        }
     }
 
     // a Local trail is its emitter's own space, which moved with the pose
@@ -683,8 +758,7 @@ public class AraTrailParticle implements IParticle {
         var nrm = fxToTrail.transformDirection(getWorldForward());
         var tgt = fxToTrail.transformDirection(getWorldRight());
 
-        var point = new Point(position, new Vector3f(velocity).mul(runtime.physics.inertia.get()).add(initialVelocity),
-                tgt, nrm, initialColor, initialThickness, texcoord, lifeTime);
+        var point = new Point(position, pointVelocity(), tgt, nrm, initialColor, initialThickness, texcoord, lifeTime);
         if (skipLast && points.size() > 1) {
             points.add(points.size() - 1, point);
         } else {

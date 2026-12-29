@@ -140,6 +140,12 @@ public abstract class FXObject extends Particle implements IFXObject {
     private final boolean followsOwnOrigin = followsFxOrigin(getClass());
     @Getter(AccessLevel.NONE)
     private boolean holdsWorldOrigin;
+    // of a top object: where its latest tick and frame left it, and which of them came last
+    @Getter(AccessLevel.NONE)
+    @Nullable
+    private Matrix4f tickPlace, framePlace;
+    @Getter(AccessLevel.NONE)
+    private boolean framedLast, movedByFrames;
     @Getter(AccessLevel.NONE)
     @Nullable
     private volatile Anchor anchor;
@@ -803,6 +809,25 @@ public abstract class FXObject extends Particle implements IFXObject {
             updateTick(step);
             owed -= step;
         }
+        if (transform.parent() == null) {
+            var place = transform.localToWorldMatrix();
+            movedByFrames = place.equals(framePlace) && !place.equals(tickPlace);
+            tickPlace = place;
+            framedLast = false;
+        }
+    }
+
+    /**
+     * Whether a tick may find this object where the last frame drew it, up to a frame behind, when it moves: an executor
+     * following an entity moves the effect in frames only, the root driving the timeline may tick after this object, and
+     * a camera anchor knows no newer camera than the last one drawn.
+     */
+    public final boolean isPlacedByFrames() {
+        for (var parent = transform.parent(); parent != null; parent = parent.parent()) {
+            if (parent.sceneObject() instanceof CameraAnchorObject anchor && anchor.isActive()) return true;
+        }
+        var top = fxTop();
+        return top.framedLast ? top.transform.localToWorldMatrix().equals(top.framePlace) : top.movedByFrames;
     }
 
     /** Per-tick render-origin snapshot (xo=x), run once before sub-stepping. Emitters override to snapshot
@@ -854,6 +879,10 @@ public abstract class FXObject extends Particle implements IFXObject {
         }
         if (effectExecutor != null) {
             effectExecutor.updateFXObjectFrame(this, partialTicks);
+        }
+        if (transform.parent() == null) {
+            framePlace = transform.localToWorldMatrix();
+            framedLast = true;
         }
     }
 
