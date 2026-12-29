@@ -71,6 +71,11 @@ public abstract class VFXOperator extends ShaderNode {
         choices.add(context, id, VFXSpace.IDS, VFXSpace::label);
     }
 
+    /** One that knows more than the spaces particles are in. */
+    protected final void spaceOption(IOptionDefinitionContext context, String id, List<String> among) {
+        choices.add(context, id, among, space -> VFXSpace.IDS.contains(space) ? VFXSpace.label(space) : Choices.label(space));
+    }
+
     protected final VFXSpace space(String id) {
         return VFXSpace.of(option(id, String.class, VFXSpace.LOCAL.id()));
     }

@@ -15,8 +15,8 @@ import java.util.List;
 
 @NodeAttribute(name = "vfx_noise", group = "vfx_operator/vfx_noise", graphTypes = VFXGraph.class, priority = 10)
 public class NoiseNode extends VFXOperator {
-    private static final String KIND = "kind";
-    private static final List<String> KINDS = List.of("Gradient", "Value", "Cells");
+    public static final String KIND = "kind";
+    private static final List<String> KINDS = List.of("Gradient", "Value", "Cells", "Cracks");
 
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {

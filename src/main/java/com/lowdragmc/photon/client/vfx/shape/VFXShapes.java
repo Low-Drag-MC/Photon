@@ -24,6 +24,15 @@ public final class VFXShapes {
     public static final VFXShape PLANE = own("plane", true,
             new VFXShape.Parameter("size", RenderTypeGraphTypes.VEC2, new Vector2f(1f)));
 
+    // figures of lines, lying flat
+    public static final VFXShape RINGS = figure("rings", false, number("radius", 1f), count("rings", 3));
+    public static final VFXShape ROWS = figure("rows", false, new VFXShape.Parameter("size", RenderTypeGraphTypes.VEC2, new Vector2f(2f)), count("rows", 5));
+    public static final VFXShape STAR = figure("star", false, number("radius", 1f), count("points", 5), count("skip", 2));
+    public static final VFXShape ARMS = figure("arms", false, number("radius", 1f), count("arms", 3), number("turns", 0.5f));
+    public static final VFXShape COMB = figure("comb", false, number("radius", 1f), number("cellWidth", 0.4f));
+    public static final VFXShape SAND = figure("sand", true, number("side", 2f), number("across", 3f), number("other", 5f), number("lines", 0f));
+    public static final VFXShape WEAVE = figure("weave", true, number("radius", 1.5f), count("sides", 5), number("waveLength", 0.8f), number("lines", 2.6f));
+
     public static final VFXShape VOLUME = register(new VolumeShape());
 
     private VFXShapes() {
@@ -38,7 +47,16 @@ public final class VFXShapes {
     }
 
     private static VFXShape own(String id, boolean encloses, VFXShape.Parameter... parameters) {
-        return register(new GlslShape(id, LIBRARY, "pv_" + id + "Distance", "pv_" + id + "Point", encloses, List.of(parameters)));
+        return register(new GlslShape(id, LIBRARY, "pv_" + id + "Distance", "pv_" + id + "Point", null, encloses, List.of(parameters)));
+    }
+
+    private static VFXShape figure(String id, boolean slope, VFXShape.Parameter... parameters) {
+        return register(new GlslShape(id, "photon:vfx/patterns.glsl", "pv_" + id + "Distance", "pv_" + id + "Point", slope ? "pv_" + id + "Slope" : null,
+                false, List.of(parameters)));
+    }
+
+    private static VFXShape.Parameter count(String port, int initial) {
+        return new VFXShape.Parameter(port, TypeHandles.INT, initial);
     }
 
     public static VFXShape register(VFXShape shape) {

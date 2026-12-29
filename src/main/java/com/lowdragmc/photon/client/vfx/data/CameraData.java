@@ -47,6 +47,19 @@ public enum CameraData implements VFXData {
         return vfx.worldToSimulation(new ShaderExpr(name, GlslType.VEC3), Meaning.DIRECTION);
     }
 
+    /** From the simulation into the camera's own frame: x to the right, y up, z into the picture, in blocks. */
+    public static ShaderExpr toView(ShaderCompileContext ctx, VFXScope vfx, ShaderExpr value, Meaning meaning) {
+        vfx.use(INSTANCE);
+        var there = ctx.temp(GlslType.VEC3, vfx.simulationToWorld(value, meaning) + (meaning == Meaning.POSITION ? " - pd_cameraPosition" : ""));
+        return new ShaderExpr("(" + there + " * mat3(pd_cameraRight, pd_cameraUp, pd_cameraForward))", GlslType.VEC3);
+    }
+
+    public static ShaderExpr fromView(VFXScope vfx, ShaderExpr value, Meaning meaning) {
+        vfx.use(INSTANCE);
+        return vfx.worldToSimulation(new ShaderExpr("(mat3(pd_cameraRight, pd_cameraUp, pd_cameraForward) * " + value
+                + (meaning == Meaning.POSITION ? " + pd_cameraPosition" : "") + ")", GlslType.VEC3), meaning);
+    }
+
     /** Blocks a point is in front of the camera, along its view. */
     public static ShaderExpr depth(ShaderCompileContext ctx, VFXScope vfx, ShaderExpr position) {
         return ctx.temp(GlslType.FLOAT, depth(vfx, vfx.simulationToWorld(position, Meaning.POSITION)).code());
