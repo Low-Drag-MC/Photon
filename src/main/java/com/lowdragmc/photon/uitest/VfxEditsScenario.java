@@ -123,7 +123,10 @@ public class VfxEditsScenario implements UIScenario {
         equal(ctx, "emitters", List.of("dust", "flames", "bolts", "wave", "smoke"), outline.emitters().stream().map(Emitter::name).toList());
         var shared = outline.shared();
         equal(ctx, "of the dust", 3, shared.of(outline.emitters().getFirst().initialize()).size());
-        equal(ctx, "of several", 1, shared.common().size());
+        var pair = new VFXGraph(false);
+        var rate = pair.node(MultiplyNode.class);
+        for (int i = 0; i < 2; i++) pair.connect(rate.model(), "out", pair.system().spawn(SpawnRateBlock.class).model(), "rate");
+        equal(ctx, "of several", List.of(rate.model()), VFXOutline.of(pair).shared().common());
         var homeward = module(outline.emitters().getFirst(), "Homeward");
         equal(ctx, "nodes behind a module", 3, outline.nodesOf(homeward).size());
         equal(ctx, "and what it shares", 3, outline.sharedBy(homeward).size());
