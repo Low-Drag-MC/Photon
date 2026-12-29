@@ -20,6 +20,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
@@ -180,6 +181,14 @@ public final class VFXEdits {
         return free(wanted, "emitter", taken);
     }
 
+    public String freeVariableName(String wanted) {
+        var taken = new HashSet<String>();
+        for (var variable : model.getGraphVariableModels()) {
+            if (variable != null) taken.add(variable.getName());
+        }
+        return free(wanted, "value", taken);
+    }
+
     public String freeGroupName(String wanted) {
         var taken = new HashSet<String>();
         for (var node : model.getNodeModels()) {
@@ -264,6 +273,40 @@ public final class VFXEdits {
                 }
             }
         });
+    }
+
+    // ---- what sets them off ------------------------------------------------------------------
+
+    /** Whether the particles of {@code trigger} bring those of {@code target}, an emitter's Initialize or an Output Event. */
+    public static boolean setsOff(NodeModel trigger, ContextNodeModel target) {
+        return trigger.getOutputsById().get(TriggerBlock.EVENT).getConnectedWires().stream().anyMatch(wire -> wire.getToPort() != null && wire.getToPort().getNodeModel() == target);
+    }
+
+    public void setOff(NodeModel trigger, ContextNodeModel target, boolean on) {
+        var event = trigger.getOutputsById().get(TriggerBlock.EVENT);
+        if (on == setsOff(trigger, target)) return;
+        if (on) model.createWire(target.getInputsById().get(VFXContext.FLOW_IN), event);
+        else model.deleteWires(event.getConnectedWires().stream().filter(wire -> wire.getToPort() != null && wire.getToPort().getNodeModel() == target).toList());
+    }
+
+    /** All that {@code trigger} could set off. */
+    public List<ContextNodeModel> targets() {
+        var targets = new ArrayList<ContextNodeModel>();
+        for (var emitter : VFXOutline.of(graph).emitters()) {
+            if (!emitter.isGrid()) targets.add(emitter.initialize());
+        }
+        for (var node : model.getNodeModels()) {
+            if (node instanceof ContextNodeModel context && VFXContext.of(context) instanceof OutputEventContext) targets.add(context);
+        }
+        return targets;
+    }
+
+    /** From here on only {@code trigger} brings particles of a new emitter, and no spawner it came with. */
+    public void leaveTo(NodeModel trigger, ContextNodeModel initialize) {
+        var emitter = VFXOutline.of(graph).emitters().stream().filter(other -> other.initialize() == initialize).findFirst().orElse(null);
+        if (emitter == null || emitter.isGrid()) return;
+        for (var source : List.copyOf(emitter.sources())) remove(emitter, source);
+        setOff(trigger, initialize, true);
     }
 
     // ---- what feeds them ---------------------------------------------------------------------

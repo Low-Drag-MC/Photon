@@ -33,6 +33,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.SpeedBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.StretchBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TurbulenceBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.LiquidOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
@@ -76,7 +77,7 @@ final class LiquidPresets extends PresetBuilder {
         var trigger = water.trigger(TriggerBlock.OVER_TIME, spray).input("rate", rate);
         var thin = graph.node(CompareNode.class).option("op", "greater").input("b", 0.5f);
         drop("spray", thin, "a").input("fast", fast);
-        wire(thin, "out", trigger, "condition");
+        wire(thin, "out", trigger, VFXBlock.ONLY_WHEN);
         spray.inherit("position", "velocity");
         spray.start(SetAttributeBlock.Velocity.class).option(Composition.OPTION, Composition.ADD).between(new Vector3f(-0.6f, 0, -0.6f), new Vector3f(0.6f, 1.2f, 0.6f));
         spray.start(SetAttributeBlock.Lifetime.class).onTheWay(0.25f, 0.7f);
@@ -239,7 +240,7 @@ final class LiquidPresets extends PresetBuilder {
         var both = graph.node(AndNode.class);
         wire(stirred, "out", both, "a");
         wire(some, "out", both, "b");
-        wire(both, "out", trigger, "condition");
+        wire(both, "out", trigger, VFXBlock.ONLY_WHEN);
         dust.inherit("position", "velocity", "color");
         dust.start(SetAttributeBlock.Velocity.class).option(Composition.OPTION, Composition.ADD).between(new Vector3f(-0.3f, 0.1f, -0.3f), new Vector3f(0.3f, 0.5f, 0.3f));
         dust.start(SetAttributeBlock.Lifetime.class).onTheWay(0.7f, 1.6f);

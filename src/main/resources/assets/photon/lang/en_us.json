@@ -6475,5 +6475,14 @@
   "photon.vfx.template.beam.keywords": "laser, ray, link, tether, line",
   "photon.vfx.template.lightning": "Lightning",
   "photon.vfx.template.lightning.tip": "Bolts between two places that strike anew all the time.",
-  "photon.vfx.template.lightning.keywords": "electricity, thunder, bolt, arc, zap, spark"
+  "photon.vfx.template.lightning.keywords": "electricity, thunder, bolt, arc, zap, spark",
+
+  "photon.vfx.editor.sets_off": "Sets Off",
+  "photon.vfx.editor.sets_off.tips": "The emitters whose particles it brings, and events it tells the game of. The arrow of this module can also be dragged onto a card, or onto an empty spot for a new emitter.",
+  "photon.vfx.editor.sets_off.none": "Nothing Yet…",
+  "photon.vfx.editor.sets_off.new": "New Emitter…",
+  "photon.vfx.editor.when.tips": "Right-click: when it works",
+  "photon.vfx.editor.copied_emitter.tip": "A copy: later changes of the original do not reach it.",
+  "photon.vfx.inherit.new.tip": "It follows the original: changes made there arrive here, except for what you change here.",
+  "vfx.port.vfx_kill.condition": "Only When"
 }

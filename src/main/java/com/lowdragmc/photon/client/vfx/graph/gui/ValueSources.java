@@ -313,8 +313,9 @@ final class ValueSources {
             branch.crossLine();
             branch.leaf("photon.vfx.editor.source.new_parameter", () -> view.edit("photon.vfx.editor.source.new_parameter", () -> {
                 var constant = input.getEmbeddedValue();
-                new VFXEdits(graph).release(input);
-                graph.expose(input.getDisplayName().getString(), type, constant == null ? null : constant.getValue(), (NodeModel) input.getNodeModel(), input.getUniqueName());
+                var edits = new VFXEdits(graph);
+                edits.release(input);
+                graph.expose(edits.freeVariableName(input.getDisplayName().getString()), type, constant == null ? null : constant.getValue(), (NodeModel) input.getNodeModel(), input.getUniqueName());
             }));
         });
     }

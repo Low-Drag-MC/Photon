@@ -48,6 +48,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wire.WireModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wire.WireReroutePointModel;
 import com.lowdragmc.photon.client.PhotonIcons;
@@ -61,12 +62,14 @@ import com.lowdragmc.photon.client.vfx.graph.VFXLibrary;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
+import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.FeedSmokeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.LiquidOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
@@ -1262,28 +1265,60 @@ public class VFXGraphView extends KGGraphView {
 
     /** Lets one choose what a new emitter at {@code at} starts as. */
     private void newEmitter(float x, float y, Supplier<Vector2f> at) {
-        EmitterPicker.adding(this, at).open(x, y);
+        EmitterPicker.adding(this, at, null).open(x, y);
     }
 
-    void addEmitter(Vector2f at, String name, Consumer<VFXSystemBuilder> build) {
+    @Override
+    protected boolean dropWireOutside(PortModel port, Vector2f worldPosition) {
+        if (vfx() == null || place != null || !TriggerBlock.is(port.getNodeModel())) return super.dropWireOutside(port, worldPosition);
+        var at = getContentViewContainer().worldToLocalLayoutOffset(worldPosition);
+        EmitterPicker.adding(this, () -> at, (NodeModel) port.getNodeModel()).open(worldPosition.x, worldPosition.y);
+        return true;
+    }
+
+    /** What {@code trigger} can set off, with a check at what it does. */
+    TreeBuilder.Menu targetMenu(NodeModel trigger, float x, float y) {
+        var menu = TreeBuilder.Menu.start();
+        for (var target : edits().targets()) {
+            boolean on = VFXEdits.setsOff(trigger, target);
+            menu.leaf(on ? Icons.CHECK : com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture.EMPTY, nameOfTarget(target),
+                    () -> edit("photon.vfx.editor.sets_off", () -> edits().setOff(trigger, target, !on)));
+        }
+        menu.crossLine();
+        menu.leaf(Icons.ADD, "photon.vfx.editor.sets_off.new", () -> EmitterPicker.adding(this, this::middle, trigger).open(x, y));
+        return menu;
+    }
+
+    Component nameOfTarget(ContextNodeModel target) {
+        var emitter = emitterOf(target);
+        if (emitter != null) return nameOf(emitter);
+        return VFXContext.of(target) instanceof OutputEventContext event ? Component.empty().append(SectionRow.title(target)).append(" · " + event.name()) : SectionRow.title(target);
+    }
+
+    /** @param trigger brings its particles instead of its spawners; may be null */
+    void addEmitter(Vector2f at, String name, Consumer<VFXSystemBuilder> build, @Nullable NodeModel trigger) {
         var before = new HashSet<>(outline().emitters().stream().map(Emitter::initialize).toList());
         var added = new ContextNodeModel[1];
         edit("photon.vfx.editor.add_emitter", () -> {
             build.accept(vfx().system().named(edits().freeName(name)));
             added[0] = VFXOutline.of(vfx()).emitters().stream().map(Emitter::initialize).filter(initialize -> !before.contains(initialize)).findFirst().orElse(null);
             if (added[0] != null) added[0].setPosition(room(at));
+            if (added[0] != null && trigger != null) edits().leaveTo(trigger, added[0]);
         });
         choose(added[0]);
         if (added[0] != null) bring(added[0]);
     }
 
-    void follow(Parent parent, Vector2f at) {
-        parents.inherit(parent, room(at));
+    void follow(Parent parent, Vector2f at, @Nullable NodeModel trigger) {
+        parents.inherit(parent, room(at), trigger);
     }
 
-    void paste(VFXEdits.Copy copy, @Nullable Vector2f at, @Nullable String name) {
+    void paste(VFXEdits.Copy copy, @Nullable Vector2f at, @Nullable String name, @Nullable NodeModel trigger) {
         var pasted = new ArrayList<ContextNodeModel>();
-        edit("graph.paste", () -> pasted.addAll(edits().pasteEmitters(copy, at == null ? null : room(at), name)));
+        edit("graph.paste", () -> {
+            pasted.addAll(edits().pasteEmitters(copy, at == null ? null : room(at), name));
+            if (trigger != null && !pasted.isEmpty()) edits().leaveTo(trigger, pasted.getFirst());
+        });
         choose(pasted.toArray(GraphElementModel[]::new));
         if (!pasted.isEmpty()) bring(pasted.getFirst());
     }
@@ -1444,7 +1479,7 @@ public class VFXGraphView extends KGGraphView {
     private void put(VFXEdits.Copy copy, Vector2f at) {
         if (isReadOnly() || place != null) return;
         switch (copy.kind()) {
-            case EMITTERS -> paste(copy, at, null);
+            case EMITTERS -> paste(copy, at, null, null);
             case SECTIONS -> {
                 // into the emitter that is selected, or that something is selected in
                 var into = selected(AbstractNodeModel.class).stream().map(this::emitterOf).filter(Objects::nonNull).findFirst().orElse(null);

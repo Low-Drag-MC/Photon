@@ -18,6 +18,12 @@ public class KillBlock extends VFXBlock {
         context.addInputPort("condition", TypeHandles.BOOL).withDefaultValue(false);
     }
 
+    /** It has a condition of its own: without any it does nothing rather than everything. */
+    @Override
+    protected boolean canDepend() {
+        return false;
+    }
+
     @Override
     public boolean mayEnd() {
         return true;

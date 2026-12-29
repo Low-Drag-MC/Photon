@@ -13,6 +13,7 @@ import com.lowdragmc.photon.client.vfx.graph.Choices;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
@@ -47,6 +48,10 @@ public final class AttributeOption {
             names.add(attribute.name());
         }
         return names;
+    }
+
+    static Component nameOf(VFXAttribute attribute) {
+        return Component.translatableWithFallback(label(attribute.name()), attribute.name());
     }
 
     private static String label(String name) {

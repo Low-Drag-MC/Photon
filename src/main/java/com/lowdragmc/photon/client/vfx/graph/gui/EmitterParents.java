@@ -222,9 +222,12 @@ final class EmitterParents {
         EmitterPicker.ofParents(view, chosen).open(mouse.getLastMouseX(), mouse.getLastMouseY());
     }
 
-    void inherit(Parent parent, Vector2f at) {
+    void inherit(Parent parent, Vector2f at, @Nullable NodeModel trigger) {
         var added = new ContextNodeModel[1];
-        view.edit("photon.vfx.editor.add_emitter", () -> added[0] = inheritance().inherit(parent, at));
+        view.edit("photon.vfx.editor.add_emitter", () -> {
+            added[0] = inheritance().inherit(parent, at);
+            if (added[0] != null && trigger != null) new VFXEdits(view.vfx()).leaveTo(trigger, added[0]);
+        });
         view.choose(added[0]);
         if (added[0] != null) view.bring(added[0]);
     }

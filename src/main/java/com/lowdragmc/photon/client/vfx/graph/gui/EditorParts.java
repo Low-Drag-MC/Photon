@@ -166,6 +166,7 @@ final class EditorParts {
         eye.addClass(EYE);
         var condition = node instanceof NodeModel model ? VFXBlock.dependsOn(model) : null;
         if (condition != null) {
+            Style.defaultPipeline(eye.getStyle(), style -> style.tooltips(Component.translatable(on ? "photon.vfx.editor.switch_off" : "photon.vfx.editor.switch_on"), Component.translatable("photon.vfx.editor.when.tips")));
             eye.addEventListener(UIEvents.CLICK, event -> {
                 if (event.button != 1) return;
                 var menu = TreeBuilder.Menu.start();

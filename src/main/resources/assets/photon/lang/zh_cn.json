@@ -6475,5 +6475,14 @@
   "photon.vfx.template.beam.keywords": "激光, 射线, 连线, 光线, beam",
   "photon.vfx.template.lightning": "闪电",
   "photon.vfx.template.lightning.tip": "在两点之间不断重新劈下的电弧。",
-  "photon.vfx.template.lightning.keywords": "雷电, 电弧, 电流, 雷击, 电击, lightning"
+  "photon.vfx.template.lightning.keywords": "雷电, 电弧, 电流, 雷击, 电击, lightning",
+
+  "photon.vfx.editor.sets_off": "触发谁",
+  "photon.vfx.editor.sets_off.tips": "它让哪些发射器生成粒子，或把哪些事件告诉游戏。也可以把这个模块的箭头拖到卡片上；拖到空白处可以新建一个。",
+  "photon.vfx.editor.sets_off.none": "还没有…",
+  "photon.vfx.editor.sets_off.new": "新建发射器…",
+  "photon.vfx.editor.when.tips": "右键：何时起作用",
+  "photon.vfx.editor.copied_emitter.tip": "复制一份：以后修改原来的发射器，不会影响它。",
+  "photon.vfx.inherit.new.tip": "跟随原来的发射器：那边的修改会传到这里，这里改过的除外。",
+  "vfx.port.vfx_kill.condition": "仅当"
 }

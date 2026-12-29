@@ -132,7 +132,7 @@ public class VfxEditorScenario implements UIScenario {
                 .frames(5)
                 .screenshot("library");
         VfxEditing.twice(s, "one Photon brings along", ctx -> ctx.query().where(element -> element instanceof TextElement text
-                && text.getText().getString().equals("guardian")).visible().list().getLast().element());
+                && text.getText().getString().equalsIgnoreCase("guardian")).visible().list().getLast().element());
         s.ticks(20)
                 .screenshot("opened")
                 .step("it can only be looked at", ctx -> {

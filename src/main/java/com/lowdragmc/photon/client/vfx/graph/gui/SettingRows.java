@@ -5,21 +5,29 @@ import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.data.Horizontal;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeOption;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wire.WireModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentUtils;
 import org.jetbrains.annotations.Nullable;
 
 /** The settings of a node as rows. An input that is wired has the inputs of what feeds it below it. */
@@ -53,6 +61,10 @@ final class SettingRows {
             shape.add(option.id);
             shape.add(option.portModel.getDataTypeHandle());
         }
+        if (TriggerBlock.is(node)) targetsOf(model).forEach(target -> {
+            shape.add(target.getUid());
+            shape.add(VFXContext.of(target) instanceof InitializeContext initialize ? initialize.name() : "");
+        });
         for (var input : model.getInputsByDisplayOrder()) {
             shape.add(input.getUniqueName());
             shape.add(input.getDataTypeHandle());
@@ -74,6 +86,7 @@ final class SettingRows {
 
     private void add(ConfiguratorGroup group, NodeModel node, int depth) {
         var context = depth == 0 ? VFXContext.of(node) : null;
+        if (TriggerBlock.is(node)) targets(group, node);
         var condition = VFXBlock.dependsOn(node);
         if (condition != null && !VFXBlock.isUnset(condition)) input(group, condition, depth);
         var sections = new LinkedHashMap<String, List<NodeOption>>();
@@ -87,6 +100,25 @@ final class SettingRows {
         for (var input : node.getInputsByDisplayOrder()) {
             if (VFXOutline.isValue(input) && input != condition) input(group, input, depth);
         }
+    }
+
+    private void targets(ConfiguratorGroup group, NodeModel trigger) {
+        var row = new Configurator("photon.vfx.editor.sets_off");
+        row.setTips("photon.vfx.editor.sets_off.tips");
+        var names = targetsOf(trigger).map(view::nameOfTarget).toList();
+        var choose = new Button();
+        choose.setText(names.isEmpty() ? Component.translatable("photon.vfx.editor.sets_off.none") : ComponentUtils.formatList(names, Component.literal(", ")));
+        choose.setOnClick(event -> EditorParts.open(view, view.targetMenu(trigger, event.x, event.y), event.x, event.y));
+        choose.setActive(!view.isReadOnly());
+        choose.addClass("__vfx-editor_targets__");
+        Style.defaultPipeline(choose.getLayout(), layout -> layout.flex(1).minWidth(0));
+        row.addInlineChild(choose);
+        group.addConfigurator(row);
+    }
+
+    private static Stream<ContextNodeModel> targetsOf(NodeModel trigger) {
+        return trigger.getOutputsById().get(TriggerBlock.EVENT).getConnectedWires().stream().map(WireModel::getToPort).filter(Objects::nonNull)
+                .map(PortModel::getNodeModel).filter(ContextNodeModel.class::isInstance).map(ContextNodeModel.class::cast);
     }
 
     private void input(ConfiguratorGroup group, PortModel input, int depth) {

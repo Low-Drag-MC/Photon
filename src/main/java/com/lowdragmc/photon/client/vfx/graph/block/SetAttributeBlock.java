@@ -16,6 +16,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import java.util.List;
+import net.minecraft.network.chat.Component;
 import org.joml.Vector4f;
 
 public abstract class SetAttributeBlock extends VFXBlock {
@@ -40,6 +41,11 @@ public abstract class SetAttributeBlock extends VFXBlock {
 
     private String randomness() {
         return attribute().type() == GlslType.BOOL ? OFF : option(RANDOM, String.class, OFF);
+    }
+
+    @Override
+    public Component getFieldDisplayName(String id) {
+        return VALUE.equals(id) ? AttributeOption.nameOf(attribute()) : super.getFieldDisplayName(id);
     }
 
     @Override
