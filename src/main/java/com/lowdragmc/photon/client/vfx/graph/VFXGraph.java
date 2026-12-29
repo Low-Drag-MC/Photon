@@ -218,12 +218,17 @@ public class VFXGraph extends Graph {
         throw new IllegalArgumentException("No option '" + id + "' on " + node);
     }
 
+    /** @throws IllegalArgumentException for a value of another type, which could not be saved */
     public static void setInput(NodeModel node, String port, Object value) {
         var model = node.getInputsById().get(port);
         var constant = model == null ? null : model.getEmbeddedValue();
         if (constant == null) throw new IllegalArgumentException("No input '" + port + "' on " + node);
-        // anything else than its own type could not be saved
-        constant.setValue(value instanceof Vector4f plain && constant.getValue() instanceof HDRColor ? new HDRColor(plain, 1) : value);
+        var before = constant.getValue();
+        if (value instanceof Vector4f plain && before instanceof HDRColor) value = new HDRColor(plain, 1);
+        if (before != null && !before.getClass().isInstance(value)) {
+            throw new IllegalArgumentException("'" + port + "' on " + node + " takes a " + before.getClass().getSimpleName() + ", not " + value);
+        }
+        constant.setValue(value);
     }
 
     public void connect(NodeModel from, String output, NodeModel to, String input) {

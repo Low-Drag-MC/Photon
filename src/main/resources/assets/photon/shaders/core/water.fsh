@@ -83,7 +83,7 @@ void main() {
     vec3 color = mix(behind * mix(vec3(1.0), tint, min(deep * 8.0, 1.0)), tint * lightHere * 0.6, murk);
 
     float facing = max(dot(n, towards), 0.0);
-    float mirrored = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+    float mirrored = 0.02 + 0.98 * pow(max(1.0 - facing, 0.0), 5.0);
     vec3 back = reflect(-towards, n);
     color = mix(color, Sky.rgb * lightHere * (0.6 + 0.4 * clamp(back.y, 0.0, 1.0)), mirrored * Sky.a);
     color += LightColor.rgb * lightHere * (LightColor.a * pow(max(dot(back, normalize(LightDirection)), 0.0), Shine));

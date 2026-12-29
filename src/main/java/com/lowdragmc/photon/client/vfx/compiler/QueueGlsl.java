@@ -115,6 +115,8 @@ final class QueueGlsl {
             var left = trigger.leftOver().variable();
             var by = trigger.firing() == Firing.ALONG_TIME ? "pv_dt"
                     : "distance(" + Emission.atStart(VFXAttributes.POSITION) + ", " + VFXAttributes.POSITION.variable() + ")";
+            // somewhere between two at first: what does not last until its first one has a fair share of them, too
+            sb.append("    if (pv_newborn) ").append(left).append(" = pv_random(").append(Integer.toUnsignedString(trigger.name().hashCode())).append("u);\n");
             sb.append("    ").append(amount).append(" *= ").append(by).append(";\n    ").append(amount).append(" = ").append(amount)
                     .append(" > 0.0 ? min(").append(amount).append(", ").append(MOST_SPREAD).append(".0) : 0.0;\n");
             sb.append("    for (float i = 1.0; i <= ").append(left).append(" + ").append(amount).append("; i += 1.0) {\n")

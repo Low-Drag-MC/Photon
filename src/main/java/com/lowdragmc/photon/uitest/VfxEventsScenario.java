@@ -110,10 +110,16 @@ public class VfxEventsScenario implements UIScenario {
             near(ctx, "each at its moment", 0, max(timed, p -> Math.abs(p.get("position") / 2 + p.get("age") - 1)), 5e-3);
             var spread = sim.particles(2);
             ctx.check("five a block", Math.abs(spread.size() - 10) <= 1, 10, spread.size());
-            near(ctx, "every fifth of a block", 0, max(spread, p -> {
-                double at = p.get("position") * 5;
-                return Math.abs(at - Math.round(at));
-            }), 0.01);
+            var places = spread.stream().mapToDouble(p -> p.get("position") * 5).sorted().toArray();
+            double off = 0;
+            for (int i = 1; i < places.length; i++) off = Math.max(off, Math.abs(places[i] - places[i - 1] - 1));
+            near(ctx, "every fifth of a block", 0, off, 0.01);
+        }
+        try (var sim = new VfxSim(graph -> {
+            var parent = new VfxGraphs(graph).burst(1000).start(SetAttributeBlock.Lifetime.class, 0.25f);
+            VFXGraph.setInput(parent.trigger(TriggerBlock.OVER_TIME, child(graph)), "rate", 1f);
+        })) {
+            near(ctx, "a quarter of those that last a quarter of the time to one", 250, sim.run(0.5).particles(1).size(), 60);
         }
     }
 

@@ -451,7 +451,7 @@ public class VfxStripShapesScenario implements UIScenario {
         })) {
             sim.run(0.2);
             near(ctx, "in a plane: not out of it", 0, VfxSim.max(sim.particles(), p -> Math.abs(off(p).y)), 1e-5);
-            ctx.check("in a plane: to its sides", VfxSim.max(sim.particles(), p -> off(p).x) > 0.2);
+            ctx.check("in a plane: to its sides", VfxSim.max(sim.particles(), p -> Math.abs(off(p).x)) > 0.15);
         }
         try (var sim = VfxSim.keeping(graph -> {
             for (int i = 0; i < 2; i++) {

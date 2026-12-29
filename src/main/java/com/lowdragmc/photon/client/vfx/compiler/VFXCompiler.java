@@ -865,6 +865,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                 spread ? QueueGlsl.leftOver(name) : null);
         if (spread) {
             stage.read.add(trigger.leftOver());
+            stage.read.add(VFXAttributes.PARTICLE_ID);
             stage.written.add(trigger.leftOver());
         }
         if (firing == Firing.ALONG_PATH) {
