@@ -5,7 +5,7 @@ struct PD_Rope {
     vec3 at[5];
     bool there[5];
     bool held[5];
-    float length;
+    float apart;
     float stiffness;
     float bend;
     // where to for two in the same place
@@ -20,10 +20,10 @@ vec3 pd_ropePull(PD_Rope rope, int i, vec3 from, int j, vec3 to) {
     vec3 way = to - from;
     float distance = length(way);
     if (distance < 1e-6) {
-        way = rope.luck * rope.length * (i < j ? 1e-2 : -1e-2);
+        way = rope.luck * rope.apart * (i < j ? 1e-2 : -1e-2);
         distance = max(length(way), 1e-9);
     }
-    return from + way * ((distance - rope.length) / distance * (rope.held[j] ? 1.0 : 0.5) * PD_ROPE_BEYOND * rope.stiffness);
+    return from + way * ((distance - rope.apart) / distance * (rope.held[j] ? 1.0 : 0.5) * PD_ROPE_BEYOND * rope.stiffness);
 }
 
 /** How far the second of three is from being between the others. */
@@ -47,12 +47,12 @@ vec3 pd_ropeSolve(PD_Rope rope, int place, bool rooted) {
     vec3 way = rope.at[1] - rope.at[0];
     float distance = length(way);
     if (!rope.there[0] || !rope.there[1] || distance < 1e-6) return here;
-    return mix(here, rope.at[1] + way * (rope.length / distance), rope.bend);
+    return mix(here, rope.at[1] + way * (rope.apart / distance), rope.bend);
 }
 
 /** However few the rounds, nothing is farther from a held end than the rope is long. */
 vec3 pd_ropeReach(PD_Rope rope, vec3 here, vec3 end, int places) {
     vec3 way = here - end;
-    float distance = length(way), most = float(places) * rope.length * (2.0 - rope.stiffness);
+    float distance = length(way), most = float(places) * rope.apart * (2.0 - rope.stiffness);
     return distance > most ? end + way * (most / distance) : here;
 }

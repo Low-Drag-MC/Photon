@@ -70,7 +70,7 @@ public class RopeBlock extends VFXBlock {
         ctx.line(vfx.write(VFXAttributes.VELOCITY) + " = vec3(0.0);");
         ctx.line(vfx.writeStart(VFXAttributes.VELOCITY) + " = vec3(0.0);");
         ctx.line("} else {");
-        ctx.line("rope.length = max(" + ctx.input("length") + ", 1e-5);");
+        ctx.line("rope.apart = max(" + ctx.input("length") + ", 1e-5);");
         ctx.line("rope.stiffness = clamp(" + ctx.input("stiffness") + ", 0.0, 1.0);");
         ctx.line("rope.bend = clamp(" + ctx.input("bend") + ", 0.0, 1.0);");
         ctx.line("rope.luck = vec3(pv_random(1u), pv_random(2u), pv_random(3u)) - 0.5;");
