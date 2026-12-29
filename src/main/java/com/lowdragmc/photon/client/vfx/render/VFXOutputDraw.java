@@ -29,6 +29,7 @@ public final class VFXOutputDraw implements IParticle, AutoCloseable {
     private final Emitter owner;
     /** One, or one for each of several meshes. */
     private final List<VFXOutputPart> parts = new ArrayList<>();
+    private int asked;
 
     @Nullable
     private ObjectFrame frame;
@@ -107,12 +108,13 @@ public final class VFXOutputDraw implements IParticle, AutoCloseable {
     void request() {
         clip.set(RenderSystem.getProjectionMatrix()).mul(RenderSystem.getModelViewMatrix());
         share();
+        asked = parts.size();
         parts.forEach(VFXOutputPart::request);
     }
 
     /** That the last frame asked for. For tests. */
     public int meshes() {
-        return parts.size();
+        return asked;
     }
 
     /** What the last frame drew, one after the other as {@link OutputGlsl} writes them. For tests. */
@@ -137,6 +139,7 @@ public final class VFXOutputDraw implements IParticle, AutoCloseable {
     public void close() {
         parts.forEach(VFXOutputPart::close);
         parts.clear();
+        asked = 0;
     }
 
     @Override
