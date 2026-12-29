@@ -20,13 +20,13 @@ public class OrderNode extends VFXOperator {
     public static final String BY = "by";
     public static final String DIRECTION = "Direction";
     public static final String DISTANCE = "Distance";
-    public static final String VALUE = "Value";
+    public static final String CUSTOM = "Custom";
     public static final String NOTHING = "Nothing";
     public static final String BACKWARDS = "backwards";
 
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
-        choice(context, BY, List.of(DIRECTION, DISTANCE, VALUE, NOTHING));
+        choice(context, BY, List.of(DIRECTION, DISTANCE, CUSTOM, NOTHING));
         context.addOption(BACKWARDS, TypeHandles.BOOL).withDefaultValue(false).build();
         perOption(context);
         spaceOption(context, SPACE);
@@ -40,7 +40,7 @@ public class OrderNode extends VFXOperator {
     public void onDefinePorts(IPortDefinitionContext context) {
         place(context, "position");
         switch (by()) {
-            case VALUE -> number(context, "value", 0f);
+            case CUSTOM -> number(context, "value", 0f);
             case NOTHING -> { }
             default -> {
                 if (by().equals(DIRECTION)) vector(context, "direction", 0, 1, 0);
@@ -67,7 +67,7 @@ public class OrderNode extends VFXOperator {
                 yield "dot(" + at + " - " + ctx.input("center") + ", " + way + ") / max(dot(abs(" + way + "), abs(" + ctx.input("size") + ")), 1e-4) + 0.5";
             }
             case DISTANCE -> "2.0 * distance(" + at + ", " + ctx.input("center") + ") / max(length(" + ctx.input("size") + "), 1e-4)";
-            case VALUE -> ctx.input("value").code();
+            case CUSTOM -> ctx.input("value").code();
             default -> "0.0";
         } + ", 0.0, 1.0)");
         if (option(BACKWARDS, Boolean.class, false)) ctx.line(share + " = 1.0 - " + share + ";");

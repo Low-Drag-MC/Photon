@@ -1,9 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxSim.max;
-import static com.lowdragmc.photon.uitest.VfxSim.mean;
-import static com.lowdragmc.photon.uitest.VfxSim.min;
-
 import com.lowdragmc.kilagraph.rendertype.nodes.math.basic.AddNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.basic.MultiplyNode;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
@@ -12,10 +8,11 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMesh;
 import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
+import com.lowdragmc.photon.client.vfx.data.mesh.MeshSurfaceData;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
-import com.lowdragmc.photon.client.vfx.graph.block.EntityOptions;
 import com.lowdragmc.photon.client.vfx.graph.SystemReference;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
@@ -26,12 +23,14 @@ import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.Contact;
 import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.EntityOptions;
 import com.lowdragmc.photon.client.vfx.graph.block.FollowTrailBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FunnelBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.JetBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.OrientBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PositionMeshBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.RepeatAroundBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.RollBlock;
@@ -61,6 +60,7 @@ import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
 import com.lowdragmc.photon.uitest.VfxSim.Particle;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
@@ -68,6 +68,7 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.block.Block;
@@ -78,6 +79,9 @@ import org.joml.Quaternionf;
 import org.joml.Vector2f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+import static com.lowdragmc.photon.uitest.VfxSim.max;
+import static com.lowdragmc.photon.uitest.VfxSim.mean;
+import static com.lowdragmc.photon.uitest.VfxSim.min;
 
 /** Turning, going round, holding on and letting go, one after the other: against what they should do, at any frame rate. */
 @LDLRegisterClient(name = "vfx_motion", group = "photon", registry = UIScenario.REGISTRY,
@@ -98,6 +102,7 @@ public class VfxMotionScenario implements UIScenario {
                 .step("is taken along", VfxMotionScenario::takesAlong)
                 .step("stays on a surface", VfxMotionScenario::stays)
                 .step("lets go when it is told to", VfxMotionScenario::released)
+                .step("several to a texel", VfxMotionScenario::shares)
                 .step("one after the other", VfxMotionScenario::orders)
                 .step("some of them", VfxMotionScenario::chances)
                 .step("lines on the ground", VfxMotionScenario::figures)
@@ -566,17 +571,54 @@ public class VfxMotionScenario implements UIScenario {
         }
     }
 
+    private static void shares(TestContext ctx) {
+        int each = 4, texels = 6 * 16 * 16;
+        for (boolean anywhere : new boolean[]{true, false}) for (var sampling : List.of(Sampling.SEQUENCE, Sampling.RANDOM)) {
+            try (var sim = sim(each * texels, system -> system.start(PositionMeshBlock.class).option(PositionMeshBlock.PLACE, MeshSurfaceData.TEXEL).option(Sampling.OPTION, sampling)
+                    .option(PositionMeshBlock.ANYWHERE, anywhere).input("mesh", new MeshValue(new JsonModelSource(ResourceLocation.parse("minecraft:block/stone")))))) {
+                var particles = sim.run(0.05).particles();
+                var middle = new Vector3f();
+                particles.forEach(p -> middle.add(vector(p, "position").div(particles.size())));
+                middle.set(Math.round(middle.x * 2) / 2f, Math.round(middle.y * 2) / 2f, Math.round(middle.z * 2) / 2f);
+                var counts = new HashMap<String, Integer>();
+                var places = new HashSet<Vector3f>();
+                double off = 0, away = 0;
+                for (var p : particles) {
+                    var at = vector(p, "position").sub(middle);
+                    places.add(new Vector3f(at));
+                    int face = at.maxComponent();
+                    off = Math.max(off, Math.abs(Math.abs(at.get(face)) - 0.5));
+                    var key = new StringBuilder(face + (at.get(face) > 0 ? "+" : "-"));
+                    for (int axis = 0; axis < 3; axis++) {
+                        if (axis == face) continue;
+                        double in = (at.get(axis) + 0.5) * 16;
+                        key.append(' ').append((int) in);
+                        away += Math.abs(in - Math.floor(in) - 0.5) / (2 * particles.size());
+                    }
+                    counts.merge(key.toString(), 1, Integer::sum);
+                }
+                var what = sampling + (anywhere ? ", anywhere: " : ", in the middle: ");
+                near(ctx, what + "on the surface", 0, off, 1e-5);
+                near(ctx, what + "how far from the middle", anywhere ? 0.25 : 0, away, 0.02);
+                if (sampling.equals(Sampling.SEQUENCE)) {
+                    ctx.check(what + "as many on each", counts.size() == texels && counts.values().stream().allMatch(n -> n == each), texels + " with " + each, counts.size());
+                    near(ctx, what + "places", anywhere ? each * texels : texels, places.size(), 0);
+                }
+            }
+        }
+    }
+
     // ---- when and who ------------------------------------------------------------------------
 
     private static void orders(TestContext ctx) {
-        for (var by : List.of(OrderNode.DIRECTION, OrderNode.DISTANCE, OrderNode.VALUE, OrderNode.NOTHING)) {
+        for (var by : List.of(OrderNode.DIRECTION, OrderNode.DISTANCE, OrderNode.CUSTOM, OrderNode.NOTHING)) {
             for (boolean backwards : new boolean[]{false, true}) {
                 try (var sim = sim(1500, system -> {
                     var graph = system.graph();
                     system.start(SetAttributeBlock.Position.class).between(new Vector3f(-1), new Vector3f(1));
                     var order = graph.node(OrderNode.class).option(OrderNode.BY, by).option(OrderNode.BACKWARDS, backwards).input("begins", 2f).input("lasts", 3f);
                     if (!by.equals(OrderNode.NOTHING)) order.input("patches", 0f).input("random", 0f);
-                    if (by.equals(OrderNode.VALUE)) order.input("value", 0.3f);
+                    if (by.equals(OrderNode.CUSTOM)) order.input("value", 0.3f);
                     keepAtBirth(system, order, "order", "Float");
                     keepAtBirth(system, order, "when", "Float");
                 })) {

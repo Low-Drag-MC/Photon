@@ -19,6 +19,8 @@ import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.block.CollideShapeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.KillShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
@@ -113,7 +115,7 @@ public class VfxLangScenario implements UIScenario {
         var node = model instanceof ICustomNodeModel custom ? custom.getNode() : null;
         var choices = node instanceof INodeDescription described ? described.optionChoices(option) : List.<String>of();
         if (!choices.isEmpty()) return choices;
-        if (option.equals(ShapePorts.OPTION)) return ShapePorts.enclosing();
+        if (option.equals(ShapePorts.OPTION)) return node instanceof CollideShapeBlock || node instanceof KillShapeBlock ? ShapePorts.enclosing() : VFXShapes.ids();
         return option.equals(AttributeOption.ATTRIBUTE) ? List.of("size", "color", "position", "Custom") : List.of();
     }
 
