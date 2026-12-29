@@ -6,8 +6,6 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
@@ -143,16 +141,6 @@ final class HammerPreset extends PresetNodes {
         cracks.updater();
     }
 
-    private static KilaMaterial stone() {
-        var material = new KilaMaterial();
-        material.main.texture.texture = KilaTextures.WHITE;
-        material.shading.setEnable(true);
-        material.shading.normal = KilaShading.Normal.MESH;
-        material.shading.ambient = 0.35f;
-        material.shading.wrap = 0.2f;
-        return material;
-    }
-
     private static VFXSystemBuilder.Context pieces(VFXSystemBuilder system, String model, String lighting, IMaterial material, BlendMode.Preset blend) {
         return system.output(MeshOutputContext.class).option(OutputContext.LIGHTING, lighting).material(material, blend)
                 .look(look -> look.setModel(new MeshData(new ObjModelSource(Photon.id("models/" + model + ".obj")))));
@@ -180,7 +168,7 @@ final class HammerPreset extends PresetNodes {
         with(up, "begins", times(length(get("rest", "Vec3")), 0.03f), "rise", 0.14f);
         var under = sum(times(minus(1f, new Value(up, "value")), 0.6f), times(smoothstep(LASTS - 1.6f, LASTS, get("age")), 0.8f));
         put(slabs.update(SetAttributeBlock.Position.class).called("Up, and down again at the end"), "value", minus(get("rest", "Vec3"), vec3(0f, under, 0f)));
-        pieces(slabs, "cube", OutputContext.LIGHT_WORLD, stone(), BlendMode.Preset.OPAQUE);
+        pieces(slabs, "cube", OutputContext.LIGHT_WORLD, lit(0.35f, 0.2f), BlendMode.Preset.OPAQUE);
     }
 
     private void rocks() {
@@ -200,7 +188,7 @@ final class HammerPreset extends PresetNodes {
         rocks.update(CollideBlocksBlock.class).input("bounce", 0.28f).input("friction", 0.35f);
         rocks.update(SpinBlock.class).input("max", 700f);
         custom(rocks.update(ApproachBlock.class), HEAT, "Float").called("Cools down").input("to", 0f).input("speed", 0.75f);
-        pieces(rocks, "pebble", OutputContext.LIGHT_WORLD, stone(), BlendMode.Preset.OPAQUE);
+        pieces(rocks, "pebble", OutputContext.LIGHT_WORLD, lit(0.35f, 0.2f), BlendMode.Preset.OPAQUE);
         // a glow over the stone for as long as it is hot
         var glow = pieces(rocks, "pebble", OutputContext.LIGHT_FULL, new TextureMaterial(KilaTextures.WHITE), BlendMode.Preset.ADDITIVE);
         change(glow, SetAttributeBlock.Size.class, Composition.MULTIPLY, 1.01f);

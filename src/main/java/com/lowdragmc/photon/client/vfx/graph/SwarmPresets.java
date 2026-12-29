@@ -13,9 +13,6 @@ import com.lowdragmc.kilagraph.rendertype.nodes.math.vector.DistanceNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.vector.RotateAboutAxisNode;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.MultiMeshModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
@@ -67,18 +64,6 @@ final class SwarmPresets extends PresetBuilder {
         return node.option(AttributeOption.ATTRIBUTE, AttributeOption.CUSTOM).option(AttributeOption.NAME, name).option(AttributeOption.TYPE, type);
     }
 
-    static KilaMaterial lit(float ambient) {
-        var material = new KilaMaterial();
-        // or it brings its own and writes no depth
-        material.slotRenderState = true;
-        material.main.texture.texture = KilaTextures.WHITE;
-        material.shading.setEnable(true);
-        material.shading.normal = KilaShading.Normal.MESH;
-        material.shading.ambient = ambient;
-        material.shading.wrap = 0.25f;
-        return material;
-    }
-
     /** Fifty thousand balls that chase something, and glow where they are in each other's way. */
     private void balls() {
         final int all = 50_000;
@@ -114,7 +99,7 @@ final class SwarmPresets extends PresetBuilder {
         meshes.addSource(new ObjModelSource(Photon.id("models/ball_far.obj")), 1);
         balls.output(MeshOutputContext.class).option(MeshOutputContext.MESH_BY, MeshOutputContext.SCREEN_SIZE)
                 .option(MeshOutputContext.SIZES, new Vector4f(0.022f, 0, 0, 0)).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
-                .material(lit(0.3f), BlendMode.Preset.OPAQUE).look(look -> look.setModel(new MeshData(meshes)));
+                .material(lit(0.3f, 0.25f), BlendMode.Preset.OPAQUE).look(look -> look.setModel(new MeshData(meshes)));
         graph.arrange();
     }
 

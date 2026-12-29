@@ -25,12 +25,16 @@ public final class OutputLook extends SourceValue<VFXOutputSetting> {
         return DEFAULT;
     }
 
-    /** The same with one material instead of those it has. */
+    /** The same with one material instead of those it has. {@code blend} goes before what the material has by itself. */
     public OutputLook with(IMaterial material, BlendMode.Preset blend) {
         var setting = copy();
         var slot = new MaterialSetting(material);
         slot.setBlend(blend.create());
         slot.setDepthMask(blend == BlendMode.Preset.OPAQUE);
+        var own = material.getPreferredRenderState();
+        if (own != null && !(own.blendMode().equals(slot.getBlendMode()) && own.depthMask() == slot.isDepthMask())) {
+            slot.setRenderStateSource(MaterialSetting.RenderStateSource.CUSTOM).setCull(own.cull()).setDepthTest(own.depthTest());
+        }
         setting.getMaterials().clear();
         setting.getMaterials().add(slot);
         return new OutputLook(setting);

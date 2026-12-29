@@ -7,11 +7,8 @@ import com.lowdragmc.kilagraph.rendertype.nodes.math.range.SaturateNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.vector.DotNode;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.photon.Photon;
-import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
@@ -167,21 +164,10 @@ final class CreaturePresets extends PresetNodes {
     }
 
     private void loose(VFXSystemBuilder petals) {
-        var material = new KilaMaterial();
-        material.main.texture.texture = KilaTextures.WHITE;
-        material.shading.setEnable(true);
-        material.shading.normal = KilaShading.Normal.MESH;
-        material.shading.ambient = 0.35f;
-        material.shading.wrap = 0.6f;
-        var shapes = petals.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).look(look -> {
-            look.setModel(new MeshData(new ObjModelSource(Photon.id("models/petal.obj"))));
-            var slot = new MaterialSetting(material);
-            slot.setBlend(BlendMode.Preset.OPAQUE.create());
-            slot.setDepthMask(true);
-            slot.setCull(false);
-            look.getMaterials().clear();
-            look.getMaterials().add(slot);
-        });
+        var material = lit(0.35f, 0.6f);
+        material.doubleSided = true;
+        var shapes = petals.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).material(material, BlendMode.Preset.OPAQUE)
+                .look(look -> look.setModel(new MeshData(new ObjModelSource(Photon.id("models/petal.obj")))));
         show(shapes, ShowBlock.RELEASED);
         var petal = chance(0.42f).called("A petal, not ash");
         // ash of what color it was, a little of it white

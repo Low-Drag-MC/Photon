@@ -12,6 +12,9 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.CustomShaderMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
@@ -109,5 +112,16 @@ abstract class PresetBuilder {
     protected static ExplicitCubicBezierCurve2 line(float x0, float y0, float x1, float y1) {
         return new ExplicitCubicBezierCurve2(new Vector2f(x0, y0), new Vector2f(x0 + (x1 - x0) / 3, y0 + (y1 - y0) / 3),
                 new Vector2f(x1 - (x1 - x0) / 3, y1 - (y1 - y0) / 3), new Vector2f(x1, y1));
+    }
+
+    /** Plain and lit by the world: {@code ambient} is how light its dark side is, {@code wrap} how far the light reaches round. */
+    protected static KilaMaterial lit(float ambient, float wrap) {
+        var material = new KilaMaterial();
+        material.main.texture.texture = KilaTextures.WHITE;
+        material.shading.setEnable(true);
+        material.shading.normal = KilaShading.Normal.MESH;
+        material.shading.ambient = ambient;
+        material.shading.wrap = wrap;
+        return material;
     }
 }

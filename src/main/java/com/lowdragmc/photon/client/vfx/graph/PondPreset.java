@@ -7,9 +7,6 @@ import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.CustomShaderMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.vfx.graph.block.ApproachBlock;
@@ -92,16 +89,6 @@ final class PondPreset extends PresetBuilder {
         return new HDRColor(new Vector4f(r, g, b, 1), 1);
     }
 
-    private static KilaMaterial lit(float ambient) {
-        var material = new KilaMaterial();
-        material.main.texture.texture = KilaTextures.WHITE;
-        material.shading.setEnable(true);
-        material.shading.normal = KilaShading.Normal.MESH;
-        material.shading.ambient = ambient;
-        material.shading.wrap = 0.15f;
-        return material;
-    }
-
     private void ball() {
         var ball = graph.system().named(BALL_NAME).capacity(1);
         ball.spawn(SpawnBurstBlock.class).input("count", 1f);
@@ -118,7 +105,7 @@ final class PondPreset extends PresetBuilder {
         wire(times(across, "out", -1.87f), "out", way, "r");
         wire(times(along, "out", 2.77f), "out", way, "b");
         wire(way, "rgb", ball.update(SetAttributeBlock.Velocity.class).called("Around the pool"), "value");
-        ball.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).material(lit(0.45f), BlendMode.Preset.OPAQUE)
+        ball.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).material(lit(0.45f, 0.15f), BlendMode.Preset.OPAQUE)
                 .look(look -> look.setModel(new MeshData(new ObjModelSource(Photon.id("models/sphere.obj")))));
     }
 
@@ -140,7 +127,7 @@ final class PondPreset extends PresetBuilder {
                 .input("size", new Vector3f(SIDE - 0.8f, 4, SIDE - 0.8f)).input("bounce", 0.2f);
         stones.update(CollideBlocksBlock.class).input("bounce", 0.1f);
         stones.stage(3).block(CollideParticlesBlock.class).input("bounce", 0.1f).input("strength", 0.8f).input("most", 16);
-        stones.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).material(lit(0.3f), BlendMode.Preset.OPAQUE)
+        stones.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).material(lit(0.3f, 0.15f), BlendMode.Preset.OPAQUE)
                 .look(look -> look.setModel(new MeshData(new ObjModelSource(Photon.id("models/pebble.obj")))));
     }
 }

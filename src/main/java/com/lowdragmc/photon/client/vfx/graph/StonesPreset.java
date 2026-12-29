@@ -2,9 +2,6 @@ package com.lowdragmc.photon.client.vfx.graph;
 
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
@@ -80,13 +77,7 @@ final class StonesPreset extends PresetNodes {
         put(solve.block(CollideShapeBlock.class).option(ShapePorts.OPTION, VFXShapes.PLANE.id()).option(Contact.RADIUS, Contact.INPUT).input("center", new Vector3f(0, GROUND, 0))
                 .input("bounce", 0f).input("friction", 0f), "particleRadius", times(get("size"), 0.45f));
 
-        var material = new KilaMaterial();
-        material.main.texture.texture = KilaTextures.WHITE;
-        material.shading.setEnable(true);
-        material.shading.normal = KilaShading.Normal.MESH;
-        material.shading.ambient = 0.22f;
-        material.shading.wrap = 0.1f;
-        stones.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).material(material, BlendMode.Preset.OPAQUE)
+        stones.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).material(lit(0.22f, 0.1f), BlendMode.Preset.OPAQUE)
                 .look(look -> look.setModel(new MeshData(new ObjModelSource(Photon.id("models/pebble.obj")))));
         graph.arrange();
     }

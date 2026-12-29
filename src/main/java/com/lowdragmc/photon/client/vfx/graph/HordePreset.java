@@ -129,7 +129,7 @@ final class HordePreset extends WiredPreset {
 
         var shapes = horde.output(MeshOutputContext.class).option(MeshOutputContext.MESH_BY, MeshOutputContext.SCREEN_SIZE).option(MeshOutputContext.SIZES, new Vector4f(0.022f, 0, 0, 0))
                 .option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).look(look -> look.setModel(bodies()));
-        var skin = SwarmPresets.lit(0.6f);
+        var skin = lit(0.6f, 0.25f);
         skin.main.texture.texture = ResourceLocation.withDefaultNamespace("textures/entity/silverfish.png");
         skin.main.texture.nearest = true;
         skin.alphaClip = 0.5f;

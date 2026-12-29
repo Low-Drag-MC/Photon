@@ -5,11 +5,8 @@ import com.lowdragmc.kilagraph.rendertype.nodes.math.trigonometry.Atan2Node;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.vector.CrossNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.photon.Photon;
-import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
@@ -295,21 +292,10 @@ final class WindPreset extends WiredPreset {
         give(give(leaves.update(ApproachBlock.class).option(AttributeOption.ATTRIBUTE, "orientation").called("Lying down"), "to", flat), "speed", when(rests, 8f, 0f));
         leaves.update(CollideBlocksBlock.class).input("bounce", 0.05f).input("friction", 0.5f);
 
-        var material = new KilaMaterial();
-        material.main.texture.texture = KilaTextures.WHITE;
-        material.shading.setEnable(true);
-        material.shading.normal = KilaShading.Normal.MESH;
-        material.shading.ambient = 0.5f;
-        material.shading.wrap = 0.6f;
-        var shapes = leaves.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).look(look -> {
-            look.setModel(new MeshData(new ObjModelSource(Photon.id("models/petal.obj"))));
-            var slot = new MaterialSetting(material);
-            slot.setBlend(BlendMode.Preset.OPAQUE.create());
-            slot.setDepthMask(true);
-            slot.setCull(false);
-            look.getMaterials().clear();
-            look.getMaterials().add(slot);
-        });
+        var material = lit(0.5f, 0.6f);
+        material.doubleSided = true;
+        var shapes = leaves.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).material(material, BlendMode.Preset.OPAQUE)
+                .look(look -> look.setModel(new MeshData(new ObjModelSource(Photon.id("models/petal.obj")))));
         var fade = graph.node(EnvelopeNode.class).input("rise", 0.03f).input("fall", 0.04f);
         multiply(shapes.block(SetAttributeBlock.Size.class), out(fade, "value"));
     }

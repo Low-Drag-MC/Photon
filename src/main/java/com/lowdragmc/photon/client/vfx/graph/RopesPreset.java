@@ -3,9 +3,6 @@ package com.lowdragmc.photon.client.vfx.graph;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.advanced.NormalizeNode;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import com.lowdragmc.photon.client.vfx.data.ListValue;
 import com.lowdragmc.photon.client.vfx.graph.block.ApproachBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
@@ -156,12 +153,7 @@ final class RopesPreset extends WiredPreset {
     }
 
     private VFXSystemBuilder.Context tubes() {
-        var material = new KilaMaterial();
-        material.main.texture.texture = KilaTextures.WHITE;
-        material.shading.setEnable(true);
-        material.shading.normal = KilaShading.Normal.MESH;
-        material.shading.ambient = 0.3f;
-        material.shading.wrap = 0.45f;
+        var material = lit(0.3f, 0.45f);
         material.fresnel.setEnable(true);
         material.fresnel.color = new HDRColor(0.35f, 0.4f, 0.6f, 1, 0.6f);
         return system.output(RibbonOutputContext.class).option(RibbonOutputContext.SECTION, RibbonOutputContext.TUBE)
