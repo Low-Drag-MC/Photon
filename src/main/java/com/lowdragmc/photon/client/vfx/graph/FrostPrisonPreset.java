@@ -65,7 +65,7 @@ import org.joml.Vector3f;
 
 /** Frost runs along the ground and shuts someone in: ice over the body, spikes all around. Then it all bursts, and lies there until it has melted. */
 final class FrostPrisonPreset extends PresetNodes {
-    private static final String HOLDS = "holds", FROM = "from", BODY = "body", DELAY = "delay";
+    private static final String HOLDS = "holds", FROM = "from", BODY = "body", ICE = "ice", DELAY = "delay";
     /** Seconds the frost takes to get there, the spikes around to come up, and the splinters to melt. */
     private static final float WAY = 0.4f, RISES = 0.3f, LIES = 7f, FLIES = 0.35f;
 
@@ -297,7 +297,8 @@ final class FrostPrisonPreset extends PresetNodes {
         var ice = graph.system().named("ice").capacity(512).world();
         ice.spawn(SpawnBurstBlock.class).input("count", 512f);
         ice.start(SetAttributeBlock.Lifetime.class).onTheWay(LIES * 0.7f, LIES);
-        ice.start(PositionPieceBlock.class).input("mesh", new MeshValue(shell)).input("size", new Vector3f(1.12f, 1.06f, 1.12f));
+        var piece = ice.start(PositionPieceBlock.class).input("size", new Vector3f(1.12f, 1.06f, 1.12f));
+        graph.expose(ICE, VFXTypes.MESH, new MeshValue(shell), piece.model(), "mesh");
         put(own(ice.start(SetAttributeBlock.Any.class), DELAY), "value", sum(WAY - 0.1f, times(part(minus(get("position"), feet()), "g"), 0.12f)));
 
         ice.update(GravityBlock.class);

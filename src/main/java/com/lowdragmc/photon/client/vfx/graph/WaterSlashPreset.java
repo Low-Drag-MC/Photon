@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
+import com.google.common.base.CaseFormat;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDissolve;
@@ -27,7 +28,7 @@ final class WaterSlashPreset extends WaterPreset {
     private static final Vector3f FIRST = new Vector3f(-0.8f, 0.6f, 1.2f), SECOND = new Vector3f(-3.2f, 0.6f, 1.6f), LANDING = new Vector3f(1.1f, 0, 1.4f);
 
     private WaterSlashPreset(VFXGraph graph) {
-        super(graph, new HDRColor(0.5f, 0.68f, 0.7f, 1, 0.8f), new HDRColor(0.88f, 0.97f, 1, 1, 1), 0xFF6C8E92, 0xFFB4CCCE, 0xFFE8F4F5, 0xFFFFFFFF);
+        super(graph, new HDRColor(0.5f, 0.68f, 0.7f, 1, 0.8f), new HDRColor(0.88f, 0.97f, 1, 1, 1));
     }
 
     static void build(VFXGraph graph) {
@@ -66,7 +67,7 @@ final class WaterSlashPreset extends WaterPreset {
         lives(water, takes + stays + breaks);
         var head = behind > 0 ? times(over(get("age"), takes), 1 + behind) : easedOut(smoothstep(0f, takes, get("age")));
         var path = water.update(PathBlock.class).option(PathBlock.WAY, PathBlock.LIST);
-        graph.expose(name.replace(' ', '_'), VFXTypes.LIST, way, path.model(), "list");
+        graph.expose(asVariable(name), VFXTypes.LIST, way, path.model(), "list");
         with(path, "end", least(head, 1f), "start", behind > 0 ? most(minus(head, behind), 0f) : 0f);
 
         var along = value(OnStripNode.class, "along");
@@ -112,6 +113,10 @@ final class WaterSlashPreset extends WaterPreset {
         material.screenDistortion.setEnable(true);
         material.screenDistortion.strength.value = 0.035f;
         return material;
+    }
+
+    private static String asVariable(String name) {
+        return CaseFormat.LOWER_UNDERSCORE.to(CaseFormat.LOWER_CAMEL, name.replace(' ', '_'));
     }
 
     /** A star where the blade meets something, and what it lights up. */

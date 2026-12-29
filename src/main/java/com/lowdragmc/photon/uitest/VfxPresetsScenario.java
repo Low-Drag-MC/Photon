@@ -99,8 +99,13 @@ public class VfxPresetsScenario implements UIScenario {
             if (particles.isEmpty()) continue;
             double away = VfxSim.max(particles,
                     p -> middle.distance(p.get("position", 0), p.get("position", 1), p.get("position", 2)));
-            // the scanner's points are as far away as its rays reach, and the cave is long
-            double most = name.equals("lidar") ? 41 : name.equals("swimming_cells") ? 60 : 35;
+            // the scanner's points are as far away as its rays reach, the cave is long, and swords come out of the sky
+            double most = switch (name) {
+                case "lidar" -> 41;
+                case "swimming_cells" -> 60;
+                case "holy_swords" -> 90;
+                default -> 35;
+            };
             ctx.check(name + ", system " + i + " is around its object", away < most, most, away);
         }
         ctx.check("looks as the graph says", emitter.getConfig().getOutputs().isEmpty());

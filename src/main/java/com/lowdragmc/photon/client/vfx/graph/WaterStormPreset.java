@@ -31,7 +31,7 @@ final class WaterStormPreset extends WaterPreset {
     private VFXSystemBuilder bubbles;
 
     private WaterStormPreset(VFXGraph graph) {
-        super(graph, new HDRColor(0.16f, 0.62f, 0.7f, 1, 1), new HDRColor(0.6f, 0.92f, 1, 1, 0.95f), 0xFF3FA3B2, 0xFF8AD6E0, 0xFFD8F8FC, 0xFFFFFFFF);
+        super(graph, new HDRColor(0.16f, 0.62f, 0.7f, 1, 1), new HDRColor(0.6f, 0.92f, 1, 1, 0.95f));
     }
 
     static void build(VFXGraph graph) {
@@ -192,7 +192,7 @@ final class WaterStormPreset extends WaterPreset {
         for (int i = 0; i < 3; i++) {
             KilaMaterial material;
             if (i == 0) {
-                material = ramp(surface("noise_value", 1.6f, 3), 0xD8052028, 0xD80B3A48, 0xD01C7482, 0xC860BCC6);
+                material = ramp(surface("noise_value", 1.6f, 3), 0xD8262626, 0xD84D4D4D, 0xD09C9C9C, 0xC8F5F5F5);
                 material.main.texture.polar = true;
                 material.main.texture.scroll(-0.05f, 0.02f);
                 material.main.texture.colorMode = KilaTexture.ColorMode.RGBA;
@@ -218,7 +218,9 @@ final class WaterStormPreset extends WaterPreset {
             material.uvEffects.twirl.value = 1.6f + i * 0.7f;
             var output = painted(whirl, material, i == 0 ? COVERS : BURNS, 1.2f, times(radius(2.1f), there)).called(i == 0 ? "water" : i == 1 ? "foam" : "waves");
             change(output, "angle", Composition.OVERWRITE, vec3(0f, spin(i == 2 ? 1.5f : 1), 0f));
-            if (i > 0) {
+            if (i == 0) {
+                wet(output, 1.2f);
+            } else {
                 foamy(output);
                 data(output, i == 1 ? 0.66f : 0.74f, 0f);
             }
@@ -251,7 +253,7 @@ final class WaterStormPreset extends WaterPreset {
         for (int i = 0; i < 3; i++) {
             KilaMaterial material;
             if (i == 0) {
-                material = ramp(surface("noise_value", 5, 0.8f), 0xB00A3442, 0xB0176676, 0xA84FB4C0, 0xB0C8F4F8);
+                material = ramp(surface("noise_value", 5, 0.8f), 0xB03D3D3D, 0xB0757575, 0xA8CCCCCC, 0xB0FFFFFF);
                 material.main.texture.colorMode = KilaTexture.ColorMode.RGBA;
                 material.main.texture.scroll(0.22f, -0.03f);
                 dissolves(material, "foam", 6, 0.7f);
@@ -272,6 +274,7 @@ final class WaterStormPreset extends WaterPreset {
             large(output, 1f);
             scaled(output, vec3(times(radius(2.04f), wide), times(radius(2.04f), wide), times(random(2.2f, 2.2f), up)));
             if (i > 0) foamy(output);
+            else wet(output, 1.4f);
             data(output, i == 0 ? 0.4f : i == 1 ? 0.66f : 0.74f, 0f);
             change(output, "alpha", Composition.MULTIPLY, comesAndGoes(0.3f, 0.3f));
         }
@@ -323,7 +326,9 @@ final class WaterStormPreset extends WaterPreset {
             aims(output, unit(vec3(times(sine(tilt), 0.12f), 1f, times(cosine(tilt), 0.12f))));
             large(output, times(easedOut(smoothstep(0f, 0.4f, get("age"))), i == 0 ? 2.7f : 2.8f));
             scaled(output, new Vector3f(1, 1, 0.13f));
-            if (i == 1) {
+            if (i == 0) {
+                wet(output, 1.4f);
+            } else {
                 foamy(output);
                 data(output, 0.64f, 0f);
             }
@@ -363,7 +368,7 @@ final class WaterStormPreset extends WaterPreset {
 
     /** From where the particle is up into the sky. */
     private void strand(VFXSystemBuilder of, Object alpha) {
-        var material = ramp(surface("brush", 0.7f, 0.35f), 0x00103840, 0x602C8C9C, 0xD08FDCE4, 0xFFFFFFFF);
+        var material = ramp(surface("brush", 0.7f, 0.35f), 0x00404040, 0x609A9A9A, 0xD0E0E0E0, 0xFFFFFFFF);
         material.main.texture.rotation = 90;
         material.main.texture.scroll(1.6f, 0);
         material.mask1.setEnable(true);
@@ -373,7 +378,7 @@ final class WaterStormPreset extends WaterPreset {
         material.distortion.texture.tiling(0.3f, 0.8f).scroll(0, 0.5f);
         material.distortion.strength.value = 0.22f;
         material.distortion.mask1 = true;
-        var output = quad(of, material, BURNS).called("strand");
+        var output = wet(quad(of, material, BURNS).called("strand"), 1.5f);
         faces(output, OrientBlock.AXIS);
         large(output, 1f);
         scaled(output, vec3(times(random(0.3f, 0.75f), alpha), 13f, 1f));
@@ -411,7 +416,7 @@ final class WaterStormPreset extends WaterPreset {
             var material = i == 0 ? foam(2.2f, 2.2f, 0, 0) : foam(3.2f, 3.2f, 0, 0);
             if (i == 0) {
                 material.additive = 0;
-                ramp(material, 0xFF0F4C5C, 0xFF0F4C5C);
+                ramp(material, 0xFF7C7C7C, 0xFF7C7C7C);
             }
             material.dissolve.direction = KilaDissolve.Direction.RADIAL;
             material.dissolve.directionWeight = i == 0 ? 0.3f : 0.5f;
@@ -419,7 +424,7 @@ final class WaterStormPreset extends WaterPreset {
             material.mask1.texture.texture = MaterialLibrary.texture("mask_round");
             material.mask1.power = 0.3f;
             var output = painted(sheet, material, i == 0 ? COVERS : BURNS, 1.2f, times(radius(2.7f), lerp(0.12f, 1f, easedOut(smoothstep(0f, 0.7f, get("age")))))).called(i == 0 ? "water" : "foam");
-            if (i == 0) change(output, "alpha", Composition.MULTIPLY, times(0.8f, minus(1f, smoothstep(0.5f, 1f, lived()))));
+            if (i == 0) change(wet(output), "alpha", Composition.MULTIPLY, times(0.8f, minus(1f, smoothstep(0.5f, 1f, lived()))));
             else foamy(output);
             data(output, i == 0 ? lerp(-0.1f, 0.75f, lived()) : lerp(0.12f, 0.98f, easedOut(lived())), 0f);
         }

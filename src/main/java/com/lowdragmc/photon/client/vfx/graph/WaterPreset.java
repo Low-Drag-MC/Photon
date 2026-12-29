@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
+import com.lowdragmc.kilagraph.rendertype.nodes.math.interpolation.LerpNode;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
@@ -17,19 +18,26 @@ import org.joml.Vector3f;
 abstract class WaterPreset extends SpellPreset {
     protected static final String WATER = "water", FOAM = "foam";
     private final HDRColor water, white;
-    private final int[] jets;
 
-    /** @param jets the dark and the light parts of water that is thrown */
-    protected WaterPreset(VFXGraph graph, HDRColor water, HDRColor white, int... jets) {
+    protected WaterPreset(VFXGraph graph, HDRColor water, HDRColor white) {
         super(graph);
         this.water = water;
         this.white = white;
-        this.jets = jets;
     }
 
     protected final VFXSystemBuilder.Context wet(VFXSystemBuilder.Context output) {
         tint(output, WATER, water);
         return output;
+    }
+
+    /** For a picture in grays, whose lightest parts are {@code bright} times the color. */
+    protected final VFXSystemBuilder.Context wet(VFXSystemBuilder.Context output, float bright) {
+        brighter(wet(output), bright);
+        return output;
+    }
+
+    private static void brighter(VFXSystemBuilder.Context output, float times) {
+        output.block(SetAttributeBlock.Color.class).option(Composition.OPTION, Composition.MULTIPLY).input("value", color(1, 1, 1, times));
     }
 
     protected final VFXSystemBuilder.Context foamy(VFXSystemBuilder.Context output) {
@@ -54,13 +62,17 @@ abstract class WaterPreset extends SpellPreset {
 
     /** A little of everything between the darkest and the lightest water. */
     protected static KilaMaterial water(KilaMaterial material) {
-        return ramp(material, 0xFF0B3A48, 0xFF2C8C9C, 0xFF7FD2DC, 0xFFE8FFFF);
+        return ramp(material, 0xFF404040, 0xFFA0A0A0, 0xFFE8E8E8, 0xFFFFFFFF);
     }
 
     /** Tongues of water out of a place, the way {@code direction} goes. */
     protected final VFXSystemBuilder.Context jets(VFXSystemBuilder jets, Object wide, Value length, float gone) {
-        var output = quad(jets, dissolves(ramp(oneOf(picture("water_jets"), 4, 1), this.jets), "foam", 0.7f, 1.4f), COVERS);
+        var output = quad(jets, dissolves(ramp(oneOf(picture("water_jets"), 4, 1), 0xFF989898, 0xFFD8D8D8, 0xFFFFFFFF, 0xFFFFFFFF), "foam", 0.7f, 1.4f), COVERS);
         output.option(OutputContext.LIGHTING, OutputContext.LIGHT_FULL);
+        var half = graph.node(LerpNode.class).input("t", 0.5f);
+        tint(tint(half, "a", WATER, water), "b", FOAM, white);
+        change(output, SetAttributeBlock.Color.class, Composition.MULTIPLY, new Value(half, "out"));
+        brighter(output, 1.3f);
         faces(output, OrientBlock.DIRECTION);
         var grown = lerp(0.2f, 1f, easedOut(lived()));
         large(output, 1f);

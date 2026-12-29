@@ -30,7 +30,7 @@ import org.joml.Vector3f;
  * small serpents around it. It stays until it is told to end, and then opens at the top and sinks back.
  */
 final class WardPreset extends SpellPreset {
-    private static final String RADIUS = "radius", TEAL = "colour", AQUA = "light";
+    private static final String RADIUS = "radius", TEAL = "color", AQUA = "light";
     /** Seconds: when the wall begins to grow, when it has closed, and how long the end takes. */
     private static final float GROWS = 1.35f, CLOSED = 1.75f, ENDS = 0.9f;
     /** How high its middle and its water are, for a radius of 1. */

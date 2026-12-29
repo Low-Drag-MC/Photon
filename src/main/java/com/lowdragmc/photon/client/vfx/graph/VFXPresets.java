@@ -202,8 +202,14 @@ public final class VFXPresets {
         return path;
     }
 
+    /** The key of what a variable of a graph does. */
+    public static String about(String name, String variable) {
+        return "photon.vfx.preset." + name + "." + variable;
+    }
+
     private static VFXGraph prepared(VFXGraph graph, String name) {
         ((VFXGraphModel) graph.graphModel).setPreview(PreviewSettings.builtIn(name));
+        for (var variable : graph.graphModel.getGraphVariableModels()) variable.setDescription(about(name, variable.getName()));
         return graph;
     }
 

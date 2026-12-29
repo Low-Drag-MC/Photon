@@ -82,6 +82,7 @@ public class VfxLangScenario implements UIScenario {
     private Object example(String name, VFXGraph graph) {
         need("photon.vfx.preset." + name, "the name of a graph");
         need("photon.vfx.preset." + name + ".about", "what a graph shows");
+        for (var variable : graph.graphModel.getGraphVariableModels()) need(VFXPresets.about(name, variable.getName()), "what a variable of a graph does");
         var compiled = VFXCompiler.compile(graph);
         return Map.of("name", name, "events", compiled.inputEvents().stream().map(CompiledVFX.InputEvent::name).toList(),
                 "sends", compiled.outputEvents().stream().map(CompiledVFX.OutputEvent::name).toList(),
