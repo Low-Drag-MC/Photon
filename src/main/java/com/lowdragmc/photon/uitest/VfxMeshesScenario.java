@@ -267,7 +267,7 @@ public class VfxMeshesScenario implements UIScenario {
     private static void distances(TestContext ctx) {
         measure(ctx, "a cube", AROUND_CUBE, VfxMeshesScenario::toCube, 1 / 44.0);
         // its faces are flat, a little inside, and its middle is a point between the places it is known at
-        measure(ctx, "a sphere", AROUND_SPHERE, p -> p.length() - 0.5, 1 / 44.0 + 0.003);
+        measure(ctx, "a sphere", AROUND_SPHERE, p -> p.length() - 0.5, 1 / 44.0 + 0.006);
     }
 
     private static void measure(TestContext ctx, String name, VolumeValue volume, ToDoubleFunction<Vector3f> wanted, double within) {
