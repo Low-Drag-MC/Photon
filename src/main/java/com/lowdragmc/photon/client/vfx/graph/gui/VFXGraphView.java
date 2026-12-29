@@ -82,7 +82,6 @@ import com.lowdragmc.photon.gui.editor.resource.GraphLibrary;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import dev.vfyjxf.taffy.style.AlignItems;
 import dev.vfyjxf.taffy.style.FlexDirection;
-import dev.vfyjxf.taffy.style.TaffyDisplay;
 import dev.vfyjxf.taffy.style.TaffyPosition;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -122,10 +121,8 @@ public class VFXGraphView extends KGGraphView {
 
     @Getter
     private final VFXPreviewTool previewTool = new VFXPreviewTool();
-    private final GraphPanel previewPanel;
     @Getter
     private final ParticleTable particleTable = ParticleTable.of(previewTool::instance, this::vfx);
-    private final GraphPanel tablePanel;
     private boolean tableShown;
     private final Button table = new Button();
     final EmitterParents parents = new EmitterParents(this);
@@ -189,7 +186,7 @@ public class VFXGraphView extends KGGraphView {
             }
         };
         historyStack.setMaxHistoryCount(UNDOS);
-        previewPanel = new GraphPanel(this, previewTool);
+        var previewPanel = new GraphPanel(this, previewTool);
         Style.defaultPipeline(previewPanel.getLayout(), layout -> layout.width(PARAMETERS_WIDTH));
         getPanelLayer().addChild(previewPanel);
         dockManager.register(previewPanel, DockSlot.BOTTOM_RIGHT);
@@ -198,7 +195,7 @@ public class VFXGraphView extends KGGraphView {
             corner.selectTool(previewTool);
             Style.defaultPipeline(corner.getLayout(), layout -> layout.width(PARAMETERS_WIDTH));
         }
-        tablePanel = new GraphPanel(this, particleTable);
+        var tablePanel = new GraphPanel(this, particleTable);
         getPanelLayer().addChild(tablePanel);
         dockManager.register(tablePanel, DockSlot.BOTTOM_LEFT);
         showTable(false);
@@ -246,11 +243,14 @@ public class VFXGraphView extends KGGraphView {
         for (var panel : new GraphPanel[]{parameters, preview}) {
             if (panel != null) Style.defaultPipeline(panel.getLayout(), layout -> layout.width(Mth.clamp(width * 0.34f, 150, PARAMETERS_WIDTH)));
         }
-        Style.defaultPipeline(tablePanel.getLayout(), layout -> layout.width(Mth.clamp(width - PARAMETERS_WIDTH - 20, 200, 460)).height(130));
+        var rows = dockManager.getPanel(particleTable);
+        if (rows != null && rows.getTools().size() == 1) {
+            Style.defaultPipeline(rows.getLayout(), layout -> layout.width(Mth.clamp(width - PARAMETERS_WIDTH - 20, 200, 460)).height(130));
+        }
         if (!roomKnown) {
             roomKnown = true;
             var variables = dockManager.getCornerPanel(DockSlot.TOP_LEFT);
-            if (width < NARROW && variables != null) variables.setCollapsed(true);
+            if (width < NARROW && variables != null && !arePanelsArranged()) variables.setCollapsed(true);
         }
         if (parameters == null || preview == null || parameters.isCollapsed()) return;
         float height = canvas.getSizeHeight() - (preview.isDisplayed() ? preview.getSizeHeight() : 0) - 4;
@@ -272,17 +272,11 @@ public class VFXGraphView extends KGGraphView {
         super.loadGraph(graph);
         // a shader function opened from here has nothing to play
         boolean plays = graph instanceof VFXGraph;
-        Style.importantPipeline(previewPanel.getLayout(), layout -> layout.display(plays ? TaffyDisplay.FLEX : TaffyDisplay.NONE));
+        dockManager.setToolShown(previewTool, plays);
+        // the other preview is of colours, for the shader functions
+        dockManager.setToolShown(preview, !plays);
         showTable(tableShown);
         table.setDisplay(plays);
-        for (var panel : dockManager.cornerPanels.values()) {
-            // the other preview is of colours, for the shader functions
-            var tab = panel.getToolTabs().get(preview);
-            if (tab != null) tab.setDisplay(!plays);
-            // and one that is left alone has its name above it already
-            var ours = panel.getToolTabs().get(previewTool);
-            if (ours != null) ours.setDisplay(!plays);
-        }
         building = plays ? 0 : -1;
         fitting = plays;
         sought = null;
@@ -293,7 +287,13 @@ public class VFXGraphView extends KGGraphView {
 
     public void showTable(boolean shown) {
         tableShown = shown;
-        Style.importantPipeline(tablePanel.getLayout(), layout -> layout.display(shown && vfx() != null ? TaffyDisplay.FLEX : TaffyDisplay.NONE));
+        dockManager.setToolShown(particleTable, shown && vfx() != null);
+    }
+
+    @Override
+    public void resetPanels() {
+        super.resetPanels();
+        arrangePanels();
     }
 
     @Nullable
@@ -1410,7 +1410,9 @@ public class VFXGraphView extends KGGraphView {
         menu.leaf(ContextualMenuHelpers.CREATE_PLACEMAT_ITEM.getName(),
                 () -> dispatchCommand(new GraphCommands.CreatePlacematCommand("Placemat", at, new Vector2f(200, 150))));
         menu.crossLine();
-        return menu.leaf("photon.vfx.editor.arrange", this::arrange);
+        menu.leaf("photon.vfx.editor.arrange", this::arrange);
+        appendPanelMenu(menu);
+        return menu;
     }
 
     private void revertable(TreeBuilder.Menu menu, NodeModel part) {

@@ -9,6 +9,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Menu;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphViewPreferences;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.Model;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
@@ -46,6 +47,16 @@ final class VfxEditing {
     }
 
     static void open(ScenarioBuilder s, String name, Supplier<VFXGraph> graph, ResourceLocation... themes) {
+        s.step("nobody was here before", ctx -> GraphViewPreferences.put(VFXGraph.class, GraphViewPreferences.Entry.DEFAULTS));
+        again(s, name, graph, themes);
+    }
+
+    static void again(ScenarioBuilder s, String preset) {
+        again(s, preset, () -> VFXPresets.all().get(preset).get());
+    }
+
+    /** With the panels as they were left. */
+    static void again(ScenarioBuilder s, String name, Supplier<VFXGraph> graph, ResourceLocation... themes) {
         s.openModularUI(name, ctx -> {
                     var view = new GraphEditorView(VFXGraphResource.INSTANCE.getGraphViewFactory());
                     view.layout(layout -> layout.widthPercent(100).heightPercent(100));
