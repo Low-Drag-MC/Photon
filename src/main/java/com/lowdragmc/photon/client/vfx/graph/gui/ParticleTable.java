@@ -22,6 +22,7 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXProbe;
 import com.lowdragmc.photon.client.vfx.runtime.VFXProgram;
@@ -35,7 +36,6 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FastColor;
 import org.jetbrains.annotations.Nullable;
@@ -218,7 +218,7 @@ public class ParticleTable extends UIElement implements IGraphTool {
         attributes.sort(Comparator.comparingInt(attribute -> known.contains(attribute) ? known.indexOf(attribute) : known.size()));
         for (var attribute : attributes) {
             float width = attribute.type() == GlslType.INT || attribute.type() == GlslType.BOOL ? 28 : 36;
-            float missing = LDLibFonts.font().width(nameOf(attribute)) * size + PADDING * 2 - width * attribute.words();
+            float missing = LDLibFonts.font().width(AttributeOption.nameOf(attribute)) * size + PADDING * 2 - width * attribute.words();
             for (int i = 0; i < attribute.words(); i++) {
                 float own = i == 0 && missing > 0 ? width + missing : width;
                 columns.add(new Column(attribute, i, left, own));
@@ -231,11 +231,6 @@ public class ParticleTable extends UIElement implements IGraphTool {
 
     private float width() {
         return columns.isEmpty() ? 1 : columns.getLast().left + columns.getLast().width;
-    }
-
-    private static Component nameOf(VFXAttribute attribute) {
-        var key = "vfx.attribute." + attribute.name();
-        return I18n.exists(key) ? Component.translatable(key) : Component.literal(attribute.name().replaceFirst("^custom_", ""));
     }
 
     private static String partOf(Column column) {
@@ -368,7 +363,7 @@ public class ParticleTable extends UIElement implements IGraphTool {
                 for (var column : columns) {
                     float x = left() + column.left;
                     if (column.component == 0) {
-                        write(context, nameOf(column.attribute), x + PADDING, getPositionY(), color);
+                        write(context, AttributeOption.nameOf(column.attribute), x + PADDING, getPositionY(), color);
                         fill(context, LINE, x, getPositionY(), 0.5f, getSizeHeight());
                     }
                     var part = Component.literal((!column.isSame(sorted) ? "" : descending ? "▼ " : "▲ ") + partOf(column));

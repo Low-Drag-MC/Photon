@@ -13,6 +13,7 @@ import com.lowdragmc.photon.client.vfx.graph.Choices;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
@@ -50,8 +51,10 @@ public final class AttributeOption {
         return names;
     }
 
-    static Component nameOf(VFXAttribute attribute) {
-        return Component.translatableWithFallback(label(attribute.name()), attribute.name());
+    /** Those that a graph has for itself are called what the graph calls them. */
+    public static Component nameOf(VFXAttribute attribute) {
+        var key = label(attribute.name());
+        return I18n.exists(key) ? Component.translatable(key) : Component.literal(attribute.name().replaceFirst("^custom_", ""));
     }
 
     private static String label(String name) {
