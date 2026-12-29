@@ -15,6 +15,13 @@ import org.jetbrains.annotations.Nullable;
  */
 public record LiquidData(LiquidSettings settings) implements VFXData {
 
+    /** What it is told anew in every step is no difference. */
+    @Override
+    public boolean isLike(VFXData other) {
+        return other instanceof LiquidData(var its) && settings.mixing() > 0 == its.mixing() > 0
+                && settings.with(0, 0, 0).equals(its.with(0, 0, 0));
+    }
+
     @Override
     public int preparations() {
         return LiquidGrid.PARTS_BEFORE + LiquidGrid.PARTS_OF_TURN * Mth.ceil(VFXInstance.LONGEST_STEP * settings.turns())

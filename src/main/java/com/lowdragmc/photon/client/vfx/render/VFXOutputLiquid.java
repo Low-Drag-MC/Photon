@@ -15,7 +15,6 @@ import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.DropGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
-import com.lowdragmc.photon.client.vfx.liquid.LiquidData;
 import com.lowdragmc.photon.client.vfx.liquid.LiquidGrid;
 import com.lowdragmc.photon.client.vfx.liquid.LiquidLook;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
@@ -125,7 +124,7 @@ public final class VFXOutputLiquid implements IParticle, VFXScheduler.FrameWork,
 
     /** What its drops are smoothed by, in blocks. */
     float reach() {
-        var liquid = LiquidData.of(system().system());
+        var liquid = system().liquid();
         float own = liquid == null ? 0.1f : LiquidGrid.spacing(system().system().space(), liquid);
         var scale = Objects.requireNonNull(frame).scale();
         return own * DropGlsl.REACH * (system().system().space() == VFXSpace.LOCAL ? Math.max(scale.x, Math.max(scale.y, scale.z)) : 1);

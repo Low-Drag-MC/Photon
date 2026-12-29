@@ -8,6 +8,10 @@ import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
+import com.lowdragmc.photon.client.vfx.graph.EmitterTemplates;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.block.LiquidBlock;
+import com.lowdragmc.photon.client.vfx.liquid.LiquidGrid;
 import java.util.Comparator;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.CurveValue;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.GradientValue;
@@ -57,6 +61,7 @@ public class VfxTuningScenario implements UIScenario {
                 .step("a change reaches what plays", VfxTuningScenario::changes)
                 .step("colours and curves", VfxTuningScenario::shapes)
                 .step("gas", VfxTuningScenario::gas)
+                .step("liquids", VfxTuningScenario::liquids)
                 .step("more than numbers", VfxTuningScenario::more)
                 .step("very many", VfxTuningScenario::full);
         for (var preset : VFXPresets.all().entrySet()) {
@@ -182,6 +187,23 @@ public class VfxTuningScenario implements UIScenario {
             near(ctx, "it rises faster from now on", 17, grid.settings().gas().buoyancy(), 0);
             VFXGraph.setOption(system.output, SmokeOutputContext.RESOLUTION, 32);
             ctx.check("other cells are another gas", !sim.program.tune(compiled(graph)));
+        }
+    }
+
+    private static void liquids(TestContext ctx) {
+        var graph = new VFXGraph(false);
+        EmitterTemplates.all().get("water").accept(graph.system());
+        var liquid = VFXOutline.of(graph).emitters().getFirst().updates().stream().flatMap(update -> update.getBlocks().stream())
+                .filter(block -> block.getNodeOptionById(LiquidBlock.COHESION) != null).findFirst().orElseThrow();
+        try (var sim = VfxSim.tunable(graph)) {
+            sim.run(0.2);
+            LiquidGrid grid = sim.instance.systems().getFirst().existing(LiquidGrid.class);
+            VFXGraph.setOption(liquid, LiquidBlock.COHESION, 0.7f);
+            ctx.check("a liquid too", sim.program.tune(compiled(graph)));
+            sim.run(0.2);
+            near(ctx, "it holds together better from now on", 0.7, grid.settings().cohesion(), 1e-6);
+            VFXGraph.setOption(liquid, LiquidBlock.MATERIAL, LiquidBlock.SAND);
+            ctx.check("sand is something else", !sim.program.tune(compiled(graph)));
         }
     }
 

@@ -37,7 +37,7 @@ public final class LiquidGrid implements AutoCloseable {
     private static final int SOLID = GpuDevice.FIRST_TEXTURE_SLOT;
     static final int PARTS_BEFORE = 3, PARTS_OF_TURN = 4, PARTS_AFTER = 3;
 
-    private final LiquidSettings settings;
+    private LiquidSettings settings;
     private final LiquidKernels kernels;
     private final Obstacles obstacles;
     private final VFXBox box;
@@ -72,7 +72,7 @@ public final class LiquidGrid implements AutoCloseable {
 
     /** Has the kernels for a system with a liquid begun with. */
     public static void prepare(VFXProgram.SystemProgram program) {
-        var settings = LiquidData.of(program.system());
+        var settings = program.liquid();
         if (settings != null) LiquidKernels.prepare(program, settings);
     }
 
@@ -110,6 +110,11 @@ public final class LiquidGrid implements AutoCloseable {
         return box;
     }
 
+    /** As they are now: the numbers in them may change while it plays. */
+    public LiquidSettings settings() {
+        return settings;
+    }
+
     /** The velocity of each cell, in cells a turn, and how full it is. */
     GpuBuffer nodes() {
         return nodes;
@@ -131,6 +136,7 @@ public final class LiquidGrid implements AutoCloseable {
         if (kernels == null || !context.within() || life == context.life() && step == context.step()) return;
         life = context.life();
         step = context.step();
+        settings = Objects.requireNonNull(context.system().program().liquid());
         var pose = new VFXPose(context.localToWorld(), context.origin());
         box.place(pose, settings.box().center());
         int turns = Math.max(1, Mth.ceil(context.duration() * settings.turns() - 0.01f));

@@ -15,6 +15,10 @@ import com.lowdragmc.photon.client.vfx.graph.block.LiquidBlock;
 public record LiquidSettings(Material material, BoxSettings box, Outside outside, float perCell, float turns, float friction, float cohesion,
                              float mixing) {
 
+    LiquidSettings with(float friction, float cohesion, float mixing) {
+        return new LiquidSettings(material, box, outside, perCell, turns, friction, cohesion, mixing);
+    }
+
     public enum Material {
         LIQUID,
         /** Slides over itself where it is steeper than some angle, and lies still otherwise. */

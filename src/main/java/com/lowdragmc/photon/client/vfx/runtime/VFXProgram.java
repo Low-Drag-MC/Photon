@@ -19,8 +19,10 @@ import com.lowdragmc.photon.client.vfx.compiler.Problem;
 import com.lowdragmc.photon.client.vfx.compiler.RibbonGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.liquid.LiquidData;
 import com.lowdragmc.photon.client.vfx.liquid.LiquidGrid;
 import com.lowdragmc.photon.client.vfx.liquid.LiquidLook;
+import com.lowdragmc.photon.client.vfx.liquid.LiquidSettings;
 import com.lowdragmc.photon.client.vfx.smoke.SmokeGrid;
 import com.lowdragmc.photon.client.vfx.smoke.SmokeSettings;
 import java.util.ArrayList;
@@ -155,6 +157,13 @@ public final class VFXProgram {
             return liquids.getOrDefault(output.id(), Objects.requireNonNull(output.liquid()));
         }
 
+        /** What kind of liquid its particles are. Null when they are none. */
+        @Nullable
+        public LiquidSettings liquid() {
+            var tuned = flows.get(system.id());
+            return tuned == null ? LiquidData.of(system) : tuned;
+        }
+
         /** Whether nothing it was asked for is still being built. */
         public boolean isBuilt() {
             return waits() || drawing.values().stream().allMatch(Later::isReady);
@@ -259,6 +268,7 @@ public final class VFXProgram {
     private CompiledVFX compiled;
     private final Map<UUID, SmokeSettings> smokes = new HashMap<>();
     private final Map<UUID, LiquidLook> liquids = new HashMap<>();
+    private final Map<UUID, LiquidSettings> flows = new HashMap<>();
     private final List<SystemProgram> systems = new ArrayList<>();
     /** By queue. */
     private final Map<Integer, ComputePipeline> senders = new HashMap<>();
@@ -455,6 +465,8 @@ public final class VFXProgram {
     public boolean tune(CompiledVFX other) {
         if (!compiled.isLike(other)) return false;
         for (var system : other.systems()) {
+            var flow = LiquidData.of(system);
+            if (flow != null) flows.put(system.id(), flow);
             for (var output : system.outputs()) {
                 if (output.smoke() != null) smokes.put(output.id(), output.smoke());
                 if (output.liquid() != null) liquids.put(output.id(), output.liquid());
