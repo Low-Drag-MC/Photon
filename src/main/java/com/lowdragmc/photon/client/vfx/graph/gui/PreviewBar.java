@@ -108,12 +108,21 @@ public final class PreviewBar extends UIElement {
             for (var who : PreviewCreatures.Who.values()) {
                 choice(branch, Component.translatable("photon.vfx.preview.creatures." + who.name().toLowerCase(Locale.ROOT)), preview.getCreatures() == who, () -> preview.setCreatures(who));
             }
+            branch.crossLine();
+            branch.branch("photon.vfx.preview.owner", kinds -> {
+                for (var kind : PreviewCreatures.OWNERS) {
+                    choice(kinds, kind.getDescription(), preview.getCreatures() == PreviewCreatures.Who.OWNER && preview.getOwnerKind() == kind, () -> preview.setOwnerKind(kind));
+                }
+            });
+            toggle(branch, "photon.vfx.preview.walking", preview.isWalking(), preview::setWalking);
         });
         menu.crossLine();
         toggle(menu, "photon.vfx.preview.starting_over", preview.isStartingOver(), preview::setStartingOver);
         choice(menu, Component.translatable("photon.vfx.preview.fit"), preview.getCamera().isAutomatic(), preview.getCamera()::fit);
         toggle(menu, "photon.vfx.preview.handles", preview.isHandling(), preview::setHandling);
         toggle(menu, "photon.vfx.preview.floor", preview.isFloor(), preview::setFloor);
+        toggle(menu, "photon.vfx.preview.room", preview.isRoom(), preview::setRoom);
+        toggle(menu, "photon.vfx.preview.night", preview.isNight(), preview::setNight);
         toggle(menu, "photon.vfx.preview.bright", preview.isBright(), preview::setBright);
         menu.crossLine();
         toggle(menu, "photon.vfx.preview.picture", preview.getPicture().isKept(), preview.getPicture()::keep);

@@ -22,6 +22,7 @@ import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.graph.PreviewSettings;
 import com.lowdragmc.photon.client.vfx.graph.gui.handle.HandleStage;
 import com.lowdragmc.photon.client.vfx.graph.gui.handle.Handles;
+import com.lowdragmc.photon.client.vfx.runtime.HiddenEntities;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.FXProjectEffectExecutor;
@@ -31,6 +32,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Stream;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.core.BlockPos;
@@ -38,6 +40,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import org.apache.commons.lang3.EnumUtils;
@@ -49,7 +53,7 @@ import org.joml.Vector3f;
 
 /** Plays the graph as it is being edited, on a small platform of its own, over and over. */
 public class VFXPreviewTool extends UIElement implements IGraphTool {
-    private static final int RANGE = 8;
+    private static final int RANGE = 8, ROOM = 5;
     /** Ticks someone waits without wondering why. */
     private static final int NOTICED = 4;
     /** Ticks between the end of an effect and its next start. */
@@ -93,7 +97,7 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
             return creatures.owner();
         }
     };
-    private final List<BlockPos> blocks = new ArrayList<>();
+    private final List<BlockPos> blocks = new ArrayList<>(), walls = new ArrayList<>();
     @Getter
     private final PreviewPicture picture = new PreviewPicture();
     @Getter
@@ -134,6 +138,12 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
     private boolean floor = true;
     @Getter
     private boolean bright;
+    /** Almost no light but that of the effect. */
+    @Getter
+    private boolean night;
+    /** Walls and a ceiling one sees through, with a door. */
+    @Getter
+    private boolean room;
     /** Whether what is selected in the graph can be dragged here. */
     @Getter
     @Setter
@@ -163,7 +173,9 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         @Override
         public void updateFrame(float partialTicks) {
             if (runtime != null) {
-                creatures.follow(motion.apply(runtime.root, Math.max(0, age - (1 - partialTicks) * rate) / 20), motion == Motion.CIRCLE || motion == Motion.TO_AND_FRO);
+                float seconds = Math.max(0, age - (1 - partialTicks) * rate) / 20;
+                creatures.move(seconds);
+                creatures.follow(motion.apply(runtime.root, seconds), motion == Motion.CIRCLE || motion == Motion.TO_AND_FRO);
             }
             super.updateFrame(partialTicks);
         }
@@ -178,9 +190,15 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         for (int x = -RANGE; x <= RANGE; x++) {
             for (int z = -RANGE; z <= RANGE; z++) blocks.add(new BlockPos(x, 0, z));
         }
+        for (var pos : BlockPos.betweenClosed(-ROOM, 1, -ROOM, ROOM, ROOM, ROOM)) {
+            boolean wall = Math.max(Math.abs(pos.getX()), Math.abs(pos.getZ())) == ROOM || pos.getY() == ROOM;
+            boolean door = pos.getZ() == ROOM && Math.abs(pos.getX()) <= 1 && pos.getY() <= 3;
+            if (wall && !door) walls.add(pos.immutable());
+        }
         scene.createScene(level).setTickWorld(true).useCacheBuffer();
         scene.setRenderSelect(false);
-        layFloor();
+        if (scene.getRenderer() != null) scene.getRenderer().setSceneEntityRenderHook(HiddenEntities.IN_SCENES);
+        build();
         Style.defaultPipeline(stage.getLayout(), layout -> layout.widthPercent(100).flex(1).minHeight(0));
         count.setText("photon.vfx.preview.nothing");
         Style.defaultPipeline(count.getLayout(), layout -> layout.positionType(TaffyPosition.ABSOLUTE).left(2).top(2).height(12));
@@ -188,11 +206,16 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         addChildren(stage, bar, count);
     }
 
-    private void layFloor() {
+    private void build() {
         for (var pos : blocks) {
             level.setBlockAndUpdate(pos, (!floor ? Blocks.AIR : (pos.getX() + pos.getZ() & 1) == 0 ? Blocks.GRAY_CONCRETE : Blocks.CYAN_TERRACOTTA).defaultBlockState());
         }
-        scene.setRenderedCore(blocks, null, false);
+        for (var pos : walls) {
+            int edges = (Math.abs(pos.getX()) == ROOM ? 1 : 0) + (Math.abs(pos.getZ()) == ROOM ? 1 : 0) + (pos.getY() == ROOM ? 1 : 0);
+            level.setBlockAndUpdate(pos, (!room ? Blocks.AIR : edges > 1 ? Blocks.LIGHT_GRAY_CONCRETE : Blocks.BARRIER).defaultBlockState());
+        }
+        level.setBrightness(night ? 6 : 15);
+        scene.setRenderedCore(Stream.concat(blocks.stream(), walls.stream()).toList(), null, false);
         DynamicLightManager.blocksReplaced(level);
         CollisionWorld.blocksReplaced(level);
     }
@@ -363,7 +386,17 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
 
     public void setFloor(boolean floor) {
         this.floor = floor;
-        layFloor();
+        build();
+    }
+
+    public void setNight(boolean night) {
+        this.night = night;
+        build();
+    }
+
+    public void setRoom(boolean room) {
+        this.room = room;
+        build();
     }
 
     public void setBright(boolean bright) {
@@ -374,12 +407,16 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
     // ---- kept with the graph -----------------------------------------------------------------
 
     /** Only what someone chose. */
-    CompoundTag save() {
+    public CompoundTag save() {
         var tag = new CompoundTag();
         camera.save(tag);
         if (motion != Motion.STILL) tag.putString(PreviewSettings.MOTION, motion.name());
         if (creatures.who() != PreviewCreatures.Who.NOBODY) tag.putString(PreviewSettings.CREATURES, creatures.who().name());
+        if (creatures.isWalking()) tag.putBoolean(PreviewSettings.WALKING, true);
+        if (creatures.getKind() != PreviewCreatures.OWNERS.getFirst()) tag.putString(PreviewSettings.OWNER, EntityType.getKey(creatures.getKind()).toString());
         if (!floor) tag.putBoolean(PreviewSettings.FLOOR, false);
+        if (night) tag.putBoolean(PreviewSettings.NIGHT, true);
+        if (room) tag.putBoolean(PreviewSettings.ROOM, true);
         if (bright) tag.putBoolean(PreviewSettings.BRIGHT, true);
         if (repeat > 0) tag.putFloat(PreviewSettings.REPEAT, repeat);
         if (picture.isKept()) tag.putBoolean(PreviewSettings.PICTURE, true);
@@ -390,10 +427,19 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         camera.load(tag);
         picture.load(png, tag.getBoolean(PreviewSettings.PICTURE));
         motion = EnumUtils.getEnum(Motion.class, tag.getString(PreviewSettings.MOTION), Motion.STILL);
-        creatures.invite(EnumUtils.getEnum(PreviewCreatures.Who.class, tag.getString(PreviewSettings.CREATURES), PreviewCreatures.Who.NOBODY));
+        var owner = tag.getString(PreviewSettings.OWNER);
+        creatures.setWalking(tag.getBoolean(PreviewSettings.WALKING));
+        creatures.invite(EnumUtils.getEnum(PreviewCreatures.Who.class, tag.getString(PreviewSettings.CREATURES), PreviewCreatures.Who.NOBODY),
+                PreviewCreatures.OWNERS.stream().filter(kind -> EntityType.getKey(kind).toString().equals(owner)).findFirst().orElse(PreviewCreatures.OWNERS.getFirst()));
         repeat = tag.getFloat(PreviewSettings.REPEAT);
         boolean floor = !tag.contains(PreviewSettings.FLOOR) || tag.getBoolean(PreviewSettings.FLOOR);
-        if (floor != this.floor) setFloor(floor);
+        boolean night = tag.getBoolean(PreviewSettings.NIGHT), room = tag.getBoolean(PreviewSettings.ROOM);
+        if (floor != this.floor || night != this.night || room != this.room) {
+            this.floor = floor;
+            this.night = night;
+            this.room = room;
+            build();
+        }
         setBright(tag.getBoolean(PreviewSettings.BRIGHT));
     }
 
@@ -402,8 +448,26 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
     }
 
     void setCreatures(PreviewCreatures.Who who) {
-        creatures.invite(who);
+        creatures.invite(who, creatures.getKind());
         playAnew(paused ? seconds() : 0);
+    }
+
+    EntityType<? extends Mob> getOwnerKind() {
+        return creatures.getKind();
+    }
+
+    void setOwnerKind(EntityType<? extends Mob> kind) {
+        creatures.invite(PreviewCreatures.Who.OWNER, kind);
+        playAnew(paused ? seconds() : 0);
+    }
+
+    boolean isWalking() {
+        return creatures.isWalking();
+    }
+
+    void setWalking(boolean walking) {
+        creatures.setWalking(walking);
+        if (creatures.who() == PreviewCreatures.Who.NOBODY) setCreatures(PreviewCreatures.Who.AROUND);
     }
 
     public void useAnotherSeed() {

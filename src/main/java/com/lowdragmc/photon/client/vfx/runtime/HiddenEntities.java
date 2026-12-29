@@ -1,9 +1,11 @@
 package com.lowdragmc.photon.client.vfx.runtime;
 
+import com.lowdragmc.lowdraglib2.client.scene.ISceneEntityRenderHook;
 import com.google.common.collect.MapMaker;
 import java.lang.ref.WeakReference;
 import java.util.Map;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 /** Entities that are not drawn because an effect takes their place, for as long as it says so in every frame, or stands still. */
@@ -19,6 +21,14 @@ public final class HiddenEntities {
             return instance != null && !instance.closed && instance.clock() == clock;
         }
     }
+
+    /** For the scenes of the editor. */
+    public static final ISceneEntityRenderHook IN_SCENES = new ISceneEntityRenderHook() {
+        @Override
+        public boolean isShown(Level world, Entity entity) {
+            return !isHidden(entity);
+        }
+    };
 
     private HiddenEntities() {
     }

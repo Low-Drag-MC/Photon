@@ -1,8 +1,7 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxEditing.*;
-
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ElementBounds;
@@ -10,18 +9,24 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.gui.VFXPreviewTool;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.*;
 
 /** The preview can be taken to any moment, and what it plays in be chosen. */
 @LDLRegisterClient(name = "vfx_editor_preview", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
@@ -143,7 +148,38 @@ public class VfxEditorPreviewScenario implements UIScenario {
             equal(ctx, "creatures", 0, creatures(ctx).size());
             ctx.check("nobody has it", preview(ctx).instance().host().owner() == null);
         });
+        surroundings(s);
         s.teardown("close the last", ctx -> ctx.mc().setScreen(null));
+    }
+
+    /** Who is there, what stands around, and that a graph is opened again with all of it. */
+    private static void surroundings(ScenarioBuilder s) {
+        options(s, "photon.vfx.preview.motion", "photon.vfx.preview.motion.still");
+        options(s, "photon.vfx.preview.creatures", "photon.vfx.preview.owner", EntityType.IRON_GOLEM.getDescriptionId());
+        s.waitUntil("it has begun once more", ctx -> preview(ctx).instance() != null && preview(ctx).seconds() > 0.3f)
+                .step("a golem has it", ctx -> ctx.check("a golem", preview(ctx).instance().host().owner() instanceof IronGolem));
+        options(s, "photon.vfx.preview.creatures", "photon.vfx.preview.walking");
+        s.step("where they are", ctx -> ctx.put("places", places(ctx)))
+                .ticks(15)
+                .step("three have gone on, and the owner stands", ctx -> {
+                    var before = ctx.<Map<Integer, Vec3>>get("places");
+                    equal(ctx, "moved", 3L, places(ctx).entrySet().stream().filter(now -> now.getValue().distanceTo(before.get(now.getKey())) > 0.2).count());
+                });
+        options(s, "photon.vfx.preview.room");
+        options(s, "photon.vfx.preview.night");
+        s.ticks(20)
+                .screenshot("a room at night")
+                .step("walls, a door and hardly any light", ctx -> {
+                    var level = preview(ctx).instance().host().level();
+                    ctx.check("a wall", !level.getBlockState(new BlockPos(5, 2, 0)).isAir());
+                    ctx.check("a door", level.getBlockState(new BlockPos(0, 2, 5)).isAir());
+                    ctx.check("dark", level.getMaxLocalRawBrightness(new BlockPos(0, 2, 0)) < 8, "< 8", level.getMaxLocalRawBrightness(new BlockPos(0, 2, 0)));
+                    var kept = preview(ctx).save();
+                    preview(ctx).load(new CompoundTag(), null);
+                    ctx.check("as at first", !preview(ctx).isRoom() && !preview(ctx).isNight() && level.getBlockState(new BlockPos(5, 2, 0)).isAir());
+                    preview(ctx).load(kept, null);
+                    equal(ctx, "kept", kept, preview(ctx).save());
+                });
     }
 
     private static void sought(ScenarioBuilder s, float seconds) {
@@ -168,6 +204,10 @@ public class VfxEditorPreviewScenario implements UIScenario {
 
     private static List<Mob> creatures(TestContext ctx) {
         return preview(ctx).instance().host().level().getEntitiesOfClass(Mob.class, new AABB(BlockPos.ZERO).inflate(8));
+    }
+
+    private static Map<Integer, Vec3> places(TestContext ctx) {
+        return creatures(ctx).stream().collect(Collectors.toMap(Mob::getId, Mob::position));
     }
 
     private static int alive(TestContext ctx) {

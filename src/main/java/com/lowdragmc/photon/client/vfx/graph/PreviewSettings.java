@@ -8,7 +8,8 @@ import net.minecraft.nbt.ListTag;
 
 /** What is saved with a graph about how the editor plays it, and what that is for the graphs that come with Photon. */
 public final class PreviewSettings {
-    public static final String CAMERA = "camera", MOTION = "motion", CREATURES = "creatures", FLOOR = "floor", BRIGHT = "bright", REPEAT = "repeat", PICTURE = "picture";
+    public static final String CAMERA = "camera", MOTION = "motion", CREATURES = "creatures", FLOOR = "floor", BRIGHT = "bright", REPEAT = "repeat", PICTURE = "picture",
+            WALKING = "walking", OWNER = "owner", NIGHT = "night", ROOM = "room";
 
     private static final Map<String, PreviewSettings> BUILT_IN = new HashMap<>();
 

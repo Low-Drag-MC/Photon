@@ -25,6 +25,7 @@ import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.collider.ColliderObject;
 import com.lowdragmc.photon.client.gameobject.light.LightObject;
 import com.lowdragmc.photon.client.light.DynamicLightManager;
+import com.lowdragmc.photon.client.vfx.runtime.HiddenEntities;
 import com.lowdragmc.photon.gui.editor.FXEditor;
 import com.lowdragmc.photon.gui.editor.FXProjectEffectExecutor;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -126,6 +127,7 @@ public class SceneView extends View implements FXSceneOptions {
                 .createScene(level)
                 .setTickWorld(true)
                 .useCacheBuffer();
+        if (sceneEditor.scene.getRenderer() != null) sceneEditor.scene.getRenderer().setSceneEntityRenderHook(HiddenEntities.IN_SCENES);
         var gizmo = sceneEditor.getTransformGizmo();
         gizmo.setOnDragStart(this::onGizmoDragStart);
         gizmo.setOnDragEnd(this::onGizmoDragEnd);
