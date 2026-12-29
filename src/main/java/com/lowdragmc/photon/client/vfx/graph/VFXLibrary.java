@@ -41,6 +41,7 @@ public final class VFXLibrary {
     private static final Map<IResourcePath, Saved> CACHE = new HashMap<>();
     /** Being read: emitters that follow each other in a circle stop here. */
     private static final Set<IResourcePath> OPEN = new HashSet<>();
+    private static final Set<IResourcePath> READ_AHEAD = new HashSet<>();
 
     private VFXLibrary() {
     }
@@ -77,6 +78,15 @@ public final class VFXLibrary {
         return saved;
     }
 
+    /** Reads one more of the graphs, so that whoever wants to list what is in all of them does not have to wait. */
+    public static void readAhead() {
+        for (var entry : VFXGraphResource.INSTANCE.getResourceInstance().listAllResourceEntries()) {
+            if (!READ_AHEAD.add(entry.path()) || CACHE.containsKey(entry.path())) continue;
+            get(entry.path());
+            return;
+        }
+    }
+
     @Nullable
     private static CompoundTag tag(IResourcePath path) {
         return VFXGraphResource.INSTANCE.getResourceInstance().getResource(path);
@@ -84,6 +94,7 @@ public final class VFXLibrary {
 
     public static void clear() {
         CACHE.clear();
+        READ_AHEAD.clear();
     }
 
     /** Finds the shader functions a graph uses outside of the editor, and remembers which. */

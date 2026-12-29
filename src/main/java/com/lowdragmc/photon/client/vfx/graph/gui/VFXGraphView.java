@@ -54,6 +54,7 @@ import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraphModel;
+import com.lowdragmc.photon.client.vfx.graph.VFXLibrary;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
@@ -1520,6 +1521,7 @@ public class VFXGraphView extends KGGraphView {
         for (var element : getLayer(CardElement.NODE_LAYER).getChildren()) {
             if (element instanceof CardElement card) card.count();
         }
+        VFXLibrary.readAhead();
         if (behind && !isTyping()) record();
         if (fitting && isLaidOut()) {
             fitting = false;

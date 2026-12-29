@@ -51,12 +51,12 @@ public class VFXGraphResource extends GraphResource<VFXGraph> {
 
     @Override
     public void buildBuiltin(BuiltinResourceProvider<CompoundTag> provider) {
-        VFXPresets.all().forEach((name, graph) -> addBuiltin(provider, name, graph.get()));
-        addBuiltin(provider, CommonGroups.NAME, CommonGroups.build());
+        VFXPresets.all().forEach((name, graph) -> addBuiltin(provider, name, graph));
+        addBuiltin(provider, CommonGroups.NAME, CommonGroups::build);
     }
 
-    private void addBuiltin(BuiltinResourceProvider<CompoundTag> provider, String name, VFXGraph graph) {
-        provider.addResource(name, StableIds.of(serializeGraphResource(graph), name));
+    private void addBuiltin(BuiltinResourceProvider<CompoundTag> provider, String name, Supplier<VFXGraph> graph) {
+        provider.addLazyResource(name, () -> StableIds.of(serializeGraphResource(graph.get()), name));
     }
 
     @Override
