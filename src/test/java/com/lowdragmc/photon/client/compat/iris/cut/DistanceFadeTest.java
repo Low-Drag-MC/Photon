@@ -114,6 +114,43 @@ class DistanceFadeTest {
         assertFinds(FOG, fade, 0.03);
     }
 
+    /** Every so many blocks take off as many stops again. */
+    private static double[] rain(double stopsAtTheSky) {
+        double[] stops = new double[DistanceFade.DISTANCES];
+        for (int i = 0; i < stops.length; i++) stops[i] = stopsAtTheSky * Math.pow(2, Math.min(i, DistanceFade.DISTANCES - 2) * 0.5 - 8.5);
+        return stops;
+    }
+
+    @Test
+    void rainBeforeTheSkyIsFoundThroughItsGrain() {
+        var fade = fade();
+        for (int i = 1; i <= 24; i++) {
+            fade.look(patches(REINHARD, rain(i / 2.0), 0.001, 0.02));
+            assertEquals(i / 2.0, fade.stops(DistanceFade.DISTANCES - 1), 0.8);
+        }
+    }
+
+    @Test
+    void nothingComesThroughARainThatIsTooThick() {
+        var fade = fade();
+        fade.look(patches(REINHARD, FOG, 0, 0));
+        assertFalse(fade.isThick(), "taken back only");
+        for (int i = 0; i < 8; i++) fade.look(patches(REINHARD, rain(4.5), 0, 0));
+        assertFalse(fade.isThick());
+        for (int i = 0; i < 8; i++) fade.look(patches(REINHARD, rain(6), 0, 0));
+        assertTrue(fade.isThick());
+        // so far off that no grey shows there
+        for (int i = 0; i < 8; i++) fade.look(patches(REINHARD, rain(40), 0, 0));
+        assertTrue(fade.isThick());
+        for (int i = 0; i < 8; i++) fade.look(patches(REINHARD, rain(4.5), 0, 0));
+        assertTrue(fade.isThick(), "not in and out");
+        for (int i = 0; i < 8; i++) fade.look(patches(REINHARD, rain(3), 0, 0));
+        assertFalse(fade.isThick());
+        fade.look(patches(REINHARD, rain(12), 0, 0));
+        fade.forget();
+        assertFalse(fade.isThick());
+    }
+
     @Test
     void aBentOrBlackPictureSaysNothing() {
         var random = new Random(8);
