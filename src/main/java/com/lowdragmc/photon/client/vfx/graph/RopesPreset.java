@@ -1,32 +1,39 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
+import com.lowdragmc.kilagraph.rendertype.nodes.math.advanced.NormalizeNode;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
-import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.data.ListValue;
+import com.lowdragmc.photon.client.vfx.graph.block.ApproachBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBodiesBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.Composition;
-import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.EntityOptions;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PathBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PinBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.RopeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TurbulenceBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.operator.ListItemNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.OnStripNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.ShapePointNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.StripParticleNode;
+import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
+import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
+import java.util.List;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
 
 /** Ropes by the hundred that sway, give way to whoever walks through them, and light up where they are touched. */
-final class RopesPreset extends PresetBuilder {
-    /** Of its own: how brightly it glows, the length of a piece, how far along the rope it is. */
-    private static final String STATE = "customData0";
-    /** Where it starts, as the object sees it: that is where the held ones stay. */
-    private static final String START = "customData1";
-    private static final String TONE = "customData2";
+final class RopesPreset extends WiredPreset {
+    /** Of its own: how brightly it glows, and how long a piece of its rope is. */
+    private static final String GLOW = "glow", PIECE = "piece";
 
     private final int ropes, points;
     private final VFXSystemBuilder system;
@@ -35,114 +42,120 @@ final class RopesPreset extends PresetBuilder {
         super(graph);
         this.ropes = ropes;
         this.points = points;
-        system = graph.system().named(name).capacity(ropes * points).world();
+        system = graph.system().named(name).strips(ropes, points).world();
     }
 
     static void anemones(VFXGraph graph) {
         var preset = new RopesPreset(graph, "tentacles", 420, 16);
-        preset.lay(2, """
-                int kind = rope < 210 ? 0 : rope < 310 ? 1 : rope < 370 ? 2 : 3;
-                vec4 bed = vec4[4](vec4(0.7, -0.5, 0.62, 1.7), vec4(-1.0, 0.1, 0.42, 0.85), vec4(-0.35, 0.95, 0.24, 0.55), vec4(0.35, 1.0, 0.16, 0.4))[kind];
-                tone = vec3[4](mix(vec3(0.02, 0.42, 0.5), vec3(0.05, 0.75, 0.6), dice.z), mix(vec3(0.75, 0.16, 0.04), vec3(0.6, 0.3, 0.05), dice.z),
-                        mix(vec3(0.3, 0.6, 0.05), vec3(0.5, 0.7, 0.1), dice.z), mix(vec3(0.7, 0.06, 0.25), vec3(0.85, 0.2, 0.4), dice.z))[kind];
-                float turn = dice.x * 6.2831853, out_ = sqrt(dice.y);
-                vec3 way = normalize(vec3(cos(turn) * out_ * 0.9, 1.0, sin(turn) * out_ * 0.9));
-                piece = bed.w * (0.8 + 0.4 * dice.w) / float(last);
-                at = vec3(bed.x + cos(turn) * out_ * bed.z, -0.5, bed.y + sin(turn) * out_ * bed.z) + way * (place * piece);
-                size = kind == 0 ? 0.075 : 0.055;""");
+        preset.beds();
+        preset.system.update(PinBlock.class).option(PinBlock.WHICH, RopeBlock.FIRST_TWO);
         // they float
         preset.system.update(GravityBlock.class).input("force", new Vector3f(0, 5, 0));
         preset.system.update(TurbulenceBlock.class).input("strength", 3.2f).input("frequency", 0.35f).input("evolution", 0.25f);
         preset.system.update(DragBlock.class).input("drag", 2.2f);
         preset.simulate(RopeBlock.FIRST_TWO, 0.05f, 1.6f);
-        preset.draw("""
-                float tip = smoothstep(0.55, 1.0, along);
-                size *= mix(1.15, 0.8, along) * (1.0 + 0.45 * smoothstep(0.86, 0.95, along) * (1.0 - smoothstep(0.97, 1.0, along) * 0.6));
-                vec3 lit = mix(tone * 0.25, tone, smoothstep(0.0, 0.7, along)) + tone * tip * 0.6 + vec3(0.12) * tip;
-                color = vec4(mix(lit, tone * 1.8 + 0.45, glow), 1.0);""");
+
+        var tubes = preset.tubes();
+        var along = preset.along();
+        var tip = preset.rise(0.55f, 1f, along);
+        var tone = preset.get("color");
+        var lit = preset.add(preset.times(tone, preset.bright(preset.add(preset.mix(0.25f, 1f, preset.rise(0f, 0.7f, along)), preset.times(tip, 0.6f)), 1f)),
+                preset.times(preset.color(new HDRColor(0.12f, 0.12f, 0.12f, 0, 1)), tip));
+        preset.shine(tubes, lit, preset.add(preset.times(tone, preset.bright(1.8f, 1f)), preset.color(new HDRColor(0.45f, 0.45f, 0.45f, 0, 1))));
+        // thinner towards a bead at the end
+        overLife(tubes, "size", 0, 1.2f).option(AttributeOverLifeBlock.BY, AttributeOverLifeBlock.ALONG_STRIP)
+                .input("curve", curve(0, 0.96f, 0.86f, 0.7f, 0.95f, 1, 0.97f, 0.98f, 1, 0.8f));
     }
 
     static void curtain(VFXGraph graph) {
         var preset = new RopesPreset(graph, "strands", 480, 24);
-        preset.lay(1, """
-                float across = dice.x * 2.0 - 1.0;
-                // in locks, with gaps between them
-                across = mix(across, (floor(across * 7.0) + 0.5) / 7.0, 0.35);
-                piece = (2.7 + 0.7 * dice.w) / float(last);
-                at = vec3(across * 3.2, 0.5 - place * piece, (dice.y - 0.5) * 1.1 + 0.35 * sin(across * 5.0));
-                tone = mix(vec3(0.13, 0.05, 0.55), vec3(0.3, 0.1, 0.75), dice.z);
-                size = 0.032;""");
+        preset.locks();
+        preset.system.update(PinBlock.class).option(PinBlock.WHICH, RopeBlock.FIRST);
         preset.system.update(GravityBlock.class).input("force", down(9));
         preset.system.update(TurbulenceBlock.class).input("strength", 1.1f).input("frequency", 0.3f).input("evolution", 0.3f);
         preset.system.update(DragBlock.class).input("drag", 0.9f);
         preset.simulate(RopeBlock.FIRST, 0, 0.7f);
-        preset.draw("""
-                float end = smoothstep(0.35, 1.0, along);
-                size *= 1.0 + 0.5 * glow;
-                color = vec4(mix(tone * mix(0.35, 1.3, end), vec3(1.0, 0.62, 1.0) * 1.5, glow), 1.0);""");
+
+        var tubes = preset.tubes();
+        var light = preset.mix(0.35f, 1.3f, preset.rise(0.35f, 1f, preset.along()));
+        preset.shine(tubes, preset.times(preset.get("color"), preset.bright(light, 1f)), preset.color(light(1.5f, 0.93f, 1.5f)));
+        preset.multiply(tubes.block(SetAttributeBlock.Size.class), preset.add(preset.times(preset.get(GLOW, "Float"), 0.5f), 1f));
     }
 
-    /**
-     * Where each point begins.
-     *
-     * @param body from {@code rope}, {@code place}, {@code last} and four random numbers of the rope in {@code dice}
-     */
-    private void lay(int held, String body) {
-        system.spawn(SpawnBurstBlock.class).input("count", (float) ropes * points);
-        var lay = expression("id:INT", "strip:INT at:VEC3 state:VEC4 start:VEC4 tones:VEC4 size:FLOAT", """
-                const int last = %d;
-                int rope = id / (last + 1);
-                float place = float(id %% (last + 1)), piece;
-                vec4 dice = fract(sin(vec4(rope) * vec4(12.9898, 78.233, 37.719, 59.133) + vec4(1.0, 2.0, 3.0, 4.0)) * 43758.5453);
-                vec3 tone;
-                %s
-                strip = rope;
-                state = vec4(0.0, piece, place / float(last), 0.0);
-                start = vec4(at, place < %d.0 ? 1.0 : 0.0);
-                tones = vec4(tone, 1.0);""".formatted(points - 1, body.strip(), held)).called("Lay out the ropes");
-        wire(attribute("particleId"), "value", lay, "id");
-        wire(lay, "strip", any("stripIndex"), "value");
-        wire(lay, "at", system.start(SetAttributeBlock.Position.class), "value");
-        wire(lay, "state", any(STATE), "value");
-        wire(lay, "start", any(START), "value");
-        wire(lay, "tones", any(TONE), "value");
-        wire(lay, "size", system.start(SetAttributeBlock.Size.class), "value");
+    private Out along() {
+        return out(graph.node(OnStripNode.class), "along");
+    }
+
+    /** A line of a list for each rope. One that is there several times has as many more ropes. */
+    private VFXSystemBuilder.Node line(String name, Vector4f... lines) {
+        var item = graph.node(ListItemNode.class);
+        list(name, new ListValue(List.of(lines)), item);
+        return give(item, "index", out(graph.node(OnStripNode.class), "strip"));
+    }
+
+    /** Four beds on the ground, each with tentacles of its own kind. */
+    private void beds() {
+        var a = new Vector4f(0.7f, GROUND, -0.5f, 0.62f);
+        var b = new Vector4f(-1, GROUND, 0.1f, 0.42f);
+        var bed = line("beds", a, b, a, new Vector4f(-0.35f, GROUND, 0.95f, 0.24f), a, b, a, new Vector4f(0.35f, GROUND, 1, 0.16f));
+        var long_ = new Vector4f(1.7f, 0.075f, 0, 0);
+        var short_ = new Vector4f(0.85f, 0.055f, 0, 0);
+        var kind = out(line("kinds", long_, short_, long_, new Vector4f(0.55f, 0.055f, 0, 0), long_, short_, long_, new Vector4f(0.4f, 0.055f, 0, 0)), "vector");
+        var teal = new Vector4f(0.02f, 0.42f, 0.5f, 1);
+        var rust = new Vector4f(0.75f, 0.16f, 0.04f, 1);
+        var one = line("colors", teal, rust, teal, new Vector4f(0.3f, 0.6f, 0.05f, 1), teal, rust, teal, new Vector4f(0.7f, 0.06f, 0.25f, 1));
+        var mint = new Vector4f(0.05f, 0.75f, 0.6f, 1);
+        var gold = new Vector4f(0.6f, 0.3f, 0.05f, 1);
+        var other = line("otherColors", mint, gold, mint, new Vector4f(0.5f, 0.7f, 0.1f, 1), mint, gold, mint, new Vector4f(0.85f, 0.2f, 0.4f, 1));
+
+        var spot = graph.node(ShapePointNode.class).option(ShapePorts.OPTION, VFXShapes.CIRCLE.id());
+        give(spot, "numbers", vec3(randomPer(Per.STRIP, 0f, 1f), 0f, randomPer(Per.STRIP, 0f, 1f)));
+        var off = out(spot, "position");
+        // those farther out lean outwards
+        var way = out(give(graph.node(NormalizeNode.class), "v", add(times(off, 0.9f), new Vector3f(0, 1, 0))), "out");
+        lay(add(out(bed, "vector"), times(off, out(bed, "number"))), way, times(part(kind, "r"), randomPer(Per.STRIP, 0.8f, 1.2f)));
+        give(system.start(SetAttributeBlock.Size.class), "value", part(kind, "g"));
+        give(system.start(SetAttributeBlock.Color.class), "value", mix(out(one, "value"), out(other, "value"), randomPer(Per.STRIP, 0f, 1f)));
+    }
+
+    /** In locks from the ceiling, with gaps between them. */
+    private void locks() {
+        var anywhere = randomPer(Per.STRIP, -1f, 1f);
+        var across = mix(anywhere, over(add(floor(times(anywhere, 7f)), 0.5f), 7f), 0.35f);
+        var root = vec3(times(across, 3.2f), 0.5f, add(randomPer(Per.STRIP, -0.55f, 0.55f), times(sine(times(across, 5f)), 0.35f)));
+        lay(root, new Vector3f(0, -1, 0), randomPer(Per.STRIP, 2.7f, 3.4f));
+        system.start(SetAttributeBlock.Size.class).input("value", 0.032f);
+        give(system.start(SetAttributeBlock.Color.class), "value",
+                mix(color(light(0.13f, 0.05f, 0.55f)), color(light(0.3f, 0.1f, 0.75f)), randomPer(Per.STRIP, 0f, 1f)));
+    }
+
+    private void lay(Out root, Object way, Out length) {
+        system.spawn(SpawnBurstBlock.class).input("count", (float) ropes);
         system.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
-
-        var stay = expression("start:VEC4", "at:VEC3 held:FLOAT", "at = start.xyz; held = start.w;").called("Held where it starts");
-        wire(attribute(START), "value", stay, "start");
-        var place = system.update(SetAttributeBlock.Position.class).option(Composition.OPTION, Composition.BLEND);
-        wire(stay, "at", place, "value");
-        wire(stay, "held", place, "blend");
-    }
-
-    private VFXSystemBuilder.Node any(String attribute) {
-        return system.start(SetAttributeBlock.Any.class).option(AttributeOption.ATTRIBUTE, attribute);
+        give(give(system.start(PathBlock.class), "from", root), "to", add(root, times(way, length)));
+        give(own(system.start(SetAttributeBlock.Any.class), PIECE, "Float"), "value", over(length, points - 1f));
     }
 
     /** @param fade how quickly the glow goes out */
     private void simulate(String hold, float bend, float fade) {
         var solve = system.stage(8);
-        var piece = expression("state:VEC4", "piece:FLOAT", "piece = state.y;").called("Length of a piece");
-        wire(attribute(STATE), "value", piece, "state");
-        wire(piece, "piece", solve.block(RopeBlock.class).option(RopeBlock.HOLD, hold).input("bend", bend), "length");
+        give(solve.block(RopeBlock.class).option(RopeBlock.HOLD, hold).input("bend", bend), "length", get(PIECE, "Float"));
         solve.block(CollideBodiesBlock.Entities.class).option(EntityOptions.WHO, EntityOptions.LIVING).option(EntityOptions.RANGE, 8f)
                 .option(EntityOptions.OWNER, true).input("bounce", 0f).input("friction", 0.2f);
 
         // runs along the rope from where it was touched
-        var spread = system.stage(3).block(CustomBlock.class).called("Glow").option(CustomBlock.SPEC, VFXSystemBuilder.spec(
-                "before:VEC4 after:VEC4 touched:BOOL", STATE + ":VEC4", """
-                float glow = max(%1$s.x, 0.94 * max(before.x, after.x) - 0.02);
-                glow = touched ? min(glow + 0.4, 1.0) : glow;
-                %1$s.x = glow * exp(-pv_dt * %2$s);""".formatted(STATE, fade / 3)));
-        for (var which : new String[]{StripParticleNode.PREVIOUS, StripParticleNode.NEXT}) {
-            var next = graph.node(StripParticleNode.class).option(StripParticleNode.WHICH, which).option(AttributeOption.ATTRIBUTE, STATE);
-            wire(next, "value", spread, which.equals(StripParticleNode.NEXT) ? "after" : "before");
-        }
-        wire(attribute("collided"), "value", spread, "touched");
+        var spread = system.stage(3);
+        var next = most(glowOf(StripParticleNode.PREVIOUS), glowOf(StripParticleNode.NEXT));
+        var reached = most(get(GLOW, "Float"), minus(times(next, 0.94f), 0.02f));
+        give(own(spread.block(SetAttributeBlock.Any.class), GLOW, "Float").called("Glow"), "value", least(add(reached, when(get("collided"), 0.4f, 0f)), 1f));
+        own(spread.block(ApproachBlock.class), GLOW, "Float").called("Goes out").input("to", 0f).input("speed", fade / 3);
     }
 
-    private void draw(String body) {
+    private Out glowOf(String which) {
+        return out(own(graph.node(StripParticleNode.class).option(StripParticleNode.WHICH, which), GLOW, "Float"), "value");
+    }
+
+    private VFXSystemBuilder.Context tubes() {
         var material = new KilaMaterial();
         material.main.texture.texture = KilaTextures.WHITE;
         material.shading.setEnable(true);
@@ -151,13 +164,11 @@ final class RopesPreset extends PresetBuilder {
         material.shading.wrap = 0.45f;
         material.fresnel.setEnable(true);
         material.fresnel.color = new HDRColor(0.35f, 0.4f, 0.6f, 1, 0.6f);
-        var tubes = system.output(RibbonOutputContext.class).option(RibbonOutputContext.SECTION, RibbonOutputContext.TUBE)
+        return system.output(RibbonOutputContext.class).option(RibbonOutputContext.SECTION, RibbonOutputContext.TUBE)
                 .option(RibbonOutputContext.SIDES, 6).material(material, BlendMode.Preset.OPAQUE);
-        var look = tubes.block(CustomBlock.class).called("Look").option(CustomBlock.SPEC, VFXSystemBuilder.spec("state:VEC4 tones:VEC4", "color:VEC4 size:FLOAT", """
-                float glow = clamp(state.x, 0.0, 1.0), along = state.z;
-                vec3 tone = tones.rgb;
-                """ + body));
-        wire(attribute(STATE), "value", look, "state");
-        wire(attribute(TONE), "value", look, "tones");
+    }
+
+    private void shine(VFXSystemBuilder.Context tubes, Out dark, Out bright) {
+        give(tubes.block(SetAttributeBlock.Color.class), "value", mix(dark, bright, get(GLOW, "Float")));
     }
 }

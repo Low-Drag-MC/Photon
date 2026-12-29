@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.CurveValue;
 import com.lowdragmc.kilagraph.rendertype.nodes.channel.CombineNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.channel.SplitNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.constant.ColorNode;
@@ -28,6 +29,7 @@ import com.lowdragmc.kilagraph.rendertype.nodes.math.round.FloorNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.trigonometry.SinNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.vector.DistanceNode;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
+import com.lowdragmc.lowdraglib2.math.curve.ExplicitCubicBezierCurve2;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.Node;
 import com.lowdragmc.photon.client.vfx.data.ListValue;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
@@ -35,6 +37,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.operator.CountNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -231,6 +234,13 @@ abstract class WiredPreset extends PresetBuilder {
         var node = graph.node(CombineNode.class);
         for (var port : List.of("r", "g", "b")) give(node, port, times);
         return out(give(node, "a", alpha), "rgba");
+    }
+
+    /** @param points the place and the height of each, both from 0 to 1, one after the other */
+    static CurveValue curve(float... points) {
+        var lines = new ArrayList<ExplicitCubicBezierCurve2>();
+        for (int i = 2; i < points.length; i += 2) lines.add(line(points[i - 2], points[i - 1], points[i], points[i + 1]));
+        return new CurveValue(lines, 0, 1);
     }
 
     /** Has an attribute be so many times of what it is. */
