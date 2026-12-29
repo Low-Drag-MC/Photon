@@ -24,6 +24,8 @@ public class PositionMeshBlock extends VFXBlock {
     public static final String PLACE = "place";
     public static final String COLOR = "takeColor";
     public static final String LIE = "lieOn";
+    /** Not only in the middles of the texels: when there are several for each, they share it. */
+    public static final String ANYWHERE = "anywhere";
 
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {

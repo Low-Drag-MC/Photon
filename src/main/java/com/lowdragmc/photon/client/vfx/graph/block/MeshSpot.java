@@ -24,6 +24,7 @@ record MeshSpot(Placement placement, ShaderExpr position, ShaderExpr normal) {
     static void options(VFXBlock block, IOptionDefinitionContext context) {
         block.choice(context, PositionMeshBlock.PLACE, MeshSurfaceData.PLACES);
         Sampling.option(block, context);
+        if (isTexel(block)) block.flag(context, PositionMeshBlock.ANYWHERE, false);
     }
 
     static void ports(VFXBlock block, IPortDefinitionContext context) {
@@ -48,8 +49,15 @@ record MeshSpot(Placement placement, ShaderExpr position, ShaderExpr normal) {
         vfx.use(mesh);
         var placement = Placement.read(ctx);
         var part = ctx.temp(GlslType.INT, ctx.input("part").code());
-        var numbers = Sampling.numbers(block, ctx, vfx, isTexel(block) ? mesh.count(MeshSurfaceData.TEXEL, part.code()) : null);
+        var texels = isTexel(block) ? ctx.temp(GlslType.INT, mesh.count(MeshSurfaceData.TEXEL, part.code())) : null;
+        var numbers = Sampling.numbers(block, ctx, vfx, texels == null ? null : texels.code());
         ctx.line("PD_Surface place = " + mesh.pick(place(block), numbers.code(), part.code()) + ";");
+        if (texels != null && block.option(PositionMeshBlock.ANYWHERE, Boolean.class, false)) {
+            var where = ctx.temp(GlslType.VEC2, Sampling.SEQUENCE.equals(block.option(Sampling.OPTION, String.class, Sampling.RANDOM))
+                    ? "fract(vec2(0.7548777, 0.5698403) * float(uint(" + vfx.number() + ") / uint(max(" + texels + ", 1))) + 0.5) - 0.5"
+                    : "vec2(" + vfx.random(4) + ", " + vfx.random(5) + ") - 0.5");
+            ctx.line("place.position += cross(place.up, place.normal) * (" + where + ".x * place.texel.x) + place.up * (" + where + ".y * place.texel.y);");
+        }
         var normal = ctx.temp(GlslType.VEC3, placement.outsideNormal("place.normal"));
         return new MeshSpot(placement, ctx.temp(GlslType.VEC3, placement.outside("place.position") + " + " + normal + " * " + ctx.input("lift")), normal);
     }
