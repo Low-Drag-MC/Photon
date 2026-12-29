@@ -16,7 +16,6 @@ import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import java.util.List;
-import java.util.function.Function;
 
 /** The panels stay where somebody puts them: behind another tab, in a smaller window and the next time as well. */
 @LDLRegisterClient(name = "vfx_editor_panels", group = "photon", registry = UIScenario.REGISTRY,

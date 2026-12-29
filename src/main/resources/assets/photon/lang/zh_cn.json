@@ -5104,5 +5104,12 @@
   "kg.node.vfx_color_from_texture.option.where.tooltip.Grid Cell": "图片铺满整个栅格，用于栅格的格子。",
   "kg.node.vfx_color_from_texture.option.where.tooltip.UV": "由输入决定。",
   "vfx_position_rows.keywords": "Position (Rows)",
-  "vfx_color_from_texture.keywords": "Color from Texture"
+  "vfx_color_from_texture.keywords": "Color from Texture",
+
+  "photon.vfx.config.graph.edit": "在编辑器中打开这张图。",
+  "photon.vfx.config.graph.edit_copy": "这张图不能修改：先复制一份归你所有的图，用在这个物体上并打开。",
+  "photon.vfx.config.graph.new.tips": "为这个物体新建一张图。",
+  "photon.vfx.config.graph.empty": "新建图…",
+  "photon.vfx.config.graph.copy": "复制当前的图…",
+  "photon.vfx.config.graph.name": "图的名称"
 }

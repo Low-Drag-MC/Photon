@@ -2,6 +2,7 @@ package com.lowdragmc.photon.gui.editor.resource;
 
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourceProvider;
+import com.lowdragmc.lowdraglib2.editor.ui.Editor;
 import com.lowdragmc.lowdraglib2.editor.ui.browser.FileOps;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResource;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.SubgraphRegistry;
@@ -48,6 +49,16 @@ public final class GraphLibrary {
         if (!ownerOf(kind, path).addResource(path, tag)) return false;
         SubgraphRegistry.INSTANCE.notifyExternalGraphSaved(path);
         return true;
+    }
+
+    /** Shows it in {@code editor}, for reading only where it cannot be changed. */
+    public static void open(GraphResource<?> kind, IResourcePath path, Editor editor) {
+        var owner = ownerOf(kind, path);
+        if (owner == null) return;
+        var container = kind.createResourceProviderContainer(owner);
+        container.setHeadless(true).setEditor(editor);
+        var opens = container.getOnEdit();
+        if (opens != null) opens.accept(container, path);
     }
 
     /** Saves a new one under {@code name}, or one like it that is free. Null when it cannot be written. */

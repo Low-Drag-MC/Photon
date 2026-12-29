@@ -164,16 +164,7 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
 
     @Override
     public void buildConfigurator(ConfiguratorGroup father) {
-        var graphRow = new Configurator("photon.vfx.config.graph");
-        graphRow.setTips("photon.vfx.config.graph.tips");
-        var select = new Button();
-        select.setText(VFXGraphResource.nameOf(getGraph()));
-        select.setOnClick(event -> showGraphSelector(event.currentElement.getModularUI(), event.x, event.y, () -> {
-            select.setText(VFXGraphResource.nameOf(getGraph()));
-            graphRow.notifyChanges();
-        }));
-        select.layout(layout -> layout.alignSelf(AlignItems.CENTER));
-        graphRow.addInlineChild(select);
+        var graphRow = new GraphRow(this);
         father.addConfigurator(graphRow);
 
         var problems = new ConfiguratorGroup("photon.vfx.config.problems", false);
@@ -193,7 +184,7 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
             var entry = VFXPrograms.get(getGraph());
             int count = entry == null ? 0 : entry.program().problems().size();
             if (shownRevision[0] != revision) {
-                select.setText(VFXGraphResource.nameOf(getGraph()));
+                graphRow.show();
                 reacting.removeAllConfigurators();
                 reacting.addConfigurator(reactionList());
             } else if (entry == shown[0] && count == problemCount[0] && entry != null) {
@@ -316,21 +307,5 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
             case SMOKE -> "vfx_output_smoke";
             case FEED -> "vfx_output_feed_smoke";
         };
-    }
-
-    private void showGraphSelector(@Nullable ModularUI ui, float x, float y, Runnable changed) {
-        if (ui == null) return;
-        var previous = getGraph();
-        var library = VFXGraphResource.INSTANCE;
-        library.setPathSelectListener(path -> {
-            setGraph(path);
-            changed.run();
-        });
-        var dialog = library.getResourceInstance().createSelectorDialog(x, y, tag -> { }, () -> {
-            setGraph(previous);
-            changed.run();
-        }, previous);
-        dialog.setOnClose(() -> library.setPathSelectListener(null));
-        dialog.show(ui);
     }
 }

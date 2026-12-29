@@ -5104,5 +5104,12 @@
   "kg.node.vfx_color_from_texture.option.where.tooltip.Grid Cell": "The picture covers the grid, for the cells of a grid.",
   "kg.node.vfx_color_from_texture.option.where.tooltip.UV": "As the input says.",
   "vfx_position_rows.keywords": "Position (Rows)",
-  "vfx_color_from_texture.keywords": "Color from Texture"
+  "vfx_color_from_texture.keywords": "Color from Texture",
+
+  "photon.vfx.config.graph.edit": "Opens the graph in its editor.",
+  "photon.vfx.config.graph.edit_copy": "This one cannot be changed: makes a copy of your own, uses it here and opens it.",
+  "photon.vfx.config.graph.new.tips": "Begins a graph of its own for this object.",
+  "photon.vfx.config.graph.empty": "New Graph…",
+  "photon.vfx.config.graph.copy": "Copy of This Graph…",
+  "photon.vfx.config.graph.name": "Name of the Graph"
 }
