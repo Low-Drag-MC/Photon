@@ -6,7 +6,6 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.UseWithContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
-import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.compiler.VFXStage;
@@ -57,7 +56,7 @@ public class PositionMeshBlock extends VFXBlock {
             ctx.line("}");
         }
         ctx.line("if (place.there) {");
-        Composition.write(ctx, vfx, VFXAttributes.POSITION, composition(), "(" + spot.simulated(this, vfx, Composition.meaning(Meaning.POSITION, composition())) + ")");
+        spot.place(this, ctx, vfx, composition());
         spot.face(this, ctx, vfx);
         if (option(LIE, Boolean.class, false)) spot.lie(this, ctx, vfx);
         if (option(COLOR, Boolean.class, false)) ctx.line(vfx.write(VFXAttributes.COLOR) + " = place.color;");

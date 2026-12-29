@@ -59,8 +59,10 @@ public class VfxPresetsScenario implements UIScenario {
                     graph.onGraphChanged(log);
                     ctx.check(name + " has nothing to complain about", log.getEntries().isEmpty(), List.of(), log.getEntries());
                 }))
-                .step("look ahead", ctx -> ctx.requirePlayer().setXRot(-5)).frames(10);
-        for (var name : VFXPresets.all().keySet()) {
+                // half way between two places that positions in the world are counted from: what takes them for the middle of the effect shows
+                .server("look ahead", sc -> sc.player().teleportTo(sc.level(), 8, sc.player().getY(), 8, 0, -5)).ticks(10);
+        var chosen = System.getProperty("photon.vfx.presets");
+        for (var name : chosen == null ? VFXPresets.all().keySet() : List.of(chosen.split(","))) {
             var view = VIEWS.getOrDefault(name, new View(5, 0.5, 30, NIGHT));
             s.server("time of day", sc -> sc.level().setDayTime(view.time)).ticks(3);
             s.step(name, ctx -> play(ctx, name, view)).timeoutMs(20_000).ticks(view.ticks).screenshot("preset_" + name);

@@ -44,7 +44,6 @@ public class PositionRowsBlock extends VFXBlock {
         var loose = "(vec3(" + vfx.random(0) + ", " + vfx.random(1) + ", " + vfx.random(2) + ") - 0.5) * " + ctx.input("jitter");
         var place = new ShaderExpr("(" + ctx.input("center") + " + ((" + cell + " + 0.5 + " + loose + ") / vec3(" + rows + ") - 0.5) * "
                 + ctx.input("extent") + ")", GlslType.VEC3);
-        var meaning = Composition.meaning(VFXAttributes.POSITION.meaning(), composition);
-        Composition.write(ctx, vfx, VFXAttributes.POSITION, composition, vfx.toSimulation(place, meaning, space()).code());
+        Composition.write(ctx, vfx, VFXAttributes.POSITION, composition, place, space());
     }
 }

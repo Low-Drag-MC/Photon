@@ -7362,5 +7362,7 @@
   "photon.vfx.editor.mesh_of_look": "用下方外观里的模型",
 
   "vfx.port.vfx_output_smoke.look": "绘制顺序",
-  "vfx.port.vfx_output_liquid.look": "绘制顺序"
+  "vfx.port.vfx_output_liquid.look": "绘制顺序",
+
+  "kg.node.vfx_attribute_over_life.option.space.tooltip": "速度相对于哪个空间。"
 }

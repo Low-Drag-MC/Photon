@@ -5,12 +5,14 @@ import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.GradientValue;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
+import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.UseWithContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.SystemValue;
@@ -47,6 +49,7 @@ public class AttributeOverLifeBlock extends VFXBlock {
         Choices.option(context, ATTRIBUTE, ATTRIBUTES, name -> "vfx.attribute." + name);
         choice(context, Composition.OPTION, List.of(Composition.MULTIPLY, Composition.OVERWRITE, Composition.ADD,
                 Composition.BLEND));
+        if (attribute().meaning() != Meaning.PLAIN) spaceOption(context);
         choice(context, BY, List.of(AGE, EFFECT_TIME, ALONG_STRIP, SPEED, RANDOM, CUSTOM));
         switch (option(BY, String.class, AGE)) {
             case RANDOM -> perOption(context);
@@ -106,6 +109,6 @@ public class AttributeOverLifeBlock extends VFXBlock {
             value = "mix(" + ctx.input("from") + ", " + ctx.input("to") + ", kg_sampleCurve(" + ctx.input(CURVE) + ", "
                     + at + "))";
         }
-        Composition.write(ctx, vfx, attribute, option(Composition.OPTION, String.class, Composition.MULTIPLY), value);
+        Composition.write(ctx, vfx, attribute, option(Composition.OPTION, String.class, Composition.MULTIPLY), new ShaderExpr(value, attribute.type()), space());
     }
 }

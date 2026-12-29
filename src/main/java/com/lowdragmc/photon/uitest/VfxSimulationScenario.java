@@ -18,11 +18,13 @@ import com.lowdragmc.photon.client.vfx.compiler.KernelInterface;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
@@ -246,6 +248,39 @@ public class VfxSimulationScenario implements UIScenario {
             near(ctx, "what is added to a place turns with the object, but does not move it there again: x", 3, particle.get("position", 0), 1e-3);
             near(ctx, "y", 11, particle.get("position", 1), 1e-3);
             near(ctx, "z", -4, particle.get("position", 2), 1e-3);
+        }
+        try (var sim = new VfxSim(graph -> {
+            var system = new VfxGraphs(graph).space(VFXSpace.WORLD.id()).burst(1)
+                    .start(SetAttributeBlock.Position.class, new Vector3f(1, 0, 0))
+                    .start(SetAttributeBlock.Velocity.class, new Vector3f(1, 1, 0))
+                    .start(SetAttributeBlock.Lifetime.class, 10f);
+            var more = graph.addBlock(system.initialize, AttributeOverLifeBlock.class);
+            VFXGraph.setOption(more, AttributeOption.ATTRIBUTE, "velocity");
+            VFXGraph.setOption(more, Composition.OPTION, Composition.ADD);
+            for (var end : List.of("from", "to")) VFXGraph.setInput(more, end, new Vector3f(1, 0, 0));
+            for (var stretched : List.of(SetAttributeBlock.Position.class, SetAttributeBlock.Velocity.class)) {
+                var block = graph.addBlock(system.initialize, stretched);
+                VFXGraph.setOption(block, Composition.OPTION, Composition.MULTIPLY);
+                VFXGraph.setInput(block, "value", new Vector3f(3, 1, 7));
+            }
+            var others = new VfxGraphs(graph).space(VFXSpace.WORLD.id()).start(SetAttributeBlock.Position.class, new Vector3f(0, 1, 0))
+                    .start(SetAttributeBlock.Lifetime.class, 10f).inherit("position");
+            VFXGraph.setOption(others.initialize.getBlocks().getLast(), Composition.OPTION, Composition.ADD);
+            system.trigger(TriggerBlock.BIRTH, others);
+        })) {
+            var pose = new Matrix4f().translation(3, 5, 0).rotateY((float) Math.PI / 2).scale(2);
+            sim.at(pose, new Vector3d(64, 0, 0)).run(0.1);
+            var particle = sim.particles(0).getFirst();
+            double age = particle.get("age");
+            near(ctx, "a factor stretches a place as seen from the object: x", 3, particle.get("position", 0), 1e-3);
+            near(ctx, "y", 5 + 2 * age, particle.get("position", 1), 1e-3);
+            near(ctx, "z", -6 - 12 * age, particle.get("position", 2), 1e-3);
+            near(ctx, "and a velocity along its axes: y", 2, particle.get("velocity", 1), 1e-3);
+            near(ctx, "z", -12, particle.get("velocity", 2), 1e-3);
+            var other = sim.particles(1).getFirst();
+            near(ctx, "the place of the object counts once in one added to that of the source: x", 3, other.get("position", 0), 1e-3);
+            near(ctx, "y", 7 + 2 * age, other.get("position", 1), 0.25);
+            near(ctx, "z", -6 - 12 * age, other.get("position", 2), 1.3);
         }
     }
 

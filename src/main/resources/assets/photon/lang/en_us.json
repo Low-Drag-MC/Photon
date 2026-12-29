@@ -7362,5 +7362,7 @@
   "photon.vfx.editor.mesh_of_look": "The one of the look below",
 
   "vfx.port.vfx_output_smoke.look": "Drawing Order",
-  "vfx.port.vfx_output_liquid.look": "Drawing Order"
+  "vfx.port.vfx_output_liquid.look": "Drawing Order",
+
+  "kg.node.vfx_attribute_over_life.option.space.tooltip": "What a velocity is relative to."
 }

@@ -72,6 +72,11 @@ record MeshSpot(MeshSurfaceData mesh, Placement placement, ShaderExpr position, 
         return vfx.worldToSimulation(new ShaderExpr("(" + position + " + (" + mesh.from() + " - pv_worldOrigin))", GlslType.VEC3), meaning);
     }
 
+    void place(VFXBlock block, ShaderCompileContext ctx, VFXScope vfx, String composition) {
+        if (Composition.MULTIPLY.equals(composition)) Composition.write(ctx, vfx, VFXAttributes.POSITION, composition, position, block.space());
+        else Composition.write(ctx, vfx, VFXAttributes.POSITION, composition, "(" + simulated(block, vfx, Composition.meaning(Meaning.POSITION, composition)) + ")");
+    }
+
     void face(VFXBlock block, ShaderCompileContext ctx, VFXScope vfx) {
         ctx.line(vfx.write(VFXAttributes.DIRECTION) + " = pv_direction(" + vfx.toSimulation(normal, Meaning.DIRECTION, block.space()) + ");");
     }

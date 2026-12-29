@@ -45,8 +45,7 @@ public class PositionShapeBlock extends VFXBlock {
         var shape = ShapePorts.read(ctx, vfx, ShapePorts.of(getNodeModel()));
         var numbers = Sampling.numbers(this, ctx, vfx);
         var sample = shape.point(ctx, numbers.code(), "clamp(" + ctx.input("thickness") + ", 0.0, 1.0)");
-        Composition.write(ctx, vfx, VFXAttributes.POSITION, composition(), "(" + vfx.toSimulation(
-                new ShaderExpr(sample.position(), GlslType.VEC3), Composition.meaning(Meaning.POSITION, composition()), space()) + ")");
+        Composition.write(ctx, vfx, VFXAttributes.POSITION, composition(), new ShaderExpr(sample.position(), GlslType.VEC3), space());
         ctx.line(vfx.write(VFXAttributes.DIRECTION) + " = pv_direction(" + vfx.toSimulation(
                 new ShaderExpr(sample.away(), GlslType.VEC3), Meaning.DIRECTION, space()) + ");");
     }

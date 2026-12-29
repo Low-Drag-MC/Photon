@@ -72,8 +72,7 @@ public class PositionPieceBlock extends VFXBlock {
         ctx.line("} else {");
         var middle = ctx.temp(GlslType.VEC3, pieces.of("Middle", piece));
         var composition = option(Composition.OPTION, String.class, Composition.OVERWRITE);
-        Composition.write(ctx, vfx, VFXAttributes.POSITION, composition, "(" + vfx.toSimulation(new ShaderExpr(placement.outside(middle.code()), GlslType.VEC3),
-                Composition.meaning(Meaning.POSITION, composition), space()) + ")");
+        Composition.write(ctx, vfx, VFXAttributes.POSITION, composition, new ShaderExpr(placement.outside(middle.code()), GlslType.VEC3), space());
         ctx.line(vfx.write(VFXAttributes.DIRECTION) + " = pv_direction(" + vfx.toSimulation(new ShaderExpr(
                 placement.outsideDirection("(" + middle + " - pd_" + pieces.name() + "Center.xyz)"), GlslType.VEC3), Meaning.DIRECTION, space()) + ");");
         var turn = ctx.temp(GlslType.VEC4, pieces.of("Turn", piece));
