@@ -5,200 +5,137 @@ import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import java.util.Map;
 
 /** A zombie that falls apart from its head down, with dust where the pieces land and motes that rise from its hands. Made with the mouse and the keyboard alone. */
 @LDLRegisterClient(name = "vfx_artist2_crumble", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxArtist2CrumbleScenario implements UIScenario {
     private static final String MAKE = """
             # what breaks is a variable of the template: the model and the skin of a creature
-            click "+ Emitter"
-            await "Double Click to Add"
-            wait 6
-            click @200,71
-            type breaking
-            wait 10
-            key enter
-            wait 8
-            unless "Mesh" click @12,65
-            wait 4
-            click "Mesh"
-            wait 4
-            pick "Model Source"[-1] "Entity Model"
-            wait 6
-            click @860,248
+            emitter breaking
+            await card "breaking"
+            open "Blackboard"
+            click variable "Mesh"
+            pick "Model Source"[1] "Entity Model"
+            click box "Stand-In"
             wait 3
             key ctrl+a
             type zombie
             wait 12
-            # the exact name is the last of the hits
-            click @827,283
-            wait 5
-            click @831,203
-            wait 2
+            key enter
+            wait 6
+            click box "Hide the Entity"
             set field "Hidden For" 6
             set field "Pieces" 90
-            click @12,65
-            wait 2
+            fold "Blackboard"
             # it stands until the edge has come down to a piece
             look "breaking"
             add "breaking/Update" hold together
-            click ring "Mesh"[0]
+            menu ring "Loosen" -> More than a Number > Effect Time
             wait 3
-            hover "Exposed Variable"
-            wait 4
-            click "mesh"
-            wait 3
-            click ring "Loosen"
-            wait 3
-            click "More than a Number"
-            wait 4
-            click "Effect Time"
-            wait 4
-            click ring "b"
-            wait 3
-            click "Other Nodes…"
-            wait 12
+            menu ring "b" -> Other Nodes…
+            await search
             type sweep
-            wait 12
-            # the outputs of a node are under a triangle, the first of them is not the one that is wanted
-            click @820,264
-            wait 5
-            dclick "When"
+            await item "Order"
+            # the outputs of a node are under its triangle, and the first of them is not the one that is wanted
+            click arrow "Order"
+            dclick item "When"
             wait 8
-            click @746,226
-            wait 5
-            click @806,262
-            wait 3
+            open "b"
+            click box "Backwards"
             set field "Center"[1] 1
             set field "Begins" 0.6
             set field "Lasts" 1.3
+            shot edge
             # held pieces go on turning in their place
             click row "breaking/Set Angular Velocity"
             key delete
             click row "breaking/Speed"
-            wait 3
             set field "Min" 0.2
             set field "Max" 1
             # the pieces fade instead of getting smaller, which takes a material that lets through
             click row "breaking/Attribute over Life · Size"
-            wait 3
             pick "Attribute" "Alpha"
             curve "Curve" 0.7:0
-            click row "breaking/Mesh Output"
-            wait 3
-            unless "Materials" click "Look"
-            wait 3
-            scroll @840,400 -6
-            wait 2
-            pick "Blend" "Alpha"
-            wait 2
+            click "Make It See-Through"
             # dust where a piece lands
             add "breaking/Update" trigger
             pick "When" "On Collision"
-            click "Nothing Yet…"
-            wait 4
-            click "New Emitter…"
-            wait 10
-            type smoke puffs
-            wait 10
-            key enter
-            wait 8
-            set @848,83 dust
-            look "dust"
+            menu "Nothing Yet…" -> New Emitter…
+            choose smoke puffs
+            await card "puffs"
+            set field "Name" dust
             click row "dust/Position (Shape)"
             key delete
-            add "dust/Initialize" inherit from
-            click row "dust/Set Size"
-            wait 3
-            set field "From" 0.25
-            set field "To" 0.55
-            click row "dust/Set Lifetime"
-            wait 3
-            set field "From" 0.6
-            set field "To" 1.4
+            set value "dust/Set Size" 0.2 0.45
+            set value "dust/Set Lifetime" 0.6 1.4
             add "dust/Initialize" set alpha
-            set field "Alpha" 0.35
+            set field "Alpha" 0.2
+            shot dust
             # motes that rise from the hands
-            click "+ Emitter"
-            await "Double Click to Add"
-            wait 6
-            click @200,71
-            type glitter
-            wait 10
-            key enter
-            wait 8
-            set @848,83 motes
+            emitter glitter
+            await card "surface"
+            set field "Name" motes
             pick "Space" "World"
             pick "Runs" "Once"
             set field "Duration" 1.8
-            look "motes"
+            shot motes0
             click row "motes/Position (Mesh)"
             key delete
-            click row "motes/Spawn Rate"
-            wait 3
-            set field "Rate" 70
-            click row "motes/Set Size"
-            wait 3
-            set field "From" 0.03
-            set field "To" 0.08
+            set value "motes/Spawn Rate" 70
+            set value "motes/Set Size" 0.03 0.08
             click row "motes/Speed"
-            wait 3
             pick "Mode" "Vector"
             set field "Min" 0.4
             set field "Max" 1.1
             set field "Spread" 20
             add "motes/Initialize" set color
             color "Color" 255 255 255 4
+            shot motes1
             add "motes/Initialize" set position
-            click ring "Position"
-            wait 3
-            click "Other Nodes…"
-            wait 12
+            menu ring "Position" -> Other Nodes…
+            await search
             type entity by
             wait 12
-            click @820,197
-            wait 5
-            dclick "End"
-            wait 8
-            click @818,210
-            wait 2
+            shot entity_by
+            click arrow "Entity by Number"
+            dclick item "End"
+            open "Position"
             pick "Parts" "Hands"
             set field "Range" 2
-            click ring "Index"
-            wait 4
-            click "Random per Particle"
-            wait 4
+            click box "Include Owner"
+            menu ring "Index" -> Random per Particle
             shot hands
             """;
 
     private static final String LOOK = """
-            click @150,500
+            click canvas
             key ctrl+s
-            wait 4
-            scroll @520,250 5
-            click @357,445
-            wait 6
+            fold "Graph Inspector"
+            enlarge "VFX Preview"
+            scroll scene 5
+            click tip "Restart"
+            wait 12
             shot crumble_1
-            wait 14
+            wait 8
             shot crumble_2
             wait 8
             shot crumble_3
-            wait 12
+            wait 14
             shot crumble_4
             wait 30
             shot crumble_5
             wait 40
             shot crumble_6
             # somebody who has the effect: it is a villager then, with a skin of its own
-            click @706,445
-            wait 5
-            hover "Creatures"
-            wait 5
-            click "Around It, and One Has It"
-            wait 3
-            click @357,445
-            wait 26
-            shot owner
+            menu tip "Playback and Surroundings" -> Creatures > Around It, and One Has It
+            click tip "Restart"
+            wait 12
+            shot owner_1
+            wait 12
+            shot owner_2
+            wait 12
+            shot owner_3
             """;
 
     @Override
@@ -208,6 +145,15 @@ public class VfxArtist2CrumbleScenario implements UIScenario {
 
     @Override
     public void define(ScenarioBuilder s) {
-        VfxArtist2.make(s, "vfx_artist2_crumble", MAKE, 3, LOOK);
+        VfxArtist2.make(s, "vfx_artist2_crumble", MAKE);
+        VfxArtist2.came(s, "the zombie", Map.of("breaking", 80, "dust", 100, "motes", 50));
+        s.step("as it was set", ctx -> {
+            VfxArtist2.holds(ctx, "breaking/Speed", "max", 1f);
+            VfxArtist2.holds(ctx, "dust/Set Size", "b", 0.45f);
+            VfxArtist2.holds(ctx, "dust/Set Alpha", "value", 0.2f);
+            VfxArtist2.holds(ctx, "motes/Spawn Rate", "rate", 70f);
+        });
+        VfxArtist2.play(s, "it falls apart", LOOK);
+        VfxArtist2.close(s);
     }
 }

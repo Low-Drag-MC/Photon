@@ -5,91 +5,62 @@ import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import java.util.Map;
 
 /** A can that lands and fills a room with smoke, with a light of its own in it. Made with the mouse and the keyboard alone. */
 @LDLRegisterClient(name = "vfx_artist2_grenade", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxArtist2GrenadeScenario implements UIScenario {
     private static final String MAKE = """
             # the smoke of a template, set to the size of a room
-            click "+ Emitter"
-            await "Double Click to Add"
-            wait 6
-            click @200,71
-            type simulated smoke
-            wait 10
-            key enter
-            wait 8
-            look "fluid"
+            emitter simulated smoke
+            await card "fluid"
             click row "fluid/Smoke Output"
-            wait 3
-            click "Look"
-            wait 2
-            click "Box"
-            wait 2
+            set field "Smoke per Second" 6
+            set field "Heat per Second" 1
+            set field "Carries Along" 0
+            set field "Radius" 0.5
+            open "Box"
             set field "Box Size"[0] 9
             set field "Box Size"[1] 4
             set field "Box Size"[2] 9
             set field "Box Center"[1] 2
             set field "Resolution" 96
-            click "Closed Box" +37,0
+            click box "Closed Box"
             shot gr_box
-            click "Box"
-            wait 2
-            click "Gas"
-            wait 2
+            fold "Box"
+            open "Gas"
             set field "Dissipation" 0.12
             set field "Buoyancy" 1.5
             set field "Weight of the Smoke" 0.5
             set field "Expansion" 3
-            click "Gas"
-            wait 2
-            click "Light and Glow"
-            wait 2
+            fold "Gas"
+            open "Light and Glow"
             set field "Opacity" 1.4
-            click "Light and Glow"
-            wait 2
-            set field "Smoke per Second" 6
-            set field "Heat per Second" 1
-            set field "Carries Along" 0
-            set field "Radius" 0.5
             shot gr_smoke
             # the can, which gets this smoke as a second output
-            click "+ Emitter"
-            await "Double Click to Add"
-            wait 6
-            click @200,71
-            type debris
-            wait 10
-            key enter
-            wait 8
-            look "fluid"
             click row "fluid/Smoke Output"
             key ctrl+c
-            look "debris"
+            emitter debris
+            await card "debris"
             click row "debris/Mesh Output"
             key ctrl+v
-            wait 5
+            await row "debris/Smoke Output"
+            shot gr_pasted
             click row "debris/Initialize"
-            wait 3
-            set @848,83 can
             set field "Place"[0] -3
             set field "Place"[1] 1.6
-            click row "can/Spawn Burst"
-            wait 3
-            set field "Count" 1
+            set field "Name" can
+            set value "can/Spawn Burst" 1
             click row "can/Speed"
-            wait 3
             set field "Min" 4
             set field "Max" 4
             set field "Vector"[0] 1
             set field "Vector"[1] 0.5
             set field "Spread" 0
             click row "can/Set Lifetime"
-            wait 3
             set field "From" 20
             set field "To" 20
             click row "can/Set Size"
-            wait 3
             set field "From" 0.3
             set field "To" 0.3
             click row "can/Attribute over Life · Size"
@@ -104,22 +75,22 @@ public class VfxArtist2GrenadeScenario implements UIScenario {
             color "Color" 190 190 200
             click row "can/Mesh Output"
             wait 4
+            shot gr_mesh
             click "select mesh"
             wait 6
-            click @751,410
+            shot gr_meshes
+            click entry "cylinder"
             click "Confirm"
             wait 5
-            click more "can"
-            wait 3
-            click "Light Output"
-            wait 5
+            shot gr_cylinder
+            menu more "can" -> Light Output
+            await row "can/Light Output"
             set field "Intensity" 22
             set field "Range" 9
             add "can/Light Output" set color
             color "Color" 170 60 255
             shot gr_can
             look "fluid"
-            click row "fluid/Initialize"
             key delete
             wait 3
             # gas that shoots out of it
@@ -127,52 +98,41 @@ public class VfxArtist2GrenadeScenario implements UIScenario {
             add "can/Update" trigger
             pick "When" "Over Time"
             set field "Rate" 30
-            click "Nothing Yet…"
-            wait 4
-            click "New Emitter…"
-            wait 8
-            type empty
-            wait 10
-            key enter
-            wait 8
-            set @848,83 jet
+            menu "Nothing Yet…" -> New Emitter…
+            choose empty
+            await card "Emitter 2"
+            shot gr_jet0
+            set field "Name" jet
             pick "Space" "World"
-            look "jet"
-            add "jet/Initialize" inherit from
+            shot gr_jet1
             add "jet/Initialize" speed
             set field "Min" 3
             set field "Max" 6
             set field "Spread" 75
             add "jet/Initialize" set lifetime
-            set field "Lifetime" 0.5
+            set value "jet/Set Lifetime" 0.5
             click row "jet/Quad Output"
             key delete
-            click more "jet"
-            wait 3
-            click "Feed Smoke"
+            menu more "jet" -> Feed Smoke
             wait 5
+            shot gr_feed
             set field "Smoke per Second" 10
             set field "Heat per Second" 1
             set field "Radius" 0.6
-            click @150,500
-            key ctrl+s
-            wait 4
             shot gr_all
             """;
 
     private static final String LOOK = """
-            click @706,445
-            wait 5
-            hover "Creatures"
-            wait 5
-            click "Around It"
-            wait 3
-            click @706,445
-            wait 5
-            click "Keep the Effect in View"
-            wait 3
-            scroll @520,250 6
-            click @357,445
+            click canvas
+            key ctrl+s
+            # somebody walks through it, in a room without a light
+            menu tip "Playback and Surroundings" -> Creatures > Around It
+            menu tip "Playback and Surroundings" -> Room with a Door
+            menu tip "Playback and Surroundings" -> Night
+            fold "Graph Inspector"
+            enlarge "VFX Preview"
+            scroll scene 5
+            click tip "Restart"
             wait 30
             shot grenade_1
             wait 40
@@ -194,6 +154,17 @@ public class VfxArtist2GrenadeScenario implements UIScenario {
 
     @Override
     public void define(ScenarioBuilder s) {
-        VfxArtist2.make(s, "vfx_artist2_grenade", MAKE, 2, LOOK);
+        VfxArtist2.make(s, "vfx_artist2_grenade", MAKE);
+        VfxArtist2.came(s, "the grenade", Map.of("can", 1, "jet", 10));
+        s.step("as it was set", ctx -> {
+            VfxArtist2.holds(ctx, "can/Set Lifetime", "a", 20f);
+            VfxArtist2.holds(ctx, "can/Set Size", "b", 0.3f);
+            VfxArtist2.holds(ctx, "can/Smoke Output", "smokeRate", 6f);
+            VfxArtist2.holds(ctx, "can/Light Output", "intensity", 22f);
+            VfxArtist2.holds(ctx, "jet/Feed Smoke", "smokeRate", 10f);
+            VfxArtist2.holds(ctx, "jet/Set Lifetime", "value", 0.5f);
+        });
+        VfxArtist2.play(s, "smoke in a dark room", LOOK);
+        VfxArtist2.close(s);
     }
 }
