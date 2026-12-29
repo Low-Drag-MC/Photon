@@ -16,12 +16,14 @@ import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.PhotonShaders;
 import com.lowdragmc.photon.client.fx.PreloadContext;
+import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
 import com.lowdragmc.photon.client.gameobject.emitter.data.ToggleGroup;
 import com.lowdragmc.photon.gui.editor.resource.TextureResource;
 import com.mojang.blaze3d.shaders.Program;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import dev.vfyjxf.taffy.style.AlignItems;
+import java.util.List;
 import lombok.Getter;
 import lombok.Setter;
 import net.neoforged.api.distmarker.Dist;
@@ -67,6 +69,9 @@ public class TextureMaterial extends ShaderInstanceMaterial {
     protected HDRColor hdr = HDRColor.black();
     @Configurable(name = "TextureMaterial.hdrMode")
     protected HDRMode hdrMode = HDRMode.ADDITIVE;
+    /** Of an animated sheet, one picture fades into the next. */
+    @Configurable(name = "TextureMaterial.blendFrames", tips = "TextureMaterial.blendFrames.tips")
+    protected boolean blendFrames;
     @Configurable(name = "TextureMaterial.pixelArt", subConfigurable = true)
     protected final PixelArt pixelArt = new PixelArt();
     @Configurable(name = "TextureMaterial.softParticles", subConfigurable = true)
@@ -74,6 +79,8 @@ public class TextureMaterial extends ShaderInstanceMaterial {
     @Configurable(name = "TextureMaterial.litParticles", subConfigurable = true)
     protected final LitParticles litParticles = new LitParticles();
     // runtime
+    private static final long FRAME_CHANNELS = PhotonGpuChannels.maskOf(PhotonGpuChannels.Kind.TILE,
+            List.of("addition_gpu_data.uv_frame", "addition_gpu_data.uv_frame_next", "addition_gpu_data.uv_blend"));
     private static final Map<String, ShaderInstance> hdrParticleShaders = new HashMap<>();
     private static final Map<String, ShaderInstance> pixelHDRParticleShaders = new HashMap<>();
 
@@ -90,6 +97,7 @@ public class TextureMaterial extends ShaderInstanceMaterial {
         mat.discardThreshold = discardThreshold;
         mat.hdr = hdr.copy(); // deep: HDRColor is mutable, copies must not share it
         mat.hdrMode = hdrMode;
+        mat.blendFrames = blendFrames;
         mat.pixelArt.setEnable(pixelArt.isEnable());
         mat.pixelArt.bits = pixelArt.bits;
         mat.softParticles.copyFrom(softParticles);
@@ -142,6 +150,11 @@ public class TextureMaterial extends ShaderInstanceMaterial {
     }
 
     @Override
+    public long getUsedChannelMask() {
+        return blendFrames && !pixelArt.isEnable() ? FRAME_CHANNELS : 0;
+    }
+
+    @Override
     public void preload(MaterialContext context, PreloadContext preload) {
         preload.texture(texture);
         super.preload(context, preload);
@@ -156,6 +169,7 @@ public class TextureMaterial extends ShaderInstanceMaterial {
         var color = context.isRenderingPreview() ? hdr.withIntensity(1f).toVector4fOpaque() : hdr.toVector4fOpaque();
         shader.safeGetUniform("HDR").set(color.x, color.y, color.z, color.w);
         shader.safeGetUniform("HDRMode").set(hdrMode.mode);
+        shader.safeGetUniform("FrameBlend").set(blendFrames && !context.isRenderingPreview() ? 1 : 0);
         if (pixelArt.isEnable()) {
             shader.safeGetUniform("Bits").set(pixelArt.bits * 1f);
         }

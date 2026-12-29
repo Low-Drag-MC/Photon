@@ -13,17 +13,22 @@ uniform vec4 FogColor;
 uniform float DiscardThreshold;
 uniform vec4 HDR;
 uniform int HDRMode;
+uniform int FrameBlend;
 
 in float vertexDistance;
 in vec2 texCoord0;
 in vec4 vertexColor;
 in vec3 photonViewPos;
 in vec3 photonBaseColor;
+in vec3 photonNextFrame;
 
 out vec4 fragColor;
 
 void main() {
     vec4 texel = texture(Sampler0, texCoord0);
+    if (FrameBlend == 1) {
+        texel = mix(texel, texture(Sampler0, photonNextFrame.xy), photonNextFrame.z);
+    }
     vec4 color = texel * vertexColor * ColorModulator;
     if (color.a < DiscardThreshold) {
         discard;
