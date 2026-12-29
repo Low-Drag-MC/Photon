@@ -91,6 +91,10 @@ public final class VFXPresets {
         BUILDERS.put("colliding_balls", SwarmPresets::collidingBalls);
         BUILDERS.put("living_picture", SwarmPresets::livingPicture);
         BUILDERS.put("smoke", VFXPresets::smoke);
+        BUILDERS.put("water_jet", LiquidPresets::jet);
+        BUILDERS.put("force_field", LiquidPresets::forceField);
+        BUILDERS.put("floodgate", LiquidPresets::floodgate);
+        BUILDERS.put("sand", LiquidPresets::sand);
         BUILDERS.put("burning_gas", VFXPresets::burningGas);
     }
 

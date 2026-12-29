@@ -7,8 +7,10 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
 import com.lowdragmc.photon.client.fx.EntityEffectExecutor;
 import com.lowdragmc.photon.client.fx.FX;
+import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
@@ -19,12 +21,18 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Rotations;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LanternBlock;
@@ -32,6 +40,7 @@ import net.minecraft.world.level.block.LightBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
 
 /** Presets made after what others did with Niagara, each in a place like the one it was shown in. */
 @LDLRegisterClient(name = "vfx_targets", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
@@ -75,6 +84,10 @@ public class VfxTargetsScenario implements UIScenario {
         scenes.put("rotor", VfxTargetsScenario::rotor);
         scenes.put("hammer", VfxTargetsScenario::hammer);
         VfxSwarmTargets.put(scenes);
+        scenes.put("jet", VfxTargetsScenario::jet);
+        scenes.put("force_field", VfxTargetsScenario::forceField);
+        scenes.put("floodgate", VfxTargetsScenario::floodgate);
+        scenes.put("sand", VfxTargetsScenario::sand);
         scenes.forEach((name, scene) -> {
             if (wanted.contains("") || wanted.contains(name)) scene.accept(s);
         });
@@ -426,6 +439,210 @@ public class VfxTargetsScenario implements UIScenario {
             }
             t.hold(2000);
             t.step("stop", ctx -> VfxTest.stop());
+        });
+    }
+
+    // ---- 02 ----------------------------------------------------------------------------------
+
+    private static void statue(ServerLevel level, double x, double z, float turn, boolean pushes) {
+        var stand = EntityType.ARMOR_STAND.create(level);
+        if (stand == null) return;
+        var at = at(x, 0, z);
+        stand.moveTo(at.x, at.y, at.z, turn, 0);
+        stand.setYBodyRot(turn);
+        stand.setYHeadRot(turn);
+        stand.setShowArms(true);
+        stand.setNoBasePlate(true);
+        stand.setNoGravity(true);
+        var worn = pushes ? new Item[]{Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS}
+                : new Item[]{Items.IRON_HELMET, Items.IRON_CHESTPLATE, Items.IRON_LEGGINGS, Items.IRON_BOOTS};
+        var slots = new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+        for (int i = 0; i < 4; i++) stand.setItemSlot(slots[i], new ItemStack(worn[i]));
+        stand.setRightArmPose(pushes ? new Rotations(-88, -8, 0) : new Rotations(-20, 0, 25));
+        stand.setLeftArmPose(pushes ? new Rotations(-88, 8, 0) : new Rotations(-20, 0, -25));
+        if (pushes) {
+            stand.setRightLegPose(new Rotations(30, 0, 0));
+            stand.setLeftLegPose(new Rotations(-30, 0, 0));
+        }
+        level.addFreshEntity(stand);
+    }
+
+    private static void jet(ScenarioBuilder s) {
+        build(s, "a dark court", level -> {
+            level.setDayTime(3200);
+            for (int x = -WIDE; x <= WIDE; x++) for (int z = -WIDE; z <= WIDE; z++) {
+                set(level, ORIGIN.get().offset(x, -1, z), Blocks.BROWN_TERRACOTTA.defaultBlockState());
+                if (x < -8) for (int y = 0; y < 9; y++) set(level, ORIGIN.get().offset(x, y, z), Blocks.BLACK_CONCRETE.defaultBlockState());
+            }
+            statue(level, 0, -1, 0, true);
+            statue(level, 0, 2.6, 180, false);
+        }, new Vec3(4.6, 1.75, 2.9), new Vec3(0, 1.15, 2));
+        builds(s, "water_jet");
+        film(s, "jet", t -> {
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("water_jet"))));
+            for (var moment : new float[]{0.2f, 0.4f, 0.7f, 1.1f, 1.6f, 2.2f, 3f, 4f}) {
+                t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                        .screenshot("jet_%04.2f".formatted(moment));
+            }
+            costs(t, "water_jet");
+            t.hold(2000);
+            t.step("stop", ctx -> VfxTest.stop());
+        });
+        VfxTest.ball(s, "a ball instead", 0.55f);
+        s.server("no one there", sc -> sc.level().getEntitiesOfClass(ArmorStand.class, new AABB(ORIGIN.get()).inflate(9)).stream()
+                .filter(stand -> stand.getZ() > ORIGIN.get().getZ() + 1).forEach(Entity::discard));
+        film(s, "jet_ball", t -> {
+            t.step("play it on the ball", ctx -> {
+                var ball = VfxTest.solidBall(0.55f);
+                ball.transform().position(new Vector3f(0, 0.1f, 2.4f));
+                var shown = VfxTest.emitter(VfxTest.path("ball"));
+                shown.transform().position(new Vector3f(0, 0.1f, 2.4f));
+                VfxTest.play(ctx, ORIGIN.get().above(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("water_jet")), ball, shown);
+            });
+            t.ticks(30).screenshot("jet_ball_1").ticks(20).screenshot("jet_ball_2");
+            t.hold(1000);
+            t.step("stop", ctx -> VfxTest.stop());
+        });
+    }
+
+    // ---- 01 ----------------------------------------------------------------------------------
+
+    private static void forceField(ScenarioBuilder s) {
+        build(s, "a canyon", level -> {
+            level.setDayTime(2600);
+            var rocks = new BlockState[]{Blocks.TERRACOTTA.defaultBlockState(), Blocks.ORANGE_TERRACOTTA.defaultBlockState(), Blocks.RED_SANDSTONE.defaultBlockState(), Blocks.TERRACOTTA.defaultBlockState()};
+            for (int x = -16; x <= 16; x++) for (int z = -20; z <= 20; z++) {
+                set(level, ORIGIN.get().offset(x, -1, z), Blocks.BROWN_TERRACOTTA.defaultBlockState());
+                double bank = Math.abs(x) - 4.4 - 0.9 * Math.sin(z * 0.9 + (x > 0 ? 1.3 : 0)) - 0.5 * Math.sin(z * 2.3);
+                int tall = bank < 0 ? 0 : (int) (1.6 + bank * 0.9 + Math.sin(z * 1.7 + x) * 0.8);
+                for (int y = 0; y < Math.min(tall, 9); y++) set(level, ORIGIN.get().offset(x, y, z), rocks[(y + (z >> 2) & 3)]);
+            }
+            for (int x = -5; x <= 5; x++) for (int z = -9; z <= 14; z++) {
+                if ((x * 7 + z * 13 + x * z * 3 & 15) == 0 && Math.hypot(x, z) > 2) set(level, ORIGIN.get().offset(x, 0, z), Blocks.RED_SANDSTONE_SLAB.defaultBlockState());
+            }
+            for (var rock : new int[][]{{-4, 4}, {4, -3}, {4, 5}}) for (int y = 0; y < 2; y++) set(level, ORIGIN.get().offset(rock[0], y, rock[1]), rocks[2]);
+            statue(level, 0, 0, 200, true);
+        }, new Vec3(4, 8, 7.5), new Vec3(-0.3, 0, -0.4));
+        builds(s, "force_field");
+        film(s, "force_field", t -> {
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("force_field"))));
+            for (var moment : new float[]{0.6f, 1.2f, 2f, 3f, 5f, 6f}) {
+                t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                        .screenshot("force_field_%04.2f".formatted(moment));
+            }
+            costs(t, "force_field");
+            for (int i = 0; i < 12; i++) t.ticks(2).screenshot("force_field_close_%02d".formatted(i));
+            t.server("from close by", sc -> look(sc.player(), at(2.8, 1.9, 5.2), at(-0.6, 0.2, 0))).ticks(15).screenshot("force_field_near").ticks(5).screenshot("force_field_nearer");
+            t.server("from above", sc -> look(sc.player(), at(4, 8, 7.5), at(-0.3, 0, -0.4))).ticks(10);
+            t.step("by its speed", ctx -> VfxTest.playing().getRuntime().setVariable("showSpeed", true)).ticks(20).screenshot("force_field_speed");
+            t.hold(1500);
+            t.step("stop", ctx -> VfxTest.stop());
+        });
+    }
+
+    // ---- 03 ----------------------------------------------------------------------------------
+
+    private static double hollow(double x, double z, double atX, double atZ, double wide, double deep) {
+        return Math.hypot((x - atX) / wide, (z - atZ) / deep) - 1;
+    }
+
+    /** How high the ground is where a creek goes down from one pool to the next, around a rock. */
+    private static int creek(int x, int z) {
+        double wobble = 0.12 * Math.sin(x * 1.7 + z * 0.8) + 0.1 * Math.sin(z * 1.9 - x);
+        if (Math.hypot(x, z - 6) < 1.9) return z < 7 ? 6 : 5;
+        if (Math.hypot(x + 1.5, z - 12.5) < 1.2) return 2;
+        if (z > 11 && Math.abs(x - 4.5 - (z - 12) * 0.5) < 1.6) return 0;
+        if (hollow(x, z, 0, 10.5, 6.5, 4) + wobble < 0 && z > 7) return 1;
+        if (hollow(x, z, 0, 3, 5.4, 4.2) + wobble < 0 || z > 3 && z < 8 && Math.abs(x) < 4.4) return 4;
+        return (int) Math.max(z > 14 ? 2 : 3, Math.min(6, 15 - z) + wobble * 3);
+    }
+
+    private static void floodgate(ScenarioBuilder s) {
+        build(s, "a creek", level -> {
+            level.setDayTime(3500);
+            var sides = new BlockState[]{Blocks.DIRT.defaultBlockState(), Blocks.MOSSY_COBBLESTONE.defaultBlockState(), Blocks.COARSE_DIRT.defaultBlockState(), Blocks.ROOTED_DIRT.defaultBlockState()};
+            for (int x = -14; x <= 14; x++) for (int z = -3; z <= 18; z++) {
+                int tall = creek(x, z);
+                for (int y = -1; y < tall; y++) set(level, ORIGIN.get().offset(x, y, z), sides[(x * 5 + y * 3 + z * 7 & 7) % 4]);
+                if (tall > 2 && tall != 4) {
+                    set(level, ORIGIN.get().offset(x, tall, z), Blocks.GRASS_BLOCK.defaultBlockState());
+                    if ((x * 11 + z * 5 & 7) == 0) set(level, ORIGIN.get().offset(x, tall + 1, z), Blocks.SHORT_GRASS.defaultBlockState());
+                }
+            }
+            for (int x = -5; x <= 5; x++) for (int y = 0; y < 12; y++) {
+                boolean open = Math.abs(x) <= 1 && y >= 6 && y <= 7;
+                set(level, ORIGIN.get().offset(x, y, -1), open ? Blocks.AIR.defaultBlockState() : Math.abs(x) <= 2 ? Blocks.SPRUCE_PLANKS.defaultBlockState() : Blocks.MOSSY_STONE_BRICKS.defaultBlockState());
+            }
+            statue(level, 1.6, 10.3, 160, false);
+            for (var stand : level.getEntitiesOfClass(ArmorStand.class, new AABB(ORIGIN.get()).inflate(20))) stand.setPos(stand.getX(), stand.getY() + 1, stand.getZ());
+        }, new Vec3(0.6, 7.6, 17), new Vec3(0, 2.4, 7));
+        builds(s, "floodgate");
+        film(s, "floodgate", t -> {
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(6), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("floodgate"))));
+            for (var moment : new float[]{1f, 2f, 3.5f, 6f, 9f}) {
+                t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                        .screenshot("floodgate_%04.2f".formatted(moment));
+            }
+            costs(t, "floodgate");
+            for (int i = 0; i < 12; i++) t.ticks(2).screenshot("floodgate_close_%02d".formatted(i));
+            t.server("from close by", sc -> look(sc.player(), at(2.5, 4.4, 14), at(-0.2, 2.4, 6))).ticks(15).screenshot("floodgate_near");
+            t.server("from above", sc -> look(sc.player(), at(6, 14, 16), at(0.6, 1.5, 6.5))).ticks(15).screenshot("floodgate_above");
+            t.hold(1500);
+            t.step("stop", ctx -> VfxTest.stop());
+        });
+    }
+
+    // ---- 39 ----------------------------------------------------------------------------------
+
+    private static void sand(ScenarioBuilder s) {
+        var playing = new AtomicReference<BlockEffectExecutor>();
+        build(s, "a tiled floor", level -> {
+            level.setDayTime(1100);
+            for (int x = -WIDE; x <= WIDE; x++) for (int z = -WIDE; z <= WIDE; z++) {
+                set(level, ORIGIN.get().offset(x, -1, z), ((x >> 1) + (z >> 1) & 1) == 0 ? Blocks.LIGHT_GRAY_CONCRETE.defaultBlockState() : Blocks.SMOOTH_STONE.defaultBlockState());
+            }
+            stand(level, EntityType.IRON_GOLEM, 7, 0.9, 90);
+        }, new Vec3(2.4, 2.7, 5.4), new Vec3(-0.5, 0, 0));
+        VfxTest.ball(s, "a ball", 0.5f);
+        builds(s, "sand");
+        film(s, "sand", t -> {
+            t.step("play it", ctx -> {
+                var ball = VfxTest.solidBall(0.5f);
+                var shown = VfxTest.emitter(VfxTest.path("ball"));
+                for (var one : new IFXObject[]{ball, shown}) {
+                    one.setName("ball");
+                    one.transform().position(new Vector3f(1.6f, 0.05f, -5));
+                }
+                playing.set(VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("sand")), ball, shown));
+            });
+            for (var moment : new float[]{0.4f, 1.2f, 3f, 5f}) {
+                t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
+                        .screenshot("sand_%04.2f".formatted(moment));
+            }
+            costs(t, "sand");
+            for (int i = 0; i < 60; i++) {
+                double x = 5.2 - i * 0.17;
+                t.server("go through it", sc -> walk(sc.level(), x, 0.9)).ticks(1);
+                if (i % 5 == 0) t.screenshot("sand_close_%02d".formatted(i));
+            }
+            for (int i = 0; i < 36; i++) {
+                float z = -5 + i * 0.3f;
+                t.step("roll", ctx -> playing.get().getRuntime().objects.values().stream().filter(one -> "ball".equals(one.getName())).forEach(one -> one.transform().localPosition(new Vector3f(1.6f, 0.05f, z)))).ticks(1);
+                if (i % 9 == 8) t.screenshot("sand_roll_%02d".formatted(i));
+            }
+            t.server("from close by", sc -> look(sc.player(), at(-0.6, 1.7, 2.9), at(-1.6, 0.4, -0.4))).ticks(12).screenshot("sand_near");
+            t.hold(1500);
+            t.step("stop", ctx -> VfxTest.stop()).ticks(10).screenshot("sand_stops");
+        });
+    }
+
+    private static void costs(ScenarioBuilder s, String name) {
+        s.step(name + " is measured", ctx -> VfxTest.playing().instance().setMeasured(true)).ticks(20).step(name + " costs", ctx -> {
+            int index = 0;
+            for (var system : VfxTest.playing().instance().systems()) {
+                ctx.log("cost of %s: %.2f ms to move and %.2f ms to draw %d of emitter %d at %d frames a second".formatted(name, system.meter().simulation(),
+                        system.meter().drawing(), system.alive(), index++, ctx.mc().getFps()));
+            }
         });
     }
 
