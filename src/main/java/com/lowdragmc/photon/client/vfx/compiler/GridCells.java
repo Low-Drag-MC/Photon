@@ -47,8 +47,16 @@ public final class GridCells {
 
     /** @param place in the simulation space of the reading system */
     public ShaderExpr within(VFXScope scope, ShaderExpr place) {
-        var there = particles.space == VFXSpace.LOCAL ? scope.fromSimulation(place, Meaning.POSITION, VFXSpace.LOCAL) : scope.simulationToWorld(place, Meaning.POSITION);
-        return new ShaderExpr(particles.name() + "_within(" + there + ")", GlslType.VEC3);
+        return new ShaderExpr(particles.name() + "_within(" + place(scope, place) + ")", GlslType.VEC3);
+    }
+
+    /** What a place of the reading system is in the space the grid keeps its own in. {@link #given} is the way back. */
+    public ShaderExpr place(VFXScope scope, ShaderExpr place) {
+        return particles.space == VFXSpace.LOCAL ? scope.fromSimulation(place, Meaning.POSITION, VFXSpace.LOCAL) : scope.simulationToWorld(place, Meaning.POSITION);
+    }
+
+    public ShaderExpr given(ShaderExpr value, Meaning meaning) {
+        return particles.given(value, meaning);
     }
 
     public ShaderExpr has(ShaderExpr cell) {

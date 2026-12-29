@@ -8,6 +8,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.UseWithContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.GridCells.Border;
 import com.lowdragmc.photon.client.vfx.compiler.GridCells;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
@@ -59,5 +60,6 @@ public class WavesBlock extends GridBlock {
         ctx.line(vfx.write(RISE) + " = (" + rise + " + speed * speed * pull * " + vfx.deltaTime() + ") * exp(-damping * " + vfx.deltaTime() + ");");
         var height = vfx.read(HEIGHT);
         ctx.line(vfx.write(HEIGHT) + " = " + height + " + " + vfx.read(RISE) + " * " + vfx.deltaTime() + ";");
+        ctx.line(vfx.write(Water.LEVEL) + " = " + vfx.read(VFXAttributes.POSITION) + ".y + " + vfx.read(HEIGHT) + ";");
     }
 }

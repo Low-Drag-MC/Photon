@@ -150,3 +150,9 @@ float pd_bodyDistance(PD_Body body, vec3 point) {
     vec3 q = abs(p) - body.extent;
     return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
 }
+
+// how far it goes from its middle in a direction, at least a little
+float pd_bodyReach(PD_Body body, vec3 way) {
+    vec3 w = abs(pv_rotate(pv_conjugate(body.turn), way));
+    return max(body.shape == 0 ? dot(w, body.extent) : w.y * body.extent.y + body.radius, 1e-3);
+}

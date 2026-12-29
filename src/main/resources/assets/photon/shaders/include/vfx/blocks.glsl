@@ -132,3 +132,12 @@ PD_Hit pd_sweepBlocks(vec3 from, vec3 to, float radius, int what) {
     if (hit.time <= 1.0) hit.time = begin + hit.time * (end - begin);
     return hit;
 }
+
+// What share of a way down it is to the first ground: more than 1 when there is none, below zero when it begins inside of something.
+float pd_groundBelow(vec3 from, vec3 to, int what) {
+    float depth;
+    vec3 inside = from - pv_direction(to - from) * PD_SKIN;
+    if ((what & PD_BLOCKS) != 0 && pd_insideBlock(inside)) return -1.0;
+    if ((what & PD_FLUIDS) != 0 && pd_insideFluid(inside, depth) != 0) return -1.0;
+    return pd_sweepBlocks(from, to, 0.0, what).time;
+}

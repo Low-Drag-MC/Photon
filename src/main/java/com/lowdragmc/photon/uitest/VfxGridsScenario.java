@@ -546,7 +546,7 @@ public class VfxGridsScenario implements UIScenario {
                         ground = 1.5 * exp(-dot(at, at) / 12.0) + (number % 5 == 0 ? 0.03 : 0.0);
                         depth = number % 24 < 6 ? 1.0 : 0.0;"""));
                 graph.connect(graph.node(CellNode.class).model(), "number", block.model(), "number");
-                grid.stage(16).block(ShallowWaterBlock.class).option(ShallowWaterBlock.BORDERS, borders).input("gravity", gravity).input("damping", 1f);
+                grid.stage(16).block(ShallowWaterBlock.class).option(ShallowWaterBlock.GROUND_FROM, ShallowWaterBlock.ATTRIBUTE).option(ShallowWaterBlock.BORDERS, borders).input("gravity", gravity).input("damping", 1f);
                 grid.output(QuadOutputContext.class);
             })) {
                 double volume = 6 * 20;
@@ -580,7 +580,7 @@ public class VfxGridsScenario implements UIScenario {
             var block = grid.start(CustomBlock.class).option(CustomBlock.SPEC, VFXSystemBuilder.spec("number:INT", "ground:FLOAT depth:FLOAT",
                     "ground = 0.0; depth = 4.0 + 0.2 * fract(sin(float(number) * 12.9898) * 43758.5453);"));
             graph.connect(graph.node(CellNode.class).model(), "number", block.model(), "number");
-            grid.stage(4).block(ShallowWaterBlock.class).input("damping", 0.05f);
+            grid.stage(4).block(ShallowWaterBlock.class).option(ShallowWaterBlock.GROUND_FROM, ShallowWaterBlock.ATTRIBUTE).input("damping", 0.05f);
             grid.output(QuadOutputContext.class);
         })) {
             double[] rough = new double[3];
