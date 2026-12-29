@@ -15,6 +15,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshDataConfigu
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.data.ListValue;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
+import com.lowdragmc.photon.client.vfx.data.points.PointsValue;
 import com.lowdragmc.photon.client.vfx.data.volume.IVolumeSource;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
@@ -65,6 +66,16 @@ public final class SourceValueConfigurators {
         return IConfigurable.create(group -> group.addConfigurator(choice("photon.volume_source", PhotonRegistries.VOLUME_SOURCES.keys(),
                 "mesh_distance", () -> source[0], name -> source[0] = PhotonRegistries.VOLUME_SOURCES.get(name).value().get(),
                 () -> value.setValue(new VolumeValue(source[0])))));
+    }
+
+    public static IConfigurable points(IFieldValueConfigurable value) {
+        var file = (value.getValue() instanceof PointsValue points ? points : PointsValue.defaultValue()).copy();
+        return IConfigurable.create(group -> {
+            var rows = new ConfiguratorGroup("photon.points", false);
+            file.buildConfigurator(rows);
+            rows.addEventListener(Configurator.CHANGE_EVENT, event -> value.setValue(new PointsValue(file)));
+            group.addConfigurator(rows);
+        });
     }
 
     public static IConfigurable list(IFieldValueConfigurable value) {

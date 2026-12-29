@@ -16,6 +16,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.vfx.data.ListValue;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
+import com.lowdragmc.photon.client.vfx.data.points.PointsValue;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
 import com.lowdragmc.photon.client.vfx.graph.Per;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
@@ -210,6 +211,7 @@ final class ValueText {
             case CurveValue ignored -> Component.translatable("photon.vfx.editor.curve");
             case MeshValue mesh -> mesh(mesh.source());
             case VolumeValue volume -> Component.translatable("photon.volume_source." + volume.source().name());
+            case PointsValue points -> Component.literal(name(points.source().getFile().getPath()));
             case ListValue list -> Component.translatable("photon.vfx.editor.items", list.items().size());
             case Enum<?> word -> Component.literal(word.name());
             default -> Component.literal(value instanceof Number || value instanceof String ? value.toString() : "");
@@ -223,7 +225,11 @@ final class ValueText {
             case JsonModelSource json -> json.getModelLocation().getPath();
             default -> source.name();
         };
-        return Component.literal(path.substring(path.lastIndexOf('/') + 1));
+        return Component.literal(name(path));
+    }
+
+    private static String name(String path) {
+        return path.substring(path.lastIndexOf('/') + 1);
     }
 
     private static int rgb(float r, float g, float b) {

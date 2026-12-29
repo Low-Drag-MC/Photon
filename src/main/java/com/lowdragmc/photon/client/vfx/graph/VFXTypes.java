@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandleHelpers;
 import com.lowdragmc.photon.client.vfx.data.ListValue;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
+import com.lowdragmc.photon.client.vfx.data.points.PointsValue;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupRef;
 import com.lowdragmc.photon.client.vfx.graph.inherit.EmitterLink;
@@ -18,6 +19,7 @@ import java.util.stream.Stream;
 public final class VFXTypes {
     public static final TypeHandle MESH = TypeHandleHelpers.customType(MeshValue.class, "PHOTON_MESH", "Mesh");
     public static final TypeHandle VOLUME = TypeHandleHelpers.customType(VolumeValue.class, "PHOTON_VOLUME", "Volume");
+    public static final TypeHandle POINTS = TypeHandleHelpers.customType(PointsValue.class, "PHOTON_POINTS", "Point Cloud");
 
     public static final TypeHandle LIST = TypeHandleHelpers.customType(ListValue.class, "PHOTON_LIST", "List");
 
@@ -37,6 +39,9 @@ public final class VFXTypes {
         TypeHandleHelpers.setCustomDefaultValue(VOLUME, VolumeValue::defaultValue);
         TypeHandleHelpers.setCustomColor(VOLUME, 0xFF8DA0CB);
         TypeHandleHelpers.setCustomConfigurable(VOLUME, (value, type) -> SourceValueConfigurators.volume(value));
+        TypeHandleHelpers.setCustomDefaultValue(POINTS, PointsValue::defaultValue);
+        TypeHandleHelpers.setCustomColor(POINTS, 0xFFF1A5C4);
+        TypeHandleHelpers.setCustomConfigurable(POINTS, (value, type) -> SourceValueConfigurators.points(value));
         TypeHandleHelpers.setCustomDefaultValue(LIST, () -> ListValue.EMPTY);
         TypeHandleHelpers.setCustomColor(LIST, 0xFFE0A458);
         TypeHandleHelpers.setCustomConfigurable(LIST, (value, type) -> SourceValueConfigurators.list(value));
@@ -46,9 +51,9 @@ public final class VFXTypes {
     }
 
     public static final List<TypeHandle> VARIABLES = Stream.concat(RenderTypeGraphTypes.VARIABLE_SUPPORT_TYPES.stream(),
-            Stream.of(MESH, VOLUME, LIST)).toList();
+            Stream.of(MESH, VOLUME, POINTS, LIST)).toList();
     public static final List<TypeHandle> ALL = Stream.concat(RenderTypeGraphTypes.SUPPORT_TYPES.stream(),
-            Stream.of(MESH, VOLUME, LIST)).toList();
+            Stream.of(MESH, VOLUME, POINTS, LIST)).toList();
 
     private VFXTypes() {
     }

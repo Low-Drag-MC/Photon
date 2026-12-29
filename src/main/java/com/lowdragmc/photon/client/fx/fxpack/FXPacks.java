@@ -522,7 +522,7 @@ public final class FXPacks {
     static boolean isPackableAsset(String value) {
         return value.endsWith(".png") || value.endsWith(".obj")
                 || value.endsWith(".glb") || value.endsWith(".gltf")
-                || value.endsWith(".vf") || value.endsWith(".fga") || value.endsWith(CacheFile.SUFFIX);
+                || value.endsWith(".vf") || value.endsWith(".fga") || value.endsWith(".ply") || value.endsWith(CacheFile.SUFFIX);
     }
 
     private static void markString(String value, FileSystem zip, Set<String> referenced, Set<String> visited) {
