@@ -8,12 +8,17 @@ import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import java.io.IOException;
 import lombok.Getter;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.util.GsonHelper;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import org.apache.commons.io.IOUtils;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
@@ -51,6 +56,8 @@ final class CustomShaderProgram {
     private boolean lit;
     @Getter
     private boolean readingSceneColor;
+    @Getter
+    private boolean readingCustomData;
     @Getter
     private boolean closed;
 
@@ -141,7 +148,25 @@ final class CustomShaderProgram {
                 uniforms.add(new CustomShaderValues.Declared(name, read(uniform)));
             }
         });
+        readingCustomData = vertexShaderHas("photon_custom_data(");
         attachEngineUniforms(holder);
+    }
+
+    /** By its text: a variant that has no use for it leaves the sampler out of its program. */
+    private boolean vertexShaderHas(String text) {
+        try {
+            var resources = Minecraft.getInstance().getResourceManager();
+            var file = GsonHelper.parse(read(resources, location, ".json"));
+            return read(resources, ResourceLocation.parse(GsonHelper.getAsString(file, "vertex")), ".vsh").contains(text);
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static String read(ResourceManager resources, ResourceLocation shader, String suffix) throws IOException {
+        try (var reader = resources.openAsReader(shader.withPath(path -> "shaders/core/" + path + suffix))) {
+            return IOUtils.toString(reader);
+        }
     }
 
     private static Object read(Uniform uniform) {

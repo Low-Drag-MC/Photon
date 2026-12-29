@@ -125,6 +125,11 @@ public class CustomShaderMaterial extends ShaderInstanceMaterial {
         return program().isReadingSceneColor();
     }
 
+    @Override
+    public boolean usesCustomData() {
+        return program().isReadingCustomData();
+    }
+
     /** The program and its variant are a job each: together they can take longer than a frame has. */
     @Override
     public void preload(MaterialContext context, PreloadContext preload) {
