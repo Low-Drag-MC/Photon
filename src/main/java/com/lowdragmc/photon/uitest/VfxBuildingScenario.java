@@ -19,7 +19,6 @@ import com.lowdragmc.photon.client.vfx.graph.gui.VFXPreviewTool;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXProgram;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.core.BlockPos;

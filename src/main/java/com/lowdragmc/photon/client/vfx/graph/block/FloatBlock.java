@@ -24,7 +24,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 @UseWithContext({InitializeContext.class, UpdateContext.class})
 @NodeAttribute(name = "vfx_float", group = "vfx_block/vfx_position", graphTypes = VFXGraph.class, priority = 6)
 public class FloatBlock extends VFXBlock implements SystemReference {
-    public static final String TURNS = "turns";
+    public static final String TURNS = "swirls";
 
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
