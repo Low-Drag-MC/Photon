@@ -275,10 +275,10 @@ class GradientModeTest {
 
     @Test
     void keysSharingATimeNeverSampleNaN() {
-        // two stops dragged onto the same spot: GradientColor divides by their zero-width span
+        // two stops dragged onto the same spot have no width to divide by
         var gc = gradient(new float[][]{{0, 1, 0, 0}, {0, 0, 1, 0}, {1, 0, 0, 1}},
                 new float[][]{{0, 1}, {0, 0.5f}, {1, 1}});
-        assertTrue(Float.isNaN(gc.getRGB(0).x), "the legacy sampling divides by zero here");
+        assertTrue(gc.getRGB(0).isFinite(), "the legacy sampling steps from one to the other");
         for (var mode : GradientMode.values()) {
             for (float t : new float[]{-1, 0, 0.5f, 1, 2, Float.NaN}) {
                 var s = sample(mode, gc, t);

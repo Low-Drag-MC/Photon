@@ -97,6 +97,14 @@ public final class ResourceMeshSource implements IModelSource {
     }
 
     @Override
+    public void shown(Moment moment) {
+        forward(source -> {
+            source.shown(moment);
+            return null;
+        }, null);
+    }
+
+    @Override
     public int texture() {
         return forward(IModelSource::texture, 0);
     }

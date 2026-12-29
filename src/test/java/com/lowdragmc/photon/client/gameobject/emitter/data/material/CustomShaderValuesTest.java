@@ -8,6 +8,7 @@ import net.minecraft.nbt.ListTag;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -20,7 +21,7 @@ class CustomShaderValuesTest {
     private static CustomShaderValues declared(CompoundTag saved) {
         var values = new CustomShaderValues();
         values.load(saved);
-        values.declare(UNIFORMS, List.of("Tex"));
+        values.declare(UNIFORMS, List.of("Tex"), Map.of());
         return values;
     }
 
@@ -113,7 +114,7 @@ class CustomShaderValuesTest {
     void anEditedShaderKeepsTheValuesItStillDeclares() {
         var values = declared(new CompoundTag());
         values.setFloats("Tint", 5, 6, 7, 8);
-        values.declare(List.of(new Declared("Tint", new float[4]), new Declared("Added", new float[]{2})), List.of());
+        values.declare(List.of(new Declared("Tint", new float[4]), new Declared("Added", new float[]{2})), List.of(), Map.of());
         assertArrayEquals(new float[]{5, 6, 7, 8}, values.floats("Tint", 4));
         assertArrayEquals(new float[]{2}, values.floats("Added", 1));
         assertFalse(values.save().getCompound("uniforms").contains("Mode"));
@@ -124,7 +125,7 @@ class CustomShaderValuesTest {
         var values = declared(saved("Tint", 5, 6, 7, 8));
         values.reset();
         assertTrue(values.save().isEmpty());
-        values.declare(UNIFORMS, List.of("Tex"));
+        values.declare(UNIFORMS, List.of("Tex"), Map.of());
         assertArrayEquals(new float[]{1, 2, 3, 4}, values.floats("Tint", 4));
     }
 }

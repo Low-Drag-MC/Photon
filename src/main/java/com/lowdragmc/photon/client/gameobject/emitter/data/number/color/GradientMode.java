@@ -58,8 +58,8 @@ public enum GradientMode {
     }
 
     /**
-     * Samples {@code gradient} at {@code t} into {@code out} as unclamped rgba. A component that comes out NaN (two
-     * keys at the same time, which {@link GradientColor#getRGB} divides by) is 0, as {@link #getColor} packs it.
+     * Samples {@code gradient} at {@code t} into {@code out} as unclamped rgba. A component that comes out NaN is 0,
+     * as {@link #getColor} packs it.
      */
     public Vector4f sample(GradientColor gradient, float t, Vector4f out) {
         switch (this) {
@@ -121,6 +121,8 @@ public enum GradientMode {
     }
 
     private static float blendLerp(float startT, float start, float endT, float end, float t) {
+        // two keys at one time are a step
+        if (endT <= startT) return end;
         return start * (endT - t) / (endT - startT) + end * (t - startT) / (endT - startT);
     }
 
