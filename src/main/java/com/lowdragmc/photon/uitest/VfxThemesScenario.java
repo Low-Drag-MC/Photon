@@ -14,6 +14,7 @@ import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
+import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.group.CommonGroups;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
@@ -42,7 +43,7 @@ public class VfxThemesScenario implements UIScenario {
 
     @Override
     public void configure(ScenarioOptions options) {
-        options.tags("photon", "editor").requiresWorld(true).scenarioTimeoutMs(120_000);
+        options.tags("photon", "editor").requiresWorld(true).scenarioTimeoutMs(240_000);
     }
 
     @Override
@@ -71,6 +72,11 @@ public class VfxThemesScenario implements UIScenario {
                     .step("open the module", ctx -> view(ctx).open(module(ctx, "dust", "Homeward")))
                     .frames(10)
                     .screenshot(name + "_nodes");
+            VfxEditing.open(s, "one with problems", VfxThemesScenario::troubled, theme);
+            s.step("what to do about it in " + name, ctx -> view(ctx).reveal(emitters(ctx).getFirst().initialize()))
+                    .ticks(5)
+                    .screenshot(name + "_problems")
+                    .step("it can be read", ctx -> ctx.check("there", ctx.query().withClass("__vfx-editor_problems__").one().element().isDisplayed()));
         });
         s.teardown("close it", ctx -> ctx.mc().setScreen(null));
     }
@@ -83,6 +89,13 @@ public class VfxThemesScenario implements UIScenario {
         var copy = new VFXEdits(swirl.graph()).copySections(List.of(swirl.model()));
         var pasted = new VFXEdits(graph).pasteSections(copy, null, new Vector2f(-300, 0)).getFirst();
         new GroupEdits(graph).use(new VFXGroups.Group(null, graph, pasted), emitter.updates().getFirst(), 0);
+        return graph;
+    }
+
+    private static VFXGraph troubled() {
+        var graph = new VFXGraph(false);
+        graph.system().named("many").capacity(100).spawn(SpawnBurstBlock.class).input("count", 1234f);
+        graph.arrange();
         return graph;
     }
 
