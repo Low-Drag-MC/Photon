@@ -16,9 +16,16 @@ public class UpdateContext extends VFXContext {
     public static final String AGE = "age";
     /** Dies once its age passes its lifetime, when the system gives particles one. */
     public static final String REAP = "reap";
+    /** Within how many seconds after the end of the effect those are gone that would never end by themselves. */
+    public static final String LEAVES = "leaves";
+    public static final float USUALLY_LEAVES = 1.5f;
 
     public boolean does(String option) {
         return option(option, Boolean.class, true);
+    }
+
+    public float leaves() {
+        return Math.max(option(LEAVES, Float.class, USUALLY_LEAVES), 0);
     }
 
     public int iterations() {
@@ -31,6 +38,7 @@ public class UpdateContext extends VFXContext {
         context.addOption(TURN, TypeHandles.BOOL).withDefaultValue(true).build();
         context.addOption(AGE, TypeHandles.BOOL).withDefaultValue(true).build();
         context.addOption(REAP, TypeHandles.BOOL).withDefaultValue(true).build();
+        context.addOption(LEAVES, TypeHandles.FLOAT).withDefaultValue(USUALLY_LEAVES).build();
     }
 
     @Override

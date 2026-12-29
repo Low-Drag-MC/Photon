@@ -123,7 +123,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     void preload() {
         settleVariant();
         system.prepareOutput(output, variant);
-        if (output.ribbon() == null && variant.ordered()) system.prepareOrder(sort(), output.culls(), pick());
+        if (output.ribbon() == null && variant.ordered()) system.prepareOrder(output, sort(), pick());
     }
 
     boolean isReady() {
@@ -195,7 +195,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
 
     @Nullable
     private ComputePipeline orderKernel() {
-        return system.order(sort(), output.culls(), pick());
+        return system.order(output, sort(), pick());
     }
 
     @Override
@@ -223,8 +223,12 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
             buffers.order = device().createBuffer("vfx order", OutputGlsl.ORDER_HEADER + (long) capacity * items.bytes());
         }
         commands.fill(buffers.order.slice(0, OutputGlsl.ORDER_HEADER), 0);
-        commands.kernel(kernel)
-                .storage(ATTRIBUTES, state.attributes().all(), GpuAccess.READ)
+        var dispatch = ribbon == null && output.places() ? recorder.bindOutput(instance, state, kernel, output.kernel()) : commands.kernel(kernel);
+        if (dispatch == null) {
+            ready = false;
+            return null;
+        }
+        dispatch.storage(ATTRIBUTES, state.attributes().all(), GpuAccess.READ)
                 .storage(LISTS, state.lists().all(), GpuAccess.READ)
                 .storage(STATE, state.state().all(), GpuAccess.READ)
                 .storage(ORDER, buffers.order.all(), GpuAccess.READ_WRITE)

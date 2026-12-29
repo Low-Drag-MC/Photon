@@ -165,6 +165,13 @@ final class VfxTest {
         return playing(PLAYING.getLast());
     }
 
+    /** Whether the first output of what plays has drawn {@code count}: its shaders may take longer than the first particles. */
+    static boolean drawn(BlockEffectExecutor executor, int count) {
+        var draws = playing(executor).draws();
+        var arguments = draws.isEmpty() ? null : draws.getFirst().arguments(0);
+        return arguments != null && VfxSim.read(arguments).getInt(4) == count;
+    }
+
     static VFXEmitter playing(BlockEffectExecutor executor) {
         for (var object : executor.getRuntime().objects.values()) {
             if (object instanceof VFXEmitter emitter) return emitter;

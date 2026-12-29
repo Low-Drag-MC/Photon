@@ -63,8 +63,8 @@ public class VfxWorldScenario implements UIScenario {
                 .serverTicks(40)
                 .ticks(10)
                 .timeoutMs(20_000).waitUntil("the client has it", ctx -> ctx.level() != null
-                        && ctx.level().getBlockState(ORIGIN.get().offset(SIDE - 1, 0, SIDE - 1)).is(Blocks.STONE)
-                        && ctx.level().getBrightness(LightLayer.BLOCK, ORIGIN.get().offset(13, 1, 21)) == 14)
+                        && ctx.level().getBlockState(ORIGIN.get().offset(SIDE - 1, 0, SIDE - 1)).is(Blocks.STONE))
+                .timeoutMs(20_000).waitUntil("and its light", ctx -> ctx.level().getBrightness(LightLayer.BLOCK, ORIGIN.get().offset(13, 1, 21)) == 14)
                 .step("rays hit what Minecraft's do", VfxWorldScenario::rays)
                 .step("rays that go on and on", VfxWorldScenario::longRays)
                 .step("particles land, slide and stop", VfxWorldScenario::collisions)

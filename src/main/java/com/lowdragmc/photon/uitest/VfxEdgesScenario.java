@@ -26,7 +26,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.SpawnPeriodicBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VortexBlock;
-import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.CurlNoiseNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
@@ -77,7 +77,8 @@ public class VfxEdgesScenario implements UIScenario {
                 .step("shapes with inputs out of bounds", VfxEdgesScenario::shapes)
                 .step("noise with inputs out of bounds", VfxEdgesScenario::noise)
                 .step("an output wired twice", VfxEdgesScenario::twice)
-                .step("an output that moves what it draws", VfxEdgesScenario::unculled)
+                .step("an output that moves what it draws", VfxEdgesScenario::placing)
+                .step("those without an end leave with the effect", VfxEdgesScenario::leaving)
                 .step("many at once", VfxEdgesScenario::many)
                 .step("what OpenGL was set to stays", VfxEdgesScenario::state)
                 .step("no OpenGL error", ctx -> ctx.check("none", VfxTest.glError() == 0));
@@ -340,12 +341,53 @@ public class VfxEdgesScenario implements UIScenario {
         ctx.check("is one", compile(system -> system.graph.flow(system.initialize, system.output)).name().isEmpty());
     }
 
-    private static void unculled(TestContext ctx) {
-        Consumer<VfxGraphs> culls = system -> VFXGraph.setOption(system.output, OutputContext.CULL, true);
-        ctx.check("one that does not is culled", compile(culls).culls());
-        ctx.check("one that changes the colour, too", compile(culls.andThen(system -> system.graph.addBlock(system.output, SetAttributeBlock.Color.class))).culls());
+    private static void placing(TestContext ctx) {
+        ctx.check("one that changes the colour does not", !compile(system -> system.graph.addBlock(system.output, SetAttributeBlock.Color.class)).places());
         for (var attribute : List.of("position", "size", "scale", "pivot")) {
-            ctx.check("one that changes the " + attribute + " is not", !compile(culls.andThen(system -> set(system, system.output, attribute, null))).culls());
+            ctx.check("one that changes the " + attribute + " does", compile(system -> set(system, system.output, attribute, null)).places());
+        }
+    }
+
+    private static void leaving(TestContext ctx) {
+        for (var lifetime : new float[]{0, 1e6f, 5}) {
+            try (var sim = new VfxSim(graph -> {
+                var children = graph.system().capacity(500);
+                children.start(SetAttributeBlock.Lifetime.class).input("value", 100f);
+                children.output(QuadOutputContext.class);
+                var system = graph.system().capacity(200).leaves(1);
+                system.spawn(SpawnBurstBlock.class).input("count", 200f);
+                if (lifetime > 0) system.start(SetAttributeBlock.Lifetime.class).input("value", lifetime);
+                system.trigger(TriggerBlock.DEATH, children);
+                system.output(QuadOutputContext.class);
+            })) {
+                int parents = sim.program.compiled().systems().getFirst().capacity() == 200 ? 0 : 1;
+                sim.run(3);
+                ctx.check(lifetime + ": there while it plays", sim.particles(parents).size() == 200);
+                sim.run(0.35, false);
+                ctx.check(lifetime + ": and at first after it", sim.particles(parents).size() == 200);
+                sim.run(0.35, false);
+                int left = sim.particles(parents).size();
+                if (lifetime == 5) {
+                    ctx.check("who has a lifetime stays", left == 200, 200, left);
+                    sim.run(1.2, false);
+                    ctx.check("up to the last of it", sim.particles(parents).size() == 200);
+                    sim.run(0.2, false);
+                    ctx.check("and dies as always", sim.particles(parents).isEmpty() && sim.particles(1 - parents).size() == 200, 200, sim.particles(1 - parents).size());
+                } else {
+                    ctx.check(lifetime + ": half of them are gone", left > 70 && left < 130, 100, left);
+                    sim.run(0.35, false);
+                    ctx.check(lifetime + ": all are", sim.particles(parents).isEmpty(), 0, sim.particles(parents).size());
+                    ctx.check(lifetime + ": without having died of anything", sim.particles(1 - parents).isEmpty());
+                }
+            }
+        }
+        try (var sim = new VfxSim(graph -> {
+            var system = graph.system().strips(20, 8).leaves(1);
+            system.spawn(SpawnBurstBlock.class).input("count", 20f);
+            system.output(QuadOutputContext.class);
+        })) {
+            int whole = sim.run(1).run(0.7, false).particles().size();
+            ctx.check("a strip goes as one", whole > 0 && whole < 160 && whole % 8 == 0, "eights", whole);
         }
     }
 

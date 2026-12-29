@@ -9,6 +9,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * The end of an output kernel: turns a particle into the instance and the records Photon's own particle vertex
@@ -345,9 +346,21 @@ public final class OutputGlsl {
      * comes first, and the particle's slot.
      *
      * @param sort  one of {@link OutputContext}'s orders, resolved: never {@link OutputContext#SORT_AUTO}
+     * @param own   the output, when its blocks have a say in where the particles are; others share one kernel
      * @param pick  which of the particles are wanted
      */
-    public static String orderProgram(CompiledVFX.ParticleSystem system, String sort, boolean culls, Pick pick) {
+    public static String orderProgram(CompiledVFX.ParticleSystem system, @Nullable CompiledVFX.Output own, String sort, boolean culls, Pick pick) {
+        if (own != null) {
+            return own.kernel().glsl().replace(DECLARATIONS, """
+                    layout(std430, binding = 7) buffer PV_Order {
+                        uint pv_visible;
+                        uint pv_drawArguments[3];
+                        uvec2 pv_order[];
+                    };
+                    #define PV_COUNT pv_alive
+                    #define PV_SLOT(n) pv_lists[PV_CAPACITY * (1u + pv_list) + (n)]
+                    """).replace(EXPANSION, "    if (!p_alive) return;\n" + inOrder(system, sort, culls, pick));
+        }
         var layout = system.layout();
         var sb = new StringBuilder("#version 430\nlayout(local_size_x = ").append(KernelInterface.GROUP_SIZE)
                 .append(") in;\n").append(pick == Pick.SHARE ? "#moj_import <" + KernelInterface.COMMON + ">\n" : "")
@@ -365,9 +378,14 @@ public final class OutputGlsl {
                     .append(layout.has(attribute) ? layout.load("pv_attributes", "pv_at", attribute) : attribute.initial())
                     .append(";\n");
         }
+        return sb.append(inOrder(system, sort, culls, pick)).append("}\n").toString();
+    }
+
+    private static String inOrder(CompiledVFX.ParticleSystem system, String sort, boolean culls, Pick pick) {
+        var sb = new StringBuilder();
         if (pick == Pick.SHARE) {
             // what % does below zero is up to the driver
-            sb.append(layout.has(MESH_INDEX) ? """
+            sb.append(system.layout().has(MESH_INDEX) ? """
                         int pv_wanted = p_meshIndex >= 0 ? p_meshIndex % pv_meshes : pv_meshes - 1 - (-1 - p_meshIndex) % pv_meshes;
                         if (pv_wanted != pv_mesh) return;
                     """ : """
@@ -410,7 +428,6 @@ public final class OutputGlsl {
             case OutputContext.SORT_YOUNG_FIRST -> "floatBitsToUint(max(p_age, 0.0))";
             default -> "0u";
         };
-        return sb.append("    pv_order[atomicAdd(pv_visible, 1u)] = uvec2(").append(key).append(", pv_slot);\n}\n")
-                .toString();
+        return sb.append("    pv_order[atomicAdd(pv_visible, 1u)] = uvec2(").append(key).append(", pv_slot);\n").toString();
     }
 }

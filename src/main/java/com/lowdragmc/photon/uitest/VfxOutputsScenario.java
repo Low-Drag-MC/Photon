@@ -9,6 +9,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
 import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.StretchBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
@@ -36,6 +37,9 @@ public class VfxOutputsScenario implements UIScenario {
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) CLIP.set(event.getProjectionMatrix()).mul(event.getModelViewMatrix());
     };
 
+    /** Graphs whose output puts the particles somewhere else. */
+    private static final String MOVED = "moved ";
+
     /** @param at counted from the camera */
     private record Drawn(Vector3f at, float half) {
     }
@@ -50,29 +54,33 @@ public class VfxOutputsScenario implements UIScenario {
                     OutputContext.SORT_OLD_FIRST, OutputContext.SORT_YOUNG_FIRST)) {
                 for (boolean cull : new boolean[] {false, true}) {
                     VfxTest.graph(sort + cull, graph -> {
-                        var system = new VfxGraphs(graph).capacity(COUNT + 100).rate(COUNT * 2).start(SetAttributeBlock.Lifetime.class, 1000f)
-                                .startBetween(SetAttributeBlock.Position.class, new Vector3f(-12), new Vector3f(12))
-                                .startBetween(SetAttributeBlock.Size.class, 0.05f, 0.3f);
-                        // random numbers go by the block: the same ones in every graph
-                        long block = 0;
-                        for (var each : system.initialize.getBlocks()) each.setUid(new UUID(7, block++));
-                        VFXGraph.setOption(system.output, OutputContext.SORT, sort);
-                        VFXGraph.setOption(system.output, OutputContext.CULL, cull);
+                        var system = scattered(graph, sort, cull);
                         if (!sort.equals(OutputContext.SORT_OLD_FIRST) && !sort.equals(OutputContext.SORT_YOUNG_FIRST)) return;
                         // as large as it is old
                         var age = graph.addNode(GetAttributeNode.class, -300, 0);
                         VFXGraph.setOption(age, AttributeOption.ATTRIBUTE, "age");
                         graph.connect(age, GetAttributeNode.VALUE, graph.addBlock(system.output, SetAttributeBlock.Size.class), "value");
                     });
+                    VfxTest.graph(MOVED + sort + cull, graph -> {
+                        var system = scattered(graph, sort, cull);
+                        for (var type : List.of(SetAttributeBlock.Position.class, SetAttributeBlock.Size.class)) {
+                            var block = graph.addBlock(system.output, type);
+                            VFXGraph.setOption(block, Composition.OPTION, Composition.MULTIPLY);
+                            VFXGraph.setInput(block, "value", type == SetAttributeBlock.Size.class ? 3f : new Vector3f(-0.5f, 0.4f, -0.8f));
+                        }
+                    });
                 }
             }
         });
         ordered(s, OutputContext.SORT_FAR_FIRST, drawn -> -drawn.at.length());
+        ordered(s, MOVED + OutputContext.SORT_FAR_FIRST, drawn -> -drawn.at.length());
         ordered(s, OutputContext.SORT_NEAR_FIRST, drawn -> drawn.at.length());
         ordered(s, OutputContext.SORT_OLD_FIRST, drawn -> -drawn.half);
         ordered(s, OutputContext.SORT_YOUNG_FIRST, drawn -> drawn.half);
         culled(s, OutputContext.SORT_OFF);
         culled(s, OutputContext.SORT_FAR_FIRST);
+        culled(s, MOVED + OutputContext.SORT_OFF);
+        culled(s, MOVED + OutputContext.SORT_FAR_FIRST);
         stretched(s, true);
         stretched(s, false);
         s.step("no OpenGL error", ctx -> ctx.check("none", VfxTest.glError() == 0))
@@ -81,6 +89,18 @@ public class VfxOutputsScenario implements UIScenario {
                     VfxTest.clean();
                     LightTestConfig.restore();
                 });
+    }
+
+    private static VfxGraphs scattered(VFXGraph graph, String sort, boolean cull) {
+        var system = new VfxGraphs(graph).capacity(COUNT + 100).rate(COUNT * 2).start(SetAttributeBlock.Lifetime.class, 1000f)
+                .startBetween(SetAttributeBlock.Position.class, new Vector3f(-12), new Vector3f(12))
+                .startBetween(SetAttributeBlock.Size.class, 0.05f, 0.3f);
+        // random numbers go by the block: the same ones in every graph
+        long block = 0;
+        for (var each : system.initialize.getBlocks()) each.setUid(new UUID(7, block++));
+        VFXGraph.setOption(system.output, OutputContext.SORT, sort);
+        VFXGraph.setOption(system.output, OutputContext.CULL, cull);
+        return system;
     }
 
     private static void play(ScenarioBuilder s, String graph) {
@@ -145,7 +165,7 @@ public class VfxOutputsScenario implements UIScenario {
                 VFXGraph.setOption(stretch, StretchBlock.ALONG_VELOCITY, alongVelocity);
             });
             ctx.put("effect", VfxTest.play(ctx, BlockPos.containing(ctx.requirePlayer().getEyePosition()), VfxTest.emitter(VfxTest.path("stretched" + alongVelocity))));
-        }).timeoutMs(10_000).waitUntil("it is born", ctx -> emitter(ctx).instance() != null && emitter(ctx).instance().alive() == 1).frames(5)
+        }).timeoutMs(10_000).waitUntil("it is drawn", ctx -> VfxTest.drawn(ctx.get("effect"), 1)).frames(2)
                 .step("longer" + (alongVelocity ? " along the way" : " upwards"), ctx -> {
                     var data = VfxSim.read(emitter(ctx).draws().getFirst().instances(0)).asFloatBuffer();
                     float longer = data.get(4) / data.get(3), turned = new Quaternionf(data.get(8), data.get(9), data.get(10), data.get(11))

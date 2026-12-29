@@ -55,19 +55,20 @@ final class PointsPreset extends WiredPreset {
         var late = random(0f, 1f);
         var turned = rise(add(0.26f, times(late, 0.22f)), add(0.5f, times(late, 0.22f)), way);
         var apart = minus(rise(0f, 0.3f, way), rise(add(0.62f, times(late, 0.12f)), add(0.86f, times(late, 0.14f)), way));
-        var lasts = whileItLasts(points, 1.6f);
+        points.leaves(1.6f);
+        var ended = rise(0f, 1.6f, out(clock, "stopped"));
         var between = mix(out(from, "position"), out(to, "position"), turned);
         var aside = times(out(graph.node(DirectionNode.class), "direction"), times(root(random(0f, 1f)), SCATTERS));
         var stirred = times(out(give(give(graph.node(CurlNoiseNode.class).input("frequency", 0.55f).input("octaves", 2), "position", between), "time", times(out(clock, "time"), 0.3f)), "value"), times(SCATTERS, 0.22f));
         // so many to a point that it would be seen
         var grains = out(graph.node(RandomNode.class).option("type", "Vec3").input("min", new Vector3f(-0.022f)).input("max", new Vector3f(0.022f)), "value");
-        var place = add(add(between, grains), times(add(aside, stirred), most(apart, times(minus(1f, lasts), 1.6f))));
+        var place = add(add(between, grains), times(add(aside, stirred), most(apart, times(ended, 1.6f))));
         var pull = least(over(1f, most(out(clock, "delta"), 0.0001f)), random(14f, 30f));
         give(points.update(SetAttributeBlock.Velocity.class).called("After its place, and left behind by a moving object"), "value", times(minus(place, get("position")), pull));
         var tint = mix(out(from, "color"), out(to, "color"), turned);
         give(points.update(SetAttributeBlock.Color.class), "value", times(tint, bright(BRIGHT, 1f)));
         var known = both(out(from, "found"), out(to, "found"));
-        give(points.update(SetAttributeBlock.Size.class), "value", when(known, times(times(GRAIN, random(0.7f, 1.3f)), lasts), 0f));
+        give(points.update(SetAttributeBlock.Size.class), "value", when(known, times(GRAIN, random(0.7f, 1.3f)), 0f));
 
         var grain = new KilaMaterial();
         grain.slotRenderState = true;

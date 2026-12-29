@@ -19,7 +19,7 @@ final class GridGlsl {
     private GridGlsl() {
     }
 
-    private static String number(float value) {
+    static String number(float value) {
         return Float.toString(value).toLowerCase(Locale.ROOT);
     }
 

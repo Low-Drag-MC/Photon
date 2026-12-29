@@ -158,7 +158,7 @@ public class VfxStripsScenario implements UIScenario {
             strips.inherit("position").start(SetAttributeBlock.Lifetime.class).input("value", 100f);
             keep(graph, graph.node(OnStripNode.class), "strip", strips, "index");
             strips.output(QuadOutputContext.class);
-            source.trigger(TriggerBlock.DEATH, strips).input("count", 2f);
+            source.trigger(TriggerBlock.DEATH, strips).input("count", 2);
         })) {
             sim.run(1);
             var particles = sim.particles(1);

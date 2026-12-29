@@ -181,7 +181,6 @@ public final class VFXSystemBuilder {
         return this;
     }
 
-    /** Leaves its particles behind when the object moves. */
     /** Away from the object: what the modules call local counts from here. */
     public VFXSystemBuilder at(Vector3f place, Vector3f turned) {
         VFXGraph.setInput(initialize.model(), InitializeContext.PLACE, place);
@@ -189,6 +188,7 @@ public final class VFXSystemBuilder {
         return this;
     }
 
+    /** Leaves its particles behind when the object moves. */
     public VFXSystemBuilder world() {
         initialize.option(InitializeContext.SPACE, VFXSpace.WORLD.id());
         return this;
@@ -231,6 +231,12 @@ public final class VFXSystemBuilder {
             updater = next(UpdateContext.class);
         }
         return updater;
+    }
+
+    /** For particles without an end of their own: they are gone so many seconds after the effect was told to end. */
+    public VFXSystemBuilder leaves(float seconds) {
+        updater().option(UpdateContext.LEAVES, seconds);
+        return this;
     }
 
     /** Runs in each step, before any {@link #stage stages}. */

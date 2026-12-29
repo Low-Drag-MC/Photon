@@ -106,12 +106,9 @@ final class FishPreset extends WiredPreset {
         fish.update(SteerClearBlock.class).input("ahead", 3.5f).input("radius", 0.35f).input("strength", 2.2f);
         fish.update(CollideBlocksBlock.class).input("bounce", 0.2f).input("friction", 0f);
 
-        var lasts = whileItLasts(fish, 1.5f);
-        give(fish.update(SetAttributeBlock.Scale.class), "value", vec3(lasts, lasts, lasts));
-
         var bodies = fish.output(MeshOutputContext.class).option(MeshOutputContext.MESH_BY, MeshOutputContext.SCREEN_SIZE).option(MeshOutputContext.SIZES, new Vector4f(0.012f, 0, 0, 0))
                 .option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).option(OutputContext.CULL, true).look(look -> look.setModel(swimmers("fish", "fish_far")));
-        var skin = SwarmPresets.lit(0.45f);
+        var skin = lit(0.45f, 0.25f);
         skin.main.texture.texture = MaterialLibrary.texture("fish");
         skin.fresnel.setEnable(true);
         skin.fresnel.color = new HDRColor(0.6f, 0.42f, 1, 1, 1);

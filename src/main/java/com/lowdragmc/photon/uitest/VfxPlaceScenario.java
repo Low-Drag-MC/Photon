@@ -194,8 +194,8 @@ public class VfxPlaceScenario implements UIScenario {
                 third.inherit("position");
                 third.start(SetAttributeBlock.Lifetime.class).input("value", 100f);
                 third.output(QuadOutputContext.class);
-                first.trigger(TriggerBlock.BIRTH, second).input("count", 1f);
-                first.trigger(TriggerBlock.BIRTH, third).input("count", 1f);
+                first.trigger(TriggerBlock.BIRTH, second).input("count", 1);
+                first.trigger(TriggerBlock.BIRTH, third).input("count", 1);
             })) {
                 sim.run(VfxSim.STEP * 3);
                 near(ctx, "where it stands itself" + (world ? " in the world" : ""), new Vector3f(0, -3, 0), value(sim, 1, "position"));

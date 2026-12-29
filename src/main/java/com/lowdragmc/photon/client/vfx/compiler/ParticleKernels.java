@@ -46,11 +46,14 @@ final class ParticleKernels {
     /** Null when its particles come and go. */
     @Nullable
     private final GridShape grid;
+    /** Null when they stay for good, see {@link #leaving}. */
+    @Nullable
+    private final String leaving;
     /** How many particles a birth brings, 0 for one that is not a strip. */
     private final int perStrip;
 
     ParticleKernels(VFXSpace space, @Nullable GridShape grid, int perStrip, AttributeLayout layout, @Nullable Queue queue, boolean followed,
-                    boolean carried) {
+                    boolean carried, @Nullable String leaving) {
         this.grid = grid;
         this.perStrip = perStrip;
         this.space = space;
@@ -58,6 +61,24 @@ final class ParticleKernels {
         this.queue = queue;
         this.followed = followed;
         this.carried = carried;
+        this.leaving = leaving;
+    }
+
+    /** From this lifetime on a particle is taken to be there for good. */
+    private static final String FOR_GOOD = "1000.0";
+
+    /**
+     * Has {@code pv_left} say how much is left of a particle without an end of its own once the effect was told to end:
+     * one after the other they go within {@code seconds}, or an effect with any of them would never be over.
+     */
+    static String leaving(float seconds, boolean ages, VFXAttribute luck) {
+        var most = GridGlsl.number(Math.max(seconds, 1e-3f));
+        return """
+                float pv_left = 1.0;
+                if (pv_stopped > 0.0%s) {
+                    float pv_goes = 0.4 + 0.6 * pv_unit(pv_hash(uint(%s) ^ 0x9E3779B9u));
+                    pv_left = smoothstep(0.0, 1.0, (pv_goes - pv_stopped / %s) / 0.4);
+                }""".formatted(ages ? " && !(" + VFXAttributes.LIFETIME.variable() + " - " + VFXAttributes.AGE.variable() + " < " + FOR_GOOD + ")" : "", luck.variable(), most);
     }
 
     private String bury() {
@@ -256,7 +277,9 @@ final class ParticleKernels {
     String updateEpilogue(Emission emission, Round round) {
         var travelled = round.buries && layout.has(VFXAttributes.TRAVELLED) ? "    " + VFXAttributes.TRAVELLED.variable() + " += distance("
                 + VFXAttributes.PREVIOUS_POSITION.variable() + ", " + VFXAttributes.POSITION.variable() + ");\n" : "";
-        return travelled + QueueGlsl.fire(emission, round) + """
+        // nobody is told: it did not come to an end, everything else did
+        var leaves = round.buries && leaving != null ? QueueGlsl.indented(leaving) + "    if (pv_left <= 0.0) p_alive = false;\n" : "";
+        return travelled + QueueGlsl.fire(emission, round) + leaves + """
                     if (!p_alive) {
                 %s        %s
                         return;

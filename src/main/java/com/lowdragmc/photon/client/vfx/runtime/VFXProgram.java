@@ -115,8 +115,9 @@ public final class VFXProgram {
         private void prepareLike(SystemProgram before) {
             var outputs = before.system.outputs();
             for (var key : before.drawing.keySet()) {
-                if (key instanceof Order) {
-                    order((Order) key);
+                if (key instanceof Order(var own, var sort, var culls, var pick)) {
+                    int at = own == null ? 0 : outputs.indexOf(own);
+                    if (at < system.outputs().size()) order(new Order(own == null ? null : system.outputs().get(at), sort, culls, pick));
                 } else if (key instanceof Part(var of, var variant)) {
                     for (int i = 0; i < outputs.size() && i < system.outputs().size(); i++) {
                         var then = outputs.get(i);
@@ -189,8 +190,8 @@ public final class VFXProgram {
             segmentsOf(output, variant);
         }
 
-        public void prepareOrder(String sort, boolean culls, OutputGlsl.Pick pick) {
-            order(new Order(sort, culls, pick));
+        public void prepareOrder(CompiledVFX.Output output, String sort, OutputGlsl.Pick pick) {
+            order(Order.of(output, sort, pick));
         }
 
         private Later outputOf(CompiledVFX.Output output, OutputGlsl.Variant variant) {
@@ -234,12 +235,12 @@ public final class VFXProgram {
         }
 
         @Nullable
-        public ComputePipeline order(String sort, boolean culls, OutputGlsl.Pick pick) {
-            return order(new Order(sort, culls, pick)).getIfReady();
+        public ComputePipeline order(CompiledVFX.Output output, String sort, OutputGlsl.Pick pick) {
+            return order(Order.of(output, sort, pick)).getIfReady();
         }
 
         private Later order(Order order) {
-            return drawing.computeIfAbsent(order, key -> new Later("order " + order.sort, OutputGlsl.orderProgram(system, order.sort, order.culls, order.pick)));
+            return drawing.computeIfAbsent(order, key -> new Later("order " + order.sort, OutputGlsl.orderProgram(system, order.own, order.sort, order.culls, order.pick)));
         }
 
         @Nullable
@@ -262,7 +263,21 @@ public final class VFXProgram {
         }
     }
 
-    private record Order(String sort, boolean culls, OutputGlsl.Pick pick) {
+    /** @param own null for one that any output of the system can use */
+    private record Order(@Nullable CompiledVFX.Output own, String sort, boolean culls, OutputGlsl.Pick pick) {
+        static Order of(CompiledVFX.Output output, String sort, OutputGlsl.Pick pick) {
+            return new Order(output.places() ? output : null, sort, output.culls(), pick);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Order other && own == other.own && sort.equals(other.sort) && culls == other.culls && pick == other.pick;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(System.identityHashCode(own), sort, culls, pick);
+        }
     }
 
     private CompiledVFX compiled;

@@ -38,9 +38,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.photon.client.vfx.data.ListValue;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
-import com.lowdragmc.photon.client.vfx.graph.block.KillBlock;
 import com.lowdragmc.photon.client.vfx.graph.operator.CountNode;
-import com.lowdragmc.photon.client.vfx.graph.operator.EffectTimeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
 import java.util.ArrayList;
@@ -268,13 +266,6 @@ abstract class WiredPreset extends PresetBuilder {
         var lines = new ArrayList<ExplicitCubicBezierCurve2>();
         for (int i = 2; i < points.length; i += 2) lines.add(line(points[i - 2], points[i - 1], points[i], points[i + 1]));
         return new CurveValue(lines, 0, 1);
-    }
-
-    /** 1 until the effect is told to end, and 0 so many seconds later. Particles without an end of their own are gone then. */
-    protected final Out whileItLasts(VFXSystemBuilder system, float ends) {
-        var stopped = out(graph.node(EffectTimeNode.class), "stopped");
-        give(system.update(KillBlock.class).called("Gone once the effect has ended"), "condition", compare(stopped, "greater", ends));
-        return minus(1f, rise(0f, ends, stopped));
     }
 
     /** Has an attribute be so many times of what it is. */

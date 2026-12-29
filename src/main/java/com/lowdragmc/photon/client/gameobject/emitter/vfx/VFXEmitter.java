@@ -23,7 +23,6 @@ import com.lowdragmc.photon.client.light.DynamicLightManager;
 import com.lowdragmc.photon.client.light.LightProvider;
 import com.lowdragmc.photon.client.light.LightSink;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
-import com.lowdragmc.photon.client.vfx.liquid.LiquidGrid;
 import com.lowdragmc.photon.client.vfx.render.Measured;
 import com.lowdragmc.photon.client.vfx.render.ObjectFrame;
 import com.lowdragmc.photon.client.vfx.render.VFXBounds;

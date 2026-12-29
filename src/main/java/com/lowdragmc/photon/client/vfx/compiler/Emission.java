@@ -39,6 +39,8 @@ final class Emission {
     final Map<Integer, GridTarget> targets = new LinkedHashMap<>();
     /** Whether it gives the position without asking where the particle was. */
     boolean places;
+    /** Whether an output leaves some of the particles out. */
+    boolean hides;
     /** Whether it asks which of its iterations it is. */
     boolean counts;
     final List<Trigger> triggers = new ArrayList<>();

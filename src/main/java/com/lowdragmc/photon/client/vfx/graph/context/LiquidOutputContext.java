@@ -138,7 +138,7 @@ public class LiquidOutputContext extends OutputContext {
         // a ball holds more than the cube its drop has for itself
         float share = sized ? LOOSE : (float) (3 / (4 * Math.PI * Math.pow(DropGlsl.REACH, 3)));
         var spread = liquid == null ? null : "pd_" + vfx.liquid("").name() + "Spread(" + vfx.simulationToWorld(vfx.read(VFXAttributes.POSITION), Meaning.POSITION) + ")";
-        DropGlsl.emit(ctx, new DropGlsl.Drop(new ShaderExpr("(" + base + " * " + ctx.input("dropSize") + ")", GlslType.FLOAT), share,
+        DropGlsl.emit(ctx, new DropGlsl.Drop(new ShaderExpr("(" + base + " * " + ctx.input("dropSize") + " * pv_left)", GlslType.FLOAT), share,
                 vfx.read(VFXAttributes.COLOR), vfx.simulationToWorld(vfx.read(VFXAttributes.VELOCITY), Meaning.DIRECTION),
                 new ShaderExpr("(" + vfx.read(VFXAttributes.FOAM) + " * " + ctx.input("foamAmount") + ")", GlslType.FLOAT), ctx.input("glow"),
                 liquid == null ? null : vfx.read(VFXAttributes.DENSITY), spread, settings().surface().flatness()));

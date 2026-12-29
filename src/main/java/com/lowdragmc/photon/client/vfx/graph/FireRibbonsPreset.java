@@ -7,7 +7,6 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.Contact;
 import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
@@ -120,7 +119,7 @@ final class FireRibbonsPreset extends WiredPreset {
         light.spawn(SpawnBurstBlock.class).input("count", 1f);
         give(light.start(SetAttributeBlock.Position.class), "value", FROM);
         light.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
-        give(light.update(SetAttributeBlock.Color.class), "value", times(FIRE, times(randomPer(Per.PARTICLE, 0.16f, 0.22f, 14f), whileItLasts(light, 1.2f))));
+        give(light.update(SetAttributeBlock.Color.class), "value", times(FIRE, randomPer(Per.PARTICLE, 0.16f, 0.22f, 14f)));
         light.output(LightOutputContext.class).option(LightOutputContext.MOST, 1).input("range", 14f).input("intensity", 95f).input("sourceRadius", 0.5f).input("volumetric", 0.6f);
     }
 }

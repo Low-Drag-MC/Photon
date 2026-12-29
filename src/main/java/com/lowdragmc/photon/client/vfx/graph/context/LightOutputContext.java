@@ -65,7 +65,7 @@ public class LightOutputContext extends OutputContext {
         var direction = spot() && ctx.isConnected("direction") ? vfx.toSimulation(ctx.input("direction"), Meaning.DIRECTION, VFXSpace.LOCAL)
                 : velocity;
         LightGlsl.emit(ctx, new LightGlsl.Light(vfx.simulationToWorld(vfx.read(VFXAttributes.POSITION), Meaning.POSITION),
-                ctx.input("range"), vfx.read(VFXAttributes.COLOR), ctx.input("intensity"),
+                ctx.input("range"), vfx.read(VFXAttributes.COLOR), new ShaderExpr("(" + ctx.input("intensity") + " * pv_left)", GlslType.FLOAT),
                 vfx.simulationToWorld(velocity, Meaning.DIRECTION), ctx.input("sourceRadius"),
                 vfx.simulationToWorld(direction, Meaning.DIRECTION), ctx.input("volumetric"),
                 spot() ? ctx.input("innerAngle") : new ShaderExpr("0.0", GlslType.FLOAT),

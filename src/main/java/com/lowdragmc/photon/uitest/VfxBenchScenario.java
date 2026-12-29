@@ -1,6 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -17,12 +16,21 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TurbulenceBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
+import java.nio.file.Files;
+import java.time.Duration;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import jdk.jfr.Recording;
 import net.minecraft.core.BlockPos;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -33,12 +41,15 @@ import org.lwjgl.opengl.GL11C;
 @LDLRegisterClient(name = "vfx_bench", group = "photon_bench", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxBenchScenario implements UIScenario {
-    /** {@code -Dphoton.vfx.bench=particles,smoke,missile_swarm} for some of it alone; the names of presets have those measured. */
+    /** {@code -Dphoton.vfx.bench=particles,smoke,emitters,missile_swarm} for some of it alone; the names of presets have those measured. */
     private static final String WANTED = "photon.vfx.bench";
-    private static final int FRAMES = 150;
+    /** Has each case leave a flight recording beside the report. Wants {@code -XX:+DebugNonSafepoints}. */
+    private static final boolean RECORDED = Boolean.getBoolean("photon.vfx.bench.jfr");
+    private static final int FRAMES = RECORDED ? 800 : 150;
     /** Of a case at most, for a GPU that takes seconds for a frame. */
     private static final double LONGEST = 8;
-    private static long began;
+    private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
+    private static long began, worked;
     private static int frames;
     private static final Consumer<RenderFrameEvent.Post> COUNTER = event -> frames++;
 
@@ -72,8 +83,9 @@ public class VfxBenchScenario implements UIScenario {
         measure(s, "nothing", null);
         if (wanted.contains("particles")) particles(s);
         if (wanted.contains("smoke")) smoke(s);
+        if (wanted.contains("emitters")) emitters(s);
         for (var name : VFXPresets.all().keySet()) {
-            if (wanted.contains(name)) measure(s, name, () -> VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath(name)));
+            if (wanted.contains(name)) measure(s, name, () -> VfxTest.emitter(VFXPresets.path(name)));
         }
         s.teardown("clean up", ctx -> {
             NeoForge.EVENT_BUS.unregister(COUNTER);
@@ -89,6 +101,24 @@ public class VfxBenchScenario implements UIScenario {
                 measure(s, "GPU " + count + (sort.equals(OutputContext.SORT_OFF) ? "" : " sorted"),
                         () -> VfxTest.emitter(VfxTest.path("bench" + count + sort)));
             }
+        }
+    }
+
+    /** What is left when there are hardly any particles. */
+    private static void emitters(ScenarioBuilder s) {
+        Consumer<VFXGraph> small = graph -> {
+            var system = graph.system().capacity(64);
+            system.spawn(SpawnRateBlock.class).input("rate", 30f);
+            system.start(SetAttributeBlock.Lifetime.class).input("value", 1f);
+            system.start(SetAttributeBlock.Size.class).input("value", 0.05f);
+            system.update(GravityBlock.class);
+            system.output(QuadOutputContext.class);
+        };
+        for (int count : new int[]{16, 64}) {
+            measure(s, "one effect of " + count + " emitters", () -> VfxTest.emitter(VfxTest.graph("bench_many" + count, graph -> {
+                for (int i = 0; i < count; i++) small.accept(graph);
+            })));
+            measure(s, count + " effects of one emitter", count, () -> VfxTest.emitter(VfxTest.graph("bench_one", small)));
         }
     }
 
@@ -124,27 +154,55 @@ public class VfxBenchScenario implements UIScenario {
     }
 
     private static void measure(ScenarioBuilder s, String what, Supplier<IFXObject> effect) {
+        measure(s, what, 1, effect);
+    }
+
+    private static void measure(ScenarioBuilder s, String what, int times, Supplier<IFXObject> effect) {
         s.step(what, ctx -> {
                     start();
                     if (effect == null) return;
                     var player = ctx.requirePlayer();
-                    VfxTest.play(ctx, BlockPos.containing(player.getEyePosition().add(player.getLookAngle().scale(8))), effect.get());
+                    var at = BlockPos.containing(player.getEyePosition().add(player.getLookAngle().scale(8)));
+                    for (int i = 0; i < times; i++) VfxTest.play(ctx, at.offset(i % 8 - 4, i / 8 - 4, 0), effect.get());
                 })
                 .waitUntil("it is up", ctx -> frames >= 60 || seconds() > LONGEST / 2)
                 .ticks(20)
-                .step("begin " + what, ctx -> start())
+                .step("begin " + what, ctx -> {
+                    if (RECORDED) ctx.put("recording", record());
+                    start();
+                })
                 .waitUntil("enough frames", ctx -> frames >= FRAMES || seconds() > LONGEST)
                 .step("end " + what, ctx -> {
-                    var result = "%s: %.2f ms a frame".formatted(what, seconds() * 1e3 / Math.max(1, frames));
+                    var result = "%s: %.2f ms a frame, %.2f of it on the CPU".formatted(what, seconds() * 1e3 / Math.max(1, frames), (THREADS.getCurrentThreadCpuTime() - worked) / 1e6 / Math.max(1, frames));
                     ctx.log(result);
                     Photon.LOGGER.info(result);
+                    if (RECORDED) keep(ctx, what);
                     VfxTest.stop();
                 })
                 .frames(3);
     }
 
+    private static Recording record() {
+        var recording = new Recording();
+        recording.enable("jdk.ExecutionSample").withPeriod(Duration.ofMillis(1));
+        recording.enable("jdk.NativeMethodSample").withPeriod(Duration.ofMillis(1));
+        recording.start();
+        return recording;
+    }
+
+    private static void keep(TestContext ctx, String what) {
+        try (var recording = ctx.<Recording>get("recording")) {
+            recording.stop();
+            Files.createDirectories(ctx.outDir());
+            recording.dump(ctx.outDir().resolve(what.replace(' ', '_') + ".jfr"));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private static void start() {
         began = System.nanoTime();
+        worked = THREADS.getCurrentThreadCpuTime();
         frames = 0;
     }
 

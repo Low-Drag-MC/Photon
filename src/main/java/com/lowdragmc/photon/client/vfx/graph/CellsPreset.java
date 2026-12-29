@@ -118,12 +118,13 @@ final class CellsPreset extends WiredPreset {
         var far = distance(get("position"), GLOW_AT);
         give(cells.update(KillBlock.class).called("There"), "condition", compare(far, "less", 3f));
         // here and not where they are drawn, or those out of sight could not be told
-        give(cells.update(SetAttributeBlock.Size.class), "value", times(get("grown", "Float"), times(times(rise(3f, 7f, far), rise(0f, 0.7f, get("age"))), whileItLasts(cells, 2.5f))));
+        give(cells.update(SetAttributeBlock.Size.class), "value", times(get("grown", "Float"), times(rise(3f, 7f, far), rise(0f, 0.7f, get("age")))));
+        cells.leaves(2.5f);
 
         var bodies = cells.output(MeshOutputContext.class).option(MeshOutputContext.MESH_BY, MeshOutputContext.SCREEN_SIZE)
                 .option(MeshOutputContext.SIZES, new Vector4f(0.16f, 0.08f, 0.04f, 0)).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).option(OutputContext.CULL, true)
                 .look(look -> look.setModel(FishPreset.swimmers("cell", "cell_mid", "cell_far", "cell_tiny")));
-        var skin = SwarmPresets.lit(0.45f);
+        var skin = lit(0.45f, 0.25f);
         skin.main.texture.texture = MaterialLibrary.texture("cell");
         skin.shading.wrap = 0.6f;
         skin.lit.setEnable(true);
@@ -154,7 +155,7 @@ final class CellsPreset extends WiredPreset {
         give(glow.start(SetAttributeBlock.Position.class), "value", GLOW_AT);
         glow.start(SetAttributeBlock.Lifetime.class).input("value", FOREVER);
         glow.start(SetAttributeBlock.Size.class).input("value", 15f);
-        give(glow.update(SetAttributeBlock.Color.class), "value", times(GLOW, times(whileItLasts(glow, 2.5f), 0.55f)));
+        give(glow.leaves(2.5f).update(SetAttributeBlock.Color.class), "value", times(GLOW, 0.55f));
         glow.output(QuadOutputContext.class).material(MaterialLibrary.get("light:glow"), BlendMode.Preset.ADDITIVE);
         var heart = glow.output(QuadOutputContext.class).material(MaterialLibrary.get("light:orb"), BlendMode.Preset.ADDITIVE);
         heart.block(SetAttributeBlock.Size.class).input("value", 5f);
@@ -170,7 +171,7 @@ final class CellsPreset extends WiredPreset {
         haze.start(SetAttributeBlock.Size.class).onTheWay(8f, 14f);
         give(haze.start(SetAttributeBlock.Velocity.class), "value", times(get("direction"), 0.8f));
         var clouds = haze.output(QuadOutputContext.class).material(MaterialLibrary.get("light:glow"), BlendMode.Preset.ADDITIVE);
-        give(clouds.block(SetAttributeBlock.Color.class), "value", times(GLOW, times(times(exp(times(distance(get("position"), GLOW_AT), -0.05f)), 0.3f), whileItLasts(haze, 2.5f))));
+        give(clouds.block(SetAttributeBlock.Color.class), "value", times(GLOW, times(exp(times(distance(get("position"), GLOW_AT), -0.05f)), 0.3f)));
         fade(clouds, 0x00FFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0x00FFFFFF);
         clouds.block(CameraFadeBlock.class).input("nearGone", 2f).input("nearFull", 7f);
     }

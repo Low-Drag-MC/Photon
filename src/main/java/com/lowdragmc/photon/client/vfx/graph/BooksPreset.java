@@ -120,12 +120,9 @@ final class BooksPreset extends WiredPreset {
                 gradient(0xFFB03A2E, 0xFF8E2F3C, 0xFF6A3FA0, 0xFF2F5FA8, 0xFF2E7D55, 0xFF8A6A2F, 0xFF9C5A2C)));
         give(dyes, "time", random(0f, 1f));
         give(covers.block(SetAttributeBlock.Color.class), "value", times(out(dyes, "color"), 1.35f));
-        var lasts = whileItLasts(books, 1.2f);
-        multiply(covers.block(SetAttributeBlock.Size.class), lasts);
         opened(covers);
         var insides = books.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).look(look -> look.setModel(FishPreset.swimmers("book_pages")))
                 .material(paper("book_pages"), BlendMode.Preset.OPAQUE);
-        multiply(insides.block(SetAttributeBlock.Size.class), lasts);
         opened(insides);
     }
 
@@ -141,14 +138,13 @@ final class BooksPreset extends WiredPreset {
         var astray = lives(pages, all, 1.8f, 1.7f, 4.6f, 3.2f);
         var sheets = pages.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).look(look -> look.setModel(FishPreset.swimmers("page")));
         sheets.material(paper("page"), BlendMode.Preset.OPAQUE);
-        multiply(sheets.block(SetAttributeBlock.Size.class), whileItLasts(pages, 1.2f));
         give(sheets.block(ShowBlock.class).called("Not while it is in its book"), "condition", compare(astray, "greater", 0.35f));
         give(sheets.block(SetAttributeBlock.Any.class).option(AttributeOption.ATTRIBUTE, "customData0").called("Flutters the faster it flies"), "value",
                 out(give(graph.node(Vec4Node.class), "x", add(times(get("travelled"), 0.3f), add(random(0f, 1f), times(get("age"), 0.5f)))), "out"));
     }
 
     private static KilaMaterial paper(String texture) {
-        var paper = SwarmPresets.lit(0.55f);
+        var paper = lit(0.55f, 0.25f);
         paper.main.texture.texture = MaterialLibrary.texture(texture);
         paper.main.texture.nearest = true;
         paper.alphaClip = 0.5f;
