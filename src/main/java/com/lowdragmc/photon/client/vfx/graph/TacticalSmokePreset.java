@@ -84,10 +84,10 @@ final class TacticalSmokePreset extends WiredPreset {
         var smoke = canister.output(SmokeOutputContext.class).called("Smoke").option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).option(SmokeOutputContext.ALONG, SmokeOutputContext.IN_SPACE)
                 .input("density", 2f).input("fillSpeed", 6f).input("fillRate", 3.5f).input("holesLast", 4.5f).input("softness", 1f).input("flatness", 1.05f).input("roughness", 1.9f)
                 .option(SmokeOutputContext.BOX_SIZE, new Vector3f(15, 7, 13)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 2.8f, 0)).option(SmokeOutputContext.RESOLUTION, 116)
-                .option(SmokeOutputContext.DISSIPATION, 0.8f).option(SmokeOutputContext.COOLING, 1.6f).option(SmokeOutputContext.DRAG, 1.6f).option(SmokeOutputContext.BUOYANCY, 5f).option(SmokeOutputContext.WEIGHT, 0f)
-                .option(SmokeOutputContext.VORTICITY, 0.6f).option(SmokeOutputContext.TURBULENCE, 1.1f).option(SmokeOutputContext.TURBULENCE_SIZE, 1.1f)
-                .option(SmokeOutputContext.THICKNESS, 9f).option(SmokeOutputContext.SHADOW, 0.9f).option(SmokeOutputContext.HOT, new HDRColor(1, 0.5f, 0.14f, 1, 26)).option(SmokeOutputContext.COOL, new HDRColor(1, 0.12f, 0.02f, 1, 8)).option(SmokeOutputContext.HOT_AT, 1.3f)
-                .option(SmokeOutputContext.FIRE_LIGHT, 0.4f);
+                .input(SmokeOutputContext.DISSIPATION, 0.8f).input(SmokeOutputContext.COOLING, 1.6f).input(SmokeOutputContext.DRAG, 1.6f).input(SmokeOutputContext.BUOYANCY, 5f).input(SmokeOutputContext.WEIGHT, 0f)
+                .input(SmokeOutputContext.VORTICITY, 0.6f).input(SmokeOutputContext.TURBULENCE, 1.1f).input(SmokeOutputContext.TURBULENCE_SIZE, 1.1f)
+                .input(SmokeOutputContext.THICKNESS, 9f).input(SmokeOutputContext.SHADOW, 0.9f).input(SmokeOutputContext.HOT, new HDRColor(1, 0.5f, 0.14f, 1, 26)).input(SmokeOutputContext.COOL, new HDRColor(1, 0.12f, 0.02f, 1, 8)).input(SmokeOutputContext.HOT_AT, 1.3f)
+                .input(SmokeOutputContext.FIRE_LIGHT, 0.4f);
         give(smoke.block(SetAttributeBlock.Color.class), "value", COLOR);
         give(smoke.block(SetAttributeBlock.Alpha.class).called("Thins out at the end"), "value", minus(1f, rise(minus(LASTS, 3f), LASTS, age())));
         give(smoke, "volume", times(VOLUME, rise(OPENS, OPENS + 0.3f, age())));

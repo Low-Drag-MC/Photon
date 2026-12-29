@@ -104,8 +104,9 @@ public class VfxSmokeScenario implements UIScenario {
         return system;
     }
 
-    static void set(VfxGraphs system, String option, Object value) {
-        VFXGraph.setOption(system.output, option, value);
+    static void set(VfxGraphs system, String setting, Object value) {
+        if (system.output.getInputsById().containsKey(setting)) VFXGraph.setInput(system.output, setting, value);
+        else VFXGraph.setOption(system.output, setting, value);
     }
 
     private static VfxSim sim(Consumer<VfxGraphs> with) {

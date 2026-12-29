@@ -26,6 +26,7 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope.Firing;
 import com.lowdragmc.photon.client.vfx.compiler.VFXStructure.Chain;
 import com.lowdragmc.photon.client.vfx.compiler.VFXStructure.Step;
+import com.lowdragmc.photon.client.vfx.data.SharedInputs;
 import com.lowdragmc.photon.client.vfx.data.SmokeData;
 import com.lowdragmc.photon.client.vfx.data.StripData;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
@@ -802,8 +803,8 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         var sheet = sheet(draft, emission, context instanceof QuadOutputContext quad ? quad : null);
         var ribbon = context instanceof RibbonOutputContext band ? new CompiledVFX.Ribbon(band.connect(), band.texture(), band.section(), band.carried()) : null;
         var light = context instanceof LightOutputContext lights ? lights.settings() : context instanceof HazeOutputContext haze ? haze.settings() : null;
-        var smoke = context instanceof SmokeOutputContext gas ? gas.settings() : null;
-        var liquid = context instanceof LiquidOutputContext drops ? drops.settings() : null;
+        var smoke = context instanceof SmokeOutputContext gas ? gas.settings(shared(step)) : null;
+        var liquid = context instanceof LiquidOutputContext drops ? drops.settings(shared(step)) : null;
         if (context.lighting().equals(OutputContext.LIGHT_WORLD)) emission.data.add(LightData.INSTANCE);
         var world = simulationToWorld(new ShaderExpr(VFXAttributes.POSITION.variable(), GlslType.VEC3), Meaning.POSITION);
         var kernel = kernel(emission, GROUP_SIZE,
@@ -815,6 +816,19 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         return new CompiledVFX.Output(step.model().getUid(), context.name(), context.shape(), kernel, Set.copyOf(all), context.lighting(),
                 context.sort(), context.culls(), places, context.range(), sheet.x, sheet.y,
                 context instanceof MeshOutputContext meshes ? meshes.sizes() : null, context instanceof MeshOutputContext meshes && meshes.showsPieces(), ribbon, context.shape() == CompiledVFX.Shape.SURFACE ? draft.grid() : null, light, smoke, liquid, emission.feeds, context.fills(), emission.mesh, context.look());
+    }
+
+    private SharedInputs shared(Step<OutputContext> step) {
+        var inputs = new HashMap<String, VFXInput>();
+        for (var name : step.context().shared()) {
+            var input = step.model().getInputsById().get(name);
+            var given = object(input, 0, new HashSet<>());
+            if (input != null && input.isConnected() && given.variable() == null && given.fallback() == null) {
+                reportError(step.model(), Component.translatable("vfx.error.one_for_all", input.getDisplayName()));
+            }
+            inputs.put(name, given);
+        }
+        return new SharedInputs(Map.copyOf(inputs));
     }
 
     private CompiledVFX.Kernel kernel(Emission emission, int groupSize, String declarations, String prologue, String epilogue) {

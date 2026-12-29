@@ -128,9 +128,10 @@ final class LiquidPresets extends PresetBuilder {
         wire(sooner, "out", foam, "stirring");
         liquid(water, new Vector3f(10, 3.5f, 19), new Vector3f(0, 1.2f, 1.4f), 152).option(LiquidBlock.PER_CELL, 4f);
         graph.expose("color", TypeHandles.HDR_COLOR, new HDRColor(0.75f, 0.95f, 1, 1, 1), water.start(SetAttributeBlock.Color.class).model(), "value");
-        var looks = water.output(LiquidOutputContext.class).option(LiquidOutputContext.TINT, new HDRColor(0.22f, 0.42f, 0.52f, 1, 1))
-                .option(LiquidOutputContext.MURK, 1.6f).option(LiquidOutputContext.ABSORPTION, 1.4f).option(LiquidOutputContext.FOAM_EDGE, 0.7f);
-        var view = water.output(LiquidOutputContext.class).option(LiquidOutputContext.KIND, LiquidOutputContext.GRAINS).option(LiquidOutputContext.GRAIN_SIZE, 0.05f);
+        var looks = water.output(LiquidOutputContext.class)
+                .input(LiquidOutputContext.MURK, 1.6f).input(LiquidOutputContext.ABSORPTION, 1.4f).input(LiquidOutputContext.FOAM_EDGE, 0.7f);
+        graph.expose("depthColor", TypeHandles.HDR_COLOR, new HDRColor(0.22f, 0.42f, 0.52f, 1, 1), looks.model(), LiquidOutputContext.TINT);
+        var view = water.output(LiquidOutputContext.class).option(LiquidOutputContext.KIND, LiquidOutputContext.GRAINS).input(LiquidOutputContext.GRAIN_SIZE, 0.05f);
         var tone = graph.node(SampleGradientNode.class).input("gradient", gradient(0xFF0A2A8C, 0xFF1E78E6, 0xFF3C96FF, 0xFFFF7A1E, 0xFFFF5A08));
         var share = graph.node(MultiplyNode.class).input("b", 0.12f);
         drop("speed", share, "a");
@@ -180,9 +181,10 @@ final class LiquidPresets extends PresetBuilder {
         wire(share, "out", tone, "time");
         wire(tone, "color", water.start(SetAttributeBlock.Color.class), "value");
 
-        water.output(LiquidOutputContext.class).option(LiquidOutputContext.TINT, new HDRColor(0.3f, 0.75f, 0.85f, 1, 1)).option(LiquidOutputContext.MURK, 5f)
-                .option(LiquidOutputContext.MIRRORING, 0.7f).option(LiquidOutputContext.ROUGHNESS, 0.3f).option(LiquidOutputContext.SMOOTHING, 1.4f)
-                .option(LiquidOutputContext.FOAM_EDGE, 0.1f).option(LiquidOutputContext.FROTH, 0.35f);
+        var surface = water.output(LiquidOutputContext.class).input(LiquidOutputContext.MURK, 5f)
+                .input(LiquidOutputContext.MIRRORING, 0.7f).input(LiquidOutputContext.ROUGHNESS, 0.3f).input(LiquidOutputContext.SMOOTHING, 1.4f)
+                .input(LiquidOutputContext.FOAM_EDGE, 0.1f).input(LiquidOutputContext.FROTH, 0.35f);
+        graph.expose("depthColor", TypeHandles.HDR_COLOR, new HDRColor(0.3f, 0.75f, 0.85f, 1, 1), surface.model(), LiquidOutputContext.TINT);
         spray(water, 8_000, 3, 3.5f);
     }
 
@@ -227,7 +229,7 @@ final class LiquidPresets extends PresetBuilder {
         liquid(sand, new Vector3f(10, 4.2f, 7), new Vector3f(0, 1.5f, 0), 116).option(LiquidBlock.MATERIAL, LiquidBlock.SAND).option(LiquidBlock.PER_CELL, 6f).input("restAngle", 33f);
         var gone = graph.node(EnvelopeNode.class).option(EnvelopeNode.BY, EnvelopeNode.EFFECT_TIME).option(EnvelopeNode.UNTIL, EnvelopeNode.STOPPED).input("rise", 0f).input("fall", 1.2f);
         wire(gone, "over", sand.update(KillBlock.class), "condition");
-        var output = sand.output(LiquidOutputContext.class).option(LiquidOutputContext.KIND, LiquidOutputContext.GRAINS).option(LiquidOutputContext.GRAIN_SIZE, 0.022f).option(LiquidOutputContext.RELIEF, 0.8f);
+        var output = sand.output(LiquidOutputContext.class).option(LiquidOutputContext.KIND, LiquidOutputContext.GRAINS).input(LiquidOutputContext.GRAIN_SIZE, 0.022f).input(LiquidOutputContext.RELIEF, 0.8f);
         wire(gone, "value", output, "dropSize");
 
         var dust = graph.system().named("dust").capacity(3_000).world();
@@ -267,7 +269,7 @@ final class LiquidPresets extends PresetBuilder {
         water.update(TurbulenceBlock.class).input("strength", 14f).input("frequency", 2.6f).input("evolution", 1.5f);
         water.update(LiquidFoamBlock.class).input("amount", 0.15f).input("speed", 6f);
         liquid(water, new Vector3f(8, 5, 8), new Vector3f(0, 0, 3.2f), 112).option(LiquidBlock.COHESION, 0.05f);
-        var output = water.output(LiquidOutputContext.class).option(LiquidOutputContext.MURK, 14f).option(LiquidOutputContext.SHINE, 5f).option(LiquidOutputContext.ROUGHNESS, 0.25f).option(LiquidOutputContext.MIRRORING, 2f).option(LiquidOutputContext.TINT, new HDRColor(0.25f, 0.45f, 0.8f, 1, 1));
+        var output = water.output(LiquidOutputContext.class).input(LiquidOutputContext.MURK, 14f).input(LiquidOutputContext.SHINE, 5f).input(LiquidOutputContext.ROUGHNESS, 0.25f).input(LiquidOutputContext.MIRRORING, 2f).input(LiquidOutputContext.TINT, new HDRColor(0.25f, 0.45f, 0.8f, 1, 1));
         shrinks(output, 0, 0.3f);
     }
 }

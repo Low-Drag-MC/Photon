@@ -68,7 +68,7 @@ public final class VFXOutputLiquid implements IParticle, VFXScheduler.FrameWork,
         this.systemIndex = systemIndex;
         this.output = output;
         this.renderer = renderer;
-        this.pass = new LiquidPass(renderer, look().seesThrough());
+        this.pass = new LiquidPass(renderer, system().liquid(output).seesThrough());
         this.owner = owner;
         system().prepareOutput(output, VARIANT);
         AutoCloseCleaner.registerRenderThread(this, buffers);
@@ -106,7 +106,7 @@ public final class VFXOutputLiquid implements IParticle, VFXScheduler.FrameWork,
     }
 
     LiquidLook look() {
-        return system().liquid(output);
+        return system().liquid(output).of(instance);
     }
 
     public void preload() {

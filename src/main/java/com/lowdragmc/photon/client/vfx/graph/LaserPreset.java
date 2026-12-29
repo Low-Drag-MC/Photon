@@ -176,11 +176,11 @@ final class LaserPreset extends WiredPreset {
         var gas = fire.output(SmokeOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
                 .input("radius", 0.11f).input("carry", 0.6f)
                 .option(SmokeOutputContext.BOX_SIZE, new Vector3f(13, 7.5f, 11)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 3, 0)).option(SmokeOutputContext.RESOLUTION, 156)
-                .option(SmokeOutputContext.DISSIPATION, 0.24f).option(SmokeOutputContext.COOLING, 1.7f).option(SmokeOutputContext.BUOYANCY, 3f).option(SmokeOutputContext.WEIGHT, 0f)
-                .option(SmokeOutputContext.DRAG, 0.4f).option(SmokeOutputContext.VORTICITY, 1.6f).option(SmokeOutputContext.TURBULENCE, 1.6f).option(SmokeOutputContext.TURBULENCE_SIZE, 0.7f)
-                .option(SmokeOutputContext.WIND, new Vector3f(-0.6f, 0, 0.1f))
-                .option(SmokeOutputContext.THICKNESS, 8f).option(SmokeOutputContext.HOT, new HDRColor(1, 0.5f, 0.13f, 1, 11)).option(SmokeOutputContext.COOL, new HDRColor(1, 0.13f, 0.02f, 1, 4))
-                .option(SmokeOutputContext.HOT_AT, 1.1f).option(SmokeOutputContext.FIRE_LIGHT, 0.4f);
+                .input(SmokeOutputContext.DISSIPATION, 0.24f).input(SmokeOutputContext.COOLING, 1.7f).input(SmokeOutputContext.BUOYANCY, 3f).input(SmokeOutputContext.WEIGHT, 0f)
+                .input(SmokeOutputContext.DRAG, 0.4f).input(SmokeOutputContext.VORTICITY, 1.6f).input(SmokeOutputContext.TURBULENCE, 1.6f).input(SmokeOutputContext.TURBULENCE_SIZE, 0.7f)
+                .input(SmokeOutputContext.WIND, new Vector3f(-0.6f, 0, 0.1f))
+                .input(SmokeOutputContext.THICKNESS, 8f).input(SmokeOutputContext.HOT, new HDRColor(1, 0.5f, 0.13f, 1, 11)).input(SmokeOutputContext.COOL, new HDRColor(1, 0.13f, 0.02f, 1, 4))
+                .input(SmokeOutputContext.HOT_AT, 1.1f).input(SmokeOutputContext.FIRE_LIGHT, 0.4f);
         var burns = minus(1f, out(graph.node(AgeNode.class), "share"));
         give(gas, "heatRate", times(burns, random(5f, 26f)));
         give(gas, "smokeRate", times(burns, 7f));

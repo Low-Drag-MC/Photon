@@ -110,10 +110,10 @@ final class SandstormPreset extends WiredPreset {
                 .input("radius", 0.4f).input("heatRate", 0f).input("carry", 7f)
                 .option(SmokeOutputContext.BOX_SIZE, new Vector3f(24, 9, 24)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 4 + GROUND, 0)).option(SmokeOutputContext.RESOLUTION, 144)
                 .option(SmokeOutputContext.LIMBS, true)
-                .option(SmokeOutputContext.WIND, new Vector3f(1.5f, 0, 0.4f)).option(SmokeOutputContext.DRAG, 0.45f)
-                .option(SmokeOutputContext.DISSIPATION, 0.5f).option(SmokeOutputContext.BUOYANCY, 0f).option(SmokeOutputContext.WEIGHT, 0.12f)
-                .option(SmokeOutputContext.VORTICITY, 1.6f).option(SmokeOutputContext.TURBULENCE, 1.4f).option(SmokeOutputContext.TURBULENCE_SIZE, 1.6f)
-                .option(SmokeOutputContext.THICKNESS, 3.2f);
+                .input(SmokeOutputContext.WIND, new Vector3f(1.5f, 0, 0.4f)).input(SmokeOutputContext.DRAG, 0.45f)
+                .input(SmokeOutputContext.DISSIPATION, 0.5f).input(SmokeOutputContext.BUOYANCY, 0f).input(SmokeOutputContext.WEIGHT, 0.12f)
+                .input(SmokeOutputContext.VORTICITY, 1.6f).input(SmokeOutputContext.TURBULENCE, 1.4f).input(SmokeOutputContext.TURBULENCE_SIZE, 1.6f)
+                .input(SmokeOutputContext.THICKNESS, 3.2f);
         give(output, "smokeRate", times(AMOUNT, 3.4f));
     }
 

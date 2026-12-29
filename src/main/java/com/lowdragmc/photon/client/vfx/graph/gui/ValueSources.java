@@ -92,8 +92,12 @@ final class ValueSources {
     void addTo(TreeBuilder.Menu menu, float x, float y) {
         if (input.isConnected()) {
             menu.leaf("photon.vfx.editor.source.value", () -> view.edit("photon.vfx.editor.source.value", () -> new VFXEdits(graph).release(input)));
-            otherOutputs(menu);
+            if (!isShared()) otherOutputs(menu);
             menu.crossLine();
+        }
+        if (isShared()) {
+            parameters(menu);
+            return;
         }
         // no particle is there yet for a spawner to ask
         boolean spawns = spawns();
@@ -202,6 +206,12 @@ final class ValueSources {
     private void leaf(TreeBuilder.Menu menu, String name, Supplier<PortModel> source) {
         var text = "photon.vfx.editor.source." + name;
         menu.leaf(text, () -> feed(text, source));
+    }
+
+    /** Whether no particle is asked for it, so that nothing can be computed. */
+    private boolean isShared() {
+        var context = VFXContext.of(input.getNodeModel());
+        return context != null && context.shared().contains(input.getUniqueName());
     }
 
     private boolean spawns() {
@@ -321,21 +331,23 @@ final class ValueSources {
     }
 
     private void parameters(TreeBuilder.Menu menu) {
-        menu.branch("photon.vfx.editor.source.parameter", branch -> {
-            for (var variable : graph.graphModel.getGraphVariableModels()) {
-                if (variable == null || !converts(variable.getDataTypeHandle())) continue;
-                branch.leaf(Component.literal(variable.getName()), () -> feed("photon.vfx.editor.source.parameter", () -> read(variable)));
-            }
-            if (!VFXTypes.VARIABLES.contains(type)) return;
-            branch.crossLine();
-            branch.leaf("photon.vfx.editor.source.new_parameter", () -> view.edit("photon.vfx.editor.source.new_parameter", () -> {
-                var initial = constant();
-                var edits = new VFXEdits(graph);
-                edits.release(input);
-                view.showVariables();
-                graph.expose(edits.freeVariableName(view.ownedName(input)), type, initial, (NodeModel) input.getNodeModel(), input.getUniqueName());
-            }));
-        });
+        menu.branch("photon.vfx.editor.source.parameter", this::variables);
+    }
+
+    private void variables(TreeBuilder.Menu menu) {
+        for (var variable : graph.graphModel.getGraphVariableModels()) {
+            if (variable == null || !converts(variable.getDataTypeHandle())) continue;
+            menu.leaf(Component.literal(variable.getName()), () -> feed("photon.vfx.editor.source.parameter", () -> read(variable)));
+        }
+        if (!VFXTypes.VARIABLES.contains(type)) return;
+        menu.crossLine();
+        menu.leaf("photon.vfx.editor.source.new_parameter", () -> view.edit("photon.vfx.editor.source.new_parameter", () -> {
+            var initial = constant();
+            var edits = new VFXEdits(graph);
+            edits.release(input);
+            view.showVariables(input);
+            graph.expose(edits.freeVariableName(view.ownedName(input)), type, initial, (NodeModel) input.getNodeModel(), input.getUniqueName());
+        }));
     }
 
     private void groupInputs(TreeBuilder.Menu menu) {

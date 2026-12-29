@@ -33,12 +33,28 @@ public class VfxEditorSmokeScenario implements UIScenario {
                 });
         // from below, so that the others stay where they are
         for (var section : SECTIONS.reversed()) {
-            s.click(section, ctx -> texts(configurator(ctx, "vfx.section." + section), text("vfx.section." + section)).getFirst(), 0).frames(5);
+            s.step("scroll to " + section, ctx -> reveal(ctx, "vfx.section." + section)).frames(3)
+                    .click(section, ctx -> texts(configurator(ctx, "vfx.section." + section), text("vfx.section." + section)).getFirst(), 0).frames(5);
         }
         s.screenshot("smoke_output_unfolded")
                 .step("all of it", ctx -> {
                     configurator(ctx, "vfx.port.buoyancy");
                     translated(ctx);
+                })
+                .step("scroll to the swirls", ctx -> reveal(ctx, "vfx.port.vorticity")).frames(3)
+                .click("where their strength comes from", ctx -> inside(configurator(ctx, "vfx.port.vorticity"), SOURCE), 0)
+                .frames(5)
+                .step("only what is known without particles", ctx -> {
+                    entry(ctx, text("photon.vfx.editor.source.parameter"));
+                    for (var other : List.of("curve", "attribute", "random", "operator")) {
+                        ctx.check("nothing of " + other, ctx.query().withText(text("photon.vfx.editor.source." + other)).visible().list().isEmpty());
+                    }
+                })
+                .screenshot("smoke_variables");
+        menu(s, text("photon.vfx.editor.source.parameter"), text("photon.vfx.editor.source.new_parameter"));
+        s.step("a variable of the effect", ctx -> {
+                    var output = emitters(ctx).getFirst().outputs().getFirst();
+                    ctx.check("it is wired", output.getInputsById().get(SmokeOutputContext.VORTICITY).isConnected());
                 })
                 .step("another resolution", ctx -> VFXGraph.setOption(emitters(ctx).getFirst().outputs().getFirst(), SmokeOutputContext.RESOLUTION, 32))
                 .ticks(40)

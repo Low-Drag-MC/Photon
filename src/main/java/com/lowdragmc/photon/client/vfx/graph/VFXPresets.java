@@ -1,9 +1,11 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.CurveValue;
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.lowdraglib2.editor.resource.BuiltinPath;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
@@ -546,9 +548,11 @@ public final class VFXPresets {
         puffs.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").input("radius", 0.25f);
         puffs.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.2f, 0.8f, -0.2f), new Vector3f(0.2f, 1.6f, 0.2f));
         puffs.start(SetAttributeBlock.Lifetime.class).onTheWay(0.3f, 0.7f);
-        puffs.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.62f, 0.6f, 0.58f, 1, 1));
-        puffs.output(SmokeOutputContext.class).input("radius", 0.35f).input("smokeRate", 3f).input("heatRate", 1.6f)
-                .option(SmokeOutputContext.DISSIPATION, 0.15f);
+        graph.expose("color", TypeHandles.HDR_COLOR, new HDRColor(0.62f, 0.6f, 0.58f, 1, 1), puffs.start(SetAttributeBlock.Color.class).model(), "value");
+        var output = puffs.output(SmokeOutputContext.class).input("radius", 0.35f).input("smokeRate", 3f).input("heatRate", 1.6f)
+                .input(SmokeOutputContext.DISSIPATION, 0.15f).model();
+        graph.expose("wind", RenderTypeGraphTypes.VEC3, new Vector3f(), output, SmokeOutputContext.WIND);
+        graph.expose("thickness", TypeHandles.FLOAT, 5f, output, SmokeOutputContext.THICKNESS);
     }
 
     private static void burningGas(VFXGraph graph) {
@@ -558,10 +562,12 @@ public final class VFXPresets {
         flames.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.3f, 0.5f, -0.3f), new Vector3f(0.3f, 1.5f, 0.3f));
         flames.start(SetAttributeBlock.Lifetime.class).onTheWay(0.1f, 0.35f);
         flames.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.12f, 0.11f, 0.1f, 1, 1));
-        flames.output(SmokeOutputContext.class).input("radius", 0.3f).input("smokeRate", 0.9f).input("heatRate", 5f)
-                .option(SmokeOutputContext.COOLING, 1.7f).option(SmokeOutputContext.BUOYANCY, 6f).option(SmokeOutputContext.VORTICITY, 1f)
-                .option(SmokeOutputContext.HOT, new HDRColor(1, 0.62f, 0.2f, 1, 3)).option(SmokeOutputContext.COOL, new HDRColor(1, 0.2f, 0.03f, 1, 2.5f))
-                .option(SmokeOutputContext.HOT_AT, 1.2f);
+        var gas = flames.output(SmokeOutputContext.class).input("radius", 0.3f).input("smokeRate", 0.9f).input("heatRate", 5f)
+                .input(SmokeOutputContext.COOLING, 1.7f).input(SmokeOutputContext.BUOYANCY, 6f).input(SmokeOutputContext.VORTICITY, 1f)
+                .input(SmokeOutputContext.HOT_AT, 1.2f).model();
+        graph.expose("fireColor", TypeHandles.HDR_COLOR, new HDRColor(1, 0.62f, 0.2f, 1, 3), gas, SmokeOutputContext.HOT);
+        graph.expose("dyingFireColor", TypeHandles.HDR_COLOR, new HDRColor(1, 0.2f, 0.03f, 1, 2.5f), gas, SmokeOutputContext.COOL);
+        graph.expose("wind", RenderTypeGraphTypes.VEC3, new Vector3f(), gas, SmokeOutputContext.WIND);
         flames.output(LightOutputContext.class).option(LightOutputContext.MOST, 2).input("range", 9f).input("intensity", 1.5f)
                 .block(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 0.5f, 0.18f, 1, 1));
 

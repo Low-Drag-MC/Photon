@@ -92,6 +92,7 @@ public final class SmokeGrid implements AutoCloseable {
     private final SmokeKernels kernels;
     private final Obstacles obstacles;
     public final int width, height, depth;
+    private final VFXInstance instance;
     private final VFXBox box;
 
     private final List<Source> sources = new ArrayList<>(1);
@@ -108,6 +109,10 @@ public final class SmokeGrid implements AutoCloseable {
     @Nullable
     private final SmokeSpaces spaces;
 
+    @Nullable
+    private SmokeSettings.Source source;
+    @Nullable
+    private SmokeSettings settings;
     private boolean fresh = true;
     /** How long it has run since it was empty. */
     private double clock;
@@ -123,7 +128,8 @@ public final class SmokeGrid implements AutoCloseable {
     private float refused = -1;
 
     /** @param detail the share of the cells its settings ask for along each edge */
-    private SmokeGrid(GpuDevice device, VFXProgram.SystemProgram program, CompiledVFX.Output output, SmokeKernels kernels, float detail) {
+    private SmokeGrid(GpuDevice device, VFXInstance instance, VFXProgram.SystemProgram program, CompiledVFX.Output output, SmokeKernels kernels, float detail) {
+        this.instance = instance;
         this.output = output;
         this.program = program;
         this.space = program.system().space();
@@ -179,7 +185,7 @@ public final class SmokeGrid implements AutoCloseable {
         if (before != null || detail == refused || Math.abs(wanted / box.cell - 1) < 0.05f) return this;
         SmokeGrid next;
         try {
-            next = new SmokeGrid(device, program, output, kernels, detail);
+            next = new SmokeGrid(device, instance, program, output, kernels, detail);
         } catch (RuntimeException e) {
             Photon.LOGGER.warn("Smoke stays as detailed as it is", e);
             refused = detail;
@@ -201,9 +207,9 @@ public final class SmokeGrid implements AutoCloseable {
 
     /** Null when its kernels do not build. */
     @Nullable
-    public static SmokeGrid create(GpuDevice device, VFXProgram.SystemProgram program, CompiledVFX.Output output, float detail) {
+    public static SmokeGrid create(GpuDevice device, VFXInstance instance, VFXProgram.SystemProgram program, CompiledVFX.Output output, float detail) {
         var kernels = SmokeKernels.build(program, output);
-        return kernels == null ? null : new SmokeGrid(device, program, output, kernels, detail);
+        return kernels == null ? null : new SmokeGrid(device, instance, program, output, kernels, detail);
     }
 
     /** Has what {@link #preload} waits for begun with. */
@@ -242,7 +248,12 @@ public final class SmokeGrid implements AutoCloseable {
     }
 
     public SmokeSettings settings() {
-        return program.smoke(output);
+        var now = program.smoke(output);
+        if (settings == null || now != source || now.inputs().vary()) {
+            source = now;
+            settings = now.of(instance);
+        }
+        return settings;
     }
 
     public VFXBox place() {

@@ -91,7 +91,8 @@ final class SettingRows {
         if (TriggerBlock.is(node)) targets(group, node);
         var condition = VFXBlock.dependsOn(node);
         if (condition != null && !VFXBlock.isUnset(condition)) input(group, condition, depth);
-        var sections = new LinkedHashMap<String, List<NodeOption>>();
+        var sections = new LinkedHashMap<String, List<Consumer<ConfiguratorGroup>>>();
+        if (context != null) context.sections().forEach(section -> sections.put(section, new ArrayList<>()));
         PortModel early = null;
         for (var option : node.getNodeOptions()) {
             if (context instanceof MeshOutputContext && option.id.equals(OutputContext.LOOK)) {
@@ -101,13 +102,16 @@ final class SettingRows {
             }
             var section = context == null ? null : context.section(option.id);
             if (section == null) option(group, option, depth);
-            else sections.computeIfAbsent(section, name -> new ArrayList<>()).add(option);
+            else sections.get(section).add(inner -> option(inner, option, depth));
         }
-        sections.forEach((name, options) -> group.addConfigurators(fold(Component.translatable("vfx.section." + name), node, name, false,
-                inner -> options.forEach(option -> option(inner, option, depth)))));
         for (var input : node.getInputsByDisplayOrder()) {
-            if (VFXOutline.isValue(input) && input != condition && input != early) input(group, input, depth);
+            if (!VFXOutline.isValue(input) || input == condition || input == early) continue;
+            var section = context == null ? null : context.section(input.getUniqueName());
+            if (section == null) input(group, input, depth);
+            else sections.get(section).add(inner -> input(inner, input, depth));
         }
+        sections.forEach((name, rows) -> group.addConfigurators(fold(Component.translatable("vfx.section." + name), node, name, false,
+                inner -> rows.forEach(row -> row.accept(inner)))));
     }
 
     private void targets(ConfiguratorGroup group, NodeModel trigger) {

@@ -1,11 +1,34 @@
 package com.lowdragmc.photon.client.vfx.smoke;
 
 import com.lowdragmc.photon.client.vfx.box.BoxSettings;
+import com.lowdragmc.photon.client.vfx.data.SharedInputs;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
+import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import org.joml.Vector3f;
 
-/** The options of a {@link SmokeOutputContext}. Lengths in blocks, times in seconds, in the space of the particles. */
+/** What is set on a {@link SmokeOutputContext}. Lengths in blocks, times in seconds, in the space of the particles. */
 public record SmokeSettings(BoxSettings box, Gas gas, Detail detail, Look look, Lights lights) {
+
+    /** What they are made from: the options, and the inputs effects can have a say in. */
+    public record Source(BoxSettings box, int rounds, float stride, int lampShadows, boolean world, SharedInputs inputs) {
+        private static final float ANY = 1e6f;
+
+        public SmokeSettings of(VFXInstance instance) {
+            return new SmokeSettings(box,
+                    new Gas(least(instance, SmokeOutputContext.DISSIPATION, 0), least(instance, SmokeOutputContext.COOLING, 0), least(instance, SmokeOutputContext.DRAG, 0),
+                            least(instance, SmokeOutputContext.BUOYANCY, -ANY), least(instance, SmokeOutputContext.WEIGHT, -ANY), least(instance, SmokeOutputContext.EXPANSION, 0),
+                            inputs.vector(instance, SmokeOutputContext.WIND)),
+                    new Detail(least(instance, SmokeOutputContext.VORTICITY, 0), least(instance, SmokeOutputContext.TURBULENCE, 0), least(instance, SmokeOutputContext.TURBULENCE_SIZE, 0.01f),
+                            least(instance, SmokeOutputContext.TURBULENCE_SPEED, 0), rounds),
+                    new Look(least(instance, SmokeOutputContext.THICKNESS, 0), inputs.number(instance, SmokeOutputContext.SHADOW, 0, 1), inputs.color(instance, SmokeOutputContext.HOT),
+                            inputs.color(instance, SmokeOutputContext.COOL), least(instance, SmokeOutputContext.HOT_AT, 0.01f), least(instance, SmokeOutputContext.FIRE_LIGHT, 0), stride),
+                    new Lights(least(instance, SmokeOutputContext.LAMPS, 0), lampShadows, inputs.number(instance, SmokeOutputContext.SCATTERING, 0, 0.95f), world));
+        }
+
+        private float least(VFXInstance instance, String input, float least) {
+            return inputs.number(instance, input, least, ANY);
+        }
+    }
 
     /**
      * @param dissipation the share of the smoke that vanishes in a second, as a rate; {@code cooling} the same of its heat

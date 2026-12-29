@@ -350,7 +350,7 @@ public final class EmitterTemplates {
         system.start(SetAttributeBlock.Lifetime.class).onTheWay(0.3f, 0.7f);
         system.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.62f, 0.6f, 0.58f, 1, 1));
         system.output(SmokeOutputContext.class).input("radius", 0.35f).input("smokeRate", 3f).input("heatRate", 1.6f)
-                .option(SmokeOutputContext.DISSIPATION, 0.15f);
+                .input(SmokeOutputContext.DISSIPATION, 0.15f);
     }
 
     // As many come a second as fill what they come through at their speed, with eight of them to a cell.

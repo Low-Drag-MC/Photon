@@ -62,9 +62,9 @@ final class ReactiveSmokePreset extends WiredPreset {
                 .option(SmokeOutputContext.ALONG, SmokeOutputContext.ON_WAY).input("carry", 0.8f)
                 .option(SmokeOutputContext.BOX_SIZE, new Vector3f(6.6f, 5, 6.6f)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 2.1f, 0))
                 .option(SmokeOutputContext.RESOLUTION, 136).option(SmokeOutputContext.LIMBS, true)
-                .option(SmokeOutputContext.DISSIPATION, 0.55f).option(SmokeOutputContext.COOLING, 1.1f).option(SmokeOutputContext.BUOYANCY, 0.5f).option(SmokeOutputContext.WEIGHT, 0f)
-                .option(SmokeOutputContext.VORTICITY, 1.8f).option(SmokeOutputContext.TURBULENCE, 0.9f).option(SmokeOutputContext.TURBULENCE_SIZE, 0.7f)
-                .option(SmokeOutputContext.THICKNESS, 9f).option(SmokeOutputContext.DRAG, 0.9f);
+                .input(SmokeOutputContext.DISSIPATION, 0.55f).input(SmokeOutputContext.COOLING, 1.1f).input(SmokeOutputContext.BUOYANCY, 0.5f).input(SmokeOutputContext.WEIGHT, 0f)
+                .input(SmokeOutputContext.VORTICITY, 1.8f).input(SmokeOutputContext.TURBULENCE, 0.9f).input(SmokeOutputContext.TURBULENCE_SIZE, 0.7f)
+                .input(SmokeOutputContext.THICKNESS, 9f).input(SmokeOutputContext.DRAG, 0.9f);
         give(output, "radius", add(0.16f, times(fast, 0.07f)));
         give(output, "smokeRate", times(times(AMOUNT, add(4f, times(fast, 105f))), here));
         give(output, "heatRate", times(add(1f, times(fast, 14f)), here));

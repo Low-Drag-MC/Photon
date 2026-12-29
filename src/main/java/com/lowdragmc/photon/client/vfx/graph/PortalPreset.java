@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
@@ -26,7 +27,9 @@ final class PortalPreset extends WiredPreset {
     private static final float LEAVES = 1.2f;
     private static final Parameter RADIUS = parameter("radius", 1.6f), TURNS = parameter("turningSpeed", 3.4f), LIGHT = parameter("light", 1);
     private static final Parameter COLOR = new Parameter("lightColor", TypeHandles.HDR_COLOR, new HDRColor(0.09f, 0.38f, 1, 1, 1));
-    private static final HDRColor HOT = new HDRColor(0.16f, 0.62f, 1, 1, 30), COOL = new HDRColor(0.02f, 0.16f, 1, 1, 12);
+    private static final Parameter FIRE = new Parameter("fireColor", TypeHandles.HDR_COLOR, new HDRColor(0.16f, 0.62f, 1, 1, 30));
+    private static final Parameter DYING_FIRE = new Parameter("dyingFireColor", TypeHandles.HDR_COLOR, new HDRColor(0.02f, 0.16f, 1, 1, 12));
+    private static final Parameter WIND = new Parameter("wind", RenderTypeGraphTypes.VEC3, new Vector3f(2.6f, 0.9f, 0));
 
     private PortalPreset(VFXGraph graph) {
         super(graph);
@@ -69,14 +72,14 @@ final class PortalPreset extends WiredPreset {
         var smoke = ring(SMOKE, 256, 210, -0.42f, 0.24f, 1.2f);
         smoke.start(SetAttributeBlock.Lifetime.class).onTheWay(0.25f, 0.7f);
         smoke.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.78f, 0.82f, 0.9f, 1, 1));
-        smoke.output(SmokeOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
+        var output = smoke.output(SmokeOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
                 .input("radius", 0.3f).input("smokeRate", 9f).input("heatRate", 0f).input("carry", 6f)
                 .option(SmokeOutputContext.BOX_SIZE, new Vector3f(11, 6.2f, 4.2f)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(2.4f, 2.4f, 0))
-                .option(SmokeOutputContext.RESOLUTION, 144).option(SmokeOutputContext.WIND, new Vector3f(2.6f, 0.9f, 0)).option(SmokeOutputContext.DRAG, 0.7f)
-                .option(SmokeOutputContext.DISSIPATION, 0.55f).option(SmokeOutputContext.COOLING, 3.5f).option(SmokeOutputContext.BUOYANCY, 0.3f).option(SmokeOutputContext.WEIGHT, 0f)
-                .option(SmokeOutputContext.VORTICITY, 1.6f).option(SmokeOutputContext.TURBULENCE, 1.6f).option(SmokeOutputContext.TURBULENCE_SIZE, 0.9f)
-                .option(SmokeOutputContext.THICKNESS, 9f).option(SmokeOutputContext.HOT, HOT).option(SmokeOutputContext.COOL, COOL).option(SmokeOutputContext.HOT_AT, 1f)
-                .option(SmokeOutputContext.FIRE_LIGHT, 0.35f);
+                .option(SmokeOutputContext.RESOLUTION, 144).input(SmokeOutputContext.DRAG, 0.7f)
+                .input(SmokeOutputContext.DISSIPATION, 0.55f).input(SmokeOutputContext.COOLING, 3.5f).input(SmokeOutputContext.BUOYANCY, 0.3f).input(SmokeOutputContext.WEIGHT, 0f)
+                .input(SmokeOutputContext.VORTICITY, 1.6f).input(SmokeOutputContext.TURBULENCE, 1.6f).input(SmokeOutputContext.TURBULENCE_SIZE, 0.9f)
+                .input(SmokeOutputContext.THICKNESS, 9f).input(SmokeOutputContext.HOT_AT, 1f).input(SmokeOutputContext.FIRE_LIGHT, 0.35f);
+        give(give(give(output, SmokeOutputContext.HOT, FIRE), SmokeOutputContext.COOL, DYING_FIRE), SmokeOutputContext.WIND, WIND);
     }
 
     private void flames() {

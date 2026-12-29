@@ -1,10 +1,34 @@
 package com.lowdragmc.photon.client.vfx.liquid;
 
+import com.lowdragmc.photon.client.vfx.data.SharedInputs;
 import com.lowdragmc.photon.client.vfx.graph.context.LiquidOutputContext;
+import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import org.joml.Vector3f;
 
-/** The options of a {@link LiquidOutputContext}. */
+/** What is set on a {@link LiquidOutputContext}. */
 public record LiquidLook(boolean grains, Surface surface, Clear clear, Foam foam, Grains grain) {
+
+    /** What it is made from: the options, and the inputs effects can have a say in. */
+    public record Source(boolean grains, float flatness, boolean half, boolean mirrors, SharedInputs inputs) {
+        public LiquidLook of(VFXInstance instance) {
+            return new LiquidLook(grains, new Surface(inputs.number(instance, LiquidOutputContext.SMOOTHING, 0, 4), flatness, half),
+                    new Clear(inputs.color(instance, LiquidOutputContext.TINT), inputs.number(instance, LiquidOutputContext.ABSORPTION, 0, 100), inputs.number(instance, LiquidOutputContext.MURK, 0, 100),
+                            inputs.number(instance, LiquidOutputContext.REFRACTION, 0, 4), inputs.number(instance, LiquidOutputContext.MIRRORING, 0, 4), mirrors,
+                            inputs.number(instance, LiquidOutputContext.SHINE, 0, 100), inputs.number(instance, LiquidOutputContext.ROUGHNESS, 0.02f, 1)),
+                    new Foam(inputs.color(instance, LiquidOutputContext.FOAM_TINT), inputs.number(instance, LiquidOutputContext.FOAM_EDGE, 0, 1), inputs.number(instance, LiquidOutputContext.FROTH, 0, 1)),
+                    new Grains(inputs.number(instance, LiquidOutputContext.GRAIN_SIZE, 0.001f, 1), inputs.number(instance, LiquidOutputContext.RELIEF, 0, 2), inputs.number(instance, LiquidOutputContext.SPARKLE, 0, 10)));
+        }
+
+        /** Whether the one can go over into the other while it is on the screen. */
+        public boolean isLike(Source other) {
+            return grains == other.grains;
+        }
+
+        /** Whether it has to know what is behind it. */
+        public boolean seesThrough() {
+            return !grains;
+        }
+    }
 
     /**
      * @param smoothing how much of single drops is evened out
@@ -35,15 +59,5 @@ public record LiquidLook(boolean grains, Surface surface, Clear clear, Foam foam
 
     /** @param size of a grain, in blocks: a particle stands for many of them */
     public record Grains(float size, float relief, float sparkle) {
-    }
-
-    /** Whether the one can go over into the other while it is on the screen. */
-    public boolean isLike(LiquidLook other) {
-        return grains == other.grains;
-    }
-
-    /** Whether it has to know what is behind it. */
-    public boolean seesThrough() {
-        return !grains;
     }
 }

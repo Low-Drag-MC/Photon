@@ -84,7 +84,13 @@ public class VfxEditorQuickScenario implements UIScenario {
                 .click("another output of that node", VfxEditorQuickScenario::green, 0).ticks(5)
                 .step("it has that one now", ctx -> ctx.check("green", source(ctx) == ((NodeModel) source(ctx).getNodeModel()).getOutputsById().get("g")));
 
-        s.step("the lifetime", ctx -> select(ctx, List.of(module(ctx, LIFETIME)))).ticks(3)
+        s.step("the lifetime, where the folded variables are", ctx -> {
+                    select(ctx, List.of(module(ctx, LIFETIME)));
+                    var canvas = view(ctx).graphView;
+                    var card = view(ctx).getModelElement(emitter(ctx, "flames").initialize());
+                    canvas.centerOn(card.getPositionX() - canvas.getContentX() - 4 + canvas.getContentWidth() / 2 / canvas.getScale(),
+                            card.getPositionY() - canvas.getContentY() - 20 + canvas.getContentHeight() / 2 / canvas.getScale());
+                }).ticks(3)
                 .click("where it comes from", ctx -> inside(configurator(ctx, "vfx.attribute.lifetime"), SOURCE), 0).frames(5);
         menu(s, text("photon.vfx.editor.source.parameter"), text("photon.vfx.editor.source.new_parameter"));
         s.ticks(5)
@@ -93,6 +99,7 @@ public class VfxEditorQuickScenario implements UIScenario {
                     equal(ctx, "variables", 1, variables.size());
                     ctx.check("named after the emitter", variables.getFirst().getName().startsWith("flames "), "flames ...", variables.getFirst().getName());
                     ctx.check("in sight", !folded(ctx));
+                    free(ctx, "flames");
                 })
                 .screenshot("a new variable");
         s.teardown("close it", ctx -> ctx.mc().setScreen(null));

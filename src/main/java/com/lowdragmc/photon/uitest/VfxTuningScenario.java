@@ -182,7 +182,7 @@ public class VfxTuningScenario implements UIScenario {
         try (var sim = VfxSim.tunable(graph)) {
             sim.run(0.2);
             var grid = sim.instance.systems().getFirst().smokes().getFirst();
-            VFXGraph.setOption(system.output, SmokeOutputContext.BUOYANCY, 17f);
+            VFXGraph.setInput(system.output, SmokeOutputContext.BUOYANCY, 17f);
             ctx.check("taken over", sim.program.tune(compiled(graph)));
             near(ctx, "it rises faster from now on", 17, grid.settings().gas().buoyancy(), 0);
             VFXGraph.setOption(system.output, SmokeOutputContext.RESOLUTION, 32);

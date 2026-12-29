@@ -207,9 +207,9 @@ final class HammerPreset extends PresetNodes {
         dust.update(DragBlock.class).input("drag", 2.5f);
         dust.output(SmokeOutputContext.class).input("radius", 0.45f).input("smokeRate", 2.2f).input("heatRate", 0f).input("carry", 7f)
                 .option(SmokeOutputContext.BOX_SIZE, new Vector3f(16, 7, 16)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 2.8f, 0))
-                .option(SmokeOutputContext.RESOLUTION, 112).option(SmokeOutputContext.DISSIPATION, 0.55f).option(SmokeOutputContext.BUOYANCY, 0f)
-                .option(SmokeOutputContext.WEIGHT, 0.1f).option(SmokeOutputContext.VORTICITY, 1f).option(SmokeOutputContext.TURBULENCE, 1.2f)
-                .option(SmokeOutputContext.THICKNESS, 1.7f);
+                .option(SmokeOutputContext.RESOLUTION, 112).input(SmokeOutputContext.DISSIPATION, 0.55f).input(SmokeOutputContext.BUOYANCY, 0f)
+                .input(SmokeOutputContext.WEIGHT, 0.1f).input(SmokeOutputContext.VORTICITY, 1f).input(SmokeOutputContext.TURBULENCE, 1.2f)
+                .input(SmokeOutputContext.THICKNESS, 1.7f);
     }
 
     private void sparks() {

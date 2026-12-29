@@ -49,7 +49,7 @@ public class VfxLiquidViewsScenario implements UIScenario {
                     });
                     VfxTest.graph("lava", graph -> {
                         var lava = pool(graph, LiquidBlock.LIQUID).start(SetAttributeBlock.Color.class, new HDRColor(1, 0.35f, 0.06f, 1, 1.6f));
-                        VFXGraph.setOption(lava.output, LiquidOutputContext.MURK, 8f);
+                        VFXGraph.setInput(lava.output, LiquidOutputContext.MURK, 8f);
                         VFXGraph.setInput(lava.output, "glow", 0.7f);
                     });
                     for (int thousands : new int[]{100, 300}) {

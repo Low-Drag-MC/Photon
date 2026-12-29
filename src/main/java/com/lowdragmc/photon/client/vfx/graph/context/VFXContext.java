@@ -51,10 +51,20 @@ public abstract class VFXContext extends ContextNode implements IShaderNodeDescr
                 .withOrientation(PortOrientation.Vertical).withConnectorUI(PortConnectorUI.FLOW).build();
     }
 
-    /** What an option is shown under with others like it, where there are many of them; null for by itself. */
+    /** All there are of {@link #section}, in the order they are shown in. */
+    public List<String> sections() {
+        return List.of();
+    }
+
+    /** What an option or an input is shown under with others like it, where there are many of them; null for by itself. */
     @Nullable
-    public String section(String option) {
+    public String section(String setting) {
         return null;
+    }
+
+    /** Inputs with one value for all particles: a constant or a variable. Nothing is computed for them. */
+    public List<String> shared() {
+        return List.of();
     }
 
     public <T> T option(String id, Class<T> type, T fallback) {

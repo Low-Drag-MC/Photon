@@ -150,7 +150,7 @@ public final class VFXProgram {
         }
 
         /** What the gas of one of its outputs is like by now, see {@link VFXProgram#tune}. */
-        public SmokeSettings smoke(CompiledVFX.Output output) {
+        public SmokeSettings.Source smoke(CompiledVFX.Output output) {
             return smokes.getOrDefault(output.id(), Objects.requireNonNull(output.smoke()));
         }
 
@@ -161,7 +161,7 @@ public final class VFXProgram {
         }
 
         /** The same for how a liquid is drawn. */
-        public LiquidLook liquid(CompiledVFX.Output output) {
+        public LiquidLook.Source liquid(CompiledVFX.Output output) {
             return liquids.getOrDefault(output.id(), Objects.requireNonNull(output.liquid()));
         }
 
@@ -298,8 +298,8 @@ public final class VFXProgram {
     }
 
     private CompiledVFX compiled;
-    private final Map<UUID, SmokeSettings> smokes = new HashMap<>();
-    private final Map<UUID, LiquidLook> liquids = new HashMap<>();
+    private final Map<UUID, SmokeSettings.Source> smokes = new HashMap<>();
+    private final Map<UUID, LiquidLook.Source> liquids = new HashMap<>();
     private final Map<UUID, LiquidSettings> flows = new HashMap<>();
     private final List<SystemProgram> systems = new ArrayList<>();
     @Nullable

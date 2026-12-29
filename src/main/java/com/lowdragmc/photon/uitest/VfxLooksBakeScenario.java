@@ -72,11 +72,11 @@ public class VfxLooksBakeScenario implements UIScenario {
             gas.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.05f, 0.04f, 0.04f, 1, 1));
             gas.output(SmokeOutputContext.class).input("radius", 0.2f).input("smokeRate", 0.4f).input("heatRate", 11f).input("carry", 9f)
                     .option(SmokeOutputContext.BOX_SIZE, new Vector3f(4, 4.6f, 4)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 1.9f, 0))
-                    .option(SmokeOutputContext.RESOLUTION, 160).option(SmokeOutputContext.COOLING, 2.7f).option(SmokeOutputContext.DISSIPATION, 2f)
-                    .option(SmokeOutputContext.BUOYANCY, 7f).option(SmokeOutputContext.VORTICITY, 1.2f)
-                    .option(SmokeOutputContext.TURBULENCE, 2.4f).option(SmokeOutputContext.TURBULENCE_SIZE, 0.5f)
-                    .option(SmokeOutputContext.HOT, new HDRColor(1, 0.62f, 0.2f, 1, 5)).option(SmokeOutputContext.COOL, new HDRColor(1, 0.17f, 0.02f, 1, 3))
-                    .option(SmokeOutputContext.HOT_AT, 1.3f).option(SmokeOutputContext.WIND, new Vector3f(0, 1.4f, 0)).option(SmokeOutputContext.DRAG, 1f);
+                    .option(SmokeOutputContext.RESOLUTION, 160).input(SmokeOutputContext.COOLING, 2.7f).input(SmokeOutputContext.DISSIPATION, 2f)
+                    .input(SmokeOutputContext.BUOYANCY, 7f).input(SmokeOutputContext.VORTICITY, 1.2f)
+                    .input(SmokeOutputContext.TURBULENCE, 2.4f).input(SmokeOutputContext.TURBULENCE_SIZE, 0.5f)
+                    .input(SmokeOutputContext.HOT, new HDRColor(1, 0.62f, 0.2f, 1, 5)).input(SmokeOutputContext.COOL, new HDRColor(1, 0.17f, 0.02f, 1, 3))
+                    .input(SmokeOutputContext.HOT_AT, 1.3f).input(SmokeOutputContext.WIND, new Vector3f(0, 1.4f, 0)).input(SmokeOutputContext.DRAG, 1f);
         }));
     }
 
@@ -90,11 +90,11 @@ public class VfxLooksBakeScenario implements UIScenario {
             gas.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.05f, 0.04f, 0.04f, 1, 1));
             gas.output(SmokeOutputContext.class).input("radius", 0.22f).input("smokeRate", 0.4f).input("heatRate", 6f)
                     .option(SmokeOutputContext.BOX_SIZE, new Vector3f(4.4f, 5, 4.4f)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 2, 0))
-                    .option(SmokeOutputContext.RESOLUTION, 160).option(SmokeOutputContext.COOLING, 2.1f).option(SmokeOutputContext.DISSIPATION, 2f)
-                    .option(SmokeOutputContext.BUOYANCY, 7f).option(SmokeOutputContext.VORTICITY, 1.1f)
-                    .option(SmokeOutputContext.TURBULENCE, 1.4f).option(SmokeOutputContext.TURBULENCE_SIZE, 0.6f)
-                    .option(SmokeOutputContext.HOT, new HDRColor(1, 0.62f, 0.2f, 1, 5)).option(SmokeOutputContext.COOL, new HDRColor(1, 0.17f, 0.02f, 1, 3))
-                    .option(SmokeOutputContext.HOT_AT, 1.3f).option(SmokeOutputContext.WIND, new Vector3f(0, 1.2f, 0)).option(SmokeOutputContext.DRAG, 1f);
+                    .option(SmokeOutputContext.RESOLUTION, 160).input(SmokeOutputContext.COOLING, 2.1f).input(SmokeOutputContext.DISSIPATION, 2f)
+                    .input(SmokeOutputContext.BUOYANCY, 7f).input(SmokeOutputContext.VORTICITY, 1.1f)
+                    .input(SmokeOutputContext.TURBULENCE, 1.4f).input(SmokeOutputContext.TURBULENCE_SIZE, 0.6f)
+                    .input(SmokeOutputContext.HOT, new HDRColor(1, 0.62f, 0.2f, 1, 5)).input(SmokeOutputContext.COOL, new HDRColor(1, 0.17f, 0.02f, 1, 3))
+                    .input(SmokeOutputContext.HOT_AT, 1.3f).input(SmokeOutputContext.WIND, new Vector3f(0, 1.2f, 0)).input(SmokeOutputContext.DRAG, 1f);
         }));
     }
 
@@ -108,12 +108,12 @@ public class VfxLooksBakeScenario implements UIScenario {
             gas.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.2f, 0.18f, 0.17f, 1, 1));
             gas.output(SmokeOutputContext.class).input("radius", 0.29f).input("smokeRate", 11f).input("heatRate", 34f).input("carry", 9f)
                     .option(SmokeOutputContext.BOX_SIZE, new Vector3f(7.6f, 7.6f, 7.6f)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 0.6f, 0))
-                    .option(SmokeOutputContext.RESOLUTION, 160).option(SmokeOutputContext.COOLING, 3.3f).option(SmokeOutputContext.DISSIPATION, 1.5f)
-                    .option(SmokeOutputContext.BUOYANCY, 1.6f).option(SmokeOutputContext.WEIGHT, 0f).option(SmokeOutputContext.EXPANSION, 1f)
-                    .option(SmokeOutputContext.VORTICITY, 1.2f).option(SmokeOutputContext.TURBULENCE, 2.6f).option(SmokeOutputContext.TURBULENCE_SIZE, 0.7f)
-                    .option(SmokeOutputContext.THICKNESS, 5f).option(SmokeOutputContext.FIRE_LIGHT, 2f)
-                    .option(SmokeOutputContext.HOT, new HDRColor(1, 0.62f, 0.22f, 1, 2.6f)).option(SmokeOutputContext.COOL, new HDRColor(1, 0.15f, 0.02f, 1, 3))
-                    .option(SmokeOutputContext.HOT_AT, 1.8f);
+                    .option(SmokeOutputContext.RESOLUTION, 160).input(SmokeOutputContext.COOLING, 3.3f).input(SmokeOutputContext.DISSIPATION, 1.5f)
+                    .input(SmokeOutputContext.BUOYANCY, 1.6f).input(SmokeOutputContext.WEIGHT, 0f).input(SmokeOutputContext.EXPANSION, 1f)
+                    .input(SmokeOutputContext.VORTICITY, 1.2f).input(SmokeOutputContext.TURBULENCE, 2.6f).input(SmokeOutputContext.TURBULENCE_SIZE, 0.7f)
+                    .input(SmokeOutputContext.THICKNESS, 5f).input(SmokeOutputContext.FIRE_LIGHT, 2f)
+                    .input(SmokeOutputContext.HOT, new HDRColor(1, 0.62f, 0.22f, 1, 2.6f)).input(SmokeOutputContext.COOL, new HDRColor(1, 0.15f, 0.02f, 1, 3))
+                    .input(SmokeOutputContext.HOT_AT, 1.8f);
         }));
     }
 
@@ -127,10 +127,10 @@ public class VfxLooksBakeScenario implements UIScenario {
             gas.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.9f, 0.9f, 0.9f, 1, 1));
             gas.output(SmokeOutputContext.class).input("radius", 0.3f).input("smokeRate", 12f).input("heatRate", 1f).input("carry", 7f)
                     .option(SmokeOutputContext.BOX_SIZE, new Vector3f(5, 5, 5)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 0.5f, 0))
-                    .option(SmokeOutputContext.RESOLUTION, 160).option(SmokeOutputContext.COOLING, 1f).option(SmokeOutputContext.DISSIPATION, 1.2f)
-                    .option(SmokeOutputContext.BUOYANCY, 1.6f).option(SmokeOutputContext.WEIGHT, 0f)
-                    .option(SmokeOutputContext.VORTICITY, 1f).option(SmokeOutputContext.TURBULENCE, 1.5f).option(SmokeOutputContext.TURBULENCE_SIZE, 0.6f)
-                    .option(SmokeOutputContext.THICKNESS, 6f);
+                    .option(SmokeOutputContext.RESOLUTION, 160).input(SmokeOutputContext.COOLING, 1f).input(SmokeOutputContext.DISSIPATION, 1.2f)
+                    .input(SmokeOutputContext.BUOYANCY, 1.6f).input(SmokeOutputContext.WEIGHT, 0f)
+                    .input(SmokeOutputContext.VORTICITY, 1f).input(SmokeOutputContext.TURBULENCE, 1.5f).input(SmokeOutputContext.TURBULENCE_SIZE, 0.6f)
+                    .input(SmokeOutputContext.THICKNESS, 6f);
         }));
     }
 }

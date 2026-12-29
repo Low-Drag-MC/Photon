@@ -77,9 +77,9 @@ final class RotorWashPreset extends PresetNodes {
         dust.output(SmokeOutputContext.class).input("radius", 0.4f).input("smokeRate", 3.4f).input("heatRate", 0f).input("carry", 7f)
                 .option(SmokeOutputContext.BOX_SIZE, new Vector3f(30, 10, 30)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, -4, 0))
                 .option(SmokeOutputContext.RESOLUTION, SmokeOutputContext.MOST_CELLS)
-                .option(SmokeOutputContext.DISSIPATION, 0.28f).option(SmokeOutputContext.DRAG, 0.55f).option(SmokeOutputContext.ROUNDS, 32).option(SmokeOutputContext.BUOYANCY, 0f).option(SmokeOutputContext.WEIGHT, 0.35f)
-                .option(SmokeOutputContext.VORTICITY, 1.1f).option(SmokeOutputContext.TURBULENCE, 1.6f).option(SmokeOutputContext.TURBULENCE_SIZE, 1.4f)
-                .option(SmokeOutputContext.THICKNESS, 4.5f).option(SmokeOutputContext.SHADOW, 0.6f);
+                .input(SmokeOutputContext.DISSIPATION, 0.28f).input(SmokeOutputContext.DRAG, 0.55f).option(SmokeOutputContext.ROUNDS, 32).input(SmokeOutputContext.BUOYANCY, 0f).input(SmokeOutputContext.WEIGHT, 0.35f)
+                .input(SmokeOutputContext.VORTICITY, 1.1f).input(SmokeOutputContext.TURBULENCE, 1.6f).input(SmokeOutputContext.TURBULENCE_SIZE, 1.4f)
+                .input(SmokeOutputContext.THICKNESS, 4.5f).input(SmokeOutputContext.SHADOW, 0.6f);
     }
 
     /** The air on its way down: it has no dust in it, but moves the gas. */

@@ -6,6 +6,7 @@ import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
@@ -15,9 +16,12 @@ import com.lowdragmc.photon.client.vfx.box.BoxSettings;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.SmokeGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
+import com.lowdragmc.photon.client.vfx.data.SharedInputs;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.smoke.SmokeSettings;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,7 +78,8 @@ public class SmokeOutputContext extends OutputContext {
 
     static final List<String> ALONGS = List.of(AT_PLACE, ON_WAY, ON_LINE, IN_SPACE);
 
-    private final Map<String, String> sections = new LinkedHashMap<>();
+    private final Map<String, String> sections = new HashMap<>();
+    private final List<String> shared = new ArrayList<>();
 
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
@@ -88,28 +93,9 @@ public class SmokeOutputContext extends OutputContext {
         flag(context, "box", BLOCKS, true);
         flag(context, "box", BODIES, true);
         flag(context, "box", LIMBS, false);
-        number(context, "gas", DISSIPATION, 0.35f);
-        number(context, "gas", COOLING, 0.9f);
-        number(context, "gas", BUOYANCY, 4);
-        number(context, "gas", WEIGHT, 0.2f);
-        number(context, "gas", DRAG, 0.1f);
-        number(context, "gas", EXPANSION, 0);
-        vector(context, "gas", WIND, new Vector3f());
-        number(context, "detail", VORTICITY, 0.5f);
-        number(context, "detail", TURBULENCE, 1);
-        number(context, "detail", TURBULENCE_SIZE, 1.2f);
-        number(context, "detail", TURBULENCE_SPEED, 0.6f);
         context.addOption(in("detail", ROUNDS), TypeHandles.INT).withDefaultValue(20).build();
-        number(context, "shading", THICKNESS, 5);
-        number(context, "shading", SHADOW, 0.8f);
-        context.addOption(in("shading", HOT), TypeHandles.HDR_COLOR).withDefaultValue(new HDRColor(0, 0, 0, 1, 1)).build();
-        context.addOption(in("shading", COOL), TypeHandles.HDR_COLOR).withDefaultValue(new HDRColor(0, 0, 0, 1, 1)).build();
-        number(context, "shading", HOT_AT, 1);
-        number(context, "shading", FIRE_LIGHT, 1);
-        number(context, "shading", STRIDE, 1);
-        number(context, "lights", LAMPS, 1);
+        context.addOption(in("shading", STRIDE), TypeHandles.FLOAT).withDefaultValue(1f).build();
         context.addOption(in("lights", LAMP_SHADOWS), TypeHandles.INT).withDefaultValue(4).build();
-        number(context, "lights", SCATTERING, 0.35f);
     }
 
     private String in(String section, String id) {
@@ -117,8 +103,13 @@ public class SmokeOutputContext extends OutputContext {
         return id;
     }
 
-    private void number(IOptionDefinitionContext context, String section, String id, float value) {
-        context.addOption(in(section, id), TypeHandles.FLOAT).withDefaultValue(value).build();
+    private void shared(IPortDefinitionContext context, String section, String id, TypeHandle type, Object value) {
+        context.addInputPort(in(section, id), type).withDefaultValue(value);
+        shared.add(id);
+    }
+
+    private void number(IPortDefinitionContext context, String section, String id, float value) {
+        shared(context, section, id, TypeHandles.FLOAT, value);
     }
 
     private void flag(IOptionDefinitionContext context, String section, String id, boolean value) {
@@ -130,15 +121,45 @@ public class SmokeOutputContext extends OutputContext {
     }
 
     @Override
+    public List<String> sections() {
+        return List.of("box", "gas", "detail", "shading", "lights");
+    }
+
+    @Override
     @Nullable
-    public String section(String option) {
-        return sections.get(option);
+    public String section(String setting) {
+        return sections.get(setting);
+    }
+
+    @Override
+    public List<String> shared() {
+        return shared;
     }
 
     @Override
     public void onDefinePorts(IPortDefinitionContext context) {
         super.onDefinePorts(context);
         defineSource(context, along());
+        shared.clear();
+        number(context, "gas", DISSIPATION, 0.35f);
+        number(context, "gas", COOLING, 0.9f);
+        number(context, "gas", BUOYANCY, 4);
+        number(context, "gas", WEIGHT, 0.2f);
+        number(context, "gas", DRAG, 0.1f);
+        number(context, "gas", EXPANSION, 0);
+        shared(context, "gas", WIND, RenderTypeGraphTypes.VEC3, new Vector3f());
+        number(context, "detail", VORTICITY, 0.5f);
+        number(context, "detail", TURBULENCE, 1);
+        number(context, "detail", TURBULENCE_SIZE, 1.2f);
+        number(context, "detail", TURBULENCE_SPEED, 0.6f);
+        number(context, "shading", THICKNESS, 5);
+        number(context, "shading", SHADOW, 0.8f);
+        shared(context, "shading", HOT, TypeHandles.HDR_COLOR, new HDRColor(0, 0, 0, 1, 1));
+        shared(context, "shading", COOL, TypeHandles.HDR_COLOR, new HDRColor(0, 0, 0, 1, 1));
+        number(context, "shading", HOT_AT, 1);
+        number(context, "shading", FIRE_LIGHT, 1);
+        number(context, "lights", LAMPS, 1);
+        number(context, "lights", SCATTERING, 0.35f);
     }
 
     /** The inputs for what a particle gives, for {@link #source} to read. */
@@ -171,32 +192,15 @@ public class SmokeOutputContext extends OutputContext {
         return along().equals(IN_SPACE);
     }
 
-    private float number(String id, float least) {
-        return Math.max(option(id, Float.class, 0f), least);
-    }
-
     private Vector3f vector(String id) {
         return new Vector3f(option(id, Vector3f.class, new Vector3f()));
     }
 
-    private Vector3f color(String id) {
-        var color = option(id, HDRColor.class, new HDRColor(0, 0, 0, 1, 1)).toVector4f();
-        return new Vector3f(color.x, color.y, color.z);
-    }
-
-    public SmokeSettings settings() {
-        return new SmokeSettings(
-                new BoxSettings(vector(BOX_SIZE).max(new Vector3f(0.1f)), vector(BOX_CENTER), Mth.clamp(option(RESOLUTION, Integer.class, 64), 16, MOST_CELLS),
-                        option(WALLS, Boolean.class, false), option(BLOCKS, Boolean.class, true), option(BODIES, Boolean.class, true),
-                        option(LIMBS, Boolean.class, false)),
-                new SmokeSettings.Gas(number(DISSIPATION, 0), number(COOLING, 0), number(DRAG, 0), number(BUOYANCY, -1e6f), number(WEIGHT, -1e6f),
-                        number(EXPANSION, 0), vector(WIND)),
-                new SmokeSettings.Detail(number(VORTICITY, 0), number(TURBULENCE, 0), number(TURBULENCE_SIZE, 0.01f), number(TURBULENCE_SPEED, 0),
-                        Mth.clamp(option(ROUNDS, Integer.class, 20), 4, 200)),
-                new SmokeSettings.Look(number(THICKNESS, 0), Mth.clamp(number(SHADOW, 0), 0, 1), color(HOT), color(COOL), number(HOT_AT, 0.01f), number(FIRE_LIGHT, 0),
-                        Mth.clamp(number(STRIDE, 0), 0.25f, 4)),
-                new SmokeSettings.Lights(number(LAMPS, 0), Mth.clamp(option(LAMP_SHADOWS, Integer.class, 4), 0, SmokeSettings.Lights.MOST_SHADOWS),
-                        Mth.clamp(number(SCATTERING, 0), 0, 0.95f), lighting().equals(LIGHT_WORLD)));
+    public SmokeSettings.Source settings(SharedInputs inputs) {
+        var box = new BoxSettings(vector(BOX_SIZE).max(new Vector3f(0.1f)), vector(BOX_CENTER), Mth.clamp(option(RESOLUTION, Integer.class, 64), 16, MOST_CELLS),
+                option(WALLS, Boolean.class, false), option(BLOCKS, Boolean.class, true), option(BODIES, Boolean.class, true), option(LIMBS, Boolean.class, false));
+        return new SmokeSettings.Source(box, Mth.clamp(option(ROUNDS, Integer.class, 20), 4, 200), Mth.clamp(option(STRIDE, Float.class, 1f), 0.25f, 4),
+                Mth.clamp(option(LAMP_SHADOWS, Integer.class, 4), 0, SmokeSettings.Lights.MOST_SHADOWS), lighting().equals(LIGHT_WORLD), inputs);
     }
 
     /**

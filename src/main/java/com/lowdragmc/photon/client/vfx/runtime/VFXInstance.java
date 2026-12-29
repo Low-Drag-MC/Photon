@@ -72,7 +72,7 @@ public final class VFXInstance implements AutoCloseable {
         private final List<SmokeGrid> smokes = new ArrayList<>(0);
 
         /** @param smokeDetail see {@link SmokeGrid#create} */
-        private SystemState(GpuDevice device, VFXProgram.SystemProgram program, float smokeDetail) {
+        private SystemState(GpuDevice device, VFXInstance instance, VFXProgram.SystemProgram program, float smokeDetail) {
             this.program = program;
             var system = program.system();
             long capacity = system.capacity();
@@ -81,7 +81,7 @@ public final class VFXInstance implements AutoCloseable {
                 lists = device.createBuffer("vfx lists", capacity * 3 * 4);
                 state = device.createBuffer("vfx state", KernelInterface.STATE_HEADER + system.slots() * 4L);
                 for (var output : system.outputs()) {
-                    var smoke = output.smoke() == null ? null : SmokeGrid.create(device, program, output, smokeDetail);
+                    var smoke = output.smoke() == null ? null : SmokeGrid.create(device, instance, program, output, smokeDetail);
                     if (smoke == null) continue;
                     smokes.add(smoke);
                     smoke.feed(this, output);
@@ -625,7 +625,7 @@ public final class VFXInstance implements AutoCloseable {
         if (!systems.all.isEmpty()) return;
         try {
             for (var system : program.systems()) {
-                systems.all.add(new SystemState(device, system, sparing ? SmokeBudget.detail() : 1));
+                systems.all.add(new SystemState(device, this, system, sparing ? SmokeBudget.detail() : 1));
             }
             for (var system : systems.all) for (var output : system.program.system().outputs()) {
                 if (output.feeds() >= 0) systems.all.get(output.feeds()).smokes.stream().findFirst().ifPresent(smoke -> smoke.feed(system, output));

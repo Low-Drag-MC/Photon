@@ -103,8 +103,8 @@ final class MeteorPreset extends WiredPreset {
 
     private static VFXSystemBuilder.Context gas(VFXSystemBuilder.Context gas, Vector3f size, Vector3f center, int cells) {
         return gas.option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).option(SmokeOutputContext.BOX_SIZE, size).option(SmokeOutputContext.BOX_CENTER, center)
-                .option(SmokeOutputContext.RESOLUTION, cells).option(SmokeOutputContext.HOT, HOT).option(SmokeOutputContext.COOL, COOL).option(SmokeOutputContext.HOT_AT, 1.4f)
-                .option(SmokeOutputContext.WEIGHT, 0.12f).option(SmokeOutputContext.FIRE_LIGHT, 0.3f);
+                .option(SmokeOutputContext.RESOLUTION, cells).input(SmokeOutputContext.HOT, HOT).input(SmokeOutputContext.COOL, COOL).input(SmokeOutputContext.HOT_AT, 1.4f)
+                .input(SmokeOutputContext.WEIGHT, 0.12f).input(SmokeOutputContext.FIRE_LIGHT, 0.3f);
     }
 
     /** What it leaves on its way is a gas of its own, as it is there before the other and gone sooner. */
@@ -118,9 +118,9 @@ final class MeteorPreset extends WiredPreset {
         trail.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.62f, 0.6f, 0.6f, 1, 1));
         var gas = gas(trail.output(SmokeOutputContext.class), new Vector3f(27, 17, 13), new Vector3f(12, 7.3f, -4.5f), 120)
                 .input("smokeRate", 11f).input("heatRate", 22f).input("carry", 5f)
-                .option(SmokeOutputContext.DISSIPATION, 0.4f).option(SmokeOutputContext.COOLING, 2.2f).option(SmokeOutputContext.BUOYANCY, 0.8f)
-                .option(SmokeOutputContext.VORTICITY, 1f).option(SmokeOutputContext.TURBULENCE, 1.5f).option(SmokeOutputContext.TURBULENCE_SIZE, 1f)
-                .option(SmokeOutputContext.THICKNESS, 6f);
+                .input(SmokeOutputContext.DISSIPATION, 0.4f).input(SmokeOutputContext.COOLING, 2.2f).input(SmokeOutputContext.BUOYANCY, 0.8f)
+                .input(SmokeOutputContext.VORTICITY, 1f).input(SmokeOutputContext.TURBULENCE, 1.5f).input(SmokeOutputContext.TURBULENCE_SIZE, 1f)
+                .input(SmokeOutputContext.THICKNESS, 6f);
         give(gas, "radius", times(get("size"), 0.42f));
     }
 
@@ -134,10 +134,10 @@ final class MeteorPreset extends WiredPreset {
         cloud.update(DragBlock.class).input("drag", 2.5f);
         gas(cloud.output(SmokeOutputContext.class), new Vector3f(19, 11, 16), new Vector3f(-4.5f, 5, 2), 150)
                 .input("radius", 0.55f).input("smokeRate", 4f).input("heatRate", 13f).input("carry", 9f)
-                .option(SmokeOutputContext.DISSIPATION, 0.16f).option(SmokeOutputContext.COOLING, 1.15f).option(SmokeOutputContext.BUOYANCY, 1f)
-                .option(SmokeOutputContext.EXPANSION, 0.12f).option(SmokeOutputContext.DRAG, 0.5f)
-                .option(SmokeOutputContext.VORTICITY, 1f).option(SmokeOutputContext.TURBULENCE, 0.9f).option(SmokeOutputContext.TURBULENCE_SIZE, 1f)
-                .option(SmokeOutputContext.THICKNESS, 9f).option(SmokeOutputContext.LAMP_SHADOWS, 3);
+                .input(SmokeOutputContext.DISSIPATION, 0.16f).input(SmokeOutputContext.COOLING, 1.15f).input(SmokeOutputContext.BUOYANCY, 1f)
+                .input(SmokeOutputContext.EXPANSION, 0.12f).input(SmokeOutputContext.DRAG, 0.5f)
+                .input(SmokeOutputContext.VORTICITY, 1f).input(SmokeOutputContext.TURBULENCE, 0.9f).input(SmokeOutputContext.TURBULENCE_SIZE, 1f)
+                .input(SmokeOutputContext.THICKNESS, 9f).option(SmokeOutputContext.LAMP_SHADOWS, 3);
     }
 
     /** What leaves smoke wherever it goes, less and less hot. */

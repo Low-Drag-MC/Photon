@@ -188,7 +188,7 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
      */
     public record Output(UUID id, String name, Shape shape, Kernel kernel, Set<VFXAttribute> written, String lighting,
                          String sort, boolean culls, boolean places, @Nullable Range range, int columns, int rows, @Nullable Vector4f meshSizes, boolean pieces, @Nullable Ribbon ribbon, @Nullable GridShape surface,
-                         @Nullable LightGlsl.Settings light, @Nullable SmokeSettings smoke, @Nullable LiquidLook liquid, int feeds, boolean fills, @Nullable VFXInput mesh, OutputLook look) {
+                         @Nullable LightGlsl.Settings light, @Nullable SmokeSettings.Source smoke, @Nullable LiquidLook.Source liquid, int feeds, boolean fills, @Nullable VFXInput mesh, OutputLook look) {
         private boolean isLike(Output other) {
             return id.equals(other.id) && name.equals(other.name) && shape == other.shape && kernel.isLike(other.kernel) && written.equals(other.written)
                     && lighting.equals(other.lighting) && sort.equals(other.sort) && culls == other.culls && places == other.places && Objects.equals(range, other.range)

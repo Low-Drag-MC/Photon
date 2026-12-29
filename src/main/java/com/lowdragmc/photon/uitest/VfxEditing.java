@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Menu;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.ScrollerView;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
@@ -183,6 +184,12 @@ final class VfxEditing {
         var found = ctx.query().type(Configurator.class).visible().where(row -> ((Configurator) row).label.getText().getString().startsWith(text(label))).list();
         ctx.require("a row for " + text(label), !found.isEmpty());
         return (Configurator) found.getLast().element();
+    }
+
+    /** Has the inspector scroll to the row of a setting. */
+    static void reveal(TestContext ctx, String label) {
+        var row = configurator(ctx, label);
+        row.getFirstAncestorOfType(ScrollerView.class).scrollToChild(row);
     }
 
     static TextField field(TestContext ctx, String label) {

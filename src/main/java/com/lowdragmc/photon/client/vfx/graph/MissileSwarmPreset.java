@@ -93,12 +93,12 @@ final class MissileSwarmPreset extends PresetNodes {
         exhaust.output(SmokeOutputContext.class).input("radius", 0.14f).input("smokeRate", 11f).input("heatRate", 11f).input("carry", 5f)
                 .option(SmokeOutputContext.BOX_SIZE, new Vector3f(14, 10.5f, 14)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 4.7f, 0))
                 .option(SmokeOutputContext.RESOLUTION, SmokeOutputContext.MOST_CELLS)
-                .option(SmokeOutputContext.DISSIPATION, 0.45f).option(SmokeOutputContext.COOLING, 4.5f).option(SmokeOutputContext.BUOYANCY, 1.6f)
-                .option(SmokeOutputContext.WEIGHT, 0f).option(SmokeOutputContext.VORTICITY, 0.8f)
-                .option(SmokeOutputContext.TURBULENCE, 0.9f).option(SmokeOutputContext.TURBULENCE_SIZE, 0.8f)
-                .option(SmokeOutputContext.THICKNESS, 6f)
-                .option(SmokeOutputContext.HOT, new HDRColor(1, 0.55f, 0.16f, 1, 6)).option(SmokeOutputContext.COOL, new HDRColor(1, 0.13f, 0.02f, 1, 4))
-                .option(SmokeOutputContext.HOT_AT, 1.2f).option(SmokeOutputContext.FIRE_LIGHT, 2f);
+                .input(SmokeOutputContext.DISSIPATION, 0.45f).input(SmokeOutputContext.COOLING, 4.5f).input(SmokeOutputContext.BUOYANCY, 1.6f)
+                .input(SmokeOutputContext.WEIGHT, 0f).input(SmokeOutputContext.VORTICITY, 0.8f)
+                .input(SmokeOutputContext.TURBULENCE, 0.9f).input(SmokeOutputContext.TURBULENCE_SIZE, 0.8f)
+                .input(SmokeOutputContext.THICKNESS, 6f)
+                .input(SmokeOutputContext.HOT, new HDRColor(1, 0.55f, 0.16f, 1, 6)).input(SmokeOutputContext.COOL, new HDRColor(1, 0.13f, 0.02f, 1, 4))
+                .input(SmokeOutputContext.HOT_AT, 1.2f).input(SmokeOutputContext.FIRE_LIGHT, 2f);
     }
 
     /** What burns on where they came down. */

@@ -182,6 +182,8 @@ public class VFXGraphView extends KGGraphView {
     private boolean stale;
     /** Whether everything is to be brought into view, once it has its size. */
     private boolean fitting;
+    /** Whether the place that is shown was just opened, so that no sight of it is to be kept. */
+    private boolean arrived;
     private boolean roomKnown;
     /** The scale nothing is fitted in below. */
     private float smallest;
@@ -364,9 +366,14 @@ public class VFXGraphView extends KGGraphView {
         show(timingTool, shown);
     }
 
-    void showVariables() {
+    /** For one that {@code input} is to get, which is not to end up behind them. */
+    void showVariables(PortModel input) {
         var panel = dockManager.getPanel(blackboard);
-        if (panel != null) panel.setCollapsed(false);
+        if (panel == null || !panel.isCollapsed()) return;
+        panel.setCollapsed(false);
+        var node = (AbstractNodeModel) input.getNodeModel();
+        var emitter = getPlace() == null ? emitterOf(outline().placeOf(node)) : null;
+        bring(emitter == null ? node : emitter.initialize());
     }
 
     private void show(IGraphTool tool, boolean shown) {
@@ -771,7 +778,7 @@ public class VFXGraphView extends KGGraphView {
             clearAllSelected();
             if (at != null) addSelected(at);
         });
-        fitting = true;
+        fitting = arrived = true;
         sought = null;
     }
 
@@ -780,6 +787,7 @@ public class VFXGraphView extends KGGraphView {
         var from = getPlace();
         if (place == null) return;
         record();
+        arrived = false;
         place = null;
         rebuildGraphUI();
         restoreSight();
@@ -1848,14 +1856,14 @@ public class VFXGraphView extends KGGraphView {
             takeKeys();
             var element = sought == null ? null : getModelElement(model(sought));
             sought = null;
-            if (element == null) {
+            if (element == null || arrived) {
                 // what is too large to be read as a whole shows where it starts
                 smallest = legible();
                 fitGraphChildren();
                 smallest = 0;
-            } else {
-                show(element);
             }
+            arrived = false;
+            if (element != null) show(element);
         }
         if (vfx() != null) model().setPreview(previewTool.save());
         layHint();
