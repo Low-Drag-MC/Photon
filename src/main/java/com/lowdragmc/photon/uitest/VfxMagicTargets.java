@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxTargetsScenario.*;
-
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityModelSource;
@@ -35,6 +33,8 @@ import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
+
+import static com.lowdragmc.photon.uitest.VfxTargetsScenario.*;
 
 /** The scenes of {@link VfxTargetsScenario} for the presets of spells and swords. */
 final class VfxMagicTargets {

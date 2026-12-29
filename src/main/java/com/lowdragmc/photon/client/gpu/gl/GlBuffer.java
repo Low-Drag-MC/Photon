@@ -1,10 +1,10 @@
 package com.lowdragmc.photon.client.gpu.gl;
 
-import static org.lwjgl.opengl.GL43C.*;
-
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.Locale;
+
+import static org.lwjgl.opengl.GL43C.*;
 
 final class GlBuffer implements GpuBuffer {
     /** From which size on it is worth asking the driver whether there was room for it. */

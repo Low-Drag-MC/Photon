@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.client.vfx.runtime;
 
-import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
-
 import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.GpuAccess;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
@@ -18,6 +16,8 @@ import java.util.List;
 import net.minecraft.util.Mth;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+
+import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
 
 /** Shows a simulation cache in the place of the steps of one effect. */
 final class VFXPlayback {

@@ -1,12 +1,12 @@
 package com.lowdragmc.photon.client.gpu;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-
 import com.lowdragmc.photon.client.gpu.ComputeCompileException.Complaint;
 import com.lowdragmc.photon.client.vfx.compiler.Problem;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /** Each vendor names the line of an error in its own way. */
 class ComputeCompileExceptionTest {

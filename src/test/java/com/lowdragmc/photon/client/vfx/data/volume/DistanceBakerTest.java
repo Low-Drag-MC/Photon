@@ -1,11 +1,11 @@
 package com.lowdragmc.photon.client.vfx.data.volume;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMesh;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DistanceBakerTest {
     /** A box around the middle, each side from {@code -half} to {@code half}. */

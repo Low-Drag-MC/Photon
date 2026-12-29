@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxSim.*;
-
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.CurveValue;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.GradientValue;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
@@ -39,6 +37,8 @@ import org.joml.Matrix4f;
 import org.joml.Vector2f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+
+import static com.lowdragmc.photon.uitest.VfxSim.*;
 
 /** What the kernels compute, read back and compared with what it should be: births, motion, spaces, death. */
 @LDLRegisterClient(name = "vfx_simulation", group = "photon", registry = UIScenario.REGISTRY,

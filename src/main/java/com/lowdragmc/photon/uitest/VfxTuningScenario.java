@@ -1,10 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxEditing.equal;
-import static com.lowdragmc.photon.uitest.VfxEditing.view;
-import static com.lowdragmc.photon.uitest.VfxSim.*;
-import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
-
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
@@ -44,6 +39,11 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.equal;
+import static com.lowdragmc.photon.uitest.VfxEditing.view;
+import static com.lowdragmc.photon.uitest.VfxSim.*;
+import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
 
 /** Numbers of a graph that change while it plays, without its shaders being built again. */
 @LDLRegisterClient(name = "vfx_tuning", group = "photon", registry = UIScenario.REGISTRY,

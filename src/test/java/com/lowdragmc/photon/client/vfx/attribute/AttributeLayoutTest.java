@@ -1,14 +1,14 @@
 package com.lowdragmc.photon.client.vfx.attribute;
 
+import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
-import java.util.List;
-import org.junit.jupiter.api.Test;
 
 class AttributeLayoutTest {
     private static final VFXAttribute HEAT = VFXAttribute.custom("heat", GlslType.FLOAT);

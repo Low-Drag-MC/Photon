@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.client.vfx.compiler;
 
-import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
-
 import com.lowdragmc.photon.client.vfx.attribute.AttributeLayout;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
@@ -13,6 +11,8 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import org.jetbrains.annotations.Nullable;
+
+import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
 
 /** The GLSL around what a system's blocks emit: which particle an invocation works on, and where that is kept. */
 final class ParticleKernels {

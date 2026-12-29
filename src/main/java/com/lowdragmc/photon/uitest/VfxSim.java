@@ -1,8 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static org.lwjgl.opengl.GL15C.*;
-import static org.lwjgl.opengl.GL31C.*;
-
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
@@ -31,6 +28,9 @@ import java.util.function.ToDoubleFunction;
 import net.minecraft.world.level.Level;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
+
+import static org.lwjgl.opengl.GL15C.*;
+import static org.lwjgl.opengl.GL31C.*;
 
 /** Runs a graph without an effect or a screen, and reads its particles back to compare them with what they should be. */
 final class VfxSim implements AutoCloseable {

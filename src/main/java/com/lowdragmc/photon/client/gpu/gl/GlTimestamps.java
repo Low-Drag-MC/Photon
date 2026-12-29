@@ -1,9 +1,9 @@
 package com.lowdragmc.photon.client.gpu.gl;
 
-import static org.lwjgl.opengl.GL33C.*;
-
 import java.util.ArrayDeque;
 import java.util.function.LongConsumer;
+
+import static org.lwjgl.opengl.GL33C.*;
 
 /** Moments the GPU got to, in nanoseconds of its own clock. */
 final class GlTimestamps {

@@ -1,12 +1,5 @@
 package com.lowdragmc.photon.client.gpu.gl;
 
-import static org.lwjgl.opengl.GL32C.*;
-import static org.lwjgl.opengl.GL43C.GL_BUFFER;
-import static org.lwjgl.opengl.GL44C.GL_CLIENT_STORAGE_BIT;
-import static org.lwjgl.opengl.GL44C.GL_MAP_COHERENT_BIT;
-import static org.lwjgl.opengl.GL44C.GL_MAP_PERSISTENT_BIT;
-import static org.lwjgl.opengl.GL44C.glBufferStorage;
-
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gpu.GpuSlice;
 import java.nio.ByteBuffer;
@@ -17,6 +10,13 @@ import java.util.function.Consumer;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.system.MemoryUtil;
+
+import static org.lwjgl.opengl.GL32C.*;
+import static org.lwjgl.opengl.GL43C.GL_BUFFER;
+import static org.lwjgl.opengl.GL44C.GL_CLIENT_STORAGE_BIT;
+import static org.lwjgl.opengl.GL44C.GL_MAP_COHERENT_BIT;
+import static org.lwjgl.opengl.GL44C.GL_MAP_PERSISTENT_BIT;
+import static org.lwjgl.opengl.GL44C.glBufferStorage;
 
 /** Copies on their way back from the GPU, in the order they were asked for. */
 final class GlReadbacks {

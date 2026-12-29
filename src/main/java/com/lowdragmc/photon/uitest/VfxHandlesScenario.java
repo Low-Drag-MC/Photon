@@ -1,8 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxEditing.*;
-import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
-
 import com.lowdragmc.lowdraglib2.editor.ui.sceneeditor.sceneobject.utils.TransformGizmo;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Scene;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
@@ -34,6 +31,9 @@ import java.util.function.Function;
 import org.joml.Quaternionf;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.*;
+import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
 
 /** Places and directions of a graph dragged in the preview. */
 @LDLRegisterClient(name = "vfx_handles", group = "photon", registry = UIScenario.REGISTRY,

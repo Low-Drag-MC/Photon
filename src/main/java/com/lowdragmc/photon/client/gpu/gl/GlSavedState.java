@@ -1,13 +1,13 @@
 package com.lowdragmc.photon.client.gpu.gl;
 
+import com.lowdragmc.photon.client.gpu.CommandList;
+import java.util.BitSet;
+
 import static org.lwjgl.opengl.GL30C.*;
 import static org.lwjgl.opengl.GL31C.*;
 import static org.lwjgl.opengl.GL32C.glGetInteger64i;
 import static org.lwjgl.opengl.GL42C.*;
 import static org.lwjgl.opengl.GL43C.*;
-
-import com.lowdragmc.photon.client.gpu.CommandList;
-import java.util.BitSet;
 
 /**
  * What a list is about to change, to put back afterwards. A shader pack keeps its own storage buffers and images bound

@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.client.vfx.render;
 
-import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
-
 import com.lowdragmc.photon.client.AutoCloseCleaner;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
@@ -41,6 +39,8 @@ import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector2i;
 import org.joml.Vector3f;
+
+import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
 
 /** All an output draws, or what it draws with one of its meshes: the geometry, and the kernels and buffers for its instances. */
 final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {

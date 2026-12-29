@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.client.vfx.compiler;
 
-import static com.lowdragmc.photon.client.vfx.attribute.VFXAttributes.*;
-
 import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
 import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels.Kind;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.RibbonSection;
@@ -9,6 +7,8 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import java.util.List;
 import java.util.Map;
+
+import static com.lowdragmc.photon.client.vfx.attribute.VFXAttributes.*;
 
 /**
  * Ribbons on the GPU, for the trail variants of Photon's vertex shader. Three kernels: one lists the particles by the

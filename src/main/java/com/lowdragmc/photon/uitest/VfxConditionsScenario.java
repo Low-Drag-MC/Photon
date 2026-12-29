@@ -1,9 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxEditing.*;
-import static com.lowdragmc.photon.uitest.VfxSim.*;
-import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
-
 import com.lowdragmc.kilagraph.rendertype.nodes.logic.CompareNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
@@ -26,6 +22,10 @@ import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import java.util.List;
 import java.util.function.BiConsumer;
 import org.joml.Vector2f;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.*;
+import static com.lowdragmc.photon.uitest.VfxSim.*;
+import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
 
 /** Modules that do something only when they are told to. */
 @LDLRegisterClient(name = "vfx_conditions", group = "photon", registry = UIScenario.REGISTRY,

@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxTargetsScenario.*;
-
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
@@ -33,6 +31,8 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+
+import static com.lowdragmc.photon.uitest.VfxTargetsScenario.*;
 
 /** The scenes of {@link VfxTargetsScenario} for the presets with many that act on each other. */
 final class VfxSwarmTargets {

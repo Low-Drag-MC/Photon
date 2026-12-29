@@ -1,8 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxSim.*;
-import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
-
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
@@ -36,6 +33,9 @@ import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+
+import static com.lowdragmc.photon.uitest.VfxSim.*;
+import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
 
 /** Particles that cause others, code that causes particles and the other way round, and several rounds in one step. */
 @LDLRegisterClient(name = "vfx_events", group = "photon", registry = UIScenario.REGISTRY,

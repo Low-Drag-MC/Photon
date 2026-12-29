@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxEditing.*;
-
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Toggle;
@@ -35,6 +33,8 @@ import net.minecraft.network.chat.Component;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFW;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.*;
 
 /** The canvas of a module keeps the places its nodes were given. */
 @LDLRegisterClient(name = "vfx_editor_canvas", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)

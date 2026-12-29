@@ -1,8 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxSim.*;
-import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
-
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -24,6 +21,9 @@ import java.util.function.ToDoubleFunction;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+
+import static com.lowdragmc.photon.uitest.VfxSim.*;
+import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
 
 /** What each block does to particles, compared with what it says it does. */
 @LDLRegisterClient(name = "vfx_blocks", group = "photon", registry = UIScenario.REGISTRY,

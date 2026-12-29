@@ -24,13 +24,14 @@ import com.lowdragmc.photon.client.vfx.graph.operator.SpawnStateNode;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
 import com.lowdragmc.photon.uitest.VfxSim.Particle;
-import static com.lowdragmc.photon.uitest.VfxSim.max;
 import java.util.Comparator;
 import java.util.List;
 import org.joml.Matrix4f;
 import org.joml.Vector2f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+
+import static com.lowdragmc.photon.uitest.VfxSim.max;
 
 /** What goes on around a system: what its spawner is at, how long its steps are, and what others know of it. */
 @LDLRegisterClient(name = "vfx_systems", group = "photon", registry = UIScenario.REGISTRY,

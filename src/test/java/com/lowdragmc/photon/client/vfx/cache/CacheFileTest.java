@@ -1,10 +1,5 @@
 package com.lowdragmc.photon.client.vfx.cache;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import com.lowdragmc.photon.client.vfx.cache.SimulationCache.Event;
 import com.lowdragmc.photon.client.vfx.cache.SimulationCache.Track;
 import java.io.ByteArrayInputStream;
@@ -19,6 +14,11 @@ import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CacheFileTest {
     private static SimulationCache cache() {

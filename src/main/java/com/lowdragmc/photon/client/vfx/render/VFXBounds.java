@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.client.vfx.render;
 
-import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
-
 import com.lowdragmc.photon.client.AutoCloseCleaner;
 import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.GpuAccess;
@@ -25,6 +23,8 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+
+import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
 
 /** How far what an effect draws reaches. The GPU finds out, and it is known a few frames later. */
 public final class VFXBounds implements VFXScheduler.FrameWork, AutoCloseable {

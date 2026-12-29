@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static org.lwjgl.opengl.GL45C.glNamedBufferSubData;
-
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -39,6 +37,8 @@ import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+
+import static org.lwjgl.opengl.GL45C.glNamedBufferSubData;
 
 /** Particles that are born as strips, what random numbers belong to, and values that come, go and follow. */
 @LDLRegisterClient(name = "vfx_strips", group = "photon", registry = UIScenario.REGISTRY,

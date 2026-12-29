@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.client.vfx.runtime;
 
-import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
-
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.SamplerAddress;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.SamplerFilter;
 import com.lowdragmc.kilagraph.rendertype.runtime.KGBuiltinUniforms;
@@ -37,6 +35,8 @@ import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+
+import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
 
 /**
  * Runs what effects have queued. The same stage of all of them goes side by side, so a hundred effects wait for the

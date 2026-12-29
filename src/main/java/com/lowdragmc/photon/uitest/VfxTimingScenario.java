@@ -1,8 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxEditing.*;
-import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
-
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
@@ -22,6 +19,9 @@ import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.gui.TimingTool;
 import java.util.function.Function;
 import org.joml.Vector2f;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.*;
+import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
 
 /** When the emitters of a graph do something, seen and dragged as bars. */
 @LDLRegisterClient(name = "vfx_timing", group = "photon", registry = UIScenario.REGISTRY,

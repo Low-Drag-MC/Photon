@@ -1,9 +1,5 @@
 package com.lowdragmc.photon.client.vfx.cache;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.photon.client.vfx.cache.SimulationCache.Column;
 import com.lowdragmc.photon.client.vfx.cache.TrackWriter.Rows;
@@ -11,6 +7,10 @@ import java.util.List;
 import java.util.Random;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TrackWriterTest {
     /** Four components that are not exact and four that are. */

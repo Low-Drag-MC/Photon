@@ -1,8 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxEditing.emitters;
-import static com.lowdragmc.photon.uitest.VfxEditing.view;
-
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
@@ -24,6 +21,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.emitters;
+import static com.lowdragmc.photon.uitest.VfxEditing.view;
 
 /** The game goes on while the driver is busy with the shaders of a graph, and nothing of an effect is lost by that. */
 @LDLRegisterClient(name = "vfx_building", group = "photon", registry = UIScenario.REGISTRY,

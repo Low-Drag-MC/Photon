@@ -1,8 +1,5 @@
 package com.lowdragmc.photon.client.vfx.cache;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.photon.client.vfx.cache.SimulationCache.Column;
 import com.lowdragmc.photon.client.vfx.cache.SimulationCache.Track;
@@ -12,6 +9,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LoopMergeTest {
     private static final RowLayout LAYOUT = new RowLayout(List.of(

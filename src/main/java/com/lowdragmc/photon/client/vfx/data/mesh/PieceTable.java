@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.client.vfx.data.mesh;
 
-import static com.lowdragmc.photon.client.vfx.compiler.PieceGlsl.*;
-
 import com.lowdragmc.photon.client.AutoCloseCleaner;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.MeshPieces;
 import com.lowdragmc.photon.client.gpu.CommandList;
@@ -11,6 +9,8 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Objects;
 import org.joml.Vector3f;
+
+import static com.lowdragmc.photon.client.vfx.compiler.PieceGlsl.*;
 
 /** The pieces of meshes for kernels, each mesh once. What is where says {@code PieceGlsl}. */
 public final class PieceTable {

@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.client.gpu.gl;
 
-import static org.lwjgl.opengl.GL30.*;
-
 import com.lowdragmc.photon.client.gpu.GpuTexture;
 import com.lowdragmc.photon.client.gpu.GpuVolume;
 import java.nio.FloatBuffer;
@@ -9,6 +7,8 @@ import java.util.Locale;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL21;
+
+import static org.lwjgl.opengl.GL30.*;
 
 final class GlVolume implements GpuVolume {
     private static final int[] UNPACKING = {GL_UNPACK_ALIGNMENT, GL_UNPACK_ROW_LENGTH, GL_UNPACK_IMAGE_HEIGHT, GL_UNPACK_SKIP_PIXELS,

@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxEditing.equal;
-
 import com.lowdragmc.kilagraph.rendertype.nodes.logic.ExpressionNode;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
@@ -38,6 +36,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.equal;
 
 /** What is wrong with a graph shows on the node and in the list below the canvas, which leads to the node. */
 @LDLRegisterClient(name = "vfx_editor_mistakes", group = "photon", registry = UIScenario.REGISTRY,

@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.client.vfx.render;
 
-import static org.lwjgl.opengl.GL40C.*;
-
 import com.lowdragmc.photon.client.PhotonShaders;
 import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
@@ -31,6 +29,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
+
+import static org.lwjgl.opengl.GL40C.*;
 
 /**
  * Draws {@link VFXOutputLiquid}s as surfaces: how far the nearest drop is for every pixel, that evened out, how much

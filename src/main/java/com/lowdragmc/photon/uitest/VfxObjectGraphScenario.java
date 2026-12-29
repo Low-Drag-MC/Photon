@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxEditing.*;
-
 import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.editor.ui.EditorWindow;
@@ -23,6 +21,8 @@ import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.util.List;
 import java.util.Objects;
 import org.lwjgl.glfw.GLFW;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.*;
 
 /** From an object to a graph of its own, without a look into the library. */
 @LDLRegisterClient(name = "vfx_object_graph", group = "photon", registry = UIScenario.REGISTRY,

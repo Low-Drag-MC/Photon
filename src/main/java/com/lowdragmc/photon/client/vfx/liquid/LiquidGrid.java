@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.client.vfx.liquid;
 
-import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
-
 import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.CommandList.UniformRange;
 import com.lowdragmc.photon.client.gpu.ComputePipeline;
@@ -22,6 +20,8 @@ import java.util.Objects;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
+
+import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
 
 /**
  * What the particles of a liquid push each other about with: they leave their momentum on the nodes of a grid, there it

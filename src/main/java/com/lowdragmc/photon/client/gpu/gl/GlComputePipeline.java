@@ -1,14 +1,14 @@
 package com.lowdragmc.photon.client.gpu.gl;
 
-import static org.lwjgl.opengl.GL20C.*;
-import static org.lwjgl.opengl.GL43C.GL_COMPUTE_SHADER;
-import static org.lwjgl.opengl.GL43C.GL_PROGRAM;
-
 import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.gpu.ComputePipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.KHRParallelShaderCompile;
+
+import static org.lwjgl.opengl.GL20C.*;
+import static org.lwjgl.opengl.GL43C.GL_COMPUTE_SHADER;
+import static org.lwjgl.opengl.GL43C.GL_PROGRAM;
 
 final class GlComputePipeline implements ComputePipeline {
     private final String label;

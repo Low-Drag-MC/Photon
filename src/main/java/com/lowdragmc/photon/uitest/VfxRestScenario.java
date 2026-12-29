@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static org.lwjgl.opengl.GL11C.glFinish;
-
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
@@ -31,6 +29,8 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+
+import static org.lwjgl.opengl.GL11C.glFinish;
 
 /** Emitters that have nothing to do are left out: whatever a graph does, it has to look as if they were not. */
 @LDLRegisterClient(name = "vfx_rest", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)

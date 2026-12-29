@@ -1,13 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxEditing.click;
-import static com.lowdragmc.photon.uitest.VfxEditing.emitters;
-import static com.lowdragmc.photon.uitest.VfxEditing.last;
-import static com.lowdragmc.photon.uitest.VfxEditing.open;
-import static com.lowdragmc.photon.uitest.VfxEditing.select;
-import static com.lowdragmc.photon.uitest.VfxEditing.text;
-import static com.lowdragmc.photon.uitest.VfxEditing.view;
-
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
@@ -24,6 +16,14 @@ import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import java.util.List;
 import org.lwjgl.glfw.GLFW;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.click;
+import static com.lowdragmc.photon.uitest.VfxEditing.emitters;
+import static com.lowdragmc.photon.uitest.VfxEditing.last;
+import static com.lowdragmc.photon.uitest.VfxEditing.open;
+import static com.lowdragmc.photon.uitest.VfxEditing.select;
+import static com.lowdragmc.photon.uitest.VfxEditing.text;
+import static com.lowdragmc.photon.uitest.VfxEditing.view;
 
 /** Takes the pictures of the editor for the wiki. It checks nothing. */
 @LDLRegisterClient(name = "vfx_wiki_figures", group = "photon_tools", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)

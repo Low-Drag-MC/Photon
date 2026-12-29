@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxTargetsScenario.*;
-
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.photon.client.fx.EntityEffectExecutor;
@@ -26,6 +24,8 @@ import net.minecraft.world.level.block.LightBlock;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3d;
+
+import static com.lowdragmc.photon.uitest.VfxTargetsScenario.*;
 
 /** The scenes of {@link VfxTargetsScenario} for the presets of things that break. */
 final class VfxPiecesTargets {

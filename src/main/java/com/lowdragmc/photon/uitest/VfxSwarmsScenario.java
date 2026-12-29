@@ -1,9 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxSim.max;
-import static com.lowdragmc.photon.uitest.VfxSim.mean;
-import static com.lowdragmc.photon.uitest.VfxSim.min;
-
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -44,6 +40,10 @@ import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+
+import static com.lowdragmc.photon.uitest.VfxSim.max;
+import static com.lowdragmc.photon.uitest.VfxSim.mean;
+import static com.lowdragmc.photon.uitest.VfxSim.min;
 
 /** What the modules for swarms do, in numbers. */
 @LDLRegisterClient(name = "vfx_swarms", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)

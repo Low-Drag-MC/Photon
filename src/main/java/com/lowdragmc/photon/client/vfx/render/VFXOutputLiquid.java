@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.client.vfx.render;
 
-import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
-
 import com.lowdragmc.photon.client.AutoCloseCleaner;
 import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
@@ -31,6 +29,8 @@ import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+
+import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
 
 /** One liquid output of one playing effect: a kernel lists its drops, {@link LiquidPass} makes a surface of them. */
 public final class VFXOutputLiquid implements IParticle, VFXScheduler.FrameWork, Measured, AutoCloseable {

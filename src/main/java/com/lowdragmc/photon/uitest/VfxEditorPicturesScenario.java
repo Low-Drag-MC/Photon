@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxEditing.*;
-
 import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourceProvider;
@@ -36,6 +34,8 @@ import java.io.IOException;
 import java.util.Arrays;
 import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.CompoundTag;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.*;
 
 /** The pictures graphs have in the lists: those that come with Photon, and those that are saved with one's own. */
 @LDLRegisterClient(name = "vfx_editor_pictures", group = "photon", registry = UIScenario.REGISTRY,

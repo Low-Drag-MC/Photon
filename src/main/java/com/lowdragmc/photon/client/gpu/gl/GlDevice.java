@@ -1,9 +1,5 @@
 package com.lowdragmc.photon.client.gpu.gl;
 
-import static org.lwjgl.opengl.GL33C.*;
-import static org.lwjgl.opengl.GL42C.*;
-import static org.lwjgl.opengl.GL43C.*;
-
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.ComputeCompileException;
@@ -26,6 +22,10 @@ import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.ARBParallelShaderCompile;
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.KHRParallelShaderCompile;
+
+import static org.lwjgl.opengl.GL33C.*;
+import static org.lwjgl.opengl.GL42C.*;
+import static org.lwjgl.opengl.GL43C.*;
 
 public final class GlDevice implements GpuDevice {
     /** Everything a buffer written by a kernel can be used as next. */

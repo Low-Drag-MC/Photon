@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxEditing.*;
-
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.CurveValue;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
@@ -23,6 +21,8 @@ import java.util.List;
 import java.util.Objects;
 import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFW;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.*;
 
 /** Where the values of a module come from: chosen beside the cards, and on its own canvas. */
 @LDLRegisterClient(name = "vfx_computations", group = "photon", registry = UIScenario.REGISTRY,

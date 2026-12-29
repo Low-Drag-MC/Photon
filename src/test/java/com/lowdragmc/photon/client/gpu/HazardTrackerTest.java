@@ -1,11 +1,11 @@
 package com.lowdragmc.photon.client.gpu;
 
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import java.util.List;
-import org.junit.jupiter.api.Test;
 
 class HazardTrackerTest {
     private record Block(String label, long size) implements GpuBuffer {

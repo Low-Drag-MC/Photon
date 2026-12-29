@@ -1,12 +1,12 @@
 package com.lowdragmc.photon.client.vfx.render;
 
-import static org.lwjgl.opengl.GL33C.*;
-
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
 import com.mojang.blaze3d.platform.GlStateManager;
 import java.util.ArrayList;
 import java.util.List;
 import org.jetbrains.annotations.Nullable;
+
+import static org.lwjgl.opengl.GL33C.*;
 
 /**
  * The pictures the surface of a liquid is made from. There is one set of them, for all liquids are drawn one after the
