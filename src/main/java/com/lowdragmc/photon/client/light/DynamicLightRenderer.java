@@ -6,6 +6,7 @@ import com.lowdragmc.photon.PhotonConfig;
 import com.lowdragmc.photon.client.PhotonShaders;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
+import com.lowdragmc.photon.client.gpu.GpuTexture;
 import com.lowdragmc.photon.client.postfx.graph.TargetFormat;
 import com.lowdragmc.photon.client.postfx.runtime.FormatTarget;
 import com.lowdragmc.photon.client.postfx.runtime.SceneBlit;
@@ -17,6 +18,13 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntArrays;
+import java.nio.FloatBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
@@ -41,14 +49,6 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.MemoryUtil;
 
-import java.nio.FloatBuffer;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
-
 /**
  * Lights the opaque scene, and the haze of volumetric lights and fog volumes in front of it. A frame's lights are culled, ranked
  * and uploaded once, readable by shaders until the frame ends; then the pass lights the colour and depth already
@@ -64,8 +64,8 @@ public final class DynamicLightRenderer {
     /** Scattering per block a volumetric strength of 1 stands for: a light haze. */
     private static final float VOLUME_SCALE = 0.03f;
     /** Texels per side of a shadowed light's visibility map, and maps per atlas row. */
-    private static final int VISIBILITY_SIZE = 128;
-    private static final int VISIBILITY_PER_ROW = 8;
+    public static final int VISIBILITY_SIZE = 128;
+    public static final int VISIBILITY_PER_ROW = 8;
     private static final int VISIBILITY_ROWS = (PhotonConfig.MAX_SHADOWED_LIGHTS + VISIBILITY_PER_ROW - 1) / VISIBILITY_PER_ROW;
     /** Where the volume blur puts sky texels: far, so the haze over the sky blurs among itself. */
     private static final float SKY_DEPTH = 1e4f;
@@ -94,6 +94,8 @@ public final class DynamicLightRenderer {
     private static final IntArrayList SHADOWED_RANK = new IntArrayList();
     // the light, by rank, behind each visibility map: shadowed volumetric lights first, numbered like them
     private static final IntArrayList MAP_RANK = new IntArrayList();
+    // the light behind each map
+    private static final List<DynamicLight> MAPPED = new ArrayList<>();
     // scenes holding GPU memory, held strongly so one whose level vanished without an unload is still freed
     private static final Set<LightScene> ACTIVE = new HashSet<>();
     private static final Matrix4f INVERSE_PROJECTION = new Matrix4f();
@@ -347,11 +349,15 @@ public final class DynamicLightRenderer {
         Arrays.fill(candidates, 0, n, null);
 
         MAP_RANK.clear();
+        MAPPED.clear();
         if (shadowMode == ShadowMode.VOXEL) {
             for (int v = 0; v < volumeShadowedCount; v++) MAP_RANK.add(VOLUME_RANK.getInt(v));
+            MAPPED.addAll(VOLUMETRIC.subList(0, volumeShadowedCount));
             for (int i = 0; i < SHADOWED_RANK.size(); i++) {
                 int k = SHADOWED_RANK.getInt(i);
-                if (VOLUME_INDEX[k] < 0) MAP_RANK.add(k);
+                if (VOLUME_INDEX[k] >= 0) continue;
+                MAP_RANK.add(k);
+                MAPPED.add(SHADOWED.get(i));
             }
             // shadowed: the light's map + 1, whether or not the map is drawn this frame
             for (int map = 0; map < MAP_RANK.size(); map++) DATA.put(MAP_RANK.getInt(map) * 16 + 13, map + 1f);
@@ -585,6 +591,45 @@ public final class DynamicLightRenderer {
             // lit particles shadow from every shadowed light's map: keep drawing them all while they're used
             litParticleTick = ticks;
         }
+    }
+
+    /** A light of this frame that gets somewhere, and its visibility map, -1 for one without. */
+    public record Near(DynamicLight light, int map) {
+    }
+
+    /** Those of this frame that reach into {@code box}, the strongest there first. */
+    public static List<Near> near(AABB box, int most) {
+        if (!hasLights()) return List.of();
+        record Strong(DynamicLight light, double strength) {
+        }
+        var strong = new ArrayList<Strong>();
+        for (var light : FRAME_LIGHTS) {
+            var p = light.position;
+            // negated, so NaN fails too
+            if (!light.enabled || !(light.range > 0) || !(light.intensity > 0) || !Double.isFinite(p.x + p.y + p.z)) continue;
+            double dx = Math.max(Math.max(box.minX - p.x, p.x - box.maxX), 0), dy = Math.max(Math.max(box.minY - p.y, p.y - box.maxY), 0),
+                    dz = Math.max(Math.max(box.minZ - p.z, p.z - box.maxZ), 0);
+            double away = dx * dx + dy * dy + dz * dz, range = (double) light.range * light.range;
+            if (!(away < range)) continue;
+            double strength = Math.max(light.color.x, Math.max(light.color.y, light.color.z)) * light.intensity * (1 - away / range) / (away + 1);
+            if (strength > 0 && Double.isFinite(strength)) strong.add(new Strong(light, strength));
+        }
+        strong.sort(Comparator.comparingDouble(Strong::strength).reversed());
+        if (!strong.isEmpty()) litParticleTick = ticks;
+        var near = new ArrayList<Near>();
+        for (var each : strong.subList(0, Math.min(strong.size(), most))) {
+            int map = -1;
+            for (int i = 0; i < visibilityMapCount && map < 0; i++) if (MAPPED.get(i) == each.light) map = i;
+            near.add(new Near(each.light, map));
+        }
+        return near;
+    }
+
+    /** The maps that {@link Near} tells of, {@link #VISIBILITY_SIZE} texels a side and {@link #VISIBILITY_PER_ROW} side by side. */
+    @Nullable
+    public static GpuTexture visibilityMaps() {
+        var atlas = prepared == null || visibilityMapCount == 0 ? null : prepared.scene().visibilityAtlas;
+        return atlas == null ? null : new GpuTexture(atlas.getColorTextureId(), false, false);
     }
 
     private static void bindVisibility(ShaderInstance shader, LightScene scene) {

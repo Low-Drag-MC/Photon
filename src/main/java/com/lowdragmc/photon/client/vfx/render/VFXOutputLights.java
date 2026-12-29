@@ -12,14 +12,16 @@ import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXProgram;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
-import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Objects;
+import java.util.function.Consumer;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
 
-/** One output of a playing effect that lights the world. What the GPU lists comes back a few frames later. */
+import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
+
+/** One output of a playing effect that lights the world or takes its sight. What the GPU lists comes back a few frames later. */
 public final class VFXOutputLights implements VFXScheduler.FrameWork, AutoCloseable {
     private static final OutputGlsl.Variant VARIANT = new OutputGlsl.Variant(0, false, false);
     /** Seconds a light goes on flying without news of its particle. */
@@ -122,6 +124,13 @@ public final class VFXOutputLights implements VFXScheduler.FrameWork, AutoClosea
         for (int i = 0, count = LightGlsl.count(lights, settings); i < count; i++) {
             LightGlsl.read(lights, i, settings, origin, late, sink.next());
         }
+    }
+
+    /** For an output that is haze. */
+    public void submit(Consumer<WorldHaze.Haze> sink) {
+        if (lights == null || asOf > instance.clock()) return;
+        float late = (float) Math.min(instance.clock() - asOf, LONGEST_GUESS);
+        for (int i = 0, count = LightGlsl.count(lights, settings); i < count; i++) sink.accept(LightGlsl.readHaze(lights, i, origin, late));
     }
 
     @Override

@@ -1,9 +1,9 @@
 package com.lowdragmc.photon.client.vfx.graph.block;
 
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
-import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.UseWithContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
@@ -71,7 +71,7 @@ public class StirBlock extends GridBlock {
             var way = vfx.simulationToWorld(vfx.toSimulation(ctx.input("velocity"), Meaning.DIRECTION, space()), Meaning.DIRECTION);
             ctx.line("{");
             ctx.line("PD_Body body = PD_Body(" + at + ", 1, vec4(0.0, 0.0, 0.0, 1.0), vec3(0.0), max(" + ctx.input("radius") + scale(vfx) + ", 0.0) * "
-                    + vfx.worldLength() + ", " + way + ", 0);");
+                    + vfx.worldLength() + ", " + way + ", 0, vec3(0.0), 0, vec3(0.0), 0);");
         } else {
             var bodies = by().equals(COLLIDERS) ? BodyData.COLLIDERS : EntityOptions.read(getNodeModel());
             vfx.use(bodies);
@@ -79,18 +79,19 @@ public class StirBlock extends GridBlock {
             ctx.line("PD_Body body = pd_" + bodies.name() + "[i];");
         }
         ctx.line("vec3 at = low + column * clamp(dot(body.center - low, column) / max(dot(column, column), 1e-9), 0.0, 1.0);");
-        ctx.line("float speed = length(body.velocity), inside = 1.0 - smoothstep(-0.5 * soft, 0.5 * soft, pd_bodyDistance(body, at));");
+        ctx.line("vec3 moves = pd_bodyVelocity(body, at);");
+        ctx.line("float speed = length(moves), inside = 1.0 - smoothstep(-0.5 * soft, 0.5 * soft, pd_bodyDistance(body, at));");
         if (!option(WHEN_STILL, Boolean.class, true)) ctx.line("inside *= smoothstep(0.3, 1.5, speed);");
         if (shallow) ctx.line("if (" + vfx.read(ShallowWaterBlock.DEPTH) + " <= 0.0) inside = 0.0;");
         ctx.line("if (inside > 0.0) {");
         var velocity = vfx.read(VFXAttributes.VELOCITY);
-        ctx.line("vec3 way = " + vfx.worldToSimulation(new ShaderExpr("body.velocity", GlslType.VEC3), Meaning.DIRECTION) + " * " + ctx.input("carries") + ";");
+        ctx.line("vec3 way = " + vfx.worldToSimulation(new ShaderExpr("moves", GlslType.VEC3), Meaning.DIRECTION) + " * " + ctx.input("carries") + ";");
         ctx.line(vfx.write(VFXAttributes.VELOCITY) + " += (way - " + velocity + ") * vec3(" + (shape.spans(0) ? 1 : 0) + ", " + (shape.spans(1) ? 1 : 0) + ", "
                 + (shape.spans(2) ? 1 : 0) + ") * (1.0 - exp(-max(" + ctx.input("strength") + ", 0.0) * inside * " + vfx.deltaTime() + "));");
         if (waves) {
             // piled up in front of it and missing behind; a wave has its own speed and does not grow with that of what makes it
             ctx.line("if (speed > 0.05) {");
-            ctx.line("float ahead = dot(at - body.center, body.velocity) / (speed * pd_bodyReach(body, body.velocity / speed));");
+            ctx.line("float ahead = dot(at - body.center, moves) / (speed * pd_bodyReach(body, moves / speed));");
             ctx.line(vfx.write(WavesBlock.RISE) + " = " + vfx.read(WavesBlock.RISE) + " + inside * clamp(ahead, -1.0, 1.0) * min(speed, 6.0) * 9.0 * "
                     + ctx.input("waves") + " * " + vfx.deltaTime() + ";");
             ctx.line("}");

@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.emitter.vfx;
 
+import com.google.common.collect.MapMaker;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
@@ -31,13 +32,13 @@ import com.lowdragmc.photon.client.vfx.render.VFXOutputDraw;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputLights;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputLiquid;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputSmoke;
+import com.lowdragmc.photon.client.vfx.render.WorldHaze;
 import com.lowdragmc.photon.client.vfx.runtime.VFXEvent;
 import com.lowdragmc.photon.client.vfx.runtime.VFXHost;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
-import com.google.common.collect.MapMaker;
 import com.lowdragmc.photon.client.vfx.smoke.SmokeGrid;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.ArrayDeque;
@@ -68,7 +69,7 @@ import org.joml.Vector3f;
  * The simulation follows the frames, not the ticks: a frame moves it on to exactly the moment it shows. Ticks only
  * leave notes of when and where they were, for the time no frame looked, and for seeking.
  */
-public class VFXEmitter extends Emitter {
+public class VFXEmitter extends Emitter implements WorldHaze.Source {
     private static final String VARIABLE_PREFIX = "variables.";
     /** Frames without it, after which nobody seems to be looking. */
     private static final int UNSEEN = 3;
@@ -161,6 +162,7 @@ public class VFXEmitter extends Emitter {
     private Vector3d origin;
     private final List<VFXOutputDraw> draws = new ArrayList<>();
     private final List<VFXOutputLights> lights = new ArrayList<>();
+    private final List<VFXOutputLights> hazes = new ArrayList<>();
     private final List<VFXOutputSmoke> smokes = new ArrayList<>();
     private final List<VFXOutputLiquid> liquids = new ArrayList<>();
     // one instance: the manager holds it weakly and removes it by identity
@@ -243,6 +245,7 @@ public class VFXEmitter extends Emitter {
             context.onRenderThread(draw::preload);
         }
         for (var light : lights) context.onRenderThread(light::preload);
+        for (var haze : hazes) context.onRenderThread(haze::preload);
         for (var smoke : smokes) context.onRenderThread(smoke::preload);
         for (var liquid : liquids) context.onRenderThread(liquid::preload);
         for (var system : program.systems()) for (var output : system.system().outputs()) {
@@ -347,6 +350,7 @@ public class VFXEmitter extends Emitter {
             for (int i = 0; i < systems.size(); i++) {
                 for (var output : systems.get(i).system().outputs()) {
                     if (output.shape() == CompiledVFX.Shape.LIGHT) lights.add(new VFXOutputLights(instance, i, output));
+                    if (output.shape() == CompiledVFX.Shape.HAZE) hazes.add(new VFXOutputLights(instance, i, output));
                 }
             }
             createDraws();
@@ -372,7 +376,7 @@ public class VFXEmitter extends Emitter {
         for (int i = 0; i < systems.size(); i++) {
             for (var output : systems.get(i).system().outputs()) {
                 switch (output.shape()) {
-                    case LIGHT, FEED -> { }
+                    case LIGHT, FEED, HAZE -> { }
                     case SMOKE -> smokes.add(new VFXOutputSmoke(instance, i, output, runtime.output(output), this));
                     case LIQUID -> liquids.add(new VFXOutputLiquid(instance, i, output, runtime.output(output), this));
                     default -> draws.add(new VFXOutputDraw(instance, i, output, runtime.output(output), this));
@@ -416,6 +420,8 @@ public class VFXEmitter extends Emitter {
         closeDraws();
         lights.forEach(VFXOutputLights::close);
         lights.clear();
+        hazes.forEach(VFXOutputLights::close);
+        hazes.clear();
         registerLights(null);
         if (bounds != null) bounds.close();
         bounds = null;
@@ -515,7 +521,7 @@ public class VFXEmitter extends Emitter {
             remove();
             return;
         }
-        registerLights(lights.isEmpty() ? null : getLevel());
+        registerLights(lights.isEmpty() && hazes.isEmpty() ? null : getLevel());
         placeSolid();
         moments.add(new Moment(time(ageF), pose(), isSpawning(), runtime.set()));
         // a replay gives no frames, and what else moves in it has to be met where it was
@@ -545,6 +551,7 @@ public class VFXEmitter extends Emitter {
         }
         advance(new Moment(now, pose(), isSpawning(), values));
         lights.forEach(VFXOutputLights::request);
+        hazes.forEach(VFXOutputLights::request);
     }
 
     private void advance(Moment to) {
@@ -767,11 +774,22 @@ public class VFXEmitter extends Emitter {
         if (level == lightLevel) return;
         if (lightLevel != null) DynamicLightManager.removeProvider(lightLevel, lightProvider);
         if (level != null) DynamicLightManager.addProvider(level, lightProvider);
+        if (level == null || hazes.isEmpty()) WorldHaze.remove(this);
+        else WorldHaze.add(this, level);
         lightLevel = level;
     }
 
     private void submitLights(LightSink sink, float partialTicks) {
-        if (isVisible() && isActive() && hasBegun() && !isBeyond() && !isDiscarded()) lights.forEach(light -> light.submit(sink));
+        if (isShown()) lights.forEach(light -> light.submit(sink));
+    }
+
+    private boolean isShown() {
+        return isVisible() && isActive() && hasBegun() && !isBeyond() && !isDiscarded();
+    }
+
+    @Override
+    public void submitHaze(Consumer<WorldHaze.Haze> sink) {
+        if (isShown()) hazes.forEach(haze -> haze.submit(sink));
     }
 
     /** Around all it draws, for an editor. Null while that is not known, which takes some frames. */

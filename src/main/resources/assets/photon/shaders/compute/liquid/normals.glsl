@@ -1,5 +1,5 @@
 #version 430
-// Gives the outermost cells of what is in the way the way out, for walls, and for all of them which of the cells next
+// Gives the outermost cells of what is in the way the way out, for walls and joints, and for all of them which of the cells next
 // to them is their mirror image. Free cells next to such are marked by a -1.
 layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 #moj_import <photon:vfx/liquid_grid.glsl>
@@ -34,7 +34,8 @@ void main() {
     if (!solid) {
         if (free < 27) mark.w = -1.0;
     } else if (free > 0) {
-        if (mark.w < 1.5) mark.xyz = dot(out_, out_) > 0.5 ? normalize(out_) : vec3(0.0);
+        // the way out of a limb may lead into the next one
+        if (mark.w < 1.5 || !ps_isFree(c + ivec3(round(mark.xyz)))) mark.xyz = dot(out_, out_) > 0.5 ? normalize(out_) : vec3(0.0);
         float best = 0.1;
         for (int i = 0; i < 27; i++) {
             ivec3 off = ps_offset(i);

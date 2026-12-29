@@ -5,7 +5,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import org.joml.Vector3f;
 
 /** The options of a {@link SmokeOutputContext}. Lengths in blocks, times in seconds, in the space of the particles. */
-public record SmokeSettings(BoxSettings box, Gas gas, Detail detail, Look look) {
+public record SmokeSettings(BoxSettings box, Gas gas, Detail detail, Look look, Lights lights) {
 
     /**
      * @param dissipation the share of the smoke that vanishes in a second, as a rate; {@code cooling} the same of its heat
@@ -36,5 +36,17 @@ public record SmokeSettings(BoxSettings box, Gas gas, Detail detail, Look look) 
         public boolean glows() {
             return hot.lengthSquared() + cool.lengthSquared() > 0;
         }
+    }
+
+    /**
+     * How dynamic lights light it.
+     *
+     * @param strength   0 for not at all
+     * @param shadows    how many of the strongest have to come through the smoke, and not only up to it
+     * @param scattering how much brighter it is towards a light behind it than away from one, from 0 to 1
+     * @param world      whether every place has the light that blocks and the sky give it there, instead of all what is at the effect
+     */
+    public record Lights(float strength, int shadows, float scattering, boolean world) {
+        public static final int MOST_SHADOWS = 8;
     }
 }

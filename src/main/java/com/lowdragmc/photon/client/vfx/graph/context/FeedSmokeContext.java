@@ -8,9 +8,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
-import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
-import com.lowdragmc.photon.client.vfx.compiler.SmokeGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.SystemReference;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
@@ -22,12 +20,22 @@ public class FeedSmokeContext extends OutputContext implements SystemReference {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         context.addOption(SYSTEM, TypeHandles.STRING).withDefaultValue("").build();
+        choices.add(context, SmokeOutputContext.ALONG, SmokeOutputContext.ALONGS);
     }
 
     @Override
     public void onDefinePorts(IPortDefinitionContext context) {
         super.onDefinePorts(context);
-        SmokeOutputContext.defineSource(context);
+        SmokeOutputContext.defineSource(context, along());
+    }
+
+    private String along() {
+        return option(SmokeOutputContext.ALONG, String.class, SmokeOutputContext.AT_PLACE);
+    }
+
+    @Override
+    public boolean fills() {
+        return along().equals(SmokeOutputContext.IN_SPACE);
     }
 
     @Override
@@ -47,12 +55,10 @@ public class FeedSmokeContext extends OutputContext implements SystemReference {
             return;
         }
         // its box may be in the other space
-        var place = vfx.simulationToWorld(vfx.read(VFXAttributes.POSITION), Meaning.POSITION);
-        var velocity = vfx.simulationToWorld(vfx.read(VFXAttributes.VELOCITY), Meaning.DIRECTION);
-        SmokeGlsl.emit(ctx, SmokeOutputContext.source(ctx, vfx,
-                new ShaderExpr("(ps_fromWorld * vec4(" + place + ", 1.0)).xyz", GlslType.VEC3),
-                new ShaderExpr("(mat3(ps_fromWorld) * " + velocity + ")", GlslType.VEC3),
-                new ShaderExpr("(" + ctx.input("radius") + " * " + vfx.worldLength() + " * length(ps_fromWorld[1].xyz))", GlslType.FLOAT)));
+        SmokeOutputContext.emit(ctx, vfx, (value, meaning) -> {
+            var world = vfx.simulationToWorld(value, meaning);
+            return new ShaderExpr(meaning == Meaning.POSITION ? "(ps_fromWorld * vec4(" + world + ", 1.0)).xyz" : "(mat3(ps_fromWorld) * " + world + ")", GlslType.VEC3);
+        }, " * " + vfx.worldLength() + " * length(ps_fromWorld[1].xyz)", along());
     }
 
     @Override

@@ -86,7 +86,7 @@ void main() {
         to = ps_moved(at, velocity);
         vec4 body = ps_solidAt(to);
         if (body.w > 1.5) {
-            vec3 own = ps_solidVelocity(int(body.w + 0.5)) * ps_rate;
+            vec3 own = ps_solidVelocity(int(body.w + 0.5), ps_worldOf(to)) * ps_rate;
             velocity = own + ps_slide(velocity - own, body.xyz);
             to += body.xyz * 0.3;
         }

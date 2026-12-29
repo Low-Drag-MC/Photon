@@ -16,6 +16,47 @@ layout(binding = 53) uniform sampler3D ps_solid;
 layout(binding = 54) uniform sampler3D ps_addedSmoke;
 layout(binding = 55) uniform sampler3D ps_pull;
 layout(binding = 56) uniform sampler3D ps_addedHeat;
+#ifdef PS_FILLS
+#define PS_SPACES_ACCESS readonly
+#moj_import <photon:vfx/smoke_spaces.glsl>
+layout(binding = 57) uniform sampler3D ps_filled;
+
+// has the gas get to what fills this place
+vec4 filled(ivec3 c, vec4 smoke) {
+    vec3 own = texelFetch(ps_filled, c / 2, 0).rgb;
+    if (own.r <= 0.0) return smoke;
+    vec3 at = (vec3(c) + 0.5) * 0.5 - 0.5;
+    ivec3 base = ivec3(floor(at));
+    float all = 0.0;
+    // how far from the edge, and how deep a hole
+    vec2 sum = vec2(0.0);
+    for (int n = 0; n < 8; n++) {
+        ivec3 corner = ivec3(n & 1, (n >> 1) & 1, n >> 2);
+        vec3 there = texelFetch(ps_filled, clamp(base + corner, ivec3(0), ivec3(ps_size) / 2 - 1), 0).rgb;
+        // nothing is there when a wall is in between, which this side is not to know
+        if (there.r <= 0.0) continue;
+        vec3 near = 1.0 - abs(at - vec3(base + corner));
+        float weight = near.x * near.y * near.z;
+        sum += weight * there.rb;
+        all += weight;
+    }
+    PS_Space space = ps_spaces[int(own.g + 0.5)];
+    sum /= max(all, 1e-4);
+    // so that the gas next to it does not drift in before it closes
+    smoke *= exp(-min(sum.y, 1.0) * 6.0 * ps_step);
+    float left = sum.x;
+    if (space.manner.w > 0.0 && left < space.manner.w + space.manner.y) {
+        vec3 slope;
+        float bump = pv_octaves(0, (ps_noiseCorner + (vec3(c) + 0.5) * ps_cell) * ps_turbulenceDetail * 0.7 + vec3(0.0, ps_time * 0.15, 0.0), 2, 2.0, 0.5, slope);
+        // it seldom gets beyond half of what it could
+        left -= space.manner.w * clamp(0.5 + bump, 0.0, 1.0);
+    }
+    float part = clamp(left / max(space.manner.y, 1e-3), 0.0, 1.0);
+    float lacks = max(space.color.a * part * exp(-sum.y) - smoke.a, 0.0) * (1.0 - exp(-space.manner.x * ps_step));
+    return smoke + vec4(space.color.rgb, 1.0) * lacks;
+}
+#endif
+
 layout(binding = 0, rgba16f) writeonly uniform image3D ps_nextFlow;
 layout(binding = 1, rgba16f) writeonly uniform image3D ps_nextSmoke;
 
@@ -101,15 +142,20 @@ void main() {
         vec4 pull = texture(ps_pull, at / ps_size);
         float speed = (flow[i] + ps_step * (push + pull[i])) / (1.0 + ps_step * (pull.w + ps_drag));
         int beside = solidAt(c - ivec3(ps_axis(i)));
-        if (solid != 0 || beside != 0) speed = ps_solidVelocity(solid != 0 ? solid : beside)[i];
+        if (solid != 0 || beside != 0) speed = ps_solidVelocity(solid != 0 ? solid : beside, (ps_toWorld * vec4(ps_corner + at * ps_cell, 1.0)).xyz)[i];
         flow[i] = pv_isNaN(speed) ? 0.0 : clamp(speed, -PS_FASTEST, PS_FASTEST);
     }
     if (solid != 0 || ps_isOuter(c)) {
         flow.w = 0.0;
         smoke = vec4(0.0);
     } else {
-        flow.w = (flow.w + ps_step * texture(ps_addedHeat, middle / ps_size).r) * exp(-ps_cooling * ps_step);
-        smoke = (smoke + ps_step * texture(ps_addedSmoke, middle / ps_size)) * exp(-ps_dissipation * ps_step);
+        // heat, and how fast what is there is taken away
+        vec2 added = texture(ps_addedHeat, middle / ps_size).rg;
+        flow.w = (flow.w + ps_step * added.r) * exp(-(ps_cooling + added.g) * ps_step);
+        smoke = (smoke + ps_step * texture(ps_addedSmoke, middle / ps_size)) * exp(-(ps_dissipation + added.g) * ps_step);
+#ifdef PS_FILLS
+        smoke = filled(c, smoke);
+#endif
         if (pv_isNaN(flow.w + dot(smoke, vec4(1.0)))) {
             flow.w = 0.0;
             smoke = vec4(0.0);

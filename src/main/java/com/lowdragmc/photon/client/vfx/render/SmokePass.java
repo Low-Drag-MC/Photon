@@ -1,13 +1,9 @@
 package com.lowdragmc.photon.client.vfx.render;
 
-import static org.lwjgl.opengl.GL32C.*;
-
 import com.lowdragmc.photon.client.PhotonShaders;
 import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.LitParticles;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialContext;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
@@ -34,10 +30,12 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
+import static org.lwjgl.opengl.GL32C.*;
+
 /** Draws {@link VFXOutputSmoke}s: the far sides of each box, where a ray starts looking for what is in front of them. */
 public final class SmokePass extends PhotonFXRenderPass {
     private static final int VERTICES = 36;
-    private static final List<String> VOLUMES = List.of("SmokeVolume", "SmokeFlow", "SmokeLight", "SmokeBricks", "SmokeGlow");
+    private static final List<String> VOLUMES = List.of("SmokeVolume", "SmokeFlow", "SmokeLight", "SmokeBricks", "SmokeGlow", "SmokeLamps", "SmokeAround");
 
     /** Only for how it blends; what a user picks as the material has no say here. */
     private static final MaterialSetting STATE = new MaterialSetting(INVERSE);
@@ -54,6 +52,11 @@ public final class SmokePass extends PhotonFXRenderPass {
 
     public SmokePass(VFXOutputSetting.Runtime renderRuntime) {
         super(renderRuntime, VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION);
+    }
+
+    @Override
+    public void prepare(Collection<IParticle> particles, Camera camera) {
+        for (var particle : particles) if (particle instanceof VFXOutputSmoke smoke) smoke.request();
     }
 
     @Override
@@ -133,7 +136,9 @@ public final class SmokePass extends PhotonFXRenderPass {
         shader.safeGetUniform("SmokeFadeLow").set(grid.fade(frame.pose(), false));
         shader.safeGetUniform("SmokeFadeHigh").set(grid.fade(frame.pose(), true));
         shader.safeGetUniform("SmokeLightAt").set(smoke.isFullBright() ? -1 : frame.light() & 0xFFFF, frame.light() >> 16);
-        LitParticles.bind(shader, MaterialContext.NORMAL, 1);
+        boolean lit = smoke.isLit(grid);
+        var around = smoke.isFullBright() ? null : grid.around();
+        shader.safeGetUniform("SmokeLit").set(lit ? 1 : 0, around != null ? 1 : 0);
         RenderSystem.setShader(() -> shader);
         shader.setDefaultUniforms(VertexFormat.Mode.TRIANGLES, RenderSystem.getModelViewMatrix(), RenderSystem.getProjectionMatrix(),
                 Minecraft.getInstance().getWindow());
@@ -144,6 +149,9 @@ public final class SmokePass extends PhotonFXRenderPass {
         bind(device, shader, 2, grid.light(), true);
         bind(device, shader, 3, grid.bricks(), false);
         bind(device, shader, 4, grid.glow(), true);
+        // each has to be there, needed or not
+        bind(device, shader, 5, lit ? Objects.requireNonNull(grid.lamps()) : grid.light(), true);
+        bind(device, shader, 6, around != null ? around : grid.light(), true);
         // a mirrored box is inside out
         glCullFace(toCamera.determinant3x3() < 0 ? GL_BACK : GL_FRONT);
         glDrawArrays(GL_TRIANGLES, 0, VERTICES);

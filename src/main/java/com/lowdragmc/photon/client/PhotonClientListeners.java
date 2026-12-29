@@ -23,6 +23,7 @@ import com.lowdragmc.photon.client.light.dev.LightCommands;
 import com.lowdragmc.photon.client.postfx.PhotonPostFX;
 import com.lowdragmc.photon.client.postfx.runtime.PostFXCamera;
 import com.lowdragmc.photon.client.vfx.data.world.SectionCache;
+import com.lowdragmc.photon.client.vfx.render.WorldHaze;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import java.util.List;
@@ -38,6 +39,7 @@ import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -69,6 +71,17 @@ public class PhotonClientListeners {
     public static void onRenderFrame(RenderFrameEvent.Post event) {
         PhotonPostFX.onFrameEnd();
         PackScene.onFrameEnd();
+    }
+
+    /** After others, to be on top of what they do to it. */
+    @SubscribeEvent(priority = EventPriority.LOW)
+    public static void onFogColor(ViewportEvent.ComputeFogColor event) {
+        WorldHaze.onColor(event);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOW)
+    public static void onFogDistance(ViewportEvent.RenderFog event) {
+        WorldHaze.onDistance(event);
     }
 
     /** A chunk (re)arriving may differ from what was voxelised or snapshotted for collision. */
@@ -104,6 +117,7 @@ public class PhotonClientListeners {
             CollisionWorld.levelUnloaded(level);
             SectionCache.levelUnloaded(level);
             EntityForm.levelUnloaded(level);
+            WorldHaze.levelUnloaded(level);
             StackedDistortion.release();
             RenderPassPipeline.releasePackLayer();
         }

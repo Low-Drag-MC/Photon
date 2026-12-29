@@ -48,7 +48,7 @@ vec4 ps_flowAt(ivec3 c, float solid) {
             int mirror = ps_mirrorOf(next);
             if (mirror == PS_NO_MIRROR || ps_imageOf(next, mirror) != c) continue;
             vec4 behind = ps_givenTo(next);
-            vec3 own = ps_solidVelocity(int(there.w + 0.5)) * ps_rate;
+            vec3 own = ps_solidVelocity(int(there.w + 0.5), ps_worldOf(vec3(next) + 0.5)) * ps_rate;
             vec3 way = behind.xyz - own * behind.w;
             sum += vec4(ps_mirrored(way, there.xyz, mirror) + own * behind.w, behind.w);
             float into = max(-dot(way, there.xyz), 0.0) * 2.0;
@@ -78,7 +78,7 @@ void main() {
     if (solid.w < 0.5) {
         flow = ps_flowAt(c, solid.w);
     } else {
-        vec3 own = ps_solidVelocity(int(solid.w + 0.5)) * ps_rate;
+        vec3 own = ps_solidVelocity(int(solid.w + 0.5), ps_worldOf(vec3(c) + 0.5)) * ps_rate;
         int mirror = ps_mirrorOf(c);
         flow = vec4(own, 1.0);
         if (mirror != PS_NO_MIRROR) {

@@ -3,17 +3,19 @@ package com.lowdragmc.photon.client.vfx.render;
 import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
+import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXMeter;
+import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
 import com.lowdragmc.photon.client.vfx.smoke.SmokeGrid;
 import java.util.function.Function;
 import net.minecraft.util.RandomSource;
 import org.jetbrains.annotations.Nullable;
 
 /** One smoke output of one playing effect. The {@link SmokeGrid} it shows belongs to the instance. */
-public final class VFXOutputSmoke implements IParticle {
+public final class VFXOutputSmoke implements IParticle, VFXScheduler.FrameWork {
     private final VFXInstance instance;
     private final int systemIndex;
     private final CompiledVFX.Output output;
@@ -22,6 +24,9 @@ public final class VFXOutputSmoke implements IParticle {
     private final Emitter owner;
     @Nullable
     private ObjectFrame frame;
+    /** What its lamps were found out for in this frame. */
+    @Nullable
+    private SmokeGrid lit;
 
     public VFXOutputSmoke(VFXInstance instance, int systemIndex, CompiledVFX.Output output, VFXOutputSetting.Runtime renderer, Emitter owner) {
         this.instance = instance;
@@ -53,12 +58,46 @@ public final class VFXOutputSmoke implements IParticle {
         return frame;
     }
 
-    /** Null while there is nothing to show. */
     @Nullable
     VFXMeter meter() {
-        return instance.systems().isEmpty() ? null : instance.systems().get(systemIndex).meter();
+        var owner = owner();
+        return owner == null ? null : owner.meter();
     }
 
+    /** Asks for its light in the frame about to be drawn. */
+    void request() {
+        lit = null;
+        VFXScheduler.afterSteps(this);
+    }
+
+    /** Whether dynamic lights are on it. */
+    boolean isLit(SmokeGrid grid) {
+        return lit == grid;
+    }
+
+    @Override
+    public VFXInstance instance() {
+        return instance;
+    }
+
+    @Override
+    @Nullable
+    public VFXInstance.SystemState owner() {
+        return instance.systems().isEmpty() ? null : instance.systems().get(systemIndex);
+    }
+
+    @Override
+    public void record(CommandList commands, VFXScheduler.Recorder recorder) {
+        var grid = grid();
+        if (grid != null && frame != null && grid.light(commands, frame.pose(), recorder.camera())) lit = grid;
+    }
+
+    @Override
+    public void failed() {
+        lit = null;
+    }
+
+    /** Null while there is nothing to show. */
     @Nullable
     public SmokeGrid grid() {
         if (instance.systems().isEmpty()) return null;

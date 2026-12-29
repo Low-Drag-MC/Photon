@@ -36,6 +36,8 @@ public class EntityAtNode extends VFXOperator {
         context.addOutputPort("center", RenderTypeGraphTypes.VEC3);
         context.addOutputPort("size", RenderTypeGraphTypes.VEC3);
         context.addOutputPort("velocity", RenderTypeGraphTypes.VEC3);
+        context.addOutputPort("end", RenderTypeGraphTypes.VEC3);
+        context.addOutputPort("endVelocity", RenderTypeGraphTypes.VEC3);
         context.addOutputPort("count", TypeHandles.INT);
     }
 
@@ -51,15 +53,21 @@ public class EntityAtNode extends VFXOperator {
         var center = ctx.temp(GlslType.VEC3, "vec3(0.0)");
         var velocity = ctx.temp(GlslType.VEC3, "vec3(0.0)");
         var size = ctx.temp(GlslType.VEC3, "vec3(0.0)");
+        var end = ctx.temp(GlslType.VEC3, "vec3(0.0)");
+        var endVelocity = ctx.temp(GlslType.VEC3, "vec3(0.0)");
         ctx.line("if (" + found + ") {");
         ctx.line(center + " = " + vfx.fromSimulation(vfx.worldToSimulation(new ShaderExpr(body + ".center", GlslType.VEC3), Meaning.POSITION), Meaning.POSITION, space) + ";");
         ctx.line(velocity + " = " + vfx.fromSimulation(vfx.worldToSimulation(new ShaderExpr(body + ".velocity", GlslType.VEC3), Meaning.DIRECTION), Meaning.DIRECTION, space) + ";");
         ctx.line(size + " = " + body + ".extent * 2.0;");
+        ctx.line(end + " = " + vfx.fromSimulation(vfx.worldToSimulation(new ShaderExpr(body + ".end", GlslType.VEC3), Meaning.POSITION), Meaning.POSITION, space) + ";");
+        ctx.line(endVelocity + " = " + vfx.fromSimulation(vfx.worldToSimulation(new ShaderExpr("pd_bodyVelocity(" + body + ", " + body + ".end)", GlslType.VEC3), Meaning.DIRECTION), Meaning.DIRECTION, space) + ";");
         ctx.line("}");
         ctx.output("found", found);
         ctx.output("center", center);
         ctx.output("velocity", velocity);
         ctx.output("size", size);
+        ctx.output("end", end);
+        ctx.output("endVelocity", endVelocity);
         ctx.output("count", new ShaderExpr(count, GlslType.INT));
     }
 }

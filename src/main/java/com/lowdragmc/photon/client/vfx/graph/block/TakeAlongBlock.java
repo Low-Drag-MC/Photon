@@ -69,7 +69,7 @@ public class TakeAlongBlock extends AbstractForceBlock {
             vfx.use(bodies);
             ctx.line("for (int i = 0; i < pd_" + bodies.name() + "Count; i++) {");
             ctx.line("vec3 center = pd_" + bodies.name() + "[i].center;");
-            ctx.line("vec3 moves = pd_" + bodies.name() + "[i].velocity;");
+            ctx.line("vec3 moves = pd_bodyVelocity(pd_" + bodies.name() + "[i], " + at + ");");
             ctx.line("float away = pd_bodyDistance(pd_" + bodies.name() + "[i], " + at + ");");
         }
         ctx.line("float near = clamp(1.0 - max(away, 0.0) / " + reach + ", 0.0, 1.0);");

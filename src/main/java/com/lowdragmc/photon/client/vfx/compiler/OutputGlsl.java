@@ -1,15 +1,15 @@
 package com.lowdragmc.photon.client.vfx.compiler;
 
-import static com.lowdragmc.photon.client.vfx.attribute.VFXAttributes.*;
-
-import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
 import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels.Kind;
+import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.jetbrains.annotations.Nullable;
+
+import static com.lowdragmc.photon.client.vfx.attribute.VFXAttributes.*;
 
 /**
  * The end of an output kernel: turns a particle into the instance and the records Photon's own particle vertex
@@ -58,7 +58,7 @@ public final class OutputGlsl {
             case QUAD, SURFACE -> Kind.TILE;
             case MESH -> Kind.TILE_MODEL;
             case RIBBON -> Kind.TRAIL;
-            case LIGHT, SMOKE, LIQUID, FEED -> throw new IllegalArgumentException("They have no instances");
+            case LIGHT, SMOKE, LIQUID, FEED, HAZE -> throw new IllegalArgumentException("They have no instances");
         };
     }
 
@@ -69,7 +69,7 @@ public final class OutputGlsl {
             case RIBBON -> RibbonGlsl.segmentWords(Objects.requireNonNull(output.ribbon()));
             case SURFACE -> SurfaceGlsl.INSTANCE_WORDS;
             case LIQUID -> DropGlsl.WORDS;
-            case LIGHT, SMOKE, FEED -> 0;
+            case LIGHT, SMOKE, FEED, HAZE -> 0;
         };
     }
 
@@ -83,7 +83,7 @@ public final class OutputGlsl {
     public static String program(CompiledVFX.Output output, Variant variant) {
         var glsl = output.kernel().glsl();
         return switch (output.shape()) {
-            case LIGHT -> glsl.replace(DECLARATIONS, LightGlsl.declarations(Objects.requireNonNull(output.light())))
+            case LIGHT, HAZE -> glsl.replace(DECLARATIONS, LightGlsl.declarations(Objects.requireNonNull(output.light())))
                     .replace(EXPANSION, LightGlsl.expansion());
             case SMOKE, FEED -> glsl.replace(DECLARATIONS, SmokeGlsl.declarations()).replace(EXPANSION, SmokeGlsl.expansion());
             case LIQUID -> glsl.replace(DECLARATIONS, DropGlsl.declarations()).replace(EXPANSION, DropGlsl.expansion(output));

@@ -15,9 +15,9 @@ import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.liquid.LiquidData;
 import com.lowdragmc.photon.client.vfx.liquid.LiquidGlsl;
 import com.lowdragmc.photon.client.vfx.liquid.LiquidGrid;
-import com.lowdragmc.photon.client.vfx.liquid.LiquidSettings;
 import com.lowdragmc.photon.client.vfx.liquid.LiquidSettings.Material;
 import com.lowdragmc.photon.client.vfx.liquid.LiquidSettings.Outside;
+import com.lowdragmc.photon.client.vfx.liquid.LiquidSettings;
 import java.util.List;
 import net.minecraft.util.Mth;
 import org.joml.Vector3f;
@@ -40,6 +40,7 @@ public class LiquidBlock extends VFXBlock {
     public static final String OUTSIDE = "atTheEdge";
     public static final String BLOCKS = "liquidBlocks";
     public static final String BODIES = "liquidBodies";
+    public static final String LIMBS = "liquidLimbs";
     public static final String FRICTION = "liquidFriction";
     /** The same for what is not a liquid, which holds on to the ground far more. */
     public static final String GRIP = "grip";
@@ -67,6 +68,7 @@ public class LiquidBlock extends VFXBlock {
         choice(context, OUTSIDE, List.of(END, STAY, FLY));
         flag(context, BLOCKS, true);
         flag(context, BODIES, true);
+        flag(context, LIMBS, false);
         if (material() == Material.LIQUID) number(context, FRICTION, 0.1f);
         else number(context, GRIP, 0.6f);
         number(context, COHESION, 0);
@@ -115,7 +117,8 @@ public class LiquidBlock extends VFXBlock {
     public LiquidSettings settings() {
         var box = new BoxSettings(new Vector3f(option(BOX_SIZE, Vector3f.class, new Vector3f(1))).max(new Vector3f(0.1f)),
                 new Vector3f(option(BOX_CENTER, Vector3f.class, new Vector3f())), Mth.clamp(option(RESOLUTION, Integer.class, 48), 4, MOST_CELLS),
-                STAY.equals(option(OUTSIDE, String.class, END)), option(BLOCKS, Boolean.class, true), option(BODIES, Boolean.class, true));
+                STAY.equals(option(OUTSIDE, String.class, END)), option(BLOCKS, Boolean.class, true), option(BODIES, Boolean.class, true),
+                option(LIMBS, Boolean.class, false));
         var outside = switch (option(OUTSIDE, String.class, END)) {
             case STAY -> Outside.STAYS;
             case FLY -> Outside.FLIES;

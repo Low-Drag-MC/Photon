@@ -3,11 +3,12 @@ package com.lowdragmc.photon.client.vfx.compiler;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
 import com.lowdragmc.photon.client.light.DynamicLight;
+import com.lowdragmc.photon.client.vfx.render.WorldHaze;
 import java.nio.ByteBuffer;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
-/** The end of an output kernel that lists lights for the CPU, and the way back out of that list. */
+/** The end of an output kernel that lists lights or haze for the CPU, and the way back out of that list. */
 public final class LightGlsl {
     private static final int VECTORS = 5;
     private static final int RECORD_BYTES = VECTORS * 16;
@@ -26,6 +27,11 @@ public final class LightGlsl {
                         ShaderExpr sourceRadius, ShaderExpr direction, ShaderExpr volumetric, ShaderExpr innerAngle, ShaderExpr outerAngle) {
     }
 
+    /** @param lit how much the light of the world counts for it */
+    public record Haze(ShaderExpr position, ShaderExpr color, ShaderExpr velocity, ShaderExpr radius, ShaderExpr edge, ShaderExpr begins,
+                       ShaderExpr sight, ShaderExpr lit) {
+    }
+
     private LightGlsl() {
     }
 
@@ -36,6 +42,14 @@ public final class LightGlsl {
         ctx.line("pv_light2 = vec4(" + light.velocity + ", " + light.sourceRadius + ");");
         ctx.line("pv_light3 = vec4(" + light.direction + ", " + light.volumetric + ");");
         ctx.line("pv_light4 = vec4(" + light.innerAngle + ", " + light.outerAngle + ", 0.0, 0.0);");
+    }
+
+    public static void emit(ShaderCompileContext ctx, Haze haze) {
+        ctx.line("pv_light0 = vec4(" + haze.position + ", " + haze.radius + ");");
+        ctx.line("pv_light1 = " + haze.color + ";");
+        ctx.line("pv_light2 = vec4(" + haze.velocity + ", " + haze.edge + ");");
+        ctx.line("pv_light3 = vec4(" + haze.begins + ", " + haze.sight + ", " + haze.lit + ", 0.0);");
+        ctx.line("pv_light4 = vec4(0.0);");
     }
 
     // the count of particles goes where a drawn output has it for the draw
@@ -85,6 +99,14 @@ public final class LightGlsl {
         target.spot(data.getFloat(at + 64), data.getFloat(at + 68));
         // standing still it shines down
         if (direction.lengthSquared() > 1e-8f) target.direction.set(direction);
+    }
+
+    /** @see #read */
+    public static WorldHaze.Haze readHaze(ByteBuffer data, int index, Vector3d origin, float seconds) {
+        int at = HEADER_BYTES + index * RECORD_BYTES;
+        var position = vector(data, at).fma(seconds, vector(data, at + 32));
+        return new WorldHaze.Haze(new Vector3d(origin).add(position), data.getFloat(at + 12), data.getFloat(at + 44), data.getFloat(at + 48), data.getFloat(at + 52),
+                vector(data, at + 16), Math.min(data.getFloat(at + 28), 1), data.getFloat(at + 56));
     }
 
     private static Vector3f vector(ByteBuffer data, int at) {

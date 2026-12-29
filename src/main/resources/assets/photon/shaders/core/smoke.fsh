@@ -3,10 +3,8 @@
 // Looks along the ray of a pixel through the box of a SmokeGrid. Places in it count in cells.
 
 #moj_import <fog.glsl>
-#moj_import <photon:lit_particle.glsl>
 #moj_import <photon:vfx/smoke_fire.glsl>
 
-uniform mat4 ModelViewMat;
 uniform mat4 SmokeToCamera;
 uniform mat4 ViewToSmoke;
 uniform mat4 U_InverseProjectionMatrix;
@@ -22,6 +20,11 @@ uniform sampler3D SmokeLight;
 uniform sampler3D SmokeBricks;
 // light of the fire
 uniform sampler3D SmokeGlow;
+// what gets there of the dynamic lights, and of the light of blocks and the sky as Minecraft counts it; if there is either
+uniform sampler3D SmokeLamps;
+uniform sampler3D SmokeAround;
+uniform ivec2 SmokeLit;
+uniform sampler2D Sampler2;
 uniform vec3 SmokeSize;
 // thickness, shadow, cells a step, the heat at which it glows most
 uniform vec4 SmokeLook;
@@ -80,7 +83,6 @@ void main() {
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     float t = begin + stride * jitter;
     vec3 color = vec3(0.0);
-    vec3 tint = vec3(0.0);
     float seen = 1.0;
     float middle = 0.0;
     float glow = 0.0;
@@ -108,10 +110,17 @@ void main() {
             float shade = mix(1.0, 0.65 * through.r + 0.35 * (0.3 + 0.7 * through.g), SmokeLook.y);
             float inside = mix(1.0, 0.5 + 0.5 * through.g, SmokeLook.y);
             vec3 albedo = smoke.rgb / smoke.a;
-            vec3 light = blockLight * inside + skyLight * shade;
+            vec3 light;
+            if (SmokeLit.y != 0) {
+                vec2 levels = (texture(SmokeAround, uvw).rg * 15.0 + 0.5) / 16.0;
+                vec3 ofBlocks = texture(Sampler2, vec2(levels.x, 0.5 / 16.0)).rgb;
+                light = ofBlocks * inside + max(texture(Sampler2, levels).rgb - ofBlocks, vec3(0.0)) * shade;
+            } else {
+                light = blockLight * inside + skyLight * shade;
+            }
+            if (SmokeLit.x != 0) light += texture(SmokeLamps, uvw).rgb;
             if (glows) light += SmokeFire * texture(SmokeGlow, uvw).r;
             color += albedo * light * (covered * seen);
-            tint += albedo * (covered * seen);
             middle += t * covered * seen;
             seen *= 1.0 - covered;
         }
@@ -120,7 +129,6 @@ void main() {
     float covered = 1.0 - seen;
     if (covered <= 0.0 && glow <= 0.0) discard;
     vec4 around = SmokeToCamera * vec4(eye + way * (covered > 0.001 ? middle / covered : 0.5 * (begin + end)), 1.0);
-    if (covered > 0.001) color += tint * photon_particle_light((ModelViewMat * around).xyz);
 
     // what a vanilla particle does, for a colour that is already times its opacity
     float away = fog_distance(around.xyz, FogShape);

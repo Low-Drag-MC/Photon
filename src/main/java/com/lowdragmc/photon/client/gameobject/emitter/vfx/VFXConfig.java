@@ -22,6 +22,7 @@ import com.lowdragmc.photon.client.vfx.compiler.Problem;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputSetting;
 import com.lowdragmc.photon.client.vfx.graph.gui.ParticleTable;
+import com.lowdragmc.photon.client.vfx.render.VFXOutputSetting;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.OverriddenRow;
 import dev.vfyjxf.taffy.style.AlignItems;
@@ -303,6 +304,7 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
             case RIBBON -> "vfx_output_ribbon";
             case SURFACE -> "vfx_output_surface";
             case LIGHT -> "vfx_output_light";
+            case HAZE -> "vfx_output_haze";
             case SMOKE -> "vfx_output_smoke";
             case LIQUID -> "vfx_output_liquid";
             case FEED -> "vfx_output_feed_smoke";

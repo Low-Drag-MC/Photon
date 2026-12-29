@@ -104,6 +104,11 @@ public abstract class OutputContext extends VFXContext {
         return option(LOOK, OutputLook.class, OutputLook.defaultValue());
     }
 
+    /** Whether its particles fill the space around them with smoke. */
+    public boolean fills() {
+        return false;
+    }
+
     /** What this kind of output works out for each particle after its blocks ran, for its part of the kernel. */
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
     }

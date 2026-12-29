@@ -7,6 +7,8 @@
 // t3.y: 0 unshadowed, else 1 + its visibility map, an octahedral square of how far the light gets in each
 // direction; only maps below PhotonVisibilityInfo.z exist this frame.
 
+#moj_import <photon:dynamic_light_math.glsl>
+
 uniform sampler2D PhotonLightData;
 uniform sampler2D PhotonClusterGrid;
 uniform sampler2D PhotonClusterIndices;
@@ -34,31 +36,6 @@ ivec2 photon_cluster(ivec2 pixel, float viewDepth) {
 
 int photon_clusterLight(int entry) {
     return int(texelFetch(PhotonClusterIndices, ivec2(entry & 4095, entry >> 12), 0).r + 0.5);
-}
-
-// windowed inverse square, zero at the range
-float photon_attenuation(float distanceSq, float range) {
-    float range2 = range * range;
-    if (distanceSq >= range2) return 0.0;
-    float window = clamp(1.0 - (distanceSq * distanceSq) / (range2 * range2), 0.0, 1.0);
-    return window * window / (distanceSq + 1.0);
-}
-
-float photon_spot(vec3 toLightDir, vec4 t1, vec4 t2, vec4 t3) {
-    return t1.w > 0.5 ? smoothstep(t2.w, t3.x, dot(-toLightDir, t2.xyz)) : 1.0;
-}
-
-// Henyey-Greenstein, normalised to a mean of 1
-float photon_phase(float cosTheta, float g) {
-    float k = 1.0 + g * g - 2.0 * g * cosTheta;
-    return (1.0 - g * g) / (k * sqrt(k));
-}
-
-// a direction of any length to [0, 1]^2, octahedral
-vec2 photon_octEncode(vec3 v) {
-    vec3 n = v / max(abs(v.x) + abs(v.y) + abs(v.z), 1e-20);
-    vec2 p = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
-    return p * 0.5 + 0.5;
 }
 
 // how much of the light gets past the blocks to a point `fromLight` away from it in world axes, `distance` far:

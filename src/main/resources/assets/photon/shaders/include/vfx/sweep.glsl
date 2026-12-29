@@ -125,14 +125,26 @@ struct PD_Body {
     // half the size of a box; how far a capsule reaches either way, in y
     vec3 extent;
     float radius;
+    // of its center
     vec3 velocity;
     int kind;
+    // the axis it turns around, as long as the radians a second
+    vec3 spin;
+    int unused_;
+    // where a limb ends; the center of all else
+    vec3 end;
+    int unused2_;
 };
+
+// how fast it is at a place in or on it
+vec3 pd_bodyVelocity(PD_Body body, vec3 point) {
+    return body.velocity + cross(body.spin, point - body.center);
+}
 
 // what a ball meets on its way while the body goes its own
 void pd_sweepBody(PD_Body body, vec3 from, vec3 to, float radius, float dt, inout PD_Hit hit) {
     vec4 back = pv_conjugate(body.turn);
-    vec3 a = pv_rotate(back, from - body.center + body.velocity * dt);
+    vec3 a = pv_rotate(back, from - body.center + pd_bodyVelocity(body, from) * dt);
     vec3 way = pv_rotate(back, to - body.center) - a;
     PD_Hit own = hit;
     own.velocity = vec3(1e9);
@@ -144,7 +156,7 @@ void pd_sweepBody(PD_Body body, vec3 from, vec3 to, float radius, float dt, inou
         pd_sweepGround(a, way, radius, own);
     }
     if (own.velocity.x > 1e8) return;
-    hit = PD_Hit(own.time, pv_rotate(body.turn, own.normal), own.depth, body.velocity);
+    hit = PD_Hit(own.time, pv_rotate(body.turn, own.normal), own.depth, pd_bodyVelocity(body, mix(from, to, own.time)));
 }
 
 // how far a point is from its surface, below zero inside

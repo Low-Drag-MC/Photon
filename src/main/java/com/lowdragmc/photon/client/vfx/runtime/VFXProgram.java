@@ -153,6 +153,12 @@ public final class VFXProgram {
             return smokes.getOrDefault(output.id(), Objects.requireNonNull(output.smoke()));
         }
 
+        /** Whether particles fill the space around them with the gas of one of its outputs. */
+        public boolean isFilled(CompiledVFX.Output smoke) {
+            int index = compiled.systems().indexOf(system);
+            return smoke.fills() || compiled.systems().stream().flatMap(other -> other.outputs().stream()).anyMatch(output -> output.fills() && output.feeds() == index);
+        }
+
         /** The same for how a liquid is drawn. */
         public LiquidLook liquid(CompiledVFX.Output output) {
             return liquids.getOrDefault(output.id(), Objects.requireNonNull(output.liquid()));

@@ -164,6 +164,11 @@ public final class EntityForm {
         return place;
     }
 
+    /** When that was, in ticks of the entity's life. */
+    public double time() {
+        return (double) tick + partial;
+    }
+
     /** Another number for another pose or place. */
     public int pose() {
         return pose;

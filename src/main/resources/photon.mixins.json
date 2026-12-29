@@ -8,6 +8,7 @@
     "ClientLevelMixin",
     "EntityRenderDispatcherMixin",
     "GameRendererMixin",
+    "LevelRendererMixin",
     "MinecraftMixin",
     "ParticleEngineMixin",
     "ShaderInstanceMixin",

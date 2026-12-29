@@ -22,7 +22,8 @@ void main() {
                 off[a] = 0.5;
                 mark[a] = ps_solidDistance(2 + body, ps_worldOf(at + off)) - ps_solidDistance(2 + body, ps_worldOf(at - off));
             }
-            mark.xyz = pv_direction(mark.xyz);
+            // halfway between two sides it is as far to both
+            mark.xyz = dot(mark.xyz, mark.xyz) > 1e-6 ? normalize(mark.xyz) : vec3(1.0, 0.0, 0.0);
         } else if (ps_isBlocked(world)) {
             mark.w = 1.0;
         }

@@ -32,13 +32,14 @@ import org.joml.Vector3f;
  * @param range how far from the effect entities are looked for, in blocks
  * @param mine  whether the entity the effect belongs to is one of them
  * @param order what entities are sorted by
+ * @param parts what of each entity
  */
-public record BodyData(Source source, float range, boolean mine, Order order) implements VFXData {
+public record BodyData(Source source, float range, boolean mine, Order order, Parts parts) implements VFXData {
     public static final BodyData COLLIDERS = new BodyData(Source.COLLIDERS, 0, false);
     /** Of each kind at once. */
     public static final int MOST = 64;
     private static final int HEADER = 16;
-    private static final int BYTES = 64;
+    private static final int BYTES = 96;
 
     public enum Source {
         COLLIDERS, ENTITIES, LIVING, MOBS, PLAYERS
@@ -52,15 +53,40 @@ public record BodyData(Source source, float range, boolean mine, Order order) im
         CHAIN
     }
 
+    /** Those of an entity come one after the other, in the order of {@link EntityLimbs.Kind}. */
+    public enum Parts {
+        /** The box the game has around it. */
+        WHOLE,
+        /** The one around it for those that are drawn with no boxes, or for which there is no room. */
+        LIMBS,
+        HEAD, HANDS, FEET, HANDS_AND_FEET;
+
+        private boolean has(EntityLimbs.Kind kind) {
+            return switch (kind) {
+                case HEAD -> this == HEAD || this == LIMBS;
+                case RIGHT_HAND, LEFT_HAND -> this == HANDS || this == HANDS_AND_FEET || this == LIMBS;
+                case RIGHT_FOOT, LEFT_FOOT -> this == FEET || this == HANDS_AND_FEET || this == LIMBS;
+                case OTHER -> this == LIMBS;
+            };
+        }
+    }
+
     public BodyData(Source source, float range, boolean mine) {
-        this(source, range, mine, Order.ANY);
+        this(source, range, mine, Order.ANY, Parts.WHOLE);
     }
 
     public BodyData inOrder(Order order) {
-        return new BodyData(source, range, mine, order);
+        return new BodyData(source, range, mine, order, parts);
     }
 
-    private record Body(Vector3f center, int shape, Quaternionf turn, Vector3f extent, float radius, Vector3f velocity, int kind) {
+    public BodyData of(Parts parts) {
+        return new BodyData(source, range, mine, order, parts);
+    }
+
+    private record Body(Vector3f center, int shape, Quaternionf turn, Vector3f extent, float radius, Vector3f velocity, int kind, Vector3f spin, Vector3f end) {
+        private Body(Vector3f center, int shape, Quaternionf turn, Vector3f extent, float radius, Vector3f velocity, int kind) {
+            this(center, shape, turn, extent, radius, velocity, kind, new Vector3f(), center);
+        }
     }
 
     private static final class Bodies implements AutoCloseable {
@@ -79,7 +105,7 @@ public record BodyData(Source source, float range, boolean mine, Order order) im
 
     @Override
     public int hashCode() {
-        return ((source.name().hashCode() * 31 + Float.hashCode(range)) * 31 + Boolean.hashCode(mine)) * 31 + order.name().hashCode();
+        return (((source.name().hashCode() * 31 + Float.hashCode(range)) * 31 + Boolean.hashCode(mine)) * 31 + order.name().hashCode()) * 31 + parts.name().hashCode();
     }
 
     @Override
@@ -134,6 +160,8 @@ public record BodyData(Source source, float range, boolean mine, Order order) im
             data.putFloat(body.turn.x).putFloat(body.turn.y).putFloat(body.turn.z).putFloat(body.turn.w);
             put(data, body.extent).putFloat(body.radius);
             put(data, body.velocity).putInt(body.kind);
+            put(data, body.spin).putInt(0);
+            put(data, body.end).putInt(0);
         }
         commands.upload(of(context).buffer.slice(0, data.capacity()), data.rewind());
     }
@@ -175,6 +203,11 @@ public record BodyData(Source source, float range, boolean mine, Order order) im
                 (float) target.radius, new Vector3f((float) target.mx, (float) target.my, (float) target.mz).mul(20), 0);
     }
 
+    private static Body body(EntityLimbs.Limb limb, Vector3d origin, int entity) {
+        var center = new Vector3f().set(limb.center().sub(origin, new Vector3d()));
+        return new Body(center, 0, limb.turn(), limb.extent(), 0, limb.velocity(), entity, limb.spin(), limb.end().add(center, new Vector3f()));
+    }
+
     private static Vector3f between(double x, double y, double z, double mx, double my, double mz, Vector3d origin, float ahead) {
         double back = 1 - ahead;
         return new Vector3f((float) (x - origin.x - mx * back), (float) (y - origin.y - my * back), (float) (z - origin.z - mz * back));
@@ -205,13 +238,22 @@ public record BodyData(Source source, float range, boolean mine, Order order) im
             case PLAYERS -> entity instanceof Player;
             default -> true;
         });
-        if (found.size() > MOST || order != Order.ANY) {
+        if (found.size() > MOST || order != Order.ANY || parts != Parts.WHOLE) {
             found.sort(Comparator.comparingDouble(entity -> entity.distanceToSqr(place.x, place.y, place.z)));
             found = found.subList(0, Math.min(found.size(), MOST));
         }
         if (order == Order.CHAIN) chain(found);
         var bodies = new ArrayList<Body>();
+        int left = found.size();
         for (var entity : found) {
+            left--;
+            if (parts != Parts.WHOLE) {
+                var limbs = EntityLimbs.of(entity).stream().filter(limb -> parts.has(limb.kind())).toList();
+                // each of those that are left needs one at least
+                boolean fits = bodies.size() + limbs.size() + (parts == Parts.LIMBS ? left : 0) <= MOST;
+                if (fits) for (var limb : limbs) bodies.add(body(limb, origin, entity.getId()));
+                if (parts != Parts.LIMBS || fits && !limbs.isEmpty()) continue;
+            }
             var box = entity.getBoundingBox();
             var center = box.getCenter();
             double mx = entity.getX() - entity.xo, my = entity.getY() - entity.yo, mz = entity.getZ() - entity.zo;

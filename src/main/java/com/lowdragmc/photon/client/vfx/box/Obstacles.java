@@ -1,8 +1,5 @@
 package com.lowdragmc.photon.client.vfx.box;
 
-import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.FIRST_DATA_STORAGE;
-import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.FIRST_DATA_UNIFORM;
-
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.data.BodyData;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
@@ -10,11 +7,15 @@ import com.lowdragmc.photon.client.vfx.data.world.BlockData;
 import java.util.ArrayList;
 import java.util.List;
 
+import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.FIRST_DATA_STORAGE;
+import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.FIRST_DATA_UNIFORM;
+
 /** What is in the way in a box, and what the kernels that work in it need of it. */
 public record Obstacles(boolean blocks, List<BodyData> bodies) {
     public static Obstacles of(BoxSettings box) {
         return new Obstacles(box.blocks(), box.bodies()
-                ? List.of(BodyData.COLLIDERS, new BodyData(BodyData.Source.ENTITIES, (float) Math.ceil(box.reach()), true)) : List.of());
+                ? List.of(BodyData.COLLIDERS, new BodyData(BodyData.Source.ENTITIES, (float) Math.ceil(box.reach()), true)
+                .of(box.limbs() ? BodyData.Parts.LIMBS : BodyData.Parts.WHOLE)) : List.of());
     }
 
     /** @param all the blocks, too; the bodies alone are enough to know how fast each is */
@@ -48,7 +49,7 @@ public record Obstacles(boolean blocks, List<BodyData> bodies) {
         }
         sb.append("    return -1;\n}\n");
         each(sb, "float ps_solidDistance(int solid, vec3 world)", "1e9", (name, index) -> "pd_bodyDistance(" + name + "[" + index + "], world)");
-        each(sb, "vec3 ps_solidVelocity(int solid)", "vec3(0.0)", (name, index) -> "mat3(ps_fromWorld) * " + name + "[" + index + "].velocity");
+        each(sb, "vec3 ps_solidVelocity(int solid, vec3 world)", "vec3(0.0)", (name, index) -> "mat3(ps_fromWorld) * pd_bodyVelocity(" + name + "[" + index + "], world)");
         if (all) sb.append("bool ps_isBlocked(vec3 world) {\n").append(blocks ? """
                     bool blocked = pd_insideBlock(world);
                     pd_blocksRequest();
