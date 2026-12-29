@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
@@ -8,6 +9,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.WirePortalEntryModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.WirePortalExitModel;
+import com.lowdragmc.photon.client.vfx.graph.block.PositionPieceBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
@@ -108,6 +110,26 @@ public final class VFXOutline {
             }
         }
         return new Emitter(initialize, List.copyOf(sources), List.copyOf(updates), List.copyOf(outputs), List.copyOf(borrowed));
+    }
+
+    /** What is joined to the end of {@code context}. */
+    public static List<ContextNodeModel> next(ContextNodeModel context) {
+        return joined(context, VFXContext.FLOW_OUT);
+    }
+
+    /** Whether the particles {@code output} shows are born as the pieces of a mesh. */
+    public static boolean placesPieces(ContextNodeModel output) {
+        var open = new ArrayList<>(List.of(output));
+        var seen = new HashSet<>(open);
+        for (int i = 0; i < open.size(); i++) {
+            var context = open.get(i);
+            if (VFXContext.of(context) instanceof InitializeContext) {
+                if (context.getBlocks().stream().anyMatch(block -> block.getState() != ModelState.DISABLED && VFXGraph.nodeOf(block) instanceof PositionPieceBlock)) return true;
+            } else {
+                joined(context, VFXContext.FLOW_IN).stream().filter(seen::add).forEach(open::add);
+            }
+        }
+        return false;
     }
 
     private static List<ContextNodeModel> joined(ContextNodeModel context, String flow) {

@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.block.GridBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups.Group;
@@ -43,6 +44,13 @@ final class ModuleList {
         }
     }
 
+    /** A trigger with an emitter of ribbons already joined to it. */
+    static final class TrailItem extends BlockLibraryItem {
+        TrailItem() {
+            super("photon.vfx.editor.leave_trail", TriggerBlock.class);
+        }
+    }
+
     /** @param here where the graph itself is saved */
     static void show(ItemLibrary library, ContextNodeModel section, @Nullable IResourcePath here) {
         var kinds = new LinkedHashMap<String, List<BlockLibraryItem>>();
@@ -54,6 +62,7 @@ final class ModuleList {
             var group = attribute.group();
             kinds.computeIfAbsent(group.substring(group.lastIndexOf('/') + 1), key -> new ArrayList<>()).add(new BlockLibraryItem(attribute.name(), type));
         }
+        if (loose && section.getSupportBlockClasses().contains(TriggerBlock.class)) kinds.get("vfx_event").add(new TrailItem());
         var groups = new ArrayList<>(VFXGroups.in(null, VFXGraph.of(section)));
         VFXGroups.library().forEach((path, saved) -> {
             if (!path.equals(here)) groups.addAll(saved);

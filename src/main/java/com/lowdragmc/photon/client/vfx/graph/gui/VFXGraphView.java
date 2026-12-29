@@ -6,11 +6,13 @@ import com.lowdragmc.lowdraglib2.configurator.EditAction;
 import com.lowdragmc.lowdraglib2.editor.ClipboardManager;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourceProvider;
+import com.lowdragmc.lowdraglib2.editor.ui.Editor;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.texture.SDFRectTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
@@ -55,6 +57,7 @@ import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
+import com.lowdragmc.photon.client.vfx.graph.EmitterTemplates;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
@@ -68,6 +71,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.FeedSmokeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.HazeOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.LiquidOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
@@ -109,6 +113,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.function.ToDoubleFunction;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.CompoundTag;
@@ -246,9 +251,9 @@ public class VFXGraphView extends KGGraphView {
         Style.defaultPipeline(tools.getLayout(), layout -> layout.flexDirection(FlexDirection.ROW).alignItems(AlignItems.CENTER).gapAll(2));
         layHeader();
         hint.addClasses("__vfx-editor_hint__", "__vfx-editor_faint__").setAllowHitTest(false);
-        Style.defaultPipeline(hint.getLayout(), layout -> layout.positionType(TaffyPosition.ABSOLUTE).left(4).height(12).paddingHorizontal(4));
+        Style.defaultPipeline(hint.getLayout(), layout -> layout.positionType(TaffyPosition.ABSOLUTE).left(4).heightAuto().paddingHorizontal(4).paddingVertical(2));
         Style.defaultPipeline(hint.getStyle(), style -> style.background(new SDFRectTexture().setRadius(2).setColor(0xD0141519)));
-        Style.defaultPipeline(hint.getTextStyle(), style -> style.fontSize(8));
+        Style.defaultPipeline(hint.getTextStyle(), style -> style.fontSize(8).textWrap(TextWrap.WRAP).adaptiveWidth(false).adaptiveHeight(true));
         canvas.addChildAt(hint, 1);
         beginning.addClass("__vfx-editor_beginning__");
         beginning.addChildren(EditorParts.text(Component.translatable("photon.vfx.editor.empty"), EditorParts.FAINT),
@@ -304,7 +309,8 @@ public class VFXGraphView extends KGGraphView {
         if (!roomKnown) {
             roomKnown = true;
             var variables = dockManager.getCornerPanel(DockSlot.TOP_LEFT);
-            if (width < NARROW && variables != null && !arePanelsArranged()) variables.setCollapsed(true);
+            boolean any = getGraph() != null && !getGraph().graphModel.getGraphVariableModels().isEmpty();
+            if ((width < NARROW || !any) && variables != null && !arePanelsArranged()) variables.setCollapsed(true);
         }
         if (preview != null && canvas.getSizeHeight() > 0) {
             Style.defaultPipeline(preview.getLayout(), layout -> layout.height(Mth.clamp(canvas.getSizeHeight() * 0.45f, 110, 420)));
@@ -358,6 +364,11 @@ public class VFXGraphView extends KGGraphView {
         show(timingTool, shown);
     }
 
+    void showVariables() {
+        var panel = dockManager.getPanel(blackboard);
+        if (panel != null) panel.setCollapsed(false);
+    }
+
     private void show(IGraphTool tool, boolean shown) {
         dockManager.setToolShown(tool, shown && vfx() != null);
         var panel = dockManager.getPanel(tool);
@@ -367,6 +378,7 @@ public class VFXGraphView extends KGGraphView {
     @Override
     public void resetPanels() {
         super.resetPanels();
+        roomKnown = false;
         arrangePanels();
     }
 
@@ -414,6 +426,13 @@ public class VFXGraphView extends KGGraphView {
 
     Component nameOf(Emitter emitter) {
         return EditorParts.nameOf(emitter, outline().emitters().indexOf(emitter));
+    }
+
+    /** What a variable for {@code input} is called: whose it is as well, when there are several emitters. */
+    String ownedName(PortModel input) {
+        var name = input.getDisplayName().getString();
+        var emitter = emitterOf(outline().placeOf((AbstractNodeModel) input.getNodeModel()));
+        return emitter == null || outline().emitters().size() < 2 ? name : nameOf(emitter).getString() + " " + name;
     }
 
     Component ownerOf(ContextNodeModel section) {
@@ -800,31 +819,52 @@ public class VFXGraphView extends KGGraphView {
         return element instanceof PlacedElement placed ? placed.rect() : super.contentRectOf(model);
     }
 
-    private float covered(DockSlot top, DockSlot bottom) {
-        float covered = 0;
-        for (var slot : List.of(top, bottom)) {
-            var panel = dockManager.getCornerPanel(slot);
-            if (panel != null && panel.isDisplayed() && !panel.isCollapsed()) covered = Math.max(covered, panel.getSizeWidth());
-        }
-        return covered;
+    private List<FreeRoom> panels() {
+        var panels = new ArrayList<>(dockManager.cornerPanels.values());
+        panels.addAll(dockManager.floatingPanels);
+        float x = graphView.getContentX(), y = graphView.getContentY();
+        return panels.stream().filter(panel -> panel.isDisplayed() && !panel.isCollapsed()).map(panel -> new FreeRoom(panel.getPositionX() - x, panel.getPositionY() - y,
+                panel.getPositionX() - x + panel.getSizeWidth(), panel.getPositionY() - y + panel.getSizeHeight())).toList();
+    }
+
+    private List<FreeRoom> freeRooms() {
+        return FreeRoom.around(panels(), graphView.getContentWidth(), graphView.getContentHeight() - 16);
     }
 
     @Override
     public void fitGraph(float minX, float minY, float maxX, float maxY, float padding) {
-        float width = graphView.getContentWidth(), height = graphView.getContentHeight();
-        float before = covered(DockSlot.TOP_LEFT, DockSlot.BOTTOM_LEFT), after = covered(DockSlot.TOP_RIGHT, DockSlot.BOTTOM_RIGHT);
-        if (vfx() == null || width - before - after < 100) {
+        float wide = maxX - minX + 2 * padding, high = maxY - minY + 2 * padding;
+        ToDoubleFunction<FreeRoom> scaleIn = room -> Mth.clamp(Math.min(room.width() / wide, room.height() / high), smallest, 1.5f);
+        var room = freeRooms().stream().max(Comparator.comparingDouble(scaleIn).thenComparingDouble(free -> free.width() * free.height())).orElse(null);
+        if (vfx() == null || room == null) {
             super.fitGraph(minX, minY, maxX, maxY, padding);
             return;
         }
-        float scale = Mth.clamp(Math.min((width - before - after) / (maxX - minX + 2 * padding), height / (maxY - minY + 2 * padding)), smallest, 1.5f);
+        float scale = (float) scaleIn.applyAsDouble(room);
         graphView.setScale(scale);
-        float wide = maxX - minX + 2 * padding, high = maxY - minY + 2 * padding;
-        float roomX = (width - before - after) / scale, roomY = height / scale;
+        float roomX = room.width() / scale, roomY = room.height() / scale;
         // the module is on the right of what is computed for it
         float x = wide <= roomX ? (minX + maxX) / 2 : place == null ? minX - padding + roomX / 2 : maxX + padding - roomX / 2;
         float y = high <= roomY ? (minY + maxY) / 2 : minY - padding + roomY / 2;
-        graphView.centerOn(x + (after - before) / 2 / scale, y);
+        graphView.centerOn(x + (graphView.getContentWidth() - room.left() - room.right()) / 2 / scale,
+                y + (graphView.getContentHeight() - room.top() - room.bottom()) / 2 / scale);
+    }
+
+    /** A module on a card is seen with all of the card. */
+    @Override
+    public void fitSelection() {
+        if (vfx() == null) {
+            super.fitSelection();
+            return;
+        }
+        var chosen = new LinkedHashSet<ModelElement>();
+        for (var model : getSelected()) {
+            var element = getModelElement(model);
+            var card = element instanceof OverviewRow<?> ? element.getFirstAncestorOfType(CardElement.class) : element;
+            if (card != null) chosen.add(card);
+        }
+        if (chosen.isEmpty()) fitGraphChildren();
+        else fit(chosen, 15);
     }
 
     @Override
@@ -858,13 +898,24 @@ public class VFXGraphView extends KGGraphView {
         sought = model.getUid();
     }
 
-    /** Moves the canvas until the panels leave all of it free, no further than that takes. */
+    /** Moves the canvas until the panels leave all of it free, no further than that takes. What there is no room for gets smaller. */
     private void show(ModelElement element) {
         float scale = graphView.getScale(), width = graphView.getContentWidth(), height = graphView.getContentHeight();
         float left = graphView.getOffsetX(), top = graphView.getOffsetY();
-        float byX = missing((element.getPositionX() - graphView.getContentX() - left) * scale, element.getSizeWidth() * scale,
-                covered(DockSlot.TOP_LEFT, DockSlot.BOTTOM_LEFT), width - covered(DockSlot.TOP_RIGHT, DockSlot.BOTTOM_RIGHT));
-        float byY = missing((element.getPositionY() - graphView.getContentY() - top) * scale, element.getSizeHeight() * scale, 0, height);
+        float x = (element.getPositionX() - graphView.getContentX() - left) * scale, y = (element.getPositionY() - graphView.getContentY() - top) * scale;
+        float wide = element.getSizeWidth() * scale, high = element.getSizeHeight() * scale;
+        var rooms = freeRooms();
+        float least = Math.min(scale, legible());
+        if (scale > least && rooms.stream().noneMatch(free -> wide <= free.width() && high <= free.height())) {
+            smallest = least;
+            fit(List.of(element), EDGE);
+            smallest = 0;
+            return;
+        }
+        var room = rooms.stream().max(Comparator.<FreeRoom>comparingDouble(free -> Math.min(free.width(), wide) * Math.min(free.height(), high))
+                .thenComparingDouble(free -> -Math.abs(missing(x, wide, free.left(), free.right())) - Math.abs(missing(y, high, free.top(), free.bottom()))))
+                .orElseGet(() -> new FreeRoom(0, 0, width, height));
+        float byX = missing(x, wide, room.left(), room.right()), byY = missing(y, high, room.top(), room.bottom());
         if (byX != 0 || byY != 0) graphView.centerOn(left + (byX + width / 2) / scale, top + (byY + height / 2) / scale);
     }
 
@@ -1140,6 +1191,10 @@ public class VFXGraphView extends KGGraphView {
     void addModule(ContextNodeModel section, int index, float x, float y) {
         itemLibrary.showBlocksForContext(x, y, section, item -> {
             if (!(item instanceof BlockLibraryItem block)) return;
+            if (item instanceof ModuleList.TrailItem) {
+                addTrail(section, index);
+                return;
+            }
             var added = new BlockNodeModel[1];
             edit("photon.vfx.editor.add_module", () -> added[0] = block instanceof ModuleList.GroupItem used
                     ? new GroupEdits(vfx()).use(used.group, section, index) : edits().add(section, block.getBlockClass(), index));
@@ -1328,14 +1383,39 @@ public class VFXGraphView extends KGGraphView {
 
     /** @param trigger brings its particles instead of its spawners; may be null */
     void addEmitter(Vector2f at, String name, Consumer<VFXSystemBuilder> build, @Nullable NodeModel trigger) {
-        var before = new HashSet<>(outline().emitters().stream().map(Emitter::initialize).toList());
         var added = new ContextNodeModel[1];
-        edit("photon.vfx.editor.add_emitter", () -> {
-            build.accept(vfx().system().named(edits().freeName(name)));
-            added[0] = VFXOutline.of(vfx()).emitters().stream().map(Emitter::initialize).filter(initialize -> !before.contains(initialize)).findFirst().orElse(null);
-            if (added[0] != null) added[0].setPosition(room(at));
-            if (added[0] != null && trigger != null) edits().leaveTo(trigger, added[0]);
-        });
+        edit("photon.vfx.editor.add_emitter", () -> added[0] = build(at, name, build, trigger));
+        choose(added[0]);
+        if (added[0] != null) bring(added[0]);
+    }
+
+    @Nullable
+    private ContextNodeModel build(Vector2f at, String name, Consumer<VFXSystemBuilder> build, @Nullable NodeModel trigger) {
+        var before = new HashSet<>(outline().emitters().stream().map(Emitter::initialize).toList());
+        var first = vfx().system().named(edits().freeName(name));
+        build.accept(first);
+        var added = VFXOutline.of(vfx()).emitters().stream().map(Emitter::initialize).filter(initialize -> !before.contains(initialize)).toList();
+        if (added.isEmpty()) return null;
+        var place = room(at);
+        for (int i = 0; i < added.size(); i++) {
+            var initialize = added.get(i);
+            initialize.setPosition(i == 0 ? place : room(new Vector2f(place).add(i * (VFXArrangement.CARD_WIDTH + VFXArrangement.CARD_GAP), 0)));
+            if (i == 0) continue;
+            var own = ((InitializeContext) VFXContext.of(initialize)).name();
+            VFXGraph.setOption(initialize, InitializeContext.NAME, "");
+            VFXGraph.setOption(initialize, InitializeContext.NAME, edits().freeName(own));
+        }
+        if (trigger != null) edits().leaveTo(trigger, added.getFirst());
+        return added.getFirst();
+    }
+
+    /** Has the particles of {@code section} each draw a ribbon behind them: a trigger, and the emitter it sets off. */
+    private void addTrail(ContextNodeModel section, int index) {
+        var card = outline().cardOf(section);
+        var at = new Vector2f(card == null ? section.getPosition() : card.getPosition()).add(VFXArrangement.CARD_WIDTH + VFXArrangement.CARD_GAP, 0);
+        var added = new ContextNodeModel[1];
+        edit("photon.vfx.editor.leave_trail", () -> added[0] = build(at, EmitterTemplates.TRAIL, EmitterTemplates.all().get(EmitterTemplates.TRAIL),
+                edits().add(section, TriggerBlock.class, index)));
         choose(added[0]);
         if (added[0] != null) bring(added[0]);
     }
@@ -1642,7 +1722,7 @@ public class VFXGraphView extends KGGraphView {
         if (group.path() != null) menu.leaf("photon.vfx.editor.bring", () -> bring(module));
     }
 
-    boolean isUnfolded(AbstractNodeModel node) {
+    public boolean isUnfolded(AbstractNodeModel node) {
         return unfolded.contains(node.getUid());
     }
 
@@ -1682,11 +1762,34 @@ public class VFXGraphView extends KGGraphView {
             Style.defaultPipeline(back.getStyle(), style -> style.tooltips("photon.vfx.editor.back"));
             tools.addChild(back);
         }
-        if (isReadOnly()) return;
+        if (isReadOnly()) {
+            if (!VFXGraphResource.INSTANCE.getResourceInstance().listWritableProviders().isEmpty()) tools.addChild(tool("photon.vfx.editor.copy", this::copy));
+            return;
+        }
         if (at == null) {
             tools.addChild(tool("photon.vfx.editor.add_emitter", event -> newEmitter(event.x, event.y, this::middle)));
         }
         tools.addChild(tool("photon.vfx.editor.arrange", event -> arrange()));
+    }
+
+    /** Opens a copy that can be changed of what cannot. */
+    private void copy(UIEvent event) {
+        var places = VFXGraphResource.INSTANCE.getResourceInstance().listWritableProviders();
+        if (places.size() == 1) {
+            copyTo(places.getFirst());
+            return;
+        }
+        var menu = TreeBuilder.Menu.start();
+        for (var place : places) menu.leaf(place.getType().getIcon(), place.getDisplayName(), () -> copyTo(place));
+        EditorParts.open(this, menu, event.x, event.y);
+    }
+
+    private void copyTo(IResourceProvider<CompoundTag> place) {
+        var from = savedAt();
+        var tag = from == null ? null : VFXGraphResource.INSTANCE.getResourceInstance().getResource(from);
+        var editor = getFirstAncestorOfType(Editor.class);
+        var path = tag == null ? null : GraphLibrary.add(place, VFXGraphResource.nameOf(from).getString(), tag.copy());
+        if (path != null && editor != null) GraphLibrary.open(VFXGraphResource.INSTANCE, path, editor);
     }
 
     private static Button tool(String text, Consumer<UIEvent> click) {
@@ -1747,7 +1850,7 @@ public class VFXGraphView extends KGGraphView {
             sought = null;
             if (element == null) {
                 // what is too large to be read as a whole shows where it starts
-                smallest = Math.min(1, (place == null ? LEGIBLE : LEGIBLE_IN_CANVAS) / (float) (8 * Minecraft.getInstance().getWindow().getGuiScale()));
+                smallest = legible();
                 fitGraphChildren();
                 smallest = 0;
             } else {
@@ -1755,9 +1858,7 @@ public class VFXGraphView extends KGGraphView {
             }
         }
         if (vfx() != null) model().setPreview(previewTool.save());
-        var below = dockManager.getCornerPanel(DockSlot.BOTTOM_LEFT);
-        float beside = below == null || !below.isDisplayed() ? 4 : below.getSizeWidth() + 4;
-        Style.defaultPipeline(hint.getLayout(), layout -> layout.left(beside));
+        layHint();
         previewTool.showHandles(handles());
         beginning.setDisplay(vfx() != null && !isReadOnly() && getPlace() == null && outline().emitters().isEmpty());
         follow();
@@ -1788,6 +1889,24 @@ public class VFXGraphView extends KGGraphView {
         underWay = VFXPrograms.build(next, compiled);
         if (previewTool.getShown() != null) underWay.program().prepareLike(previewTool.getShown().program());
         play();
+    }
+
+    private float legible() {
+        return Math.min(1, (place == null ? LEGIBLE : LEGIBLE_IN_CANVAS) / (float) (8 * Minecraft.getInstance().getWindow().getGuiScale()));
+    }
+
+    /** Beside the panels at the bottom. */
+    private void layHint() {
+        float from = 4, to = graphView.getContentWidth() - 4, bottom = graphView.getContentHeight();
+        for (var panel : panels()) {
+            if (panel.bottom() < bottom - 24) continue;
+            if (panel.left() <= from) from = Math.max(from, panel.right() + 4);
+            else to = Math.min(to, panel.left() - 4);
+        }
+        float left = from, room = to - from;
+        float wide = Math.min(room, OverviewRow.width(hint, hint.getText()) * 1.1f + 10);
+        hint.setVisible(room > 60);
+        Style.defaultPipeline(hint.getLayout(), layout -> layout.left(left).width(Math.max(0, wide)));
     }
 
     /** Of what is selected. */

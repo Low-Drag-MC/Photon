@@ -22,6 +22,7 @@ import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.lowdraglib2.uitest.input.Keys;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
+import com.lowdragmc.photon.client.vfx.graph.gui.VFXGraphView;
 import com.lowdragmc.photon.gui.editor.FXEditor;
 import com.lowdragmc.photon.gui.editor.FXProject;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
@@ -190,6 +191,16 @@ public class VfxEditorLibraryScenario implements UIScenario {
                 .check("the dialog is still open", ctx -> ctx.<Dialog>get("dialog").getParent() != null)
                 .key(Keys.ESCAPE).ticks(3)
                 .check("Esc closes it, and only that", ctx -> ctx.<Dialog>get("dialog").getParent() == null && !ctx.query().type(FXEditor.class).list().isEmpty())
+                .step("no project is open", ctx -> editor(ctx).closeCurrentProject(false, null)).ticks(5)
+                .step("its graphs are there all the same", ctx -> {
+                    ctx.require("no project", editor(ctx).getCurrentProject() == null);
+                    editor(ctx).resourceView.getAssetBrowser().openDirectory(ctx.get("folder"));
+                }).ticks(5).screenshot("graphs without a project");
+        twice(s, "one of them", ctx -> texts(editor(ctx).resourceView.getAssetBrowser(), "drizzle.vfx_graph.nbt").getFirst());
+        s.ticks(10)
+                .check("in a new effect", ctx -> editor(ctx).getCurrentProject() instanceof FXProject)
+                .check("where it can be edited", ctx -> ctx.query().type(VFXGraphView.class).visible().count() == 1)
+                .screenshot("a graph without a project")
                 .teardown("the library as it was", ctx -> {
                     FileResourceProvider<CompoundTag> provider = ctx.get("provider");
                     if (provider != null) VFXGraphResource.INSTANCE.getResourceInstance().removeCustomProvider(provider);

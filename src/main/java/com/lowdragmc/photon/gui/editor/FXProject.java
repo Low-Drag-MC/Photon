@@ -58,12 +58,12 @@ public class FXProject implements IProject {
     public FXProject() {
         this.resources = Resources.of(
                 MaterialResource.INSTANCE,
+                VFXGraphResource.INSTANCE,
                 TextureResource.INSTANCE,
                 ShaderGraphResource.INSTANCE,
                 PhotonShaderFunctionGraphResource.INSTANCE,
                 FullscreenShaderGraphResource.INSTANCE,
                 RenderGraphResource.INSTANCE,
-                VFXGraphResource.INSTANCE,
                 ColorsResource.INSTANCE,
                 CurveResource.INSTANCE,
                 GradientResource.INSTANCE,

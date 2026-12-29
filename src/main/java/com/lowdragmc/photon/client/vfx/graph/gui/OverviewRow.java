@@ -157,9 +157,13 @@ abstract class OverviewRow<T extends AbstractNodeModel> extends GraphElement<T> 
             boolean open = view.isUnfolded(getModel());
             line.addChild(EditorParts.button(open ? PhotonIcons.VFX_UNFOLDED : PhotonIcons.VFX_FOLDED, 7, "photon.vfx.editor.unfold", event -> unfold(!view.isUnfolded(getModel()))));
             value.addEventListener(UIEvents.CLICK, event -> {
-                if (event.button == 0) unfold(!view.isUnfolded(getModel()));
+                if (event.button != 0) return;
+                unfold(!view.isUnfolded(getModel()));
+                if (settings != null) settings.selfAndAllChildren().filter(TextField.class::isInstance).findFirst().ifPresent(field -> {
+                    field.focus();
+                    ((TextField) field).selectAll();
+                });
             });
-            Style.defaultPipeline(value.getStyle(), style -> style.tooltips("photon.vfx.editor.unfold"));
         } else {
             var gap = new UIElement();
             Style.defaultPipeline(gap.getLayout(), layout -> layout.width(7).flexShrink(0));
@@ -220,7 +224,7 @@ abstract class OverviewRow<T extends AbstractNodeModel> extends GraphElement<T> 
     /** What the buttons, the gaps and the paddings take of a line. */
     private static final float AROUND = 48;
 
-    private static float width(Label label, Component text) {
+    static float width(Label label, Component text) {
         var style = label.getTextStyle();
         var font = label.getFont();
         return font.width(TextUtilities.withFont(text, style.font())) * style.fontSize() / font.lineHeight;

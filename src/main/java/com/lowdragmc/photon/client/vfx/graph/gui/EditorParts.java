@@ -88,8 +88,8 @@ final class EditorParts {
 
     /** Whether nothing asks for what it says: a grid has all of its cells from the start. */
     static boolean isIdle(ContextNodeModel section) {
-        return VFXContext.of(section) instanceof SpawnContext && VFXOutline.of(VFXGraph.of(section)).emitters().stream()
-                .allMatch(emitter -> emitter.isGrid() || !emitter.sources().contains(section) && !emitter.borrowed().contains(section));
+        return VFXContext.of(section) instanceof SpawnContext && VFXOutline.next(section).stream()
+                .noneMatch(next -> VFXContext.of(next) instanceof InitializeContext initialize && !initialize.isGrid());
     }
 
     static UIElement row(float height) {

@@ -132,26 +132,29 @@ final class SettingRows {
     private void input(ConfiguratorGroup group, PortModel input, int depth) {
         var source = VFXOutline.sourceOf(input);
         var setting = depth == 0 ? Inheritance.input(input.getUniqueName()) : null;
-        if (source == null) constant(group, input, source(input), setting);
+        if (source == null) constant(group, input, source(input), setting, row -> SettingTips.input(row, input));
         else fed(group, input, source, depth, setting);
     }
 
     private void option(ConfiguratorGroup group, NodeOption option, int depth) {
-        constant(group, option.getPortModel(), null, depth == 0 ? Inheritance.option(option.id) : null);
+        constant(group, option.getPortModel(), null, depth == 0 ? Inheritance.option(option.id) : null, row -> SettingTips.option(row, option));
     }
 
     /**
      * @param extra   goes at the end of the line
      * @param setting what an emitter that inherits knows it by; null inside of what is computed for one
      */
-    private void constant(ConfiguratorGroup group, PortModel port, @Nullable UIElement extra, @Nullable String setting) {
+    private void constant(ConfiguratorGroup group, PortModel port, @Nullable UIElement extra, @Nullable String setting, Consumer<Configurator> explain) {
         var made = new ConfiguratorGroup();
         port.buildConfigurator(made);
         if (made.getConfigurators().isEmpty() && extra != null) made.addConfigurator(new Configurator());
         boolean first = true;
         for (var row : List.copyOf(made.getConfigurators())) {
             // rows of their own names belong to an option without one
-            if (!port.getDisplayName().getString().isEmpty()) row.setLabel(port.getDisplayName());
+            if (!port.getDisplayName().getString().isEmpty()) {
+                row.setLabel(port.getDisplayName());
+                explain.accept(row);
+            }
             row.setActive(!view.isReadOnly());
             if (first && extra != null) row.lineContainer.addChild(extra);
             first = false;
@@ -180,6 +183,7 @@ final class SettingRows {
             }
             row.addInlineChild(text);
         }
+        SettingTips.input(row, input);
         row.lineContainer.addChild(source(input));
         if (setting != null) view.parents.mark(row, (NodeModel) input.getNodeModel(), setting);
         group.addConfigurator(row);

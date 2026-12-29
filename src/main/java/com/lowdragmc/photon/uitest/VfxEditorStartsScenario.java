@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxEditing.*;
-
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ItemLibraryPanel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
@@ -18,6 +16,8 @@ import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
+
+import static com.lowdragmc.photon.uitest.VfxEditing.*;
 
 /** What a new emitter can start as, and what is found under which name. */
 @LDLRegisterClient(name = "vfx_editor_starts", group = "photon", registry = UIScenario.REGISTRY,
@@ -107,7 +107,23 @@ public class VfxEditorStartsScenario implements UIScenario {
                 panel.searchField.setText(parts[0], true);
             }).frames(2).step("found " + parts[0], ctx -> equal(ctx, "the first", text(parts[1]), first(ctx)));
         }
-        s.screenshot("a module by another name").step("away with it", ctx -> panel(ctx).hide()).frames(2);
+        s.screenshot("a module by another name");
+        for (var word : List.of("trail", "strip index")) {
+            s.step("look for " + word, ctx -> panel(ctx).searchField.setText(word, true)).frames(2)
+                    .step("a trail behind each", ctx -> equal(ctx, "the first", text("photon.vfx.editor.leave_trail"), first(ctx)));
+        }
+        s.key(GLFW.GLFW_KEY_ENTER).frames(5)
+                .step("an emitter of its own", ctx -> {
+                    var trail = emitter(ctx, "trail");
+                    ctx.require("it is there", trail != null);
+                    ctx.check("selected", view(ctx).isSelected(trail.initialize()));
+                    ctx.check("without a spawner", trail.sources().isEmpty());
+                    ctx.check("nothing is wrong", view(ctx).getLoggedLevel(trail.initialize()) == null);
+                    apart(ctx);
+                }).ticks(30)
+                .step("ribbons are drawn", ctx -> ctx.check("points", view(ctx).getPreviewTool().emitter().instance().systems().getLast().alive() > 20, "over 20",
+                        view(ctx).getPreviewTool().emitter().instance().systems().getLast().alive()))
+                .screenshot("trails behind flames");
     }
 
     private static ItemLibraryPanel<?> panel(TestContext ctx) {

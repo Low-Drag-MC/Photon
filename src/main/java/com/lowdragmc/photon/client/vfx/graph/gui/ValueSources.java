@@ -92,6 +92,7 @@ final class ValueSources {
     void addTo(TreeBuilder.Menu menu, float x, float y) {
         if (input.isConnected()) {
             menu.leaf("photon.vfx.editor.source.value", () -> view.edit("photon.vfx.editor.source.value", () -> new VFXEdits(graph).release(input)));
+            otherOutputs(menu);
             menu.crossLine();
         }
         // no particle is there yet for a spawner to ask
@@ -136,6 +137,17 @@ final class ValueSources {
         menu.crossLine();
         menu.leaf("photon.vfx.editor.source.operator", () -> operators(x, y));
         menu.leaf("photon.vfx.editor.open", () -> view.open(view.outline().placeOf((AbstractNodeModel) input.getNodeModel())));
+    }
+
+    /** What else comes out of the node it is fed by. */
+    private void otherOutputs(TreeBuilder.Menu menu) {
+        var current = VFXOutline.sourceOf(input);
+        if (current == null || !(current.getNodeModel() instanceof NodeModel node)) return;
+        for (var output : node.getOutputsById().values()) {
+            if (output != current && graph.graphModel.isCompatiblePort(input, output) && converts(output.getDataTypeHandle())) {
+                menu.leaf(ValueText.source(output), () -> feed("photon.vfx.editor.source.computed", () -> output));
+            }
+        }
     }
 
     /** A number that is more than another. */
@@ -320,7 +332,8 @@ final class ValueSources {
                 var initial = constant();
                 var edits = new VFXEdits(graph);
                 edits.release(input);
-                graph.expose(edits.freeVariableName(input.getDisplayName().getString()), type, initial, (NodeModel) input.getNodeModel(), input.getUniqueName());
+                view.showVariables();
+                graph.expose(edits.freeVariableName(view.ownedName(input)), type, initial, (NodeModel) input.getNodeModel(), input.getUniqueName());
             }));
         });
     }

@@ -136,6 +136,8 @@ final class EmitterPicker extends ItemLibraryPanel<EmitterPicker.Start> {
             for (int i = 0; i < parents.size(); i++) {
                 var parent = parents.get(i);
                 var start = ofLibrary(Icons.LINK, path, parent.name(), parents.size() == 1 ? 0 : i + 1);
+                start.setDisplayName(start.getDisplayName().copy()
+                        .append(Component.literal("  · ").append(Component.translatable("photon.vfx.inherit.follows")).withColor(EditorParts.FAINT)));
                 start.tip = "photon.vfx.inherit.new.tip";
                 start.chosen = () -> chosen.accept(parent);
                 start.emitter = () -> VFXOutline.of(VFXGraph.of(parent.initialize())).emitters().stream()
