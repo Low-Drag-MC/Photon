@@ -76,6 +76,8 @@ public class PhotonShaders {
     @Getter
     private static ShaderInstance smokeShader;
     @Getter
+    private static ShaderInstance liquidFrontShader, liquidSumShader, liquidSmoothShader, liquidShader;
+    @Getter
     private static ShaderInstance tonePatchesShader;
     @Getter
     private static ShaderInstance toneGatherShader;
@@ -215,6 +217,18 @@ public class PhotonShaders {
             registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
                             Photon.id("smoke"), DefaultVertexFormat.POSITION),
                     shaderInstance -> smokeShader = shaderInstance);
+            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
+                            Photon.id("liquid_front"), DefaultVertexFormat.POSITION),
+                    shaderInstance -> liquidFrontShader = shaderInstance);
+            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
+                            Photon.id("liquid_sum"), DefaultVertexFormat.POSITION),
+                    shaderInstance -> liquidSumShader = shaderInstance);
+            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
+                            Photon.id("liquid_smooth"), DefaultVertexFormat.POSITION),
+                    shaderInstance -> liquidSmoothShader = shaderInstance);
+            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
+                            Photon.id("liquid"), DefaultVertexFormat.POSITION),
+                    shaderInstance -> liquidShader = shaderInstance);
         } catch (IOException e) {
             throw new RuntimeException(e);
         }

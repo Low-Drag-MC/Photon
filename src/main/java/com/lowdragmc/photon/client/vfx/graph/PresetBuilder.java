@@ -51,6 +51,13 @@ abstract class PresetBuilder {
         return product.input("b", factor);
     }
 
+    /** The same for what is on the blackboard. */
+    protected final VFXSystemBuilder.Node times(String variable, float factor) {
+        var product = graph.node(MultiplyNode.class);
+        graph.read(variable, product.model(), "a");
+        return product.input("b", factor);
+    }
+
     protected final VFXSystemBuilder.Node expression(String inputs, String outputs, String body) {
         return graph.node(ExpressionNode.class).option(ExpressionNode.OPTION, VFXSystemBuilder.spec(inputs, outputs, body));
     }

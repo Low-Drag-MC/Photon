@@ -1,19 +1,12 @@
 package com.lowdragmc.photon.client.vfx.compiler;
 
-import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.FIRST_DATA_STORAGE;
-import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.FIRST_DATA_UNIFORM;
 import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.VIEW_BINDING;
 
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
 import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
-import com.lowdragmc.photon.client.vfx.data.BodyData;
-import com.lowdragmc.photon.client.vfx.data.VFXData;
-import com.lowdragmc.photon.client.vfx.data.world.BlockData;
-import com.lowdragmc.photon.client.vfx.smoke.SmokeSettings;
-import java.util.ArrayList;
-import java.util.List;
+import com.lowdragmc.photon.client.vfx.box.VFXBox;
 
 /**
  * What the kernels in {@code shaders/compute/smoke} are put together with, and the end of an output kernel that has
@@ -27,12 +20,7 @@ public final class SmokeGlsl {
     private static final int SPLAT_WORDS = 9;
 
     /** The box in one step. A {@code shift} is how many cells it has moved since the last one. */
-    public static final Std140Layout GRID = new Std140Layout()
-            .add("ps_toWorld", GlslType.MAT4)
-            .add("ps_fromWorld", GlslType.MAT4)
-            .add("ps_corner", GlslType.VEC3)
-            .add("ps_cell", GlslType.FLOAT)
-            .add("ps_size", GlslType.VEC3)
+    public static final Std140Layout GRID = VFXBox.layout()
             .add("ps_step", GlslType.FLOAT)
             .add("ps_shift", GlslType.VEC3)
             .add("ps_time", GlslType.FLOAT)
@@ -163,51 +151,5 @@ public final class SmokeGlsl {
         sb.append("#define PS_NOTHING ").append(NOTHING).append('\n').append(SPLAT_DEFINES);
         for (var define : defines) sb.append("#define ").append(define).append('\n');
         return sb.toString();
-    }
-
-    /** What is in the way of the gas, and what kernels need of it. */
-    public record Obstacles(boolean blocks, List<BodyData> bodies) {
-        public static Obstacles of(SmokeSettings.Box box) {
-            return new Obstacles(box.blocks(), box.bodies()
-                    ? List.of(BodyData.COLLIDERS, new BodyData(BodyData.Source.ENTITIES, (float) Math.ceil(box.reach()), true)) : List.of());
-        }
-
-        /** @param all the blocks, too; the bodies alone are enough to know how fast each is */
-        public List<CompiledVFX.Binding> data(boolean all) {
-            var data = new ArrayList<VFXData>(bodies);
-            if (all && blocks) data.add(BlockData.INSTANCE);
-            var bindings = new ArrayList<CompiledVFX.Binding>();
-            int storage = FIRST_DATA_STORAGE, uniform = FIRST_DATA_UNIFORM;
-            for (var each : data) {
-                bindings.add(new CompiledVFX.Binding(each, new VFXData.Slots(storage, uniform, 0)));
-                storage += each.storages();
-                uniform += each.uniforms();
-            }
-            return bindings;
-        }
-
-        /** @see BodyData#MOST */
-        public String declare(boolean all) {
-            var sb = new StringBuilder("#moj_import <photon:vfx/common.glsl>\n");
-            for (var binding : data(all)) sb.append(binding.data().declare(binding.slots()));
-            sb.append("int ps_bodyAt(vec3 world) {\n");
-            for (int i = 0; i < bodies.size(); i++) {
-                var name = "pd_" + bodies.get(i).name();
-                sb.append("    for (int i = 0; i < ").append(name).append("Count; i++) if (pd_bodyDistance(").append(name)
-                        .append("[i], world) < 0.0) return ").append(i * BodyData.MOST).append(" + i;\n");
-            }
-            sb.append("    return -1;\n}\nvec3 ps_solidVelocity(int solid) {\n    int body = solid - 2;\n    if (body < 0) return vec3(0.0);\n");
-            for (int i = 0; i < bodies.size(); i++) {
-                sb.append("    if (body < ").append((i + 1) * BodyData.MOST).append(") return mat3(ps_fromWorld) * pd_").append(bodies.get(i).name())
-                        .append("[body - ").append(i * BodyData.MOST).append("].velocity;\n");
-            }
-            sb.append("    return vec3(0.0);\n}\n");
-            if (all) sb.append("bool ps_isBlocked(vec3 world) {\n").append(blocks ? """
-                        bool blocked = pd_insideBlock(world);
-                        pd_blocksRequest();
-                        return blocked;
-                    """ : "    return false;\n").append("}\n");
-            return sb.toString();
-        }
     }
 }

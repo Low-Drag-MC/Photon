@@ -396,30 +396,9 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     }
 
     private void writeView(ByteBuffer buffer, int base, VFXScheduler.Recorder recorder) {
-        var camera = Objects.requireNonNull(recorder.camera());
-        var frame = Objects.requireNonNull(draw.frame());
-        boolean local = system.system().space() == VFXSpace.LOCAL;
-        // world positions count from the origin of the last step, wherever the object is by now
-        var pose = local ? frame.pose() : Objects.requireNonNull(instance.latestPose());
-        var eye = camera.getPosition();
-        var origin = frame.pose().origin();
-        var at = frame.pose().localToWorld().getTranslation(new Vector3f());
-        put(buffer, base, "pv_toCamera", VFXScheduler.toCamera(system.system().space(), pose, camera));
-        put(buffer, base, "pv_clip", draw.clip());
-        put(buffer, base, "pv_cameraRotation", camera.rotation());
-        put(buffer, base, "pv_spaceRotation", local ? frame.rotation() : new Quaternionf());
-        put(buffer, base, "pv_spaceScale", local ? frame.scale() : new Vector3f(1));
-        VIEW.putInts(buffer, base, "pv_objectLight", frame.light());
-        VIEW.put(buffer, base, "pv_cameraPosition", (float) eye.x, (float) eye.y, (float) eye.z);
-        VIEW.put(buffer, base, "pv_objectT", frame.t());
+        writeView(buffer, base, recorder, draw, Objects.requireNonNull(draw.frame()), draw.clip());
         put(buffer, base, "pv_modelPivot", isMesh() ? renderer.getModelPivot() : new Vector3f());
         VIEW.put(buffer, base, "pv_modelReach", isMesh() ? reach(source.modelSource()) : HALF_DIAGONAL);
-        var range = output.range();
-        VIEW.put(buffer, base, "pv_nearest", range == null ? 0 : range.nearest());
-        VIEW.put(buffer, base, "pv_farthest", range == null ? CompiledVFX.Range.ENDLESS : range.farthest());
-        VIEW.put(buffer, base, "pv_objectAge", frame.age());
-        VIEW.put(buffer, base, "pv_objectPosition", (float) (origin.x + at.x), (float) (origin.y + at.y), (float) (origin.z + at.z));
-        put(buffer, base, "pv_objectRotation", frame.rotation());
         VIEW.putInts(buffer, base, "pv_columns", sheet.x);
         VIEW.putInts(buffer, base, "pv_rows", sheet.y);
         VIEW.putInts(buffer, base, "pv_wholeSheet", framed ? 1 : 0);
@@ -429,6 +408,32 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         VIEW.put(buffer, base, "pv_meshTo", share.to());
         VIEW.putInts(buffer, base, "pv_meshSeed", instance.seed());
         if (pick() == OutputGlsl.Pick.SIZE) VIEW.put(buffer, base, "pv_firstReach", meshReach(renderer.getModelSource()));
+    }
+
+    /** All of it that is the same for every kind of output. */
+    static void writeView(ByteBuffer buffer, int base, VFXScheduler.Recorder recorder, Measured shown, ObjectFrame frame, Matrix4f clip) {
+        var camera = Objects.requireNonNull(recorder.camera());
+        var space = shown.system().system().space();
+        boolean local = space == VFXSpace.LOCAL;
+        // world positions count from the origin of the last step, wherever the object is by now
+        var pose = local ? frame.pose() : Objects.requireNonNull(shown.instance().latestPose());
+        var eye = camera.getPosition();
+        var origin = frame.pose().origin();
+        var at = frame.pose().localToWorld().getTranslation(new Vector3f());
+        put(buffer, base, "pv_toCamera", VFXScheduler.toCamera(space, pose, camera));
+        put(buffer, base, "pv_clip", clip);
+        put(buffer, base, "pv_cameraRotation", camera.rotation());
+        put(buffer, base, "pv_spaceRotation", local ? frame.rotation() : new Quaternionf());
+        put(buffer, base, "pv_spaceScale", local ? frame.scale() : new Vector3f(1));
+        VIEW.putInts(buffer, base, "pv_objectLight", frame.light());
+        VIEW.put(buffer, base, "pv_cameraPosition", (float) eye.x, (float) eye.y, (float) eye.z);
+        VIEW.put(buffer, base, "pv_objectT", frame.t());
+        var range = shown.output().range();
+        VIEW.put(buffer, base, "pv_nearest", range == null ? 0 : range.nearest());
+        VIEW.put(buffer, base, "pv_farthest", range == null ? CompiledVFX.Range.ENDLESS : range.farthest());
+        VIEW.put(buffer, base, "pv_objectAge", frame.age());
+        VIEW.put(buffer, base, "pv_objectPosition", (float) (origin.x + at.x), (float) (origin.y + at.y), (float) (origin.z + at.z));
+        put(buffer, base, "pv_objectRotation", frame.rotation());
     }
 
     /** The farthest a vertex gets from the middle of the model; out of all bounds for one that moves by itself. */

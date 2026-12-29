@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.vfx.smoke;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gpu.ComputePipeline;
 import com.lowdragmc.photon.client.gpu.ShaderSource;
+import com.lowdragmc.photon.client.vfx.box.Obstacles;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.SmokeGlsl;
@@ -39,8 +40,8 @@ record SmokeKernels(ComputePipeline plan, ComputePipeline sources, ComputePipeli
         });
     }
 
-    private static SmokeGlsl.Obstacles obstacles(CompiledVFX.Output output) {
-        return SmokeGlsl.Obstacles.of(Objects.requireNonNull(output.smoke()).box());
+    private static Obstacles obstacles(CompiledVFX.Output output) {
+        return Obstacles.of(Objects.requireNonNull(output.smoke()).box());
     }
 
     /** Null when the driver refuses one of them; the program has the problem then. */
@@ -52,7 +53,7 @@ record SmokeKernels(ComputePipeline plan, ComputePipeline sources, ComputePipeli
     }
 
     /** @param kernel gives one for its name and what goes before the code in its file */
-    private static SmokeKernels each(SmokeGlsl.Obstacles obstacles, BiFunction<String, String, ComputePipeline> kernel) {
+    private static SmokeKernels each(Obstacles obstacles, BiFunction<String, String, ComputePipeline> kernel) {
         var head = SmokeGlsl.head();
         return new SmokeKernels(kernel.apply("plan", head), kernel.apply("sources", head),
                 kernel.apply("solid", head + obstacles.declare(true)), kernel.apply("move", head),

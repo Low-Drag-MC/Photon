@@ -9,6 +9,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
+import com.lowdragmc.photon.client.vfx.box.BoxSettings;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.SmokeGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
@@ -140,7 +141,7 @@ public class SmokeOutputContext extends OutputContext {
 
     public SmokeSettings settings() {
         return new SmokeSettings(
-                new SmokeSettings.Box(vector(BOX_SIZE).max(new Vector3f(0.1f)), vector(BOX_CENTER), Mth.clamp(option(RESOLUTION, Integer.class, 64), 16, MOST_CELLS),
+                new BoxSettings(vector(BOX_SIZE).max(new Vector3f(0.1f)), vector(BOX_CENTER), Mth.clamp(option(RESOLUTION, Integer.class, 64), 16, MOST_CELLS),
                         option(WALLS, Boolean.class, false), option(BLOCKS, Boolean.class, true), option(BODIES, Boolean.class, true)),
                 new SmokeSettings.Gas(number(DISSIPATION, 0), number(COOLING, 0), number(DRAG, 0), number(BUOYANCY, -1e6f), number(WEIGHT, -1e6f),
                         number(EXPANSION, 0), vector(WIND)),

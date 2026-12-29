@@ -130,6 +130,12 @@ public abstract class VFXOperator extends ShaderNode {
         return ctx.temp(GlslType.VEC3, vfx.fromSimulation(vfx.read(VFXAttributes.POSITION), VFXAttribute.Meaning.POSITION, space).code());
     }
 
+    /** Whether something reads that output, for one that takes a while to find out. */
+    protected static boolean isRead(ShaderCompileContext ctx, String output) {
+        var port = ctx.node().getOutputsById().get(output);
+        return port != null && port.isConnected();
+    }
+
     protected static void vector(IPortDefinitionContext context, String port, float x, float y, float z) {
         context.addInputPort(port, RenderTypeGraphTypes.VEC3).withDefaultValue(new Vector3f(x, y, z));
     }

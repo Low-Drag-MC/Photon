@@ -31,6 +31,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.BendBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.BranchBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.CarriedByLiquidBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CarriedBySmokeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.ColorFromTextureBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FloatBlock;
@@ -41,6 +42,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.GridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.JaggedBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PathBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PinBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.LiquidBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.ShallowWaterBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
@@ -60,6 +62,8 @@ import com.lowdragmc.photon.client.vfx.graph.operator.EnvelopeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GridChangeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GridNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.LiquidAtNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.LiquidDropNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.OtherParticleNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.SmokeAtNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.SpawnStateNode;
@@ -139,6 +143,7 @@ public class VfxNodesScenario implements UIScenario {
                     graph.addBlock(system.update, FoamBlock.class);
                     graph.addBlock(system.stage(4), ShallowWaterBlock.class);
                 }
+                if (type == CarriedByLiquidBlock.class) graph.addBlock(new VfxGraphs(graph).burst(1).update, LiquidBlock.class);
                 // where a particle is on its strip is known at birth only if it is born as one
                 if (ON_STRIPS.contains(type)) VFXGraph.setOption(system.initialize, InitializeContext.ARRANGED, InitializeContext.STRIPS);
                 var block = graph.addBlock(place.apply(system), type);
@@ -191,6 +196,8 @@ public class VfxNodesScenario implements UIScenario {
             }
             if (type == SmokeAtNode.class) new VfxGraphs(graph, SmokeOutputContext.class).burst(1);
             if (wired && VFXOperator.class.isAssignableFrom(type)) wire(graph, node);
+            if (type == LiquidAtNode.class) graph.addBlock(new VfxGraphs(graph).burst(1).update, LiquidBlock.class);
+            if (type == LiquidDropNode.class) graph.addBlock(system.update, LiquidBlock.class);
             boolean source = node.getInputConstantsById().values().stream().anyMatch(c -> GetAttributeNode.SOURCE.equals(c.getValue()));
             if (!VFXOperator.class.isAssignableFrom(type)) {
                 // left alone, many of a shader's nodes read the uv of the mesh they draw

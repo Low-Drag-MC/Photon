@@ -40,6 +40,8 @@ final class ParticleKernels {
     private final Queue queue;
     /** Whether a slot has to say when its particle is gone, for other systems that remember it. */
     private final boolean followed;
+    /** Whether something moved them on before the first of the updates. */
+    private final boolean carried;
 
     /** Null when its particles come and go. */
     @Nullable
@@ -47,13 +49,15 @@ final class ParticleKernels {
     /** How many particles a birth brings, 0 for one that is not a strip. */
     private final int perStrip;
 
-    ParticleKernels(VFXSpace space, @Nullable GridShape grid, int perStrip, AttributeLayout layout, @Nullable Queue queue, boolean followed) {
+    ParticleKernels(VFXSpace space, @Nullable GridShape grid, int perStrip, AttributeLayout layout, @Nullable Queue queue, boolean followed,
+                    boolean carried) {
         this.grid = grid;
         this.perStrip = perStrip;
         this.space = space;
         this.layout = layout;
         this.queue = queue;
         this.followed = followed;
+        this.carried = carried;
     }
 
     private String bury() {
@@ -237,11 +241,16 @@ final class ParticleKernels {
                 sb.append("    ").append(VFXAttributes.COLLIDED.variable()).append(" = false;\n");
             }
             if (layout.has(VFXAttributes.PREVIOUS_POSITION)) {
-                sb.append("    ").append(VFXAttributes.PREVIOUS_POSITION.variable()).append(" = ")
+                sb.append(carried ? "    if (pv_newborn) " : "    ").append(VFXAttributes.PREVIOUS_POSITION.variable()).append(" = ")
                         .append(VFXAttributes.POSITION.variable()).append(";\n");
             }
         }
-        return sb.append(keepStart(emission)).toString();
+        sb.append(keepStart(emission));
+        if (round.first && carried && emission.readAtStart.contains(VFXAttributes.POSITION)) {
+            sb.append("    if (!pv_newborn) ").append(Emission.atStart(VFXAttributes.POSITION)).append(" = ")
+                    .append(VFXAttributes.PREVIOUS_POSITION.variable()).append(";\n");
+        }
+        return sb.toString();
     }
 
     String updateEpilogue(Emission emission, Round round) {

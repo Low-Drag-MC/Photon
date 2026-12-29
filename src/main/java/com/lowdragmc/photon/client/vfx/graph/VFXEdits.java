@@ -15,6 +15,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wire.WireModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
+import com.lowdragmc.photon.client.vfx.graph.block.LiquidBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
@@ -678,34 +679,49 @@ public final class VFXEdits {
         return VFXContext.of(output) instanceof SmokeOutputContext && output.getState() != ModelState.DISABLED;
     }
 
-    /** What goes by other systems in an emitter, in its module groups too. */
+    private static boolean isLiquid(Emitter emitter) {
+        return nodes(emitter).stream().anyMatch(LiquidBlock.class::isInstance);
+    }
+
+    /** What goes by other systems in an emitter. */
     private static List<SystemReference> references(Emitter emitter) {
-        var references = new ArrayList<SystemReference>();
+        return nodes(emitter).stream().filter(SystemReference.class::isInstance).map(SystemReference.class::cast).toList();
+    }
+
+    /** All that is at work in an emitter, in its module groups too. */
+    private static List<Object> nodes(Emitter emitter) {
+        var nodes = new ArrayList<Object>();
         var seen = new LinkedHashSet<AbstractNodeModel>(emitter.sections());
         var open = new ArrayList<>(seen);
         for (int i = 0; i < open.size(); i++) {
             var node = open.get(i);
             if (node.getState() == ModelState.DISABLED) continue;
-            if (VFXGraph.nodeOf(node) instanceof SystemReference reference) references.add(reference);
+            var known = VFXGraph.nodeOf(node);
+            if (known != null) nodes.add(known);
             var next = new ArrayList<>(VFXOutline.sources(node));
             if (node instanceof ContextNodeModel section) next.addAll(section.getBlocks());
             var group = node instanceof NodeModel module ? VFXGroups.of(module) : null;
             if (group != null) next.add(group.model());
             for (var other : next) if (seen.add(other)) open.add(other);
         }
-        return references;
+        return nodes;
     }
 
     /** The one the compiler finds for it. */
     @Nullable
     private static Emitter referred(VFXOutline outline, Emitter from, SystemReference reference) {
         var name = reference.system();
+        if (reference.isToLiquid()) return among(outline.emitters().stream().filter(VFXEdits::isLiquid).toList(), from, name);
         if (!reference.isToSmoke()) {
             return outline.emitters().stream().filter(emitter -> emitter != from && !name.isEmpty() && emitter.name().equals(name)).findFirst().orElse(null);
         }
-        var smoking = outline.emitters().stream().filter(emitter -> emitter.outputs().stream().anyMatch(VFXEdits::isSmoke)).toList();
-        if (name.isEmpty() && smoking.contains(from)) return from;
-        return smoking.stream().filter(emitter -> name.isEmpty() || emitter.name().equals(name)).findFirst().orElse(null);
+        return among(outline.emitters().stream().filter(emitter -> emitter.outputs().stream().anyMatch(VFXEdits::isSmoke)).toList(), from, name);
+    }
+
+    @Nullable
+    private static Emitter among(List<Emitter> fitting, Emitter from, String name) {
+        if (name.isEmpty() && fitting.contains(from)) return from;
+        return fitting.stream().filter(emitter -> name.isEmpty() || emitter.name().equals(name)).findFirst().orElse(null);
     }
 
     public static boolean isTrigger(@Nullable WireModel wire) {

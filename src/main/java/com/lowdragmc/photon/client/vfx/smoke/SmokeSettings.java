@@ -1,24 +1,11 @@
 package com.lowdragmc.photon.client.vfx.smoke;
 
+import com.lowdragmc.photon.client.vfx.box.BoxSettings;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import org.joml.Vector3f;
 
 /** The options of a {@link SmokeOutputContext}. Lengths in blocks, times in seconds, in the space of the particles. */
-public record SmokeSettings(Box box, Gas gas, Detail detail, Look look) {
-
-    /**
-     * @param center from the effect
-     * @param cells  along its longest edge
-     * @param walls  whether the gas stays in it
-     * @param blocks whether those of the world are in its way
-     * @param bodies whether colliders of the effect and entities are, and push it about
-     */
-    public record Box(Vector3f size, Vector3f center, int cells, boolean walls, boolean blocks, boolean bodies) {
-        /** The farthest corner from the effect. */
-        public float reach() {
-            return size.length() / 2 + center.length();
-        }
-    }
+public record SmokeSettings(BoxSettings box, Gas gas, Detail detail, Look look) {
 
     /**
      * @param dissipation the share of the smoke that vanishes in a second, as a rate; {@code cooling} the same of its heat

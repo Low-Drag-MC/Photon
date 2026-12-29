@@ -93,7 +93,7 @@ public final class SmokePass extends PhotonFXRenderPass {
         for (var particle : particles) {
             if (!(particle instanceof VFXOutputSmoke smoke)) continue;
             var grid = smoke.grid();
-            if (grid != null && smoke.frame() != null) boxes.add(new Box(smoke, grid, grid.toCamera(smoke.frame().pose(), camera)));
+            if (grid != null && smoke.frame() != null) boxes.add(new Box(smoke, grid, grid.place().toCamera(smoke.frame().pose(), camera)));
         }
         if (boxes.isEmpty()) return false;
         if (boxes.size() > 1) boxes.sort(Comparator.comparingDouble(Box::distance).reversed());

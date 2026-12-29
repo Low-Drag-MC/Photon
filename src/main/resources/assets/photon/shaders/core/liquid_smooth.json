@@ -1,0 +1,19 @@
+{
+    "vertex": "photon:liquid",
+    "fragment": "photon:liquid_smooth",
+    "samplers": [
+        { "name": "LiquidFront" }
+    ],
+    "uniforms": [
+        { "name": "ModelViewMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "ProjMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "LiquidView", "type": "float", "count": 4, "values": [ 0.0, 0.0, 1.0, 1.0 ] },
+        { "name": "LiquidScale", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "RayEye", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+        { "name": "RayAhead", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+        { "name": "RayRight", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
+        { "name": "RayUp", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
+        { "name": "LiquidAlong", "type": "int", "count": 2, "values": [ 1, 0 ] },
+        { "name": "LiquidReach", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] }
+    ]
+}

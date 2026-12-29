@@ -18,6 +18,7 @@ import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.data.VFXDataContext;
 import com.lowdragmc.photon.client.vfx.data.VFXScene;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import com.lowdragmc.photon.client.vfx.render.LiquidPass;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -84,6 +85,7 @@ public final class VFXScheduler {
         frames++;
         GpuDevice.pollExisting();
         CacheLibrary.INSTANCE.sweep();
+        LiquidPass.sweep();
     }
 
     /** Frames since launch, to tell whether one passed that left something out. */

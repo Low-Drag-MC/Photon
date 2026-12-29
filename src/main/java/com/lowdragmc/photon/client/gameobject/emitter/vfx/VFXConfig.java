@@ -304,6 +304,7 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
             case SURFACE -> "vfx_output_surface";
             case LIGHT -> "vfx_output_light";
             case SMOKE -> "vfx_output_smoke";
+            case LIQUID -> "vfx_output_liquid";
             case FEED -> "vfx_output_feed_smoke";
         };
     }

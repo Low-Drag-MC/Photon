@@ -11,6 +11,7 @@ import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.grid.GridShape;
+import com.lowdragmc.photon.client.vfx.liquid.LiquidLook;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import com.lowdragmc.photon.client.vfx.smoke.SmokeSettings;
 import java.nio.ByteBuffer;
@@ -152,7 +153,7 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
     }
 
     public enum Shape {
-        QUAD, MESH, RIBBON, SURFACE, LIGHT, SMOKE, FEED;
+        QUAD, MESH, RIBBON, SURFACE, LIGHT, SMOKE, LIQUID, FEED;
 
         public boolean isDrawn() {
             return this != LIGHT && this != FEED;
@@ -177,13 +178,14 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
      */
     public record Output(UUID id, String name, Shape shape, Kernel kernel, Set<VFXAttribute> written, String lighting,
                          String sort, boolean culls, @Nullable Range range, int columns, int rows, @Nullable Vector4f meshSizes, @Nullable Ribbon ribbon, @Nullable GridShape surface,
-                         @Nullable LightGlsl.Settings light, @Nullable SmokeSettings smoke, int feeds, OutputLook look) {
+                         @Nullable LightGlsl.Settings light, @Nullable SmokeSettings smoke, @Nullable LiquidLook liquid, int feeds, OutputLook look) {
         private boolean isLike(Output other) {
             return id.equals(other.id) && name.equals(other.name) && shape == other.shape && kernel.isLike(other.kernel) && written.equals(other.written)
                     && lighting.equals(other.lighting) && sort.equals(other.sort) && culls == other.culls && Objects.equals(range, other.range)
                     && columns == other.columns && rows == other.rows && Objects.equals(meshSizes, other.meshSizes) && Objects.equals(ribbon, other.ribbon)
                     && Objects.equals(surface, other.surface) && Objects.equals(light, other.light) && feeds == other.feeds && look.equals(other.look)
-                    && (smoke == null) == (other.smoke == null) && (smoke == null || smoke.box().equals(other.smoke.box()));
+                    && (smoke == null) == (other.smoke == null) && (smoke == null || smoke.box().equals(other.smoke.box()))
+                    && (liquid == null) == (other.liquid == null) && (liquid == null || liquid.isLike(other.liquid));
         }
     }
 

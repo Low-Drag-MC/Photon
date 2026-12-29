@@ -67,9 +67,9 @@ public record SmokeData(int system) implements VFXData {
         var block = block();
         kernel.uniform(slots.uniform(), commands.uniforms(block.size(), (buffer, base) -> {
             if (grid == null) return;
-            var toWorld = grid.toWorld(context.localToWorld(), context.origin());
+            var toWorld = grid.place().toWorld(context.localToWorld(), context.origin());
             block.put(buffer, base, "pd_" + name() + "Cells", toWorld.invert(new Matrix4f()).get(new float[16]));
-            block.put(buffer, base, "pd_" + name() + "World", grid.velocityToWorld(context.localToWorld()).get(new float[16]));
+            block.put(buffer, base, "pd_" + name() + "World", grid.place().velocityToWorld(context.localToWorld()).get(new float[16]));
             block.put(buffer, base, "pd_" + name() + "Size", grid.width, grid.height, grid.depth);
             block.putInts(buffer, base, "pd_" + name() + "There", 1);
         }));

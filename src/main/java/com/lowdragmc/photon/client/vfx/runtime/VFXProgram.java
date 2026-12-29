@@ -19,6 +19,8 @@ import com.lowdragmc.photon.client.vfx.compiler.Problem;
 import com.lowdragmc.photon.client.vfx.compiler.RibbonGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.liquid.LiquidGrid;
+import com.lowdragmc.photon.client.vfx.liquid.LiquidLook;
 import com.lowdragmc.photon.client.vfx.smoke.SmokeGrid;
 import com.lowdragmc.photon.client.vfx.smoke.SmokeSettings;
 import java.util.ArrayList;
@@ -148,6 +150,11 @@ public final class VFXProgram {
             return smokes.getOrDefault(output.id(), Objects.requireNonNull(output.smoke()));
         }
 
+        /** The same for how a liquid is drawn. */
+        public LiquidLook liquid(CompiledVFX.Output output) {
+            return liquids.getOrDefault(output.id(), Objects.requireNonNull(output.liquid()));
+        }
+
         /** Whether nothing it was asked for is still being built. */
         public boolean isBuilt() {
             return waits() || drawing.values().stream().allMatch(Later::isReady);
@@ -251,6 +258,7 @@ public final class VFXProgram {
 
     private CompiledVFX compiled;
     private final Map<UUID, SmokeSettings> smokes = new HashMap<>();
+    private final Map<UUID, LiquidLook> liquids = new HashMap<>();
     private final List<SystemProgram> systems = new ArrayList<>();
     /** By queue. */
     private final Map<Integer, ComputePipeline> senders = new HashMap<>();
@@ -342,7 +350,10 @@ public final class VFXProgram {
                 senders.put(event.queue(), need("event", ShaderSource.kernel(Photon.id("vfx_event"),
                         "PV_QUEUE_CAPACITY " + queue.capacity() + "u", "PV_RECORD " + queue.recordWords() + "u")));
             }
-            for (var system : systems) for (var output : system.system.outputs()) SmokeGrid.prepare(system, output);
+            for (var system : systems) {
+                LiquidGrid.prepare(system);
+                for (var output : system.system.outputs()) SmokeGrid.prepare(system, output);
+            }
         } catch (ComputeCompileException e) {
             fail(e);
         }
@@ -444,7 +455,10 @@ public final class VFXProgram {
     public boolean tune(CompiledVFX other) {
         if (!compiled.isLike(other)) return false;
         for (var system : other.systems()) {
-            for (var output : system.outputs()) if (output.smoke() != null) smokes.put(output.id(), output.smoke());
+            for (var output : system.outputs()) {
+                if (output.smoke() != null) smokes.put(output.id(), output.smoke());
+                if (output.liquid() != null) liquids.put(output.id(), output.liquid());
+            }
         }
         compiled = compiled.with(other);
         return true;

@@ -11,4 +11,9 @@ public interface SystemReference {
     default boolean isToSmoke() {
         return false;
     }
+
+    /** The same for the liquid that the particles of a system are. */
+    default boolean isToLiquid() {
+        return false;
+    }
 }

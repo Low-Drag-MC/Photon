@@ -14,11 +14,14 @@ import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.graph.block.AbstractForceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.LiquidFoamBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillInBlocksBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.LiquidBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.OrientBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionMeshBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionShapeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.Sampling;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnDistanceBlock;
@@ -29,6 +32,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.StretchBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TurbulenceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VortexBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.LiquidOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
@@ -62,6 +66,8 @@ public final class EmitterTemplates {
         ALL.put("surface", EmitterTemplates::surface);
         ALL.put("light", EmitterTemplates::light);
         ALL.put("fluid", EmitterTemplates::fluid);
+        ALL.put("water", EmitterTemplates::water);
+        ALL.put("sand", EmitterTemplates::sand);
     }
 
     private EmitterTemplates() {
@@ -257,5 +263,31 @@ public final class EmitterTemplates {
         system.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.62f, 0.6f, 0.58f, 1, 1));
         system.output(SmokeOutputContext.class).input("radius", 0.35f).input("smokeRate", 3f).input("heatRate", 1.6f)
                 .option(SmokeOutputContext.DISSIPATION, 0.15f);
+    }
+
+    // As many come a second as fill what they come through at their speed, with eight of them to a cell.
+
+    private static void water(VFXSystemBuilder system) {
+        system.world().capacity(24_000).spawn(SpawnRateBlock.class).input("rate", 3000f);
+        system.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").option(Sampling.OPTION, Sampling.EVEN).input("radius", 0.25f);
+        system.start(SetAttributeBlock.Velocity.class).input("value", new Vector3f(0, 4, 0));
+        system.start(SetAttributeBlock.Lifetime.class).onTheWay(5f, 7f);
+        system.update(GravityBlock.class).input("force", PresetBuilder.down(9.8f));
+        system.update(LiquidFoamBlock.class).input("amount", 0.25f).input("speed", 3f);
+        system.update(LiquidBlock.class).option(LiquidBlock.BOX_SIZE, new Vector3f(6, 4, 6)).option(LiquidBlock.BOX_CENTER, new Vector3f(0, 1, 0));
+        system.output(LiquidOutputContext.class);
+    }
+
+    private static void sand(VFXSystemBuilder system) {
+        system.world().capacity(16_000).spawn(SpawnRateBlock.class).input("rate", 1200f);
+        system.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").option(Sampling.OPTION, Sampling.EVEN)
+                .input("radius", 0.13f).input("center", new Vector3f(0, 1.4f, 0));
+        system.start(SetAttributeBlock.Velocity.class).input("value", new Vector3f(0, -1.5f, 0));
+        system.start(SetAttributeBlock.Lifetime.class).onTheWay(8f, 11f);
+        system.start(SetAttributeBlock.Color.class).onTheWay(new HDRColor(0.78f, 0.6f, 0.4f, 1, 1), new HDRColor(0.94f, 0.83f, 0.64f, 1, 1));
+        system.update(GravityBlock.class).input("force", PresetBuilder.down(9.8f));
+        system.update(LiquidBlock.class).option(LiquidBlock.MATERIAL, LiquidBlock.SAND).option(LiquidBlock.BOX_SIZE, new Vector3f(4, 3.5f, 4))
+                .option(LiquidBlock.BOX_CENTER, new Vector3f(0, 1, 0));
+        system.output(LiquidOutputContext.class).option(LiquidOutputContext.KIND, LiquidOutputContext.GRAINS);
     }
 }

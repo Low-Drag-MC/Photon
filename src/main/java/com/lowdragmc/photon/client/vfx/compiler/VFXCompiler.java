@@ -35,10 +35,12 @@ import com.lowdragmc.photon.client.vfx.graph.Per;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraphModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import com.lowdragmc.photon.client.vfx.graph.block.LiquidBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.LiquidOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
@@ -57,6 +59,8 @@ import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import com.lowdragmc.photon.client.vfx.grid.CellsBefore;
 import com.lowdragmc.photon.client.vfx.grid.Deposits;
 import com.lowdragmc.photon.client.vfx.grid.GridShape;
+import com.lowdragmc.photon.client.vfx.liquid.LiquidFlow;
+import com.lowdragmc.photon.client.vfx.liquid.LiquidSettings;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -99,6 +103,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         /** What other systems read of its particles. */
         final Set<VFXAttribute> asked = new LinkedHashSet<>();
         boolean followed;
+        boolean carried;
         final Map<String, GlslType> types = new HashMap<>();
         /** What an update took for not written. */
         final Set<VFXAttribute> missed = new LinkedHashSet<>();
@@ -150,6 +155,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     private boolean particlesDie;
     private boolean moves;
     private int unless;
+    private boolean carries;
     private final List<CompiledVFX.Queue> queues = new ArrayList<>();
     private final Set<String> objects = new LinkedHashSet<>();
     /** By grid, what others leave for its cells. */
@@ -311,12 +317,14 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         });
         writtenBefore.addAll(initialize.written);
 
-        boolean ends = chain.updates().stream().flatMap(step -> step.blocks().stream()).anyMatch(block -> hasLast(block, new HashSet<>()));
+        boolean ends = chain.updates().stream().flatMap(step -> step.blocks().stream()).anyMatch(block -> has(block, VFXBlock::isLast, new HashSet<>()));
         draft.mourned = ends && chain.updates().stream().mapToInt(step -> step.context().iterations()).sum() > 1;
         for (var step : chain.updates()) {
             boolean last = draft.updates.size() == chain.updates().size() - 1;
             var update = begin(VFXStage.UPDATE, prefix + "update" + draft.updates.size());
-            moves = step.context().does(UpdateContext.MOVE) && (grid == null || grid.moves());
+            carries = step.blocks().stream().anyMatch(block -> has(block, VFXBlock::carries, new HashSet<>()));
+            draft.carried |= carries;
+            moves = step.context().does(UpdateContext.MOVE) && !carries && (grid == null || grid.moves());
             iterations = step.context().iterations();
             boolean guarded = last && draft.mourned;
             inKernel(update.kernel, () -> {
@@ -331,6 +339,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             draft.updates.add(update);
         }
         moves = false;
+        carries = false;
         iterations = 1;
 
         for (var output : chain.outputs()) {
@@ -595,11 +604,11 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         });
     }
 
-    private static boolean hasLast(NodeModel block, Set<ContextNodeModel> seen) {
-        if (nodeOf(block) instanceof VFXBlock emitter && emitter.isLast()) return true;
+    private static boolean has(NodeModel block, Predicate<VFXBlock> what, Set<ContextNodeModel> seen) {
+        if (nodeOf(block) instanceof VFXBlock emitter && what.test(emitter)) return true;
         var group = VFXGroups.of(block);
         return group != null && group.model().getState() != ModelState.DISABLED && seen.add(group.model())
-                && VFXStructure.blocks(group.model()).stream().anyMatch(module -> hasLast(module, seen));
+                && VFXStructure.blocks(group.model()).stream().anyMatch(module -> has(module, what, seen));
     }
 
     /** The block of this graph that a node of another is there for; null when nothing from another is being emitted. */
@@ -671,6 +680,15 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         if (moves && isWritten(VFXAttributes.VELOCITY)) {
             integrate(VFXAttributes.POSITION, VFXAttributes.VELOCITY);
         }
+        if (carries) {
+            line("if (pv_newborn) {");
+            integrate(VFXAttributes.POSITION, VFXAttributes.VELOCITY);
+            line("} else {");
+            read(VFXAttributes.PUSH);
+            line(write(VFXAttributes.PUSH) + " = " + read(VFXAttributes.VELOCITY) + " - " + readStart(VFXAttributes.VELOCITY) + ";");
+            line(write(VFXAttributes.VELOCITY) + " = " + readStart(VFXAttributes.VELOCITY) + ";");
+            line("}");
+        }
         if (context.does(UpdateContext.TURN) && isWritten(VFXAttributes.ANGULAR_VELOCITY)) {
             integrate(VFXAttributes.ANGLE, VFXAttributes.ANGULAR_VELOCITY);
         }
@@ -696,7 +714,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         int capacity = chain.initialize().context().capacity();
         var queue = draft.queue < 0 ? null : queues.get(draft.queue);
         var grid = draft.grid();
-        var glsl = new ParticleKernels(draft.space(), grid, draft.perStrip(), layout, queue, draft.followed);
+        var glsl = new ParticleKernels(draft.space(), grid, draft.perStrip(), layout, queue, draft.followed, draft.carried);
         var system = capacity(capacity) + systemSeed(draft.index) + STEP.declare("PV_Step", STEP_BINDING) + STATE_DECLARATION + MATH
                 + (grid == null ? "" : GridGlsl.own(grid, draft.space()));
         var calls = queue == null ? "" : QueueGlsl.declare();
@@ -744,6 +762,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         var ribbon = context instanceof RibbonOutputContext band ? new CompiledVFX.Ribbon(band.connect(), band.texture(), band.section()) : null;
         var light = context instanceof LightOutputContext lights ? lights.settings() : null;
         var smoke = context instanceof SmokeOutputContext gas ? gas.settings() : null;
+        var liquid = context instanceof LiquidOutputContext drops ? drops.settings() : null;
         if (context.lighting().equals(OutputContext.LIGHT_WORLD)) emission.data.add(LightData.INSTANCE);
         var world = simulationToWorld(new ShaderExpr(VFXAttributes.POSITION.variable(), GlslType.VEC3), Meaning.POSITION);
         var kernel = kernel(emission, GROUP_SIZE,
@@ -754,7 +773,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                 OutputGlsl.prologue(glsl.loads()) + ParticleKernels.keepStart(emission), OutputGlsl.EXPANSION);
         return new CompiledVFX.Output(step.model().getUid(), context.name(), context.shape(), kernel, Set.copyOf(all), context.lighting(),
                 context.sort(), culls, context.range(), sheet.x, sheet.y,
-                context instanceof MeshOutputContext meshes ? meshes.sizes() : null, ribbon, context.shape() == CompiledVFX.Shape.SURFACE ? draft.grid() : null, light, smoke, emission.feeds, context.look());
+                context instanceof MeshOutputContext meshes ? meshes.sizes() : null, ribbon, context.shape() == CompiledVFX.Shape.SURFACE ? draft.grid() : null, light, smoke, liquid, emission.feeds, context.look());
     }
 
     private CompiledVFX.Kernel kernel(Emission emission, int groupSize, String declarations, String prologue, String epilogue) {
@@ -1184,16 +1203,46 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     }
 
     @Override
+    @Nullable
+    public LiquidFlow liquid(String name) {
+        int found = found(name, chain -> liquidOf(chain) != null);
+        if (found < 0) return null;
+        var liquid = new LiquidFlow(found);
+        use(liquid);
+        return liquid;
+    }
+
+    @Override
+    @Nullable
+    public LiquidSettings liquid() {
+        return liquidOf(chains.get(systemIndex));
+    }
+
+    @Nullable
+    private static LiquidSettings liquidOf(Chain chain) {
+        var found = new ArrayList<LiquidSettings>();
+        for (var step : chain.updates()) for (var block : step.blocks()) {
+            has(block, each -> each instanceof LiquidBlock liquid && found.add(liquid.settings()), new HashSet<>());
+        }
+        return found.isEmpty() ? null : found.getFirst();
+    }
+
+    @Override
     public boolean feedSmoke(String name) {
         stage.feeds = smoking(name);
         return stage.feeds >= 0;
     }
 
     private int smoking(String name) {
+        return found(name, chain -> chain.outputs().stream().anyMatch(output -> output.context() instanceof SmokeOutputContext));
+    }
+
+    /** The first that fits and has the name; without one the system at hand comes before all others. */
+    private int found(String name, Predicate<Chain> fits) {
         int found = -1;
         for (int i = 0; i < chains.size(); i++) {
             var chain = chains.get(i);
-            if (chain.outputs().stream().noneMatch(output -> output.context() instanceof SmokeOutputContext)) continue;
+            if (!fits.test(chain)) continue;
             if (name.isEmpty() ? found < 0 || i == systemIndex : found < 0 && chain.initialize().context().name().equals(name)) found = i;
         }
         return found;

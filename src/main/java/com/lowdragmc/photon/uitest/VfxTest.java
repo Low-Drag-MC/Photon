@@ -4,14 +4,27 @@ import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.fx.FXHelper;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
+import com.lowdragmc.photon.client.gameobject.collider.ColliderConfig;
+import com.lowdragmc.photon.client.gameobject.collider.ColliderObject;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaShading;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
+import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.gui.editor.FXProject;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import com.mojang.blaze3d.platform.GlDebug;
@@ -98,6 +111,30 @@ final class VfxTest {
         FILES.add(file);
         FXHelper.invalidate(List.of(location));
         return location;
+    }
+
+    /** A graph {@code ball} that shows a ball of this radius. */
+    static void ball(ScenarioBuilder s, String step, float radius) {
+        s.step(step, ctx -> graph("ball", graph -> {
+            var system = graph.system().capacity(1);
+            system.spawn(SpawnBurstBlock.class).input("count", 1f);
+            system.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
+            system.start(SetAttributeBlock.Size.class).input("value", radius * 2);
+            var material = new KilaMaterial();
+            material.main.texture.texture = KilaTextures.WHITE;
+            material.shading.setEnable(true);
+            material.shading.normal = KilaShading.Normal.MESH;
+            system.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).material(material, BlendMode.Preset.OPAQUE)
+                    .look(look -> look.setModel(new MeshData(new ObjModelSource(Photon.id("models/sphere.obj")))));
+        }));
+    }
+
+    /** One that is in the way of others and cannot be seen. */
+    static ColliderObject solidBall(float radius) {
+        var ball = new ColliderObject();
+        ball.config.setShape(ColliderConfig.Shape.Sphere);
+        ball.config.setRadius(radius);
+        return ball;
     }
 
     static VFXEmitter emitter(IResourcePath graph) {

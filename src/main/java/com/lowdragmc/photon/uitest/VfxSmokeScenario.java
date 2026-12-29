@@ -190,7 +190,7 @@ public class VfxSmokeScenario implements UIScenario {
     }
 
     private static double volume(SmokeGrid grid) {
-        return Math.pow(grid.cell, 3);
+        return Math.pow(grid.place().cell, 3);
     }
 
     private static void conserves(TestContext ctx) {
@@ -201,7 +201,7 @@ public class VfxSmokeScenario implements UIScenario {
         })) {
             sim.run(1);
             var grid = grid(sim);
-            ctx.log("%d x %d x %d cells of %.3f".formatted(grid.width, grid.height, grid.depth, grid.cell));
+            ctx.log("%d x %d x %d cells of %.3f".formatted(grid.width, grid.height, grid.depth, grid.place().cell));
             ctx.check("cells along the longest edge", grid.width == 48, 48, grid.width);
             var smoke = new Cells(grid.smoke());
             ctx.check("numbers all over", smoke.allFinite() && new Cells(grid.flow()).allFinite());
@@ -327,8 +327,8 @@ public class VfxSmokeScenario implements UIScenario {
     private static Vector3d middle(VfxSim sim) {
         var grid = grid(sim);
         var center = new Cells(grid.smoke()).center(3);
-        var box = grid.whole(sim.instance.latestPose());
-        return new Vector3d(box.minX + center.x * grid.cell, box.minY + center.y * grid.cell, box.minZ + center.z * grid.cell);
+        var box = grid.place().whole(sim.instance.latestPose());
+        return new Vector3d(box.minX + center.x * grid.place().cell, box.minY + center.y * grid.place().cell, box.minZ + center.z * grid.place().cell);
     }
 
     private static void ends(TestContext ctx) {
@@ -444,8 +444,8 @@ public class VfxSmokeScenario implements UIScenario {
                 set(system, SmokeOutputContext.RESOLUTION, SmokeOutputContext.MOST_CELLS);
             })) {
                 var grid = grid(sim.run(2 * STEP));
-                ctx.log("%s: %d x %d x %d cells of %.3f".formatted(size, grid.width, grid.height, grid.depth, grid.cell));
-                ctx.check("not more cells than there may be", grid.cellCount() <= 2_300_000, 2_300_000, grid.cellCount());
+                ctx.log("%s: %d x %d x %d cells of %.3f".formatted(size, grid.width, grid.height, grid.depth, grid.place().cell));
+                ctx.check("not more cells than there may be", grid.place().cellCount() <= 2_300_000, 2_300_000, grid.place().cellCount());
                 ctx.check("numbers", new Cells(grid.smoke()).allFinite());
             }
         }
@@ -480,10 +480,10 @@ public class VfxSmokeScenario implements UIScenario {
                 double size = gas == VFXSpace.LOCAL ? 1.5 : 1;
                 // how far it reaches is a length in its own space
                 near(ctx, name + ": as much", ball * (source == VFXSpace.LOCAL ? Math.pow(1.5, 3) : 1), new Cells(grid.smoke()).sum(3) * volume(grid) * Math.pow(size, 3), ball * 0.15);
-                var box = grid.whole(sim.instance.latestPose());
+                var box = grid.place().whole(sim.instance.latestPose());
                 var center = new Cells(grid.smoke()).center(3);
-                var at = gas == VFXSpace.WORLD ? new Vector3d(box.minX + center.x * grid.cell, box.minY + center.y * grid.cell, box.minZ + center.z * grid.cell)
-                        : new Vector3d(grid.toWorld(pose, new Vector3d()).transformPosition(new Vector3f((float) center.x, (float) center.y, (float) center.z)))
+                var at = gas == VFXSpace.WORLD ? new Vector3d(box.minX + center.x * grid.place().cell, box.minY + center.y * grid.place().cell, box.minZ + center.z * grid.place().cell)
+                        : new Vector3d(grid.place().toWorld(pose, new Vector3d()).transformPosition(new Vector3f((float) center.x, (float) center.y, (float) center.z)))
                                 .add(100000, 64, -200000);
                 var expected = new Vector3d(pose.transformPosition(new Vector3f(0.5f, 0.25f, 0))).add(100000, 64, -200000);
                 near(ctx, name + ": where the particle is", 0, at.distance(expected), 0.04);
@@ -535,7 +535,7 @@ public class VfxSmokeScenario implements UIScenario {
                 var grid = grid(sim.run(2));
                 var smoke = new Cells(grid.smoke());
                 var flow = new Cells(grid.flow());
-                double[] found = {smoke.sum(3) * volume(grid), smoke.center(3).y * grid.cell, flow.max(1), divergence(flow)[1]};
+                double[] found = {smoke.sum(3) * volume(grid), smoke.center(3).y * grid.place().cell, flow.max(1), divergence(flow)[1]};
                 ctx.log(rate + " steps a second: " + Arrays.toString(found));
                 if (expected == null) {
                     expected = found;
@@ -608,14 +608,14 @@ public class VfxSmokeScenario implements UIScenario {
                 var grid = grid(sim.at(pose, origin).run(0.5));
                 var flow = new Cells(grid.flow());
                 var smoke = new Cells(grid.smoke());
-                var toCells = grid.toWorld(pose, origin).invert(new Matrix4f());
+                var toCells = grid.place().toWorld(pose, origin).invert(new Matrix4f());
                 double off = 0, most = 0;
                 for (var p : sim.run(STEP).particles(1)) {
                     var at = new Vector3f(p.get("position", 0), p.get("position", 1), p.get("position", 2));
                     if (other == VFXSpace.LOCAL) pose.transformPosition(at);
                     toCells.transformPosition(at);
                     if (Math.min(at.x, Math.min(at.y, at.z)) < 1 || at.x > grid.width - 1 || at.y > grid.height - 1 || at.z > grid.depth - 1) continue;
-                    var speed = grid.velocityToWorld(pose).transformDirection(new Vector3f((float) flow.at(at.x + 0.5, at.y, at.z, 0),
+                    var speed = grid.place().velocityToWorld(pose).transformDirection(new Vector3f((float) flow.at(at.x + 0.5, at.y, at.z, 0),
                             (float) flow.at(at.x, at.y + 0.5, at.z, 1), (float) flow.at(at.x, at.y, at.z + 0.5, 2)));
                     for (int i = 0; i < 3; i++) off = Math.max(off, Math.abs(speed.get(i) - p.get("scale", i)));
                     off = Math.max(off, Math.abs(flow.at(at.x, at.y, at.z, 3) - p.get("texIndex")));
@@ -637,7 +637,7 @@ public class VfxSmokeScenario implements UIScenario {
         }).step(STEP)) {
             double up = VfxSim.mean(sim.run(0.8).particles(1), p -> p.get("position", 1));
             double gas = new Cells(grid(sim).smoke()).center(3).y - 24;
-            ctx.log("the dust is %.3f up, the smoke %.3f".formatted(up, gas * grid(sim).cell));
+            ctx.log("the dust is %.3f up, the smoke %.3f".formatted(up, gas * grid(sim).place().cell));
             ctx.check("up with the gas", up > 0.2 && up < 1, "0.2 to 1", up);
         }
         var alone = new VFXGraph(false);
@@ -684,7 +684,7 @@ public class VfxSmokeScenario implements UIScenario {
                 double inside = 0, ahead = 0;
                 int count = 0;
                 for (int z = 0; z < grid.depth; z++) for (int y = 0; y < grid.height; y++) for (int x = 0; x < grid.width; x++) {
-                    double dx = (x + 0.5) * grid.cell - 2, dy = (y + 0.5) * grid.cell - 2, dz = (z + 0.5) * grid.cell - 2;
+                    double dx = (x + 0.5) * grid.place().cell - 2, dy = (y + 0.5) * grid.place().cell - 2, dz = (z + 0.5) * grid.place().cell - 2;
                     if (Math.sqrt(dx * dx + dy * dy + dz * dz) < 0.45) inside = Math.max(inside, smoke.get(x, y, z, 3));
                     if (dx > 0.6 && dx < 0.8 && Math.abs(dy) < 0.2 && Math.abs(dz) < 0.2) {
                         ahead += flow.get(x, y, z, 0);
@@ -717,10 +717,10 @@ public class VfxSmokeScenario implements UIScenario {
                 var smoke = new Cells(grid.smoke());
                 double below = 0, within = 0, above = 0, wide = 0;
                 for (int z = 0; z < grid.depth; z++) for (int y = 0; y < grid.height; y++) for (int x = 0; x < grid.width; x++) {
-                    double height = (y + 0.5) * grid.cell - 2, density = smoke.get(x, y, z, 3);
+                    double height = (y + 0.5) * grid.place().cell - 2, density = smoke.get(x, y, z, 3);
                     if (height < 1) below += density;
                     else within += density;
-                    if (height > 0.7 && height < 1) wide = Math.max(wide, density > 0.05 ? Math.abs((x + 0.5) * grid.cell - 2) : 0);
+                    if (height > 0.7 && height < 1) wide = Math.max(wide, density > 0.05 ? Math.abs((x + 0.5) * grid.place().cell - 2) : 0);
                     if (height > 1.9) above += density;
                 }
                 ctx.log("below %.1f, in the plate %.4f, at the top %.4f, reaching %.2f to the sides".formatted(below, within, above, wide));

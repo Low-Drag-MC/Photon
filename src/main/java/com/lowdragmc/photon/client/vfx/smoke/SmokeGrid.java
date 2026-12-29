@@ -11,6 +11,9 @@ import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.gpu.GpuSlice;
 import com.lowdragmc.photon.client.gpu.GpuVolume;
 import com.lowdragmc.photon.client.gpu.GpuVolume.Format;
+import com.lowdragmc.photon.client.vfx.box.BoxSettings;
+import com.lowdragmc.photon.client.vfx.box.Obstacles;
+import com.lowdragmc.photon.client.vfx.box.VFXBox;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.SmokeGlsl;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
@@ -22,7 +25,6 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
-import net.minecraft.client.Camera;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -82,10 +84,9 @@ public final class SmokeGrid implements AutoCloseable {
     private final VFXProgram.SystemProgram program;
     private final VFXSpace space;
     private final SmokeKernels kernels;
-    private final SmokeGlsl.Obstacles obstacles;
+    private final Obstacles obstacles;
     public final int width, height, depth;
-    /** The length of the edge of one. */
-    public final float cell;
+    private final VFXBox box;
 
     private final List<Source> sources = new ArrayList<>(1);
     private final List<AutoCloseable> owned = new ArrayList<>();
@@ -102,9 +103,6 @@ public final class SmokeGrid implements AutoCloseable {
     private float waiting;
     private float stepBefore;
     private float idle;
-    /** The world position of its first corner; of a local one, from the effect. */
-    private final Vector3d corner = new Vector3d();
-    private final long[] cornerCell = new long[3];
     @Nullable
     private Report report;
     /** The one of other cells whose content it takes over with its first step. */
@@ -117,13 +115,14 @@ public final class SmokeGrid implements AutoCloseable {
         this.program = program;
         this.space = program.system().space();
         this.kernels = kernels;
-        var box = settings().box();
-        this.obstacles = SmokeGlsl.Obstacles.of(box);
-        var size = box.size();
-        cell = cell(box, detail);
-        width = cells(size.x);
-        height = cells(size.y);
-        depth = cells(size.z);
+        var settings = settings().box();
+        this.obstacles = Obstacles.of(settings);
+        var size = settings.size();
+        float cell = cell(settings, detail);
+        width = cells(size.x, cell);
+        height = cells(size.y, cell);
+        depth = cells(size.z, cell);
+        box = new VFXBox(space, width, height, depth, cell);
         try {
             flow = volume(device, "flow", Format.RGBA16F, 1);
             movedFlow = volume(device, "moved flow", Format.RGBA16F, 1);
@@ -142,7 +141,7 @@ public final class SmokeGrid implements AutoCloseable {
             light = volume(device, "light", Format.RG16F, 2);
             bricks = volume(device, "bricks", Format.RGBA16F, BRICK);
             glow = volume(device, "glow", Format.R16F, BRICK);
-            splats = own(device.createBuffer("vfx smoke splats", SmokeGlsl.splatBytes(cellCount())));
+            splats = own(device.createBuffer("vfx smoke splats", SmokeGlsl.splatBytes(box.cellCount())));
             plan = own(device.createBuffer("vfx smoke plan", PLAN_BYTES));
         } catch (RuntimeException e) {
             close();
@@ -150,9 +149,9 @@ public final class SmokeGrid implements AutoCloseable {
         }
     }
 
-    private static float cell(SmokeSettings.Box box, float detail) {
+    private static float cell(BoxSettings box, float detail) {
         var size = box.size();
-        double edge = Math.max(size.x, Math.max(size.y, size.z)) / Math.max(box.cells() * detail, 8);
+        double edge = box.longest() / Math.max(box.cells() * detail, 8);
         return (float) Math.max(edge, Math.cbrt((double) size.x * size.y * size.z / MOST_CELLS));
     }
 
@@ -163,7 +162,7 @@ public final class SmokeGrid implements AutoCloseable {
      */
     public SmokeGrid resized(GpuDevice device, float detail) {
         float wanted = cell(settings().box(), detail);
-        if (before != null || Math.abs(wanted / cell - 1) < 0.05f) return this;
+        if (before != null || Math.abs(wanted / box.cell - 1) < 0.05f) return this;
         var next = new SmokeGrid(device, program, output, kernels, detail);
         next.sources.addAll(sources);
         next.clock = clock;
@@ -204,7 +203,7 @@ public final class SmokeGrid implements AutoCloseable {
         if (kernel != null) sources.add(new Source(system, output, kernel));
     }
 
-    private int cells(float length) {
+    private static int cells(float length, float cell) {
         return Math.max(2, Mth.ceil(length / cell / BRICK - 1e-3f)) * BRICK;
     }
 
@@ -225,8 +224,8 @@ public final class SmokeGrid implements AutoCloseable {
         return program.smoke(output);
     }
 
-    public long cellCount() {
-        return (long) width * height * depth;
+    public VFXBox place() {
+        return box;
     }
 
     // ---- moving on ---------------------------------------------------------------------------
@@ -262,15 +261,16 @@ public final class SmokeGrid implements AutoCloseable {
         // the gas of a long step would lag behind that of short ones
         int turns = Math.max(1, Mth.ceil(whole / (2 * shortest) - 0.01f));
         float step = whole / turns;
-        var shift = place(pose);
+        var shift = box.place(pose, settings().box().center());
+        fresh |= shift == null;
         if (other != null) {
             commands.closeAfter(other);
-            shift = new Vector3f();
             fresh = !goesOn;
         }
+        if (fresh || other != null) shift = new Vector3f();
         // where its corner is in the cells of the other one, which has not come along with the effect for this step yet
-        var offset = goesOn ? new Vector3d(corner).sub(other.corner).div(other.cell).get(new Vector3f()) : new Vector3f();
-        float ratio = goesOn ? cell / other.cell : 1;
+        var offset = goesOn ? new Vector3d(box.corner()).sub(other.box.corner()).div(other.box.cell).get(new Vector3f()) : new Vector3f();
+        float ratio = goesOn ? box.cell / other.box.cell : 1;
         var moved = shift;
         var grids = new UniformRange[turns];
         for (int i = 0; i < turns; i++) {
@@ -388,49 +388,21 @@ public final class SmokeGrid implements AutoCloseable {
 
     /** With more frames than it needs, or from far away, one step serves several of them. */
     private float shortestStep(double distance) {
-        double away = distance / settings().box().size().get(settings().box().size().maxComponent());
+        double away = distance / settings().box().longest();
         return away < 8 ? 0.01f : away < 16 ? 0.025f : 0.05f;
-    }
-
-    /** Has the box come along; by how many cells, as far as what is in it can stay. */
-    private Vector3f place(VFXPose pose) {
-        var center = settings().box().center();
-        if (space == VFXSpace.LOCAL) {
-            corner.set(center.x - width * cell / 2, center.y - height * cell / 2, center.z - depth * cell / 2);
-            return new Vector3f();
-        }
-        var at = pose.localToWorld().getTranslation(new Vector3f()).add(center);
-        double[] middle = {pose.origin().x + at.x, pose.origin().y + at.y, pose.origin().z + at.z};
-        int[] sizes = {width, height, depth};
-        var shift = new Vector3f();
-        for (int i = 0; i < 3; i++) {
-            long now = (long) Math.floor(middle[i] / cell - sizes[i] / 2.0 + 0.5);
-            long moved = now - cornerCell[i];
-            cornerCell[i] = now;
-            corner.setComponent(i, now * (double) cell);
-            if (Math.abs(moved) >= sizes[i]) fresh = true;
-            else shift.setComponent(i, moved);
-        }
-        return fresh ? new Vector3f() : shift;
     }
 
     private void write(ByteBuffer buffer, int base, VFXInstance instance, VFXPose pose, float step, float time, Vector3f shift, float kept, boolean later) {
         var grid = SmokeGlsl.GRID;
-        boolean local = space == VFXSpace.LOCAL;
-        var toWorld = local ? pose.localToWorld() : new Matrix4f();
-        var fromWorld = toWorld.invert(new Matrix4f());
+        var fromWorld = box.axes(pose).invert(new Matrix4f());
+        var corner = box.corner();
         var gas = settings().gas();
         var detail = settings().detail();
-        grid.put(buffer, base, "ps_toWorld", toWorld.get(new float[16]));
-        grid.put(buffer, base, "ps_fromWorld", fromWorld.get(new float[16]));
-        var from = local ? new Vector3d() : pose.origin();
-        grid.put(buffer, base, "ps_corner", (float) (corner.x - from.x), (float) (corner.y - from.y), (float) (corner.z - from.z));
-        grid.put(buffer, base, "ps_cell", cell);
-        grid.put(buffer, base, "ps_size", width, height, depth);
+        box.write(grid, buffer, base, pose);
         grid.put(buffer, base, "ps_step", step);
         put(buffer, base, "ps_shift", shift);
         grid.put(buffer, base, "ps_time", time);
-        put(buffer, base, "ps_up", direction(fromWorld, new Vector3f(0, 1, 0)));
+        put(buffer, base, "ps_up", VFXBox.direction(fromWorld, new Vector3f(0, 1, 0)));
         grid.put(buffer, base, "ps_buoyancy", gas.buoyancy());
         put(buffer, base, "ps_wind", gas.wind());
         grid.put(buffer, base, "ps_weight", gas.weight());
@@ -440,7 +412,7 @@ public final class SmokeGrid implements AutoCloseable {
         grid.put(buffer, base, "ps_noiseCorner", (float) ((corner.x + (seed & 1023)) % period), (float) (corner.y % period),
                 (float) ((corner.z + (seed >> 10 & 1023)) % period));
         grid.put(buffer, base, "ps_turbulence", detail.turbulence());
-        put(buffer, base, "ps_sun", direction(fromWorld, sun(instance.host().level())));
+        put(buffer, base, "ps_sun", VFXBox.direction(fromWorld, sun(instance.host().level())));
         grid.put(buffer, base, "ps_thickness", settings().look().thickness());
         grid.put(buffer, base, "ps_turbulenceDetail", 1 / detail.turbulenceSize());
         grid.put(buffer, base, "ps_turbulenceSpeed", detail.turbulenceSpeed());
@@ -459,11 +431,6 @@ public final class SmokeGrid implements AutoCloseable {
 
     private static void put(ByteBuffer buffer, int base, String name, Vector3f value) {
         SmokeGlsl.GRID.put(buffer, base, name, value.x, value.y, value.z);
-    }
-
-    private static Vector3f direction(Matrix4f matrix, Vector3f way) {
-        var turned = matrix.transformDirection(way);
-        return turned.lengthSquared() > 1e-12f ? turned.normalize() : turned.set(0, 1, 0);
     }
 
     /** Where most of the light of the sky comes from; never from the side alone, which would leave half of it black. */
@@ -509,45 +476,10 @@ public final class SmokeGrid implements AutoCloseable {
     public AABB box(VFXPose now) {
         if (!isVisible()) return null;
         var report = recent();
-        if (report == null || report.high[0] < 0) return whole(now);
+        if (report == null || report.high[0] < 0) return box.whole(now);
         // by the time the next report is there it will have gone further
-        return around(new Vector3f(report.low[0] - 1, report.low[1] - 1, report.low[2] - 1).mul(BRICK).max(new Vector3f()),
+        return box.around(new Vector3f(report.low[0] - 1, report.low[1] - 1, report.low[2] - 1).mul(BRICK).max(new Vector3f()),
                 new Vector3f(report.high[0] + 2, report.high[1] + 2, report.high[2] + 2).mul(BRICK).min(new Vector3f(width, height, depth)), now);
-    }
-
-    /** Around all of its cells. */
-    public AABB whole(VFXPose now) {
-        return around(new Vector3f(), new Vector3f(width, height, depth), now);
-    }
-
-    private AABB around(Vector3f low, Vector3f high, VFXPose now) {
-        var matrix = (space == VFXSpace.LOCAL ? new Matrix4f(now.localToWorld()).translate((float) corner.x, (float) corner.y, (float) corner.z)
-                : new Matrix4f()).scale(cell);
-        var from = new Vector3f();
-        var to = new Vector3f();
-        matrix.transformAab(low, high, from, to);
-        var origin = space == VFXSpace.LOCAL ? now.origin() : corner;
-        return new AABB(from.x, from.y, from.z, to.x, to.y, to.z).move(origin.x, origin.y, origin.z);
-    }
-
-    /** From places counted in cells to the world's axes, from {@code origin} on, for an effect that is at {@code localToWorld} there. */
-    public Matrix4f toWorld(Matrix4f localToWorld, Vector3d origin) {
-        if (space == VFXSpace.LOCAL) return new Matrix4f(localToWorld).translate((float) corner.x, (float) corner.y, (float) corner.z).scale(cell);
-        return new Matrix4f().translation((float) (corner.x - origin.x), (float) (corner.y - origin.y), (float) (corner.z - origin.z)).scale(cell);
-    }
-
-    /** The same for the velocities in {@link #flow}. */
-    public Matrix4f velocityToWorld(Matrix4f localToWorld) {
-        return space == VFXSpace.LOCAL ? localToWorld : new Matrix4f();
-    }
-
-    /** From places counted in cells to coordinates counted from the camera, for an effect shown at {@code pose}. */
-    public Matrix4f toCamera(VFXPose pose, Camera camera) {
-        if (space == VFXSpace.LOCAL) {
-            return VFXScheduler.toCamera(space, pose, camera).translate((float) corner.x, (float) corner.y, (float) corner.z).scale(cell);
-        }
-        var eye = camera.getPosition();
-        return new Matrix4f().translation((float) (corner.x - eye.x), (float) (corner.y - eye.y), (float) (corner.z - eye.z)).scale(cell);
     }
 
     /**
@@ -558,7 +490,7 @@ public final class SmokeGrid implements AutoCloseable {
      */
     public Vector3f fade(VFXPose pose, boolean high) {
         if (settings().box().walls()) return new Vector3f();
-        var up = space == VFXSpace.LOCAL ? direction(pose.localToWorld().invert(new Matrix4f()), new Vector3f(0, 1, 0)) : new Vector3f(0, 1, 0);
+        var up = space == VFXSpace.LOCAL ? VFXBox.direction(pose.localToWorld().invert(new Matrix4f()), new Vector3f(0, 1, 0)) : new Vector3f(0, 1, 0);
         var fade = new Vector3f(width, height, depth).mul(FADE);
         int axis = up.maxComponent();
         return fade.setComponent(axis, up.get(axis) > 0 == high ? fade.get(axis) * FADE_UP / FADE : 0);

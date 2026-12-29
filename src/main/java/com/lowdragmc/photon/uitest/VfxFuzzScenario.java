@@ -28,6 +28,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.LiquidOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
@@ -54,7 +55,7 @@ import org.joml.Vector2f;
         environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxFuzzScenario implements UIScenario {
     private static final List<Class<? extends OutputContext>> OUTPUTS = List.of(QuadOutputContext.class, MeshOutputContext.class,
-            RibbonOutputContext.class, LightOutputContext.class, SmokeOutputContext.class);
+            RibbonOutputContext.class, LightOutputContext.class, SmokeOutputContext.class, LiquidOutputContext.class);
 
     static long number(String name, long otherwise) {
         var value = System.getenv(name);

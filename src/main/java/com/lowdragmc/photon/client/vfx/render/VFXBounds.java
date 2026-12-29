@@ -72,7 +72,7 @@ public final class VFXBounds implements VFXScheduler.FrameWork, AutoCloseable {
     }
 
     private final VFXInstance instance;
-    private final Supplier<List<VFXOutputDraw>> draws;
+    private final Supplier<List<? extends Measured>> draws;
     private final Supplier<List<VFXOutputSmoke>> smokes;
     private final Consumer<AABB> measured;
     private final Buffers buffers = new Buffers();
@@ -82,7 +82,7 @@ public final class VFXBounds implements VFXScheduler.FrameWork, AutoCloseable {
     private List<Extent> expected = List.of();
 
     /** @param measured told of each new box, from the middle of the effect as it was then */
-    public VFXBounds(VFXInstance instance, Supplier<List<VFXOutputDraw>> draws, Supplier<List<VFXOutputSmoke>> smokes, Consumer<AABB> measured) {
+    public VFXBounds(VFXInstance instance, Supplier<List<? extends Measured>> draws, Supplier<List<VFXOutputSmoke>> smokes, Consumer<AABB> measured) {
         this.instance = instance;
         this.draws = draws;
         this.smokes = smokes;
@@ -202,7 +202,7 @@ public final class VFXBounds implements VFXScheduler.FrameWork, AutoCloseable {
         expected = List.of();
     }
 
-    private static float reach(VFXOutputDraw draw) {
+    private static float reach(Measured draw) {
         if (draw.output().shape() != CompiledVFX.Shape.MESH) return VFXOutputPart.HALF_DIAGONAL;
         var model = draw.renderer().getModelSource();
         var several = model.asMultiMesh();

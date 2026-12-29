@@ -84,6 +84,11 @@ public abstract class PhotonFXRenderPass {
         this.format = format;
     }
 
+    /** Whether it looks at the scene behind it, besides what its materials do. */
+    public boolean readsSceneColor() {
+        return false;
+    }
+
     /** Called once a build is known to draw, ahead of its first draw and with the matrices all of it draws with. */
     public void prepare(Collection<IParticle> particles, Camera camera) {
     }

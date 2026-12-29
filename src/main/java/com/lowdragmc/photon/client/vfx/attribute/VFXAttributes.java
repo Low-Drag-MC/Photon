@@ -38,6 +38,10 @@ public final class VFXAttributes {
     public static final VFXAttribute SPIN = spatial("spin", Meaning.DIRECTION);
     public static final VFXAttribute PIVOT = plain("pivot", GlslType.VEC3, "vec3(0.0)");
     public static final VFXAttribute MASS = plain("mass", GlslType.FLOAT, "1.0");
+    /** How full a liquid is around it: 1 as at rest, less at its surface and in the air. */
+    public static final VFXAttribute DENSITY = plain("density", GlslType.FLOAT, "0.0");
+    /** How much of a liquid it is foam at that place, up to 1. */
+    public static final VFXAttribute FOAM = plain("foam", GlslType.FLOAT, "0.0");
     /** The frame of a sprite sheet, with the way to the next one as its fraction. */
     public static final VFXAttribute TEX_INDEX = plain("texIndex", GlslType.FLOAT, "0.0");
     /** Counts up over the life of the system; what all of a particle's random numbers come from. */
@@ -67,6 +71,12 @@ public final class VFXAttributes {
     public static final VFXAttribute CUSTOM_DATA_1 = plain("customData1", GlslType.VEC4, "vec4(0.0)");
     public static final VFXAttribute CUSTOM_DATA_2 = plain("customData2", GlslType.VEC4, "vec4(0.0)");
     public static final VFXAttribute CUSTOM_DATA_3 = plain("customData3", GlslType.VEC4, "vec4(0.0)");
+
+    /**
+     * What the forces of a step have done to the velocity, kept apart for what moves particles itself: see
+     * {@code VFXBlock.carries}. No graph gets to see it.
+     */
+    public static final VFXAttribute PUSH = new VFXAttribute("push", GlslType.VEC3, "vec3(0.0)", Meaning.DIRECTION, null);
 
     private VFXAttributes() {
     }

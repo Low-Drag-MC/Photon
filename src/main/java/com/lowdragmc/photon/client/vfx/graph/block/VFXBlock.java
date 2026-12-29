@@ -56,7 +56,7 @@ public abstract class VFXBlock extends ShaderBlockNode {
 
     @Override
     public final void onDefineCommonPorts(IPortDefinitionContext context) {
-        if (canDepend()) context.addInputPort(ONLY_WHEN, TypeHandles.BOOL).withDefaultValue(true);
+        if (canDepend() && !carries()) context.addInputPort(ONLY_WHEN, TypeHandles.BOOL).withDefaultValue(true);
     }
 
     /** What the block of {@code node} depends on; null for one that is never asked. */
@@ -83,6 +83,15 @@ public abstract class VFXBlock extends ShaderBlockNode {
         ctx.line("if (p_alive" + (vfx.iterations() > 1 ? " && " + vfx.iteration() + " == " + (vfx.iterations() - 1) : "") + ") {");
         statements.run();
         ctx.line("}");
+    }
+
+    /**
+     * Whether it sees to where the particles go itself. They have already been moved when the stage begins, which only
+     * moves on those just born. What it does to the velocities of the others is for the next time, in
+     * {@link VFXAttributes#PUSH}.
+     */
+    public boolean carries() {
+        return false;
     }
 
     /** How much more room its editors take than a row per option and port, for {@link VFXGraph#arrange}. */

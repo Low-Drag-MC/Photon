@@ -57,7 +57,7 @@ public final class OutputGlsl {
             case QUAD, SURFACE -> Kind.TILE;
             case MESH -> Kind.TILE_MODEL;
             case RIBBON -> Kind.TRAIL;
-            case LIGHT, SMOKE, FEED -> throw new IllegalArgumentException("They have no instances");
+            case LIGHT, SMOKE, LIQUID, FEED -> throw new IllegalArgumentException("They have no instances");
         };
     }
 
@@ -67,6 +67,7 @@ public final class OutputGlsl {
             case MESH -> MESH_WORDS;
             case RIBBON -> RibbonGlsl.segmentWords(Objects.requireNonNull(output.ribbon()));
             case SURFACE -> SurfaceGlsl.INSTANCE_WORDS;
+            case LIQUID -> DropGlsl.WORDS;
             case LIGHT, SMOKE, FEED -> 0;
         };
     }
@@ -84,6 +85,7 @@ public final class OutputGlsl {
             case LIGHT -> glsl.replace(DECLARATIONS, LightGlsl.declarations(Objects.requireNonNull(output.light())))
                     .replace(EXPANSION, LightGlsl.expansion());
             case SMOKE, FEED -> glsl.replace(DECLARATIONS, SmokeGlsl.declarations()).replace(EXPANSION, SmokeGlsl.expansion());
+            case LIQUID -> glsl.replace(DECLARATIONS, DropGlsl.declarations()).replace(EXPANSION, DropGlsl.expansion(output));
             case RIBBON -> glsl.replace(DECLARATIONS, RibbonGlsl.pointDeclarations(Objects.requireNonNull(output.ribbon())))
                     .replace(EXPANSION, RibbonGlsl.point(output.ribbon(), light(output), variant.custom));
             case QUAD, MESH -> glsl.replace(DECLARATIONS, declarations(variant)).replace(EXPANSION, expansion(output, variant));
@@ -224,7 +226,7 @@ public final class OutputGlsl {
                     int bits = floatBitsToInt(f);
                     return bits ^ ((bits >> 31) & 0x7FFFFFFF);
                 }
-                """ + (output.ribbon() == null ? "" : RibbonGlsl.sectionDeclarations(output.ribbon())))
+                """ + (output.ribbon() == null ? "" : RibbonGlsl.sectionDeclarations(output.ribbon())) + (output.liquid() == null ? "" : DropGlsl.VARIABLES))
                 .replace(EXPANSION, """
                     vec3 pv_extent = abs(p_size * p_scale);
                     float pv_radius = max(pv_extent.x, max(pv_extent.y, pv_extent.z)) * (pv_boundsReach + length(p_pivot));
@@ -245,7 +247,7 @@ public final class OutputGlsl {
         return Float.intBitsToFloat(bits ^ ((bits >> 31) & 0x7FFFFFFF));
     }
 
-    private static String light(CompiledVFX.Output output) {
+    static String light(CompiledVFX.Output output) {
         return switch (output.lighting()) {
             case OutputContext.LIGHT_OBJECT -> "pv_objectLight";
             case OutputContext.LIGHT_PARTICLE -> "pv_packLight(p_light)";

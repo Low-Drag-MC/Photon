@@ -20,7 +20,7 @@ import org.joml.Matrix4f;
  * One output of one playing effect. In a frame that shows it, kernels turn the living particles into instances for the
  * materials at hand, sorted and culled if need be, and leave the count for the draw where the GPU finds it.
  */
-public final class VFXOutputDraw implements IParticle, AutoCloseable {
+public final class VFXOutputDraw implements IParticle, Measured, AutoCloseable {
     private final VFXInstance instance;
     private final int systemIndex;
     private final CompiledVFX.Output output;
@@ -46,10 +46,12 @@ public final class VFXOutputDraw implements IParticle, AutoCloseable {
         this.owner = owner;
     }
 
+    @Override
     public CompiledVFX.Output output() {
         return output;
     }
 
+    @Override
     public VFXOutputSetting.Runtime renderer() {
         return renderer;
     }
@@ -58,15 +60,18 @@ public final class VFXOutputDraw implements IParticle, AutoCloseable {
         return pass;
     }
 
-    VFXInstance instance() {
+    @Override
+    public VFXInstance instance() {
         return instance;
     }
 
-    VFXProgram.SystemProgram system() {
+    @Override
+    public VFXProgram.SystemProgram system() {
         return instance.program().systems().get(systemIndex);
     }
 
-    VFXInstance.SystemState state() {
+    @Override
+    public VFXInstance.SystemState state() {
         return instance.systems().get(systemIndex);
     }
 

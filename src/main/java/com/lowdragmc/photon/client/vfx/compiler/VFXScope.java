@@ -9,6 +9,8 @@ import com.lowdragmc.photon.client.vfx.data.VFXInput;
 import com.lowdragmc.photon.client.vfx.graph.Per;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.grid.GridShape;
+import com.lowdragmc.photon.client.vfx.liquid.LiquidFlow;
+import com.lowdragmc.photon.client.vfx.liquid.LiquidSettings;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -165,6 +167,14 @@ public interface VFXScope {
     /** The gas that a system feeds, by the same name; without one that of this system, or else of any. Null when there is none. */
     @Nullable
     SmokeData smoke(String system);
+
+    /** The liquid that the particles of a system are, by the same rule. Null when there is none. */
+    @Nullable
+    LiquidFlow liquid(String system);
+
+    /** What kind of liquid those of this system are; null when they are none. */
+    @Nullable
+    LiquidSettings liquid();
 
     /** Has the output being compiled feed that gas. False when there is none. */
     boolean feedSmoke(String system);

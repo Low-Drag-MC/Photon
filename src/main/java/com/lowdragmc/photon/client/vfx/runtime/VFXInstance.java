@@ -179,6 +179,13 @@ public final class VFXInstance implements AutoCloseable {
             return (T) extras.computeIfAbsent(key, any -> create.get());
         }
 
+        /** The same if there is one by now, for who reads what another keeps. */
+        @Nullable
+        @SuppressWarnings("unchecked")
+        public <T extends AutoCloseable> T existing(Object key) {
+            return (T) extras.get(key);
+        }
+
         @Override
         public void close() {
             attributes.close();

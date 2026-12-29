@@ -85,6 +85,6 @@ public class VfxSmokeBudgetScenario implements UIScenario {
 
     private static double amount() {
         var grid = grid();
-        return new VfxSmokeScenario.Cells(grid.smoke()).sum(3) * Math.pow(grid.cell, 3);
+        return new VfxSmokeScenario.Cells(grid.smoke()).sum(3) * Math.pow(grid.place().cell, 3);
     }
 }

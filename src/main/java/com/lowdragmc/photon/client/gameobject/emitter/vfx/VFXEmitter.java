@@ -23,10 +23,13 @@ import com.lowdragmc.photon.client.light.DynamicLightManager;
 import com.lowdragmc.photon.client.light.LightProvider;
 import com.lowdragmc.photon.client.light.LightSink;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
+import com.lowdragmc.photon.client.vfx.liquid.LiquidGrid;
+import com.lowdragmc.photon.client.vfx.render.Measured;
 import com.lowdragmc.photon.client.vfx.render.ObjectFrame;
 import com.lowdragmc.photon.client.vfx.render.VFXBounds;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputDraw;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputLights;
+import com.lowdragmc.photon.client.vfx.render.VFXOutputLiquid;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputSmoke;
 import com.lowdragmc.photon.client.vfx.runtime.VFXEvent;
 import com.lowdragmc.photon.client.vfx.runtime.VFXHost;
@@ -159,6 +162,7 @@ public class VFXEmitter extends Emitter {
     private final List<VFXOutputDraw> draws = new ArrayList<>();
     private final List<VFXOutputLights> lights = new ArrayList<>();
     private final List<VFXOutputSmoke> smokes = new ArrayList<>();
+    private final List<VFXOutputLiquid> liquids = new ArrayList<>();
     // one instance: the manager holds it weakly and removes it by identity
     private final LightProvider lightProvider = this::submitLights;
     @Nullable
@@ -235,6 +239,7 @@ public class VFXEmitter extends Emitter {
         }
         for (var light : lights) context.onRenderThread(light::preload);
         for (var smoke : smokes) context.onRenderThread(smoke::preload);
+        for (var liquid : liquids) context.onRenderThread(liquid::preload);
         for (var system : program.systems()) for (var output : system.system().outputs()) {
             if (output.feeds() >= 0) context.onRenderThread(() -> SmokeGrid.preload(system, output));
         }
@@ -275,6 +280,10 @@ public class VFXEmitter extends Emitter {
 
     public List<VFXOutputSmoke> smokes() {
         return smokes;
+    }
+
+    public List<VFXOutputLiquid> liquids() {
+        return liquids;
     }
 
     /** Null for nothing to play; another entry than before starts it over. */
@@ -339,7 +348,8 @@ public class VFXEmitter extends Emitter {
             restart = true;
             startedAt = replaced ? ageF : 0;
         } else if (draws.stream().anyMatch(draw -> draw.renderer() != runtime.output(draw.output()))
-                || smokes.stream().anyMatch(smoke -> smoke.renderer() != runtime.output(smoke.output()))) {
+                || smokes.stream().anyMatch(smoke -> smoke.renderer() != runtime.output(smoke.output()))
+                || liquids.stream().anyMatch(liquid -> liquid.renderer() != runtime.output(liquid.output()))) {
             createDraws();
         }
         if (restart) {
@@ -352,15 +362,14 @@ public class VFXEmitter extends Emitter {
     }
 
     private void createDraws() {
-        draws.forEach(VFXOutputDraw::close);
-        draws.clear();
-        smokes.clear();
+        closeDraws();
         var systems = entry.program().systems();
         for (int i = 0; i < systems.size(); i++) {
             for (var output : systems.get(i).system().outputs()) {
                 switch (output.shape()) {
                     case LIGHT, FEED -> { }
                     case SMOKE -> smokes.add(new VFXOutputSmoke(instance, i, output, runtime.output(output), this));
+                    case LIQUID -> liquids.add(new VFXOutputLiquid(instance, i, output, runtime.output(output), this));
                     default -> draws.add(new VFXOutputDraw(instance, i, output, runtime.output(output), this));
                 }
             }
@@ -368,6 +377,14 @@ public class VFXEmitter extends Emitter {
         // opaque first, they hide what is behind them
         draws.sort((a, b) -> Boolean.compare(a.renderer().drawsTranslucent(), b.renderer().drawsTranslucent()));
         draws.forEach(VFXOutputDraw::preload);
+    }
+
+    private void closeDraws() {
+        draws.forEach(VFXOutputDraw::close);
+        draws.clear();
+        liquids.forEach(VFXOutputLiquid::close);
+        liquids.clear();
+        smokes.clear();
     }
 
     private final class Host implements VFXHost {
@@ -391,11 +408,9 @@ public class VFXEmitter extends Emitter {
     }
 
     private void release() {
-        draws.forEach(VFXOutputDraw::close);
-        draws.clear();
+        closeDraws();
         lights.forEach(VFXOutputLights::close);
         lights.clear();
-        smokes.clear();
         registerLights(null);
         if (bounds != null) bounds.close();
         bounds = null;
@@ -540,7 +555,7 @@ public class VFXEmitter extends Emitter {
         sent.clear();
         instance.advance(to.time, to.pose, to.spawning);
         if (measured || config.getCull().isRecording() || config.getCull().isEnable() && config.getCull().isAutomatic()) {
-            if (bounds == null) bounds = new VFXBounds(instance, this::draws, this::smokes, box -> config.getCull().include(box, transform().scale()));
+            if (bounds == null) bounds = new VFXBounds(instance, this::measured, this::smokes, box -> config.getCull().include(box, transform().scale()));
             bounds.request();
         }
     }
@@ -688,12 +703,12 @@ public class VFXEmitter extends Emitter {
 
     @Override
     public boolean useTranslucentPipeline() {
-        return draws.isEmpty() || !smokes.isEmpty() || draws.stream().anyMatch(draw -> draw.renderer().drawsTranslucent());
+        return draws.isEmpty() || !smokes.isEmpty() || !liquids.isEmpty() || draws.stream().anyMatch(draw -> draw.renderer().drawsTranslucent());
     }
 
     @Override
     public void prepareRenderPass(RenderPassPipeline buffer) {
-        if (!isVisible() || !hasBegun() || isBeyond() || draws.isEmpty() && smokes.isEmpty()) return;
+        if (!isVisible() || !hasBegun() || isBeyond() || draws.isEmpty() && smokes.isEmpty() && liquids.isEmpty()) return;
         var position = getWorldPosition(new Vector3d());
         var frame = new ObjectFrame(pose(), new Quaternionf(transform().rotation()), new Vector3f(transform().scale()),
                 getLightColor(BlockPos.containing(position.x, position.y, position.z)), getT(shownPartialTicks), ageF + shownPartialTicks);
@@ -701,10 +716,20 @@ public class VFXEmitter extends Emitter {
             draw.frame(frame);
             buffer.pipeQueue(draw.pass(), Collections.singleton(draw), this);
         }
+        for (var liquid : liquids) {
+            liquid.frame(frame);
+            buffer.pipeQueue(liquid.getRenderType(), Collections.singleton(liquid), this);
+        }
         for (var smoke : smokes) {
             smoke.frame(frame);
             buffer.pipeQueue(smoke.getRenderType(), Collections.singleton(smoke), this);
         }
+    }
+
+    private List<Measured> measured() {
+        var all = new ArrayList<Measured>(draws);
+        all.addAll(liquids);
+        return all;
     }
 
     private void registerLights(@Nullable Level level) {

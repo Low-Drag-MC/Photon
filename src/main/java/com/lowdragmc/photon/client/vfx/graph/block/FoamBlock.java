@@ -20,7 +20,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 @NodeAttribute(name = "vfx_foam", group = "vfx_block/vfx_grid", graphTypes = VFXGraph.class, priority = 1)
 public class FoamBlock extends GridBlock {
     /** 0 to 1. */
-    public static final VFXAttribute FOAM = VFXAttribute.custom("foam", GlslType.FLOAT);
+    public static final VFXAttribute FOAM = VFXAttributes.FOAM;
     /** How much the water breaks right now: 0 for calm, 1 and more. */
     public static final VFXAttribute BREAKS = VFXAttribute.custom("breaks", GlslType.FLOAT);
     /** How far what floats here has come lately, for patterns to go along. */

@@ -91,6 +91,8 @@ public class RenderPassPipeline extends BufferBuilder {
     private static RenderTarget pendingLateLayer = null;
     private static boolean pendingLateBloom = false;
     private static boolean lateLayerStarted = false;
+    /** Whether anything is in that layer yet. */
+    private static boolean lateLayerDrawn = false;
     public record DrawKey(PhotonFXRenderPass pass, List<SortingGroupObject> groups, @Nullable Emitter unbatchedOwner) {
     }
 
@@ -343,6 +345,7 @@ public class RenderPassPipeline extends BufferBuilder {
     /** Whether it needs the scene's colours, which a pack only has once its own passes have lit them. */
     private static boolean readsSceneColor(DrawBucket bucket) {
         if (bucket.particles.isEmpty()) return false;
+        if (bucket.key.pass.readsSceneColor()) return true;
         boolean distortionStacks = !drawsOnlyInPortalPhase(bucket.key.pass);
         for (var setting : bucket.key.pass.renderer.getMaterials()) {
             if (setting.getMaterial().readsSceneColor(distortionStacks)) return true;
@@ -927,6 +930,7 @@ public class RenderPassPipeline extends BufferBuilder {
             GlStateManager._colorMask(true, true, true, true);
             GlStateManager._clearColor(0f, 0f, 0f, 0f);
             GlStateManager._clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
+            lateLayerDrawn = false;
         }
         lateLayerStarted = true;
     }
@@ -1284,6 +1288,28 @@ public class RenderPassPipeline extends BufferBuilder {
         return portalContent ? new SceneSamplers(samplers.colorTexture(), PortalStencil.interiorDepth()) : samplers;
     }
 
+    /**
+     * The same for what covers all behind it: with the effects drawn so far, also where those are in a layer of their
+     * own. Changes the render state, so it has to happen before a pass sets up its own.
+     */
+    public SceneSamplers getSceneSoFar() {
+        if (!lateLayer || !lateLayerDrawn || portalContent) return getSceneSamplers();
+        var viewport = PositionedRect.of(GlStateManager.Viewport.x(), GlStateManager.Viewport.y(), GlStateManager.Viewport.width(), GlStateManager.Viewport.height());
+        var sampler = getLateSceneSampler();
+        sampler.bindWrite(true);
+        SceneBlit.compositePremultipliedToBound(DRAW_TARGET.getColorTextureId(), DRAW_TARGET.getColorTextureId(), false);
+        // the others get the frame alone
+        IS_SCENE_SAMPLER_DIRTY = true;
+        bindDrawing();
+        RenderSystem.viewport(viewport.position.x, viewport.position.y, viewport.size.width, viewport.size.height);
+        return new SceneSamplers(sampler.getColorTextureId(), sampler.getDepthTextureId());
+    }
+
+    /** The depth that what is drawn now is tested against. Not to be read while drawing into that. */
+    public static int drawDepth() {
+        return depthOf(DRAW_TARGET);
+    }
+
     /** The scene before anything of this build is drawn. */
     private VFXScene sceneSoFar() {
         if (irisTarget != null) {
@@ -1391,7 +1417,10 @@ public class RenderPassPipeline extends BufferBuilder {
         // Nor on the late path: what it samples is MC's main target, which no draw of ours touches
         // until the composite. Re-copying it per pass would be a full-screen blit for an image that
         // cannot have changed. The one copy a build does need is forced in renderGroup().
-        if (lateLayer) return;
+        if (lateLayer) {
+            lateLayerDrawn = true;
+            return;
+        }
         IS_SCENE_SAMPLER_DIRTY = true;
     }
 

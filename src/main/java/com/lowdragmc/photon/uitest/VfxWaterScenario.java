@@ -600,7 +600,7 @@ public class VfxWaterScenario implements UIScenario {
         for (float step : new float[]{STEP, 0.01f}) {
             try (var sim = VfxSim.keeping(graph -> {
                 var grid = grid(graph);
-                begins(grid, "foam", "Float", 0.8f);
+                grid.start(SetAttributeBlock.Any.class).option(AttributeOption.ATTRIBUTE, "foam").input("value", 0.8f);
                 begins(grid, "breaks", "Float", 0f);
                 begins(grid, "soaked", "Float", 0f);
                 begins(grid, "drift", "Vec3", new Vector3f(1, 0, 0));
@@ -613,8 +613,8 @@ public class VfxWaterScenario implements UIScenario {
                 var cells = sim.run(1).particles();
                 var wet = cells.get(4 + 8 * N);
                 var dry = cells.get(28 + 8 * N);
-                near(ctx, what + "it fades", 0.8 * Math.exp(-0.5), wet.get("custom_foam"), 0.01);
-                near(ctx, what + "sooner where it is dry", 0.8 * Math.exp(-0.5 - 1.2), dry.get("custom_foam"), 0.01);
+                near(ctx, what + "it fades", 0.8 * Math.exp(-0.5), wet.get("foam"), 0.01);
+                near(ctx, what + "sooner where it is dry", 0.8 * Math.exp(-0.5 - 1.2), dry.get("foam"), 0.01);
                 near(ctx, what + "nothing breaks", 0, wet.get("custom_breaks"), 0);
                 near(ctx, what + "under water it is wet", 1, wet.get("custom_soaked"), 0);
                 near(ctx, what + "and only there", 0, dry.get("custom_soaked"), 0);
@@ -648,8 +648,8 @@ public class VfxWaterScenario implements UIScenario {
                 var cells = sim.run(1.5).particles();
                 double sum = 0, at = 0;
                 for (int i = 0; i < cells.size(); i++) {
-                    sum += cells.get(i).get("custom_foam");
-                    at += cells.get(i).get("custom_foam") * x(i);
+                    sum += cells.get(i).get("foam");
+                    at += cells.get(i).get("foam") * x(i);
                 }
                 middle[run] = at / sum;
                 near(ctx, "as far as the flow goes", (10.5 * CELL - SIDE / 2) + 3, middle[run], 0.05);
@@ -671,7 +671,7 @@ public class VfxWaterScenario implements UIScenario {
             grid.output(QuadOutputContext.class);
         })) {
             var cells = sim.run(1).particles();
-            double breaks = VfxSim.max(cells, p -> p.get("custom_breaks")), foam = VfxSim.max(cells, p -> p.get("custom_foam"));
+            double breaks = VfxSim.max(cells, p -> p.get("custom_breaks")), foam = VfxSim.max(cells, p -> p.get("foam"));
             ctx.check("the front breaks", breaks > 0.5, "> 0.5", breaks);
             ctx.check("and foams, never more than all over", foam > 0.3 && foam <= 1, "0.3 to 1", foam);
             near(ctx, "what is ahead of it is calm", 0, cells.get(30 + 16 * N).get("custom_breaks"), 1e-3);
