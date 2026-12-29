@@ -102,7 +102,11 @@ final class VfxEditing {
         var found = ctx.query().type(TextElement.class).visible().where(element -> ((TextElement) element).getText().getString().equals(text)
                 && element.getFirstAncestorOfType(Menu.class) != null).list();
         ctx.require("the menu has " + text, !found.isEmpty());
-        return found.getLast().element();
+        var entry = found.getLast().element();
+        var at = ElementBounds.of(entry);
+        var window = ctx.mc().getWindow();
+        ctx.require("it is on the screen: " + at, at.x() >= 0 && at.y() >= 0 && at.right() <= window.getGuiScaledWidth() && at.bottom() <= window.getGuiScaledHeight());
+        return entry;
     }
 
     /** Chooses where the only value of the module that is shown comes from. */

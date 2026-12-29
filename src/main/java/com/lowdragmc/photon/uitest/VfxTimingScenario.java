@@ -27,7 +27,7 @@ import org.joml.Vector2f;
 @LDLRegisterClient(name = "vfx_timing", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxTimingScenario implements UIScenario {
-    private static VFXGraph graph() {
+    static VFXGraph graph() {
         var graph = new VFXGraph(false);
         var flash = graph.system().named("Flash");
         flash.spawn(SpawnBurstBlock.class).input("count", 5f).input("time", 0.2f);

@@ -126,7 +126,7 @@ public class VFXGraphView extends KGGraphView {
     private static final int UNDOS = 60;
     private static final float PARAMETERS_WIDTH = 230;
     /** Pixels of the screen a line of text has at least when something is fitted in. */
-    private static final float LEGIBLE = 13;
+    private static final float LEGIBLE = 13, LEGIBLE_IN_CANVAS = 10;
     /** Left free around a card that is brought into sight. */
     private static final float EDGE = 12;
     /** Below this there is no room for panels on both sides. */
@@ -1712,7 +1712,7 @@ public class VFXGraphView extends KGGraphView {
             sought = null;
             if (element == null) {
                 // what is too large to be read as a whole shows where it starts
-                smallest = Math.min(1, LEGIBLE / (float) (8 * Minecraft.getInstance().getWindow().getGuiScale()));
+                smallest = Math.min(1, (place == null ? LEGIBLE : LEGIBLE_IN_CANVAS) / (float) (8 * Minecraft.getInstance().getWindow().getGuiScale()));
                 fitGraphChildren();
                 smallest = 0;
             } else {
