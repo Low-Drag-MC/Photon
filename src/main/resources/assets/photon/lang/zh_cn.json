@@ -2977,10 +2977,10 @@
   "vfx_spawn": "生成",
   "kg.node.vfx_spawn.tooltip": "决定粒子何时出生、出生多少。",
   "kg.node.vfx_spawn.desc.1": "数量由它的模块决定：按速率、爆发或按移动距离。计数全部在 GPU 上完成。",
-  "kg.node.vfx_spawn.in.delayAfter": "每次循环结束后等待的秒数。",
-  "kg.node.vfx_spawn.in.delayBefore": "每次循环开始前等待的秒数。",
-  "kg.node.vfx_spawn.in.duration": "每次循环持续的秒数。小于 0 表示一直持续。",
-  "kg.node.vfx_spawn.in.loops": "循环多少次。0 表示一直循环。",
+  "kg.node.vfx_spawn.in.delayAfter": "每次生成后等待的秒数。",
+  "kg.node.vfx_spawn.in.delayBefore": "每次生成前等待的秒数。",
+  "kg.node.vfx_spawn.in.duration": "每次生成持续的秒数。",
+  "kg.node.vfx_spawn.in.loops": "重复多少次。",
   "vfx_event": "事件",
   "kg.node.vfx_event.tooltip": "每当特效收到这个名称的事件时生成粒子。",
   "kg.node.vfx_event.desc.1": "事件来自代码，或信号轨道上同名的信号。它带来的数据就是粒子的来源。",
@@ -6160,5 +6160,22 @@
   "kg.node.vfx_flipbook.option.rows.tooltip": "共有几行图。0 表示按材质或输出的设置。",
 
   "photon.vfx.preview.fit": "自动取景",
-  "photon.vfx.preview.handles": "显示所选项的操纵手柄"
+  "photon.vfx.preview.handles": "显示所选项的操纵手柄",
+
+  "vfx.port.runs": "运行方式",
+  "vfx.choice.without_end": "一直持续",
+  "vfx.choice.again_and_again": "不断循环",
+  "vfx.choice.several_times": "循环数次",
+  "photon.vfx.timing": "时间安排",
+  "photon.vfx.timing.tips": "显示每个发射器何时生成粒子、粒子存活多久。可以拖动色条和两端。",
+  "photon.vfx.timing.ruler": "点击或拖动，从那里开始播放。",
+  "photon.vfx.timing.computed": "由节点计算得出",
+  "photon.vfx.timing.always": "始终存在",
+  "photon.vfx.timing.on": "收到“%s”时",
+  "photon.vfx.timing.by": "由 %s 触发",
+  "kg.node.vfx_spawn.option.runs.tooltip": "生成持续多久，之后是否重新开始。",
+  "kg.node.vfx_spawn.option.runs.tooltip.Without End": "特效播放多久就生成多久。",
+  "kg.node.vfx_spawn.option.runs.tooltip.Once": "生成一段时间，之后不再生成。",
+  "kg.node.vfx_spawn.option.runs.tooltip.Again and Again": "生成一段时间，停一会儿，如此不断重复。",
+  "kg.node.vfx_spawn.option.runs.tooltip.Several Times": "重复指定的次数。"
 }

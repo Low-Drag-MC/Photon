@@ -608,12 +608,12 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         line("pv_duration = -1.0;");
         compileNode(spawner.model(), ctx -> {
             line("pv_delay = max(" + ctx.input(SpawnContext.DELAY_BEFORE) + ", 0.0);");
-            line("pv_duration = " + ctx.input(SpawnContext.DURATION) + ";");
-            line("pv_loops = " + ctx.input(SpawnContext.LOOPS) + ";");
-            line("pv_cycle = max(pv_delay + max(pv_duration, 0.0) + max(" + ctx.input(SpawnContext.DELAY_AFTER)
-                    + ", 0.0), 1e-5);");
+            var context = spawner.context();
+            line("pv_duration = " + context.duration(ctx) + ";");
+            line("pv_loops = " + context.loops(ctx) + ";");
+            line("pv_cycle = max(pv_delay + max(pv_duration, 0.0) + " + context.delayAfter(ctx) + ", 1e-5);");
         });
-        line("pv_loopsLeft = pv_loops > 0 ? max(float(pv_loops) - pv_loopsBefore, 0.0) : 1e9;");
+        line("pv_loopsLeft = pv_loops >= 0 ? max(float(pv_loops) - pv_loopsBefore, 0.0) : 1e9;");
         line("pv_lastMoment = 0.0;");
         line("pv_endless = false;");
         boolean thins = spawner.context().thins();

@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.configurator.EditAction;
 import com.lowdragmc.lowdraglib2.editor.ClipboardManager;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourceProvider;
+import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.texture.SDFRectTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
@@ -27,6 +28,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphChangeset;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphPanel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphView;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.IGraphTool;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.ModelElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.WireElement;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.command.GraphCommands;
@@ -131,6 +133,10 @@ public class VFXGraphView extends KGGraphView {
     private final ParticleTable particleTable = ParticleTable.of(previewTool::instance, this::vfx);
     private boolean tableShown;
     private final Button table = new Button();
+    @Getter
+    private final TimingTool timingTool = new TimingTool(this);
+    private boolean timingShown;
+    private final Button timing = new Button();
     final EmitterParents parents = new EmitterParents(this);
     final VFXParameters parameters = new VFXParameters(this);
     private final UIElement tools = EditorParts.row(14);
@@ -214,10 +220,11 @@ public class VFXGraphView extends KGGraphView {
             corner.addEventListener(UIEvents.LAYOUT_CHANGED, event -> arrangePanels());
             Style.defaultPipeline(corner.getLayout(), layout -> layout.width(PARAMETERS_WIDTH));
         }
-        var tablePanel = new GraphPanel(this, particleTable);
+        var tablePanel = new GraphPanel(this, particleTable).addTool(timingTool);
         getPanelLayer().addChild(tablePanel);
         dockManager.register(tablePanel, DockSlot.BOTTOM_LEFT);
         showTable(false);
+        showTiming(false);
         var parametersPanel = dockManager.getCornerPanel(DockSlot.TOP_RIGHT);
         if (parametersPanel != null) Style.defaultPipeline(parametersPanel.getLayout(), layout -> layout.width(PARAMETERS_WIDTH).height(260));
         tools.addClass("__vfx-editor_tools__");
@@ -245,12 +252,18 @@ public class VFXGraphView extends KGGraphView {
         for (var side : sides) Style.defaultPipeline(side.getLayout(), layout -> layout.flexAuto().flexGrow(1).flexShrink(0).flexBasisAuto());
         sides.getFirst().addChild(tools);
         header.addChildAt(path, header.getChildren().size() - 1);
-        table.noText().setOnClick(event -> showTable(!tableShown));
-        table.addClass("__vfx-editor_table-button__");
-        table.addChild(EditorParts.glyph(PhotonIcons.TABLE, 10));
-        Style.defaultPipeline(table.getLayout(), layout -> layout.width(14).heightPercent(100));
-        Style.defaultPipeline(table.getStyle(), style -> style.tooltips("photon.vfx.table", "photon.vfx.table.tips"));
+        shows(table, "__vfx-editor_table-button__", PhotonIcons.TABLE, "photon.vfx.table").setOnClick(event -> showTable(!tableShown));
+        shows(timing, "__vfx-editor_timing-button__", PhotonIcons.TIMING, "photon.vfx.timing").setOnClick(event -> showTiming(!timingShown));
         sides.getLast().addChildAt(table, 0);
+        sides.getLast().addChildAt(timing, 0);
+    }
+
+    private static Button shows(Button button, String type, IGuiTexture icon, String text) {
+        button.noText().addClass(type);
+        button.addChild(EditorParts.glyph(icon, 10));
+        Style.defaultPipeline(button.getLayout(), layout -> layout.width(14).heightPercent(100));
+        Style.defaultPipeline(button.getStyle(), style -> style.tooltips(text, text + ".tips"));
+        return button;
     }
 
     /** The panels take what room there is, until someone gives them another size. */
@@ -263,7 +276,7 @@ public class VFXGraphView extends KGGraphView {
             if (panel != null) Style.defaultPipeline(panel.getLayout(), layout -> layout.width(Mth.clamp(width * 0.34f, 150, PARAMETERS_WIDTH)));
         }
         var rows = dockManager.getPanel(particleTable);
-        if (rows != null && rows.getTools().size() == 1) {
+        if (rows != null && rows.getTools().stream().allMatch(tool -> tool == particleTable || tool == timingTool)) {
             Style.defaultPipeline(rows.getLayout(), layout -> layout.width(Mth.clamp(width - PARAMETERS_WIDTH - 20, 200, 460)).height(130));
         }
         if (!roomKnown) {
@@ -302,7 +315,9 @@ public class VFXGraphView extends KGGraphView {
         // the other preview is of colours, for the shader functions
         dockManager.setToolShown(preview, !plays);
         showTable(tableShown);
+        showTiming(timingShown);
         table.setDisplay(plays);
+        timing.setDisplay(plays);
         building = plays ? 0 : -1;
         fitting = plays;
         sought = null;
@@ -313,7 +328,18 @@ public class VFXGraphView extends KGGraphView {
 
     public void showTable(boolean shown) {
         tableShown = shown;
-        dockManager.setToolShown(particleTable, shown && vfx() != null);
+        show(particleTable, shown);
+    }
+
+    public void showTiming(boolean shown) {
+        timingShown = shown;
+        show(timingTool, shown);
+    }
+
+    private void show(IGraphTool tool, boolean shown) {
+        dockManager.setToolShown(tool, shown && vfx() != null);
+        var panel = dockManager.getPanel(tool);
+        if (shown && panel != null) panel.selectTool(tool);
     }
 
     @Override
@@ -620,6 +646,12 @@ public class VFXGraphView extends KGGraphView {
         if (!stale) return;
         record();
         rebuildGraphUI();
+    }
+
+    /** After values were written right into the graph. */
+    void valuesChanged() {
+        refreshGraphLogger();
+        refreshRows();
     }
 
     private void refreshRows() {
@@ -1621,8 +1653,7 @@ public class VFXGraphView extends KGGraphView {
         if (vfx() != null) model().setPreview(previewTool.save());
         previewTool.showHandles(handles());
         if (previewTool.getStage().takeChanged()) {
-            refreshGraphLogger();
-            refreshRows();
+            valuesChanged();
         }
         play();
         var graph = vfx();

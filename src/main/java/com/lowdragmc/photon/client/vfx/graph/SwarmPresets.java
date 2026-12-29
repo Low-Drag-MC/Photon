@@ -82,7 +82,7 @@ final class SwarmPresets extends PresetBuilder {
         final int all = 50_000;
         final float size = 0.17f, seconds = 6;
         var balls = graph.system().named("balls").capacity(all).world();
-        balls.spawner().input(SpawnContext.DURATION, seconds).input(SpawnContext.LOOPS, 1);
+        balls.spawner().option(SpawnContext.RUNS, SpawnContext.ONCE).input(SpawnContext.DURATION, seconds);
         balls.spawn(SpawnRateBlock.class).input("rate", all / seconds);
         balls.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "box").input("size", new Vector3f(3, 1.2f, 3)).input("center", new Vector3f(0, 9, 0));
         balls.start(SetAttributeBlock.Velocity.class).input("value", down(9));

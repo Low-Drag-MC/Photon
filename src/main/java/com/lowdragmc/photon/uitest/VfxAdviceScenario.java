@@ -53,7 +53,7 @@ public class VfxAdviceScenario implements UIScenario {
             says(ctx, "without a lifetime they live for a second", List.of(ROOM), graph -> emitter(graph).capacity(150).spawn(SpawnRateBlock.class).input("rate", 200f));
             says(ctx, "a short spawner", List.of(), graph -> {
                 var system = emitter(graph).capacity(150);
-                system.spawner().input(SpawnContext.DURATION, 0.5f);
+                system.spawner().option(SpawnContext.RUNS, SpawnContext.ONCE).input(SpawnContext.DURATION, 0.5f);
                 system.spawn(SpawnRateBlock.class).input("rate", 200f);
                 system.start(SetAttributeBlock.Lifetime.class).input("value", 5f);
             });

@@ -8,7 +8,6 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.block.AddToGridBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FlipbookBlock;
@@ -106,7 +105,7 @@ final class EmitterAdvice {
     }
 
     private void room(Emitter emitter, List<ContextNodeModel> sections) {
-        float rate = 0, burst = 0, life = 1, spawning = Float.MAX_VALUE;
+        float rate = 0, burst = 0, life = 1;
         for (var section : sections) {
             for (var block : blocks(section)) {
                 switch (VFXGraph.nodeOf(block)) {
@@ -118,25 +117,20 @@ final class EmitterAdvice {
                     case KillInBlocksBlock ignored -> rate = UNKNOWN;
                     case GroupBlock ignored -> rate = UNKNOWN;
                     case CustomBlock ignored -> rate = UNKNOWN;
-                    case SetAttributeBlock ignored when setsLifetime(block) -> life = VFXContext.of(section) instanceof InitializeContext
+                    case SetAttributeBlock ignored when EmitterTiming.setsLifetime(block) -> life = VFXContext.of(section) instanceof InitializeContext
                             && VFXContext.optionOf(block, Composition.OPTION, String.class, "").equals(Composition.OVERWRITE) ? lifetime(block) : UNKNOWN;
                     case null, default -> {
                     }
                 }
             }
-            if (!(VFXContext.of(section) instanceof SpawnContext)) continue;
-            float lasts = number(section, SpawnContext.DURATION);
-            if (!(lasts < 0)) spawning = Math.min(spawning, lasts);
         }
+        float spawning = 0;
+        for (var timing : EmitterTiming.of(emitter)) spawning = Math.max(spawning, timing.within(life));
         // without a number for one of them the other still says enough
-        float steady = life > ENDLESS ? UNKNOWN : rate * Math.min(life, spawning);
+        float steady = life > ENDLESS ? UNKNOWN : rate * spawning;
         float wanted = Float.isNaN(steady) ? burst : Float.isNaN(burst) ? steady : Math.max(burst, steady);
         int room = ((InitializeContext) VFXContext.of(emitter.initialize())).capacity();
         if (wanted > room * SPARE) logger.warning(Component.translatable("vfx.warn.no_room", Mth.ceil(wanted), room), emitter.initialize());
-    }
-
-    private static boolean setsLifetime(BlockNodeModel block) {
-        return VFXGraph.nodeOf(block) instanceof SetAttributeBlock.Lifetime || "lifetime".equals(VFXContext.optionOf(block, AttributeOption.ATTRIBUTE, String.class, ""));
     }
 
     private static float lifetime(NodeModel block) {

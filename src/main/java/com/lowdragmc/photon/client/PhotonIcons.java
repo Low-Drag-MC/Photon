@@ -15,6 +15,7 @@ public final class PhotonIcons {
     public static final SpriteTexture VFX_ADD = Icons.icon(Photon.MOD_ID, "vfx_add");
     public static final SpriteTexture VFX_NODES = Icons.icon(Photon.MOD_ID, "vfx_nodes");
     public static final SpriteTexture TABLE = Icons.icon(Photon.MOD_ID, "table");
+    public static final SpriteTexture TIMING = Icons.icon(Photon.MOD_ID, "timing");
     public static final SpriteTexture VFX_FOLDED = Icons.icon(Photon.MOD_ID, "vfx_folded");
     public static final SpriteTexture VFX_UNFOLDED = Icons.icon(Photon.MOD_ID, "vfx_unfolded");
     public static final IGuiTexture SHAPE_OUTLINE = Icons.icon(Photon.MOD_ID, "shape_outline");

@@ -144,7 +144,7 @@ public record Handles(@Nullable NodeModel node, List<Handle> all) {
 
     /** What someone chose for a port or an option, or the constant or parameter that is wired to it. Null for anything else. */
     @Nullable
-    private static Constant value(NodeModel node, String id) {
+    public static Constant value(NodeModel node, String id) {
         var option = option(node, id);
         if (option != null) return node.getInputConstantsById().get(option.getUniqueName());
         var port = node.getInputsById().get(id);

@@ -28,6 +28,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.Sampling;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupInputNode;
@@ -116,8 +117,24 @@ final class ValueText {
             boolean there = value(place).getString().equals("0");
             return new Summary(there ? text : text.append(" · ").append(value(place)), false);
         }
+        if (VFXContext.of(section) instanceof SpawnContext spawner) return new Summary(timing(section, spawner), false);
         var choice = choice(section);
         return choice == null ? Summary.NONE : new Summary(choice, false);
+    }
+
+    private static MutableComponent timing(NodeModel section, SpawnContext spawner) {
+        var text = Component.empty();
+        var delay = section.getInputsById().get(SpawnContext.DELAY_BEFORE);
+        if (delay != null && (delay.isConnected() || !value(delay).getString().equals("0"))) text.append("+ ").append(seconds(delay));
+        if (spawner.runs().equals(SpawnContext.ENDLESS)) return text;
+        if (!text.getString().isEmpty()) text.append(" · ");
+        text.append(spawner.optionChoiceLabel(SpawnContext.RUNS, spawner.runs()));
+        var duration = section.getInputsById().get(SpawnContext.DURATION);
+        return duration == null ? text : text.append(" · ").append(seconds(duration));
+    }
+
+    private static Component seconds(PortModel port) {
+        return port.isConnected() ? Component.literal("ƒ") : Component.empty().append(value(port)).append(" s");
     }
 
     @Nullable

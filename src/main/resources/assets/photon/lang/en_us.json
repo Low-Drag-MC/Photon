@@ -2977,10 +2977,10 @@
   "vfx_spawn": "Spawn",
   "kg.node.vfx_spawn.tooltip": "Decides when and how many particles are born.",
   "kg.node.vfx_spawn.desc.1": "Its blocks say how many: a rate, bursts, or by the distance moved. Everything here is counted on the GPU.",
-  "kg.node.vfx_spawn.in.delayAfter": "Seconds of silence at the end of each loop.",
-  "kg.node.vfx_spawn.in.delayBefore": "Seconds of silence at the start of each loop.",
-  "kg.node.vfx_spawn.in.duration": "Seconds each loop is on. Below 0 it never ends.",
-  "kg.node.vfx_spawn.in.loops": "How many loops. 0 for as many as the effect lasts.",
+  "kg.node.vfx_spawn.in.delayAfter": "Seconds it waits after that, each time.",
+  "kg.node.vfx_spawn.in.delayBefore": "Seconds it waits before that, each time.",
+  "kg.node.vfx_spawn.in.duration": "Seconds it brings particles for, each time.",
+  "kg.node.vfx_spawn.in.loops": "How many times.",
   "vfx_event": "Event",
   "kg.node.vfx_event.tooltip": "Particles are born whenever the effect is sent an event of this name.",
   "kg.node.vfx_event.desc.1": "Events come from code, or from a signal of this name on a signal track. What they carry along is the source of the particles.",
@@ -6160,5 +6160,22 @@
   "kg.node.vfx_flipbook.option.rows.tooltip": "Pictures below each other. 0 to go by the material or the output.",
 
   "photon.vfx.preview.fit": "Keep the Effect in View",
-  "photon.vfx.preview.handles": "Handles of What Is Selected"
+  "photon.vfx.preview.handles": "Handles of What Is Selected",
+
+  "vfx.port.runs": "Runs",
+  "vfx.choice.without_end": "Without End",
+  "vfx.choice.again_and_again": "Again and Again",
+  "vfx.choice.several_times": "Several Times",
+  "photon.vfx.timing": "Timing",
+  "photon.vfx.timing.tips": "Shows when each emitter brings particles and how long they live. Drag the bars and their ends.",
+  "photon.vfx.timing.ruler": "Click or drag to play from there.",
+  "photon.vfx.timing.computed": "is computed",
+  "photon.vfx.timing.always": "always there",
+  "photon.vfx.timing.on": "on “%s”",
+  "photon.vfx.timing.by": "from %s",
+  "kg.node.vfx_spawn.option.runs.tooltip": "For how long it brings particles, and whether that begins anew.",
+  "kg.node.vfx_spawn.option.runs.tooltip.Without End": "For as long as the effect plays.",
+  "kg.node.vfx_spawn.option.runs.tooltip.Once": "For a while, and then no more.",
+  "kg.node.vfx_spawn.option.runs.tooltip.Again and Again": "For a while, then a pause, and so on without end.",
+  "kg.node.vfx_spawn.option.runs.tooltip.Several Times": "As often as you say."
 }

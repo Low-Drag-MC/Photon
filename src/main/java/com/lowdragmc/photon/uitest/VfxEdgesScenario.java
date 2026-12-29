@@ -242,6 +242,7 @@ public class VfxEdgesScenario implements UIScenario {
     private static void shortLoops(TestContext ctx) {
         try (var sim = new VfxSim(graph -> {
             var system = new VfxGraphs(graph).capacity(4096).burst(1).start(SetAttributeBlock.Lifetime.class, 100f);
+            VFXGraph.setOption(system.spawn, SpawnContext.RUNS, SpawnContext.AGAIN);
             VFXGraph.setInput(system.spawn, SpawnContext.DURATION, 0.01f);
         })) {
             int alive = sim.run(1).particles().size();
@@ -249,6 +250,7 @@ public class VfxEdgesScenario implements UIScenario {
         }
         try (var sim = new VfxSim(graph -> {
             var system = new VfxGraphs(graph).capacity(4096).rate(400).start(SetAttributeBlock.Lifetime.class, 100f);
+            VFXGraph.setOption(system.spawn, SpawnContext.RUNS, SpawnContext.SEVERAL);
             VFXGraph.setInput(system.spawn, SpawnContext.DURATION, 0.005f);
             VFXGraph.setInput(system.spawn, SpawnContext.DELAY_AFTER, 0.015f);
             VFXGraph.setInput(system.spawn, SpawnContext.LOOPS, 40);
@@ -259,6 +261,7 @@ public class VfxEdgesScenario implements UIScenario {
         }
         try (var sim = new VfxSim(graph -> {
             var system = new VfxGraphs(graph).capacity(4096).start(SetAttributeBlock.Lifetime.class, 100f);
+            VFXGraph.setOption(system.spawn, SpawnContext.RUNS, SpawnContext.AGAIN);
             VFXGraph.setInput(system.spawn, SpawnContext.DURATION, 0.02f);
             var periodic = graph.addBlock(system.spawn, SpawnPeriodicBlock.class);
             VFXGraph.setInput(periodic, "count", 1f);
@@ -273,8 +276,9 @@ public class VfxEdgesScenario implements UIScenario {
         for (int loops : new int[] {0, 4}) {
             try (var sim = new VfxSim(graph -> {
                 var system = new VfxGraphs(graph).capacity(4096).start(SetAttributeBlock.Lifetime.class, 100f);
+                VFXGraph.setOption(system.spawn, SpawnContext.RUNS, loops == 0 ? SpawnContext.AGAIN : SpawnContext.SEVERAL);
                 VFXGraph.setInput(system.spawn, SpawnContext.DURATION, 0.2f);
-                VFXGraph.setInput(system.spawn, SpawnContext.LOOPS, loops);
+                if (loops > 0) VFXGraph.setInput(system.spawn, SpawnContext.LOOPS, loops);
                 var state = graph.addNode(SpawnStateNode.class, -300, 0);
                 graph.connect(state, "loop", graph.addBlock(system.spawn, SpawnBurstBlock.class), "count");
             })) {

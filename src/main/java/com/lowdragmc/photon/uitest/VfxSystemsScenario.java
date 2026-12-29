@@ -113,6 +113,7 @@ public class VfxSystemsScenario implements UIScenario {
         try (var sim = new VfxSim(graph -> {
             // 100 a second in the first loop, 200 in the second, none in between
             var system = new VfxGraphs(graph).capacity(4096).start(SetAttributeBlock.Lifetime.class, 100f);
+            VFXGraph.setOption(system.spawn, SpawnContext.RUNS, SpawnContext.SEVERAL);
             VFXGraph.setInput(system.spawn, SpawnContext.DURATION, 1f);
             VFXGraph.setInput(system.spawn, SpawnContext.LOOPS, 2);
             VFXGraph.setInput(system.spawn, SpawnContext.DELAY_AFTER, 0.5f);

@@ -220,7 +220,7 @@ public final class KernelInterface {
             }
             bool pv_done() {
                 if (pv_duration < 0.0) return !pv_endless && pv_t1 > pv_delay + pv_lastMoment;
-                return pv_loops > 0 && floor(pv_t1 / pv_cycle) >= pv_loopsLeft;
+                return pv_loops >= 0 && floor(pv_t1 / pv_cycle) >= pv_loopsLeft;
             }
             """;
 
