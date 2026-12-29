@@ -10,6 +10,7 @@ import com.lowdragmc.lowdraglib2.editor.resource.IResourceProvider;
 import com.lowdragmc.lowdraglib2.editor.resource.Resource;
 import com.lowdragmc.lowdraglib2.editor.resource.ResourceFileImport;
 import com.lowdragmc.lowdraglib2.editor.resource.ResourceImportContext;
+import com.lowdragmc.lowdraglib2.editor.resource.ResourceInstance;
 import com.lowdragmc.lowdraglib2.editor.ui.resource.ResourceProviderContainer;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
@@ -19,6 +20,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexturePicker;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.ShapeTextureCache;
@@ -60,6 +62,16 @@ public class TextureResource extends Resource<ResourceLocation> {
         for (var location : KilaTextures.ALL) {
             provider.addResource("kila_" + KilaTextures.nameOf(location), location);
         }
+    }
+
+    @Override
+    public void buildBuiltin(ResourceInstance<ResourceLocation> instance) {
+        super.buildBuiltin(instance);
+        MaterialLibrary.textures().forEach((group, textures) -> {
+            var provider = new BuiltinResourceProvider<>(group, instance);
+            for (var texture : textures) provider.addResource(texture, MaterialLibrary.texture(texture));
+            instance.addBuiltinProvider(provider);
+        });
     }
 
     @Override
@@ -132,7 +144,7 @@ public class TextureResource extends Resource<ResourceLocation> {
 
     @Override
     public ResourceProviderContainer<ResourceLocation> createResourceProviderContainer(IResourceProvider<ResourceLocation> provider) {
-        var container = super.createResourceProviderContainer(provider);
+        var container = new LibraryContainer<>(provider, "photon.library.texture.");
         container.setUiSupplier(path -> {
             var location = provider.getResource(path);
             var tile = new UIElement().layout(layout -> {

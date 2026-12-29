@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourceProvider;
 import com.lowdragmc.lowdraglib2.editor.resource.Resource;
+import com.lowdragmc.lowdraglib2.editor.resource.ResourceInstance;
 import com.lowdragmc.lowdraglib2.editor.ui.resource.ResourceProviderContainer;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
@@ -46,6 +47,16 @@ public class MaterialResource extends Resource<IMaterial> {
         addBuiltinTextureMaterial(provider, "smoke");
         addBuiltinTextureMaterial(provider, "thaumcraft");
         addBuiltinTextureMaterial(provider, "ring");
+    }
+
+    @Override
+    public void buildBuiltin(ResourceInstance<IMaterial> instance) {
+        super.buildBuiltin(instance);
+        MaterialLibrary.materials().forEach((group, materials) -> {
+            var provider = new BuiltinResourceProvider<>(group, instance);
+            materials.forEach(provider::addLazyResource);
+            instance.addBuiltinProvider(provider);
+        });
     }
 
     private void addVanillaTextureMaterial(BuiltinResourceProvider<IMaterial> builtin, String name) {
@@ -110,7 +121,7 @@ public class MaterialResource extends Resource<IMaterial> {
 
     @Override
     public ResourceProviderContainer<IMaterial> createResourceProviderContainer(IResourceProvider<IMaterial> provider) {
-        var container = new ResourceProviderContainer<>(provider) {
+        var container = new LibraryContainer<>(provider, "photon.library." + provider.getName() + ".") {
             @Override
             public void selectResource(IResourcePath resourcePath) {
                 super.selectResource(resourcePath);

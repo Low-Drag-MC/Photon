@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
 import com.lowdragmc.photon.gui.editor.resource.TextureResource;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -88,6 +89,11 @@ public final class KilaTexturePicker {
         for (var location : PARTICLES) {
             particles.addChild(textureTile(dialog, field, location));
         }
+
+        MaterialLibrary.textures().forEach((group, textures) -> {
+            var section = KilaDialogs.section(list, "ldlib.gui.editor.resource.provider." + group);
+            for (var name : textures) section.addChild(textureTile(dialog, field, MaterialLibrary.texture(name)));
+        });
 
         dialog.addContent(list);
         dialog.addButton(new Button().setText("kila.texture.file").setOnClick(e -> {
