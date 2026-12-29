@@ -9,11 +9,25 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDe
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
+import com.lowdragmc.photon.client.vfx.data.BodyData;
+import com.lowdragmc.photon.client.vfx.data.world.BlockData;
+import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
 
 public abstract class RaycastNode extends VFXOperator {
 
     /** Fills in the {@code PD_Hit hit}. The points are in world axes from the effect's origin. */
     protected abstract void cast(ShaderCompileContext ctx, VFXScope vfx, ShaderExpr from, ShaderExpr to, ShaderExpr radius);
+
+    protected static void blocks(ShaderCompileContext ctx, VFXScope vfx, String hit, ShaderExpr from, ShaderExpr to, ShaderExpr radius, String with, String... met) {
+        vfx.use(BlockData.INSTANCE);
+        ctx.line(hit + " = pd_sweepBlocks(" + from + ", " + to + ", " + radius + ", " + CollideBlocksBlock.what(with) + (met.length == 0 ? "" : ", " + met[0]) + ");");
+        ctx.line("pd_blocksRequest();");
+    }
+
+    protected static void bodies(ShaderCompileContext ctx, VFXScope vfx, String hit, BodyData bodies, ShaderExpr from, ShaderExpr to, ShaderExpr radius) {
+        vfx.use(bodies);
+        ctx.line(hit + " = pd_" + bodies.name() + "Sweep(" + from + ", " + to + ", max(" + radius + ", 0.0), 0.0);");
+    }
 
     /** Whether what it hits can move. */
     protected boolean moving() {

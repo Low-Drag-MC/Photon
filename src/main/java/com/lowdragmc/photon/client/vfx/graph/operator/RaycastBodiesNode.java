@@ -19,9 +19,7 @@ public abstract class RaycastBodiesNode extends RaycastNode {
 
     @Override
     protected void cast(ShaderCompileContext ctx, VFXScope vfx, ShaderExpr from, ShaderExpr to, ShaderExpr radius) {
-        var bodies = bodies();
-        vfx.use(bodies);
-        ctx.line("hit = pd_" + bodies.name() + "Sweep(" + from + ", " + to + ", max(" + radius + ", 0.0), 0.0);");
+        bodies(ctx, vfx, "hit", bodies(), from, to, radius);
     }
 
     @NodeAttribute(name = "vfx_raycast_entities", group = "vfx_operator/vfx_world", graphTypes = VFXGraph.class, priority = 6)

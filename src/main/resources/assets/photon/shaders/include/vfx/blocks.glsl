@@ -81,9 +81,10 @@ void pd_sweepCell(vec3 from, vec3 way, vec3 lo, vec3 hi, ivec3 cell, inout PD_Hi
     pd_sweepBox(from, way, lo, hi, inside ? pd_closedSides(cell) : 0u, hit);
 }
 
-// The ball is taken for a cube of the same width.
-PD_Hit pd_sweepBlocks(vec3 from, vec3 to, float radius, int what) {
+// The ball is taken for a cube of the same width. Which of the two it hit is in met.
+PD_Hit pd_sweepBlocks(vec3 from, vec3 to, float radius, int what, out int met) {
     PD_Hit hit = PD_MISS;
+    met = 0;
     vec3 way = to - from;
     from += pd_blocksOffset;
     float far = dot(abs(from) + abs(way), vec3(1.0));
@@ -119,18 +120,27 @@ PD_Hit pd_sweepBlocks(vec3 from, vec3 to, float radius, int what) {
             uint word = pd_blocksCell(cell);
             uint shape = (what & PD_BLOCKS) != 0 ? word & PD_SHAPE : 0u;
             uint boxes = shape == 0u ? 0u : pd_shapes[shape];
+            float before = hit.time;
             for (uint i = 0u; i < boxes; i++) {
                 vec3 lo, hi;
                 pd_box(shape + 1u + i * 3u, lo, hi);
                 pd_sweepCell(from, way, vec3(cell) + lo - radius, vec3(cell) + hi + radius, cell, hit);
             }
+            if (hit.time < before) met = PD_BLOCKS;
             if ((what & PD_FLUIDS) != 0 && pd_fluidKind(word) != 0) {
+                before = hit.time;
                 pd_sweepCell(from, way, vec3(cell) - radius, vec3(cell) + vec3(1.0, pd_fluidHeight(word), 1.0) + radius, cell, hit);
+                if (hit.time < before) met = PD_FLUIDS;
             }
         }
     }
     if (hit.time <= 1.0) hit.time = begin + hit.time * (end - begin);
     return hit;
+}
+
+PD_Hit pd_sweepBlocks(vec3 from, vec3 to, float radius, int what) {
+    int met;
+    return pd_sweepBlocks(from, to, radius, what, met);
 }
 
 // What share of a way down it is to the first ground: more than 1 when there is none, below zero when it begins inside of something.
