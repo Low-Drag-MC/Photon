@@ -213,11 +213,11 @@ abstract class OverviewRow<T extends AbstractNodeModel> extends GraphElement<T> 
 
     /** With an ellipsis for what there is no room for. */
     private Component shortened(Component text) {
-        float room = VFXArrangement.CARD_WIDTH - AROUND - width(name, name.getText());
-        if (width(value, text) <= room) return text;
+        float room = VFXArrangement.CARD_WIDTH - AROUND - width(name, name.getText(), NAME_SIZE);
+        if (width(value, text, VALUE_SIZE) <= room) return text;
         var plain = text.getString();
         int end = plain.length();
-        while (end > 0 && width(value, Component.literal(plain.substring(0, end) + "…")) > room) end--;
+        while (end > 0 && width(value, Component.literal(plain.substring(0, end) + "…"), VALUE_SIZE) > room) end--;
         return end == 0 ? Component.empty() : Component.literal(plain.substring(0, end) + "…");
     }
 
@@ -225,9 +225,13 @@ abstract class OverviewRow<T extends AbstractNodeModel> extends GraphElement<T> 
     private static final float AROUND = 48;
 
     static float width(Label label, Component text) {
-        var style = label.getTextStyle();
+        return width(label, text, label.getTextStyle().fontSize());
+    }
+
+    /** @param size what a label that has just been made is not told by its style yet */
+    private static float width(Label label, Component text, float size) {
         var font = label.getFont();
-        return font.width(TextUtilities.withFont(text, style.font())) * style.fontSize() / font.lineHeight;
+        return font.width(TextUtilities.withFont(text, label.getTextStyle().font())) * size / font.lineHeight;
     }
 
     // ---- the settings ------------------------------------------------------------------------

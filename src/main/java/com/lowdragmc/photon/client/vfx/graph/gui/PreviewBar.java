@@ -79,7 +79,7 @@ public final class PreviewBar extends UIElement {
             if (length != slider.getMaxValue()) slider.setValue(0f, false).setRange(0, length);
             slider.setValue(now, false);
         }
-        time.setText(Component.literal(String.format(Locale.ROOT, now < 100 ? "%.2f s" : "%.0f s", now)));
+        time.setText(Component.literal(String.format(Locale.ROOT, now < 10 ? "%.2f s" : now < 100 ? "%.1f s" : "%.0f s", now)));
     }
 
     // ---- options -----------------------------------------------------------------------------
