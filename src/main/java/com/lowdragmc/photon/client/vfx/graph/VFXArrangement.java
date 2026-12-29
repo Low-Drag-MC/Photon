@@ -43,7 +43,7 @@ public final class VFXArrangement {
     private static final double SHAPE = 1.5;
     /** What the editors of these take beyond a row, while nothing is connected. */
     private static final Map<TypeHandle, Float> TALL = Map.of(VFXTypes.MESH, 80f, VFXTypes.VOLUME, 120f, VFXTypes.LIST, 24f);
-    private static final Map<TypeHandle, Float> WIDE = Map.of(RenderTypeGraphTypes.VEC4, 60f, VFXTypes.LIST, 100f);
+    private static final Map<TypeHandle, Float> WIDE = Map.of(RenderTypeGraphTypes.VEC3, 45f, RenderTypeGraphTypes.VEC4, 60f, VFXTypes.LIST, 100f);
 
     private VFXArrangement() {
     }

@@ -35,8 +35,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Every node of the VFX graph has a name and a documentation in both languages, with whatever options are set. What is
@@ -77,24 +79,23 @@ public class VfxLangScenario implements UIScenario {
         seen.put("group", attribute.group());
         catalog.put(name, seen);
         look(name, model, seen);
-        // options that come and go with others: twice around
-        for (int round = 0; round < 2; round++) {
-            for (var option : List.copyOf(model.getNodeOptions())) {
-                if (model.getNodeOptionById(option.getId()) == null) continue;
-                var values = choices(model, option.getId());
-                var before = option.tryGetValue(Object.class).result().orElse(null);
-                if (option.getPortModel().getDataTypeHandle().equals(TypeHandles.BOOL)) {
-                    for (boolean value : new boolean[]{true, false}) {
-                        VFXGraph.setOption(model, option.getId(), value);
-                        look(name, model, seen);
-                    }
-                }
-                for (var value : values) {
-                    VFXGraph.setOption(model, option.getId(), value);
-                    look(name, model, seen);
-                }
-                if (round == 0 && before != null && values.isEmpty()) VFXGraph.setOption(model, option.getId(), before);
+        each(model, null, id -> {
+            look(name, model, seen);
+            each(model, id, other -> look(name, model, seen));
+        });
+    }
+
+    /** Each value of each option on its own. What comes and goes with two of them takes two rounds of this, one in the other. */
+    private void each(NodeModel model, @Nullable String but, Consumer<String> then) {
+        for (var option : List.copyOf(model.getNodeOptions())) {
+            var id = option.getId();
+            if (id.equals(but) || model.getNodeOptionById(id) == null) continue;
+            var before = option.tryGetValue(Object.class).result().orElse(null);
+            for (var value : before instanceof Boolean ? List.of(true, false) : choices(model, id)) {
+                VFXGraph.setOption(model, id, value);
+                then.accept(id);
             }
+            if (before != null) VFXGraph.setOption(model, id, before);
         }
     }
 
