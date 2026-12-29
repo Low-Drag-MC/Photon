@@ -46,11 +46,30 @@ public class VfxObjectGraphScenario implements UIScenario {
                 .step("a fire", ctx -> {
                     var project = new FXProject();
                     var emitter = VfxTest.emitter(VFXPresets.path("fire"));
+                    emitter.setName("the fire");
                     project.getFx().getFxData().objects().add(emitter);
                     KilaUiTestKit.editor(ctx).loadProject(project, null);
                     ctx.put("before", graphs());
                 })
                 .frames(20)
+                .click("open the menu of the objects", ctx -> texts(KilaUiTestKit.editor(ctx).hierarchyView, "root").getFirst(), 1).frames(5);
+        menu(s, text("ldlib.gui.editor.menu.new"), text("vfx_emitter"));
+        s.ticks(5).step("the new one is what is worked on", ctx -> {
+                    var editor = KilaUiTestKit.editor(ctx);
+                    var chosen = editor.hierarchyView.treeList.getSelected();
+                    ctx.require("it alone is selected", chosen.size() == 1);
+                    var created = chosen.iterator().next().getKey();
+                    ctx.check("a vfx graph", created instanceof VFXEmitter);
+                    ctx.check("its row is in sight", texts(editor.hierarchyView, created.getName()).size() == 1);
+                    ctx.check("in the inspector", editor.inspectorView.inspector.getInspectedConfigurable() == created);
+                })
+                .screenshot("a new object")
+                .step("take it back", ctx -> {
+                    var editor = KilaUiTestKit.editor(ctx);
+                    // that it was selected is a step of its own
+                    for (int i = 0; i < 2; i++) editor.historyView.undo();
+                    equal(ctx, "objects", 1L, editor.runtime.objects.values().stream().filter(VFXEmitter.class::isInstance).count());
+                }).ticks(3)
                 .step("select it", ctx -> {
                     var editor = KilaUiTestKit.editor(ctx);
                     ctx.put("emitter", editor.runtime.objects.values().stream().filter(VFXEmitter.class::isInstance).findFirst().orElseThrow());

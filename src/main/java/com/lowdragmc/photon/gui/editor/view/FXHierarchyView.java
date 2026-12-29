@@ -302,6 +302,7 @@ public class FXHierarchyView extends View {
                                 .map(Transform::parent)
                                 .orElse(runtime.getRoot().transform());
                         add(fxObject, father);
+                        show(fxObject);
                     }));
                 }
             });
@@ -314,7 +315,7 @@ public class FXHierarchyView extends View {
                         .orElse(runtime.getRoot().transform());
                 FXInstanceStyle.pickFx(fxEditor, fx -> {
                     var created = fxEditor.instances.create(fx, father);
-                    if (created != null) select(List.of(created));
+                    if (created != null) show(created);
                 });
             });
         }
@@ -549,9 +550,13 @@ public class FXHierarchyView extends View {
                 : addInstances((AssetBrowser.DraggedAssets) payload, parent);
         if (created == null) return true;
         if (place != null) created.transform().position(place);
+        show(created);
+        return true;
+    }
+
+    private void show(IFXObject created) {
         select(List.of(created));
         inspect(created);
-        return true;
     }
 
     @Nullable
