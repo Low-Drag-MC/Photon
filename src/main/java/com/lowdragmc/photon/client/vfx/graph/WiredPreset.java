@@ -1,0 +1,184 @@
+package com.lowdragmc.photon.client.vfx.graph;
+
+import com.lowdragmc.kilagraph.rendertype.nodes.channel.CombineNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.channel.SplitNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.constant.ColorNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.input.basic.Vec3Node;
+import com.lowdragmc.kilagraph.rendertype.nodes.logic.AndNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.logic.BranchNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.logic.CompareNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.logic.NotNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.math.advanced.LengthNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.math.advanced.ModNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.math.basic.AddNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.math.basic.DivideNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.math.basic.MultiplyNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.math.basic.SubtractNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.math.interpolation.LerpNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.math.interpolation.SmoothstepNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.math.range.MaxNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.math.range.MinNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.math.vector.DistanceNode;
+import com.lowdragmc.lowdraglib2.math.HDRColor;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.Node;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.block.Composition;
+import com.lowdragmc.photon.client.vfx.graph.operator.CountNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
+import java.util.List;
+import org.joml.Vector3f;
+
+/** For graphs without a line of code: numbers are worked out by the nodes for it. What one takes is an {@link Out} or a constant. */
+abstract class WiredPreset extends PresetBuilder {
+    /** What comes out of a node. */
+    record Out(VFXSystemBuilder.Node node, String port) {
+    }
+
+    protected WiredPreset(VFXGraph graph) {
+        super(graph);
+    }
+
+    static Out out(VFXSystemBuilder.Node node, String port) {
+        return new Out(node, port);
+    }
+
+    protected final <T extends VFXSystemBuilder.Node> T give(T node, String input, Object value) {
+        if (value instanceof Out out) wire(out.node(), out.port(), node, input);
+        else node.input(input, value);
+        return node;
+    }
+
+    /** One whose ports take numbers and vectors alike and leave a constant vector be. */
+    private Out math(Class<? extends Node> type, Object... inputs) {
+        var node = graph.node(type);
+        for (int i = 0; i < inputs.length; i += 2) {
+            give(node, (String) inputs[i], inputs[i + 1] instanceof Vector3f v ? vec3(v.x, v.y, v.z) : inputs[i + 1]);
+        }
+        return out(node, "out");
+    }
+
+    protected final Out add(Object a, Object b) {
+        return math(AddNode.class, "a", a, "b", b);
+    }
+
+    protected final Out minus(Object a, Object b) {
+        return math(SubtractNode.class, "a", a, "b", b);
+    }
+
+    protected final Out times(Object a, Object b) {
+        return math(MultiplyNode.class, "a", a, "b", b);
+    }
+
+    protected final Out over(Object a, Object b) {
+        return math(DivideNode.class, "a", a, "b", b);
+    }
+
+    protected final Out mod(Object a, Object b) {
+        return math(ModNode.class, "a", a, "b", b);
+    }
+
+    protected final Out least(Object a, Object b) {
+        return math(MinNode.class, "a", a, "b", b);
+    }
+
+    protected final Out most(Object a, Object b) {
+        return math(MaxNode.class, "a", a, "b", b);
+    }
+
+    protected final Out mix(Object a, Object b, Object t) {
+        return math(LerpNode.class, "a", a, "b", b, "t", t);
+    }
+
+    /** 0 below {@code from}, 1 above {@code to}. */
+    protected final Out rise(Object from, Object to, Object x) {
+        return math(SmoothstepNode.class, "edge0", from, "edge1", to, "x", x);
+    }
+
+    protected final Out distance(Object a, Object b) {
+        return math(DistanceNode.class, "a", a, "b", b);
+    }
+
+    protected final Out length(Object v) {
+        return math(LengthNode.class, "v", v);
+    }
+
+    protected final Out vec3(Object x, Object y, Object z) {
+        return math(Vec3Node.class, "x", x, "y", y, "z", z);
+    }
+
+    /** @param which of its numbers: r, g, b or a */
+    protected final Out part(Object vector, String which) {
+        return out(give(graph.node(SplitNode.class), "in", vector), which);
+    }
+
+    /** @param how less, greater, equal, … */
+    protected final Out compare(Object a, String how, Object b) {
+        return out(give(give(graph.node(CompareNode.class).option("op", how), "a", a), "b", b), "out");
+    }
+
+    protected final Out both(Object a, Object b) {
+        return math(AndNode.class, "a", a, "b", b);
+    }
+
+    protected final Out not(Object a) {
+        return math(NotNode.class, "a", a);
+    }
+
+    protected final Out when(Object condition, Object yes, Object no) {
+        return math(BranchNode.class, "predicate", condition, "t", yes, "f", no);
+    }
+
+    protected final Out random(Object from, Object to) {
+        return randomPer(Per.PARTICLE, from, to);
+    }
+
+    protected final Out randomPer(String each, Object from, Object to) {
+        return out(give(give(graph.node(RandomNode.class).option(Per.OPTION, each), "min", from), "max", to), "value");
+    }
+
+    protected final Out randomPer(String each, Object from, Object to, float rate) {
+        var node = graph.node(RandomNode.class).option(Per.OPTION, each).option(RandomNode.CHANGES, RandomNode.AT_A_RATE).input("rate", rate);
+        return out(give(give(node, "min", from), "max", to), "value");
+    }
+
+    protected final VFXSystemBuilder.Node count(String each, int inGroup) {
+        return graph.node(CountNode.class).option(Per.OPTION, each).input("inGroup", inGroup);
+    }
+
+    protected final Out get(String attribute) {
+        return out(attribute(attribute), "value");
+    }
+
+    /** One of the graph's own attributes. */
+    protected final Out get(String name, String type) {
+        return out(own(graph.node(GetAttributeNode.class), name, type), "value");
+    }
+
+    static <T extends VFXSystemBuilder.Node> T own(T node, String name, String type) {
+        node.option(AttributeOption.ATTRIBUTE, AttributeOption.CUSTOM).option(AttributeOption.NAME, name).option(AttributeOption.TYPE, type);
+        return node;
+    }
+
+    protected final Out color(HDRColor color) {
+        return out(graph.node(ColorNode.class).option("mode", ColorNode.MODE_HDR).option("hdr_color", color), "color");
+    }
+
+    /** A color of light, which may be brighter than 1. */
+    static HDRColor light(float r, float g, float b) {
+        float most = Math.max(Math.max(r, g), Math.max(b, 1));
+        return new HDRColor(r / most, g / most, b / most, 1, most);
+    }
+
+    /** What makes a color so many times as bright and leaves its alpha alone. */
+    protected final Out bright(Object times, Object alpha) {
+        var node = graph.node(CombineNode.class);
+        for (var port : List.of("r", "g", "b")) give(node, port, times);
+        return out(give(node, "a", alpha), "rgba");
+    }
+
+    /** Has an attribute be so many times of what it is. */
+    protected final void multiply(VFXSystemBuilder.Node setter, Object value) {
+        give(setter.option(Composition.OPTION, Composition.MULTIPLY), "value", value);
+    }
+}

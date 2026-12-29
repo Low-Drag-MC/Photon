@@ -86,7 +86,8 @@ public class JaggedBlock extends VFXBlock {
                 var tick = "uint(int(floor(" + now + ")))";
                 yield "mix(" + jag(ctx, key, tick, at) + ", " + jag(ctx, key, tick + " + 1u", at) + ", smoothstep(0.0, 1.0, fract(" + now + ")))";
             }
-            default -> jag(ctx, key, "pv_ticks(uint(" + key + "), " + ctx.input("rate") + ")", at);
+            // at the same moments as all else that changes with the strip at this rate
+            default -> jag(ctx, key, "pv_ticks(" + seed + " == 0 ? " + vfx.stripKey() + " : uint(" + key + "), " + ctx.input("rate") + ")", at);
         });
         if (Sideways.isFlat(this)) {
             var normal = Sideways.normal(this, ctx, vfx);

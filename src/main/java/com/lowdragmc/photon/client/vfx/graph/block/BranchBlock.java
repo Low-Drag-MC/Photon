@@ -112,7 +112,7 @@ public class BranchBlock extends VFXBlock implements SystemReference {
         var from = vfx.read(PARTICLE);
         var fresh = ctx.temp(GlslType.BOOL, from + ".x < 0.0");
         if (changes()) {
-            var tick = ctx.temp(GlslType.INT, "int(pv_ticks(uint(" + key + "), " + ctx.input("rate") + "))");
+            var tick = ctx.temp(GlslType.INT, "int(pv_ticks(" + vfx.stripKey() + ", " + ctx.input("rate") + "))");
             ctx.line("if (" + tick + " != " + vfx.read(TICK) + ") " + fresh + " = true;");
             ctx.line(vfx.write(TICK) + " = " + tick + ";");
             ctx.line(key + " = int(pv_hash(uint(" + key + ") ^ pv_hash(uint(" + tick + "))));");

@@ -18,6 +18,8 @@ import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.EntityOptions;
 import com.lowdragmc.photon.client.vfx.graph.block.ForceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.JaggedBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PathBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionMeshBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
@@ -30,19 +32,18 @@ import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.CameraNode;
-import com.lowdragmc.photon.client.vfx.graph.operator.CurlNoiseNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.EffectTimeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.MeshPointNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.NearestEntityNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.NoiseNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.OtherParticleNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import org.joml.Vector3f;
 
 /** A storm of dust that becomes a figure, strikes who is near with lightning and collapses, every 20 seconds. */
-final class GuardianPreset extends PresetBuilder {
+final class GuardianPreset extends WiredPreset {
     private static final int GRAINS = 200_000;
-    private static final int BOLT_POINTS = 24;
 
     private final VFXSystemBuilder.Node clock;
 
@@ -53,14 +54,13 @@ final class GuardianPreset extends PresetBuilder {
 
     static void build(VFXGraph graph) {
         var preset = new GuardianPreset(graph);
-        var hours = preset.expression("time:FLOAT", "bolts:FLOAT flames:FLOAT", """
+        var hours = preset.expression("time:FLOAT", "flames:FLOAT", """
                 float t = mod(time, 20.0);
-                bolts = t > 7.8 && t < 15.0 ? %d.0 : 0.0;
-                flames = t > 6.8 && t < 15.4 ? 5200.0 : 0.0;""".formatted(BOLT_POINTS * 3)).called("When what burns");
+                flames = t > 6.8 && t < 15.4 ? 5200.0 : 0.0;""").called("When what burns");
         preset.wire(preset.clock, "time", hours, "time");
         preset.dust();
         preset.flames(hours);
-        preset.lightning(hours);
+        preset.lightning();
         preset.wave();
         preset.smoke();
     }
@@ -187,48 +187,27 @@ final class GuardianPreset extends PresetBuilder {
                 .block(SetAttributeBlock.Color.class).input("value", new HDRColor(0.25f, 0.75f, 1, 1, 1));
     }
 
-    private void lightning(VFXSystemBuilder.Node hours) {
-        var bolts = graph.system().named("bolts").capacity(2048);
-        wire(hours, "bolts", bolts.spawn(SpawnPeriodicBlock.class).input("period", 0.12f), "count");
+    /** Out of the dust, into whoever stands close by or into the ground. */
+    private void lightning() {
+        var bolts = graph.system().named("bolts").strips(24, 24);
+        var now = mod(out(clock, "time"), 20f);
+        give(bolts.spawn(SpawnPeriodicBlock.class).input("period", 0.12f), "count", when(both(compare(now, "greater", 7.8f), compare(now, "less", 15f)), 3f, 0f));
 
-        var share = expression("id:INT", "bolt:INT along:FLOAT seed:VEC3 grain:INT grit:VEC3 life:FLOAT", """
-                bolt = id / %1$d;
-                along = float(id %% %1$d) / %2$d.0;
-                seed = fract(sin(vec3(bolt %% 4093) * vec3(12.9898, 78.233, 37.719) + vec3(1.0, 2.0, 3.0)) * 43758.5453);
-                grain = int(seed.x * %3$d.0);
-                grit = seed * 60.0 + vec3(along * 2.6, 0.0, 0.0);
-                life = 0.09 + 0.12 * seed.y;""".formatted(BOLT_POINTS, BOLT_POINTS - 1, GRAINS)).called("Which bolt");
-        wire(attribute("particleId"), "value", share, "id");
-        var from = graph.node(OtherParticleNode.class).option(OtherParticleNode.SYSTEM, "dust").option(AttributeOption.ATTRIBUTE, "position");
-        wire(share, "grain", from, "index");
-        var visitor = graph.node(NearestEntityNode.class).option(EntityOptions.WHO, EntityOptions.LIVING);
-        wire(from, "value", visitor, "position");
-        var jags = graph.node(CurlNoiseNode.class).input("octaves", 3).input("roughness", 0.6f);
-        wire(share, "grit", jags, "position");
-
-        var bolt = expression("from:VEC3 found:BOOL center:VEC3 body:VEC3 near:FLOAT along:FLOAT seed:VEC3 jags:VEC3", "at:VEC3", """
-                vec2 ground = from.xz * (1.3 + seed.y) + (seed.yz - 0.5) * 2.5;
-                vec3 to = found && near < 4.5 ? center + (seed.zxy - 0.5) * body : vec3(ground.x, -0.48, ground.y);
-                float bend = sin(along * 3.14159) * (0.05 + 0.022 * length(to - from));
-                at = mix(from, to, along) + jags * bend;""").called("Along the bolt");
-        wire(from, "value", bolt, "from");
-        wire(visitor, "found", bolt, "found");
-        wire(visitor, "center", bolt, "center");
-        wire(visitor, "size", bolt, "body");
-        wire(visitor, "distance", bolt, "near");
-        wire(share, "along", bolt, "along");
-        wire(share, "seed", bolt, "seed");
-        wire(jags, "value", bolt, "jags");
-
-        wire(bolt, "at", bolts.start(SetAttributeBlock.Position.class), "value");
-        wire(share, "bolt", bolts.start(SetAttributeBlock.Any.class).option(AttributeOption.ATTRIBUTE, "stripIndex"), "value");
-        wire(share, "along", bolts.start(SetAttributeBlock.Any.class).option(AttributeOption.ATTRIBUTE, "stripPosition"), "value");
-        wire(share, "life", bolts.start(SetAttributeBlock.Lifetime.class), "value");
+        var grain = graph.node(OtherParticleNode.class).option(OtherParticleNode.SYSTEM, "dust").option(AttributeOption.ATTRIBUTE, "position");
+        give(grain, "index", out(graph.node(RandomNode.class).option("type", "Int").option(Per.OPTION, Per.STRIP).input("max", GRAINS - 1), "value"));
+        var from = out(grain, "value");
+        var visitor = give(graph.node(NearestEntityNode.class).option(EntityOptions.WHO, EntityOptions.LIVING), "position", from);
+        var luck = out(random3().option(Per.OPTION, Per.STRIP).input("min", new Vector3f(-0.5f)).input("max", new Vector3f(0.5f)), "value");
+        var body = add(out(visitor, "center"), times(luck, out(visitor, "size")));
+        var outward = add(times(from, vec3(1.8f, 0f, 1.8f)), add(times(luck, vec3(2.5f, 0f, 2.5f)), new Vector3f(0, GROUND + 0.02f, 0)));
+        var to = when(both(out(visitor, "found"), compare(out(visitor, "distance"), "less", 4.5f)), body, outward);
+        give(give(bolts.start(PathBlock.class), "from", from), "to", to);
+        give(bolts.start(JaggedBlock.class).option(JaggedBlock.CHANGES, JaggedBlock.NEVER).input("bends", 4f).input("within", 0.3f),
+                "amplitude", add(times(distance(from, to), 0.1f), 0.15f));
+        give(bolts.start(SetAttributeBlock.Lifetime.class), "value", randomPer(Per.STRIP, 0.09f, 0.21f));
         bolts.start(SetAttributeBlock.Size.class).input("value", 0.11f);
         bolts.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.45f, 0.85f, 1, 1, 5f));
-        var bands = bolts.output(RibbonOutputContext.class).option(RibbonOutputContext.CONNECT, RibbonOutputContext.BY_POSITION)
-                .material(texture("laser"), BlendMode.Preset.ADDITIVE);
-        overLife(bands, "alpha", 1f, 0f);
+        overLife(bolts.output(RibbonOutputContext.class).material(texture("laser"), BlendMode.Preset.ADDITIVE), "alpha", 1f, 0f);
     }
 
     private void wave() {
