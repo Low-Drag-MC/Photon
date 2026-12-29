@@ -21,6 +21,7 @@ import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.PlayerModelPart;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
@@ -84,20 +85,37 @@ public final class EntityForm {
         return form;
     }
 
+    static EntityForm empty() {
+        return new EntityForm();
+    }
+
     @Nullable
-    private static Entity create(EntityType<?> type, ClientLevel level) {
+    static Entity create(EntityType<?> type, ClientLevel level) {
         try {
             var player = Minecraft.getInstance().player;
-            return type != EntityType.PLAYER || player == null ? type.create(level) : new RemotePlayer(level, player.getGameProfile()) {
+            return straight(type != EntityType.PLAYER || player == null ? type.create(level) : new RemotePlayer(level, player.getGameProfile()) {
                 @Override
                 public boolean isModelPartShown(PlayerModelPart part) {
                     return player.isModelPartShown(part);
                 }
-            };
+            });
         } catch (Exception e) {
             failed(type, e);
             return null;
         }
+    }
+
+    /** New ones look some way or other. */
+    @Nullable
+    private static Entity straight(@Nullable Entity entity) {
+        if (entity == null) return null;
+        entity.setYRot(entity.yRotO = 0);
+        entity.setXRot(entity.xRotO = 0);
+        if (entity instanceof LivingEntity living) {
+            living.yHeadRot = living.yHeadRotO = 0;
+            living.yBodyRot = living.yBodyRotO = 0;
+        }
+        return entity;
     }
 
     private static void failed(EntityType<?> type, Exception e) {
@@ -109,6 +127,7 @@ public final class EntityForm {
         FORMS.clear();
         FIGURES.clear();
         FAILED.clear();
+        EntityWalk.clear();
     }
 
     /**
@@ -139,7 +158,7 @@ public final class EntityForm {
         return pose;
     }
 
-    private void take(Entity entity, boolean layers, float partial) {
+    void take(Entity entity, boolean layers, float partial) {
         boolean invisible = entity.isInvisible();
         try {
             var renderer = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(entity);

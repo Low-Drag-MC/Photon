@@ -454,18 +454,16 @@ public class AnimatedGltfModelSource implements IModelSource, IDynamicMesh {
     }
 
     /** Where in the clip we are, in seconds. Clamping a non-looping clip stops the pose being redone. */
-    private float clipTime(@Nullable AnimationClip clip) {
+    /** What animations go by that all particles share. */
+    static float seconds() {
         float editor = pinnedClock != null ? pinnedClock : PhotonParticleManager.editorAnimationSeconds();
-        float seconds;
-        if (editor >= 0f) {
-            seconds = editor;
-        } else {
-            var level = Minecraft.getInstance().level;
-            seconds = level == null ? 0f
-                    : (level.getGameTime() + Minecraft.getInstance().getTimer()
-                    .getGameTimeDeltaPartialTick(false)) / 20f;
-        }
-        seconds *= speed;
+        if (editor >= 0f) return editor;
+        var level = Minecraft.getInstance().level;
+        return level == null ? 0f : (level.getGameTime() + Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false)) / 20f;
+    }
+
+    private float clipTime(@Nullable AnimationClip clip) {
+        float seconds = seconds() * speed;
         // an infinite speed makes the modulo NaN, which never equals the last pose's time and so
         // re-deforms the model into nothing, every frame, forever
         if (clip == null || !Float.isFinite(seconds)) return 0f;

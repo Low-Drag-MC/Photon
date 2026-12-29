@@ -19,6 +19,7 @@
     "accessor.RenderTypeAccessors$Texture",
     "accessor.RenderTypeAccessors$Type",
     "accessor.SharedZipFileAccessAccessor",
+    "accessor.WalkAnimationStateAccessor",
     "iris.BlendOverrideAccessors$BlendModeOverrideAccessor",
     "iris.BlendOverrideAccessors$BufferBlendOverrideAccessor",
     "iris.CompositePassAccessor",
