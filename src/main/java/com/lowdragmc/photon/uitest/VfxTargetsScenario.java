@@ -36,10 +36,10 @@ import net.minecraft.world.phys.Vec3;
 /** Presets made after what others did with Niagara, each in a place like the one it was shown in. */
 @LDLRegisterClient(name = "vfx_targets", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxTargetsScenario implements UIScenario {
-    private static final AtomicReference<BlockPos> ORIGIN = new AtomicReference<>();
+    static final AtomicReference<BlockPos> ORIGIN = new AtomicReference<>();
     /** {@code -Dphoton.vfx.targets=anemones,curtain} for some of them alone. */
-    private static final String WANTED = "photon.vfx.targets";
-    private static final int WIDE = 14, LONG = 30, HIGH = 14;
+    static final String WANTED = "photon.vfx.targets";
+    static final int WIDE = 14, LONG = 30, HIGH = 14;
 
     @Override
     public void configure(ScenarioOptions options) {
@@ -73,6 +73,7 @@ public class VfxTargetsScenario implements UIScenario {
         scenes.put("shore", VfxTargetsScenario::shore);
         scenes.put("rotor", VfxTargetsScenario::rotor);
         scenes.put("hammer", VfxTargetsScenario::hammer);
+        VfxSwarmTargets.put(scenes);
         scenes.forEach((name, scene) -> {
             if (wanted.contains("") || wanted.contains(name)) scene.accept(s);
         });
@@ -88,23 +89,23 @@ public class VfxTargetsScenario implements UIScenario {
     }
 
     /** A video of its own when this runs as {@link VfxTargetsRecording}, nothing more than its steps otherwise. */
-    private static void film(ScenarioBuilder s, String name, Consumer<ScenarioBuilder> body) {
+    static void film(ScenarioBuilder s, String name, Consumer<ScenarioBuilder> body) {
         s.take(name, options -> options.size(1920, 1080).cursor(false).noPoster(), take -> body.accept(take.hold(500)));
     }
 
     // ---- places ------------------------------------------------------------------------------
 
-    private static void clear(ServerLevel level) {
+    static void clear(ServerLevel level) {
         var origin = ORIGIN.get();
         for (var entity : level.getEntitiesOfClass(Entity.class, new AABB(origin).inflate(48), entity -> !(entity instanceof ServerPlayer))) entity.discard();
         for (var pos : BlockPos.betweenClosed(origin.offset(-LONG, -1, -LONG), origin.offset(LONG, HIGH, LONG))) set(level, pos, Blocks.AIR.defaultBlockState());
     }
 
-    private static void set(ServerLevel level, BlockPos pos, BlockState state) {
+    static void set(ServerLevel level, BlockPos pos, BlockState state) {
         if (level.getBlockState(pos) != state) level.setBlock(pos, state, Block.UPDATE_CLIENTS);
     }
 
-    private static void look(ServerPlayer player, Vec3 from, Vec3 at) {
+    static void look(ServerPlayer player, Vec3 from, Vec3 at) {
         var way = at.subtract(from);
         player.getAbilities().flying = true;
         player.onUpdateAbilities();
@@ -112,11 +113,11 @@ public class VfxTargetsScenario implements UIScenario {
                 (float) Math.toDegrees(Math.atan2(-way.x, way.z)), (float) -Math.toDegrees(Math.atan2(way.y, Math.hypot(way.x, way.z))));
     }
 
-    private static Vec3 at(double x, double y, double z) {
+    static Vec3 at(double x, double y, double z) {
         return Vec3.atBottomCenterOf(ORIGIN.get()).add(x, y, z);
     }
 
-    private static void stand(ServerLevel level, EntityType<? extends Mob> type, double x, double z, float turn) {
+    static void stand(ServerLevel level, EntityType<? extends Mob> type, double x, double z, float turn) {
         var mob = type.create(level);
         if (mob == null) return;
         var at = at(x, 0, z);
@@ -128,7 +129,7 @@ public class VfxTargetsScenario implements UIScenario {
         level.addFreshEntity(mob);
     }
 
-    private static void build(ScenarioBuilder s, String name, Consumer<ServerLevel> build, Vec3 from, Vec3 to) {
+    static void build(ScenarioBuilder s, String name, Consumer<ServerLevel> build, Vec3 from, Vec3 to) {
         s.server(name, sc -> {
             ORIGIN.set(LightSite.claim(sc.player()).above(40));
             clear(sc.level());
@@ -167,7 +168,7 @@ public class VfxTargetsScenario implements UIScenario {
         });
     }
 
-    private static void builds(ScenarioBuilder s, String name) {
+    static void builds(ScenarioBuilder s, String name) {
         s.step(name + " builds", ctx -> {
             long start = System.nanoTime();
             var problems = VFXPrograms.get(BuiltinResourceProvider.TYPE.createFullPath(name)).program().problems();

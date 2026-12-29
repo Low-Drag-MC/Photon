@@ -25,6 +25,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.AddToGridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CarriedBySmokeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.ColorFromTextureBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
@@ -112,6 +113,8 @@ public class VfxNodesScenario implements UIScenario {
                 }
                 if (type == GroupBlock.class) GroupEdits.point((BlockNodeModel) block, new GroupEdits(graph).create("empty", new org.joml.Vector2f()));
                 set.accept(block);
+                if (type == ColorFromTextureBlock.class && ColorFromTextureBlock.CELL.equals(((NodeModel) block).getNodeOptions().stream()
+                        .filter(option -> option.getId().equals(ColorFromTextureBlock.WHERE)).findFirst().flatMap(option -> option.tryGetValue(String.class).result()).orElse(null))) arrange(system);
             });
         }
     }

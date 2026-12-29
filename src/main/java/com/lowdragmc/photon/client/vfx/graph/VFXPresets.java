@@ -88,6 +88,8 @@ public final class VFXPresets {
         BUILDERS.put("teleport_out", CreaturePresets::teleportOut);
         BUILDERS.put("teleport_in", CreaturePresets::teleportIn);
         BUILDERS.put("afterimage", CreaturePresets::afterimage);
+        BUILDERS.put("colliding_balls", SwarmPresets::collidingBalls);
+        BUILDERS.put("living_picture", SwarmPresets::livingPicture);
         BUILDERS.put("smoke", VFXPresets::smoke);
         BUILDERS.put("burning_gas", VFXPresets::burningGas);
     }
