@@ -111,8 +111,12 @@ final class VfxSim implements AutoCloseable {
 
     /** From the beginning once more, with the same seed. */
     VfxSim again() {
+        return again(instance.seed());
+    }
+
+    VfxSim again(int seed) {
         time = 0;
-        instance.reset(instance.seed());
+        instance.reset(seed);
         return this;
     }
 
