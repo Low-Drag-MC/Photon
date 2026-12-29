@@ -11,11 +11,19 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.UIResourceMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.BrokenModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
+import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.block.AddToGridBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.FlipbookBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionPieceBlock;
@@ -27,6 +35,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
@@ -34,6 +43,7 @@ import com.lowdragmc.photon.client.vfx.graph.operator.MeshInfoNode;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
@@ -43,6 +53,8 @@ final class EmitterAdvice {
     /** Reached now and then even by what is counted out well. */
     private static final float SPARE = 1.05f;
     private static final float UNKNOWN = Float.NaN;
+    /** That all particles together feed in a second, for something to be seen of it. */
+    private static final float LEAST_SMOKE = 12;
     /** Whoever lives this long is meant to fill all the room there is. */
     private static final float ENDLESS = 300;
 
@@ -91,6 +103,7 @@ final class EmitterAdvice {
             if (VFXContext.of(section) instanceof OutputContext output && output.shape().isDrawn() && isOpaqueWithoutDepth(output)) {
                 logger.warning(Component.translatable("vfx.warn.no_depth"), section).fix(Component.translatable("vfx.fix.depth"), () -> writeDepth((NodeModel) section, output));
             }
+            if (VFXContext.of(section) instanceof OutputContext output && output.shape().isDrawn()) fading(emitter, section, output);
             if (VFXContext.of(section) instanceof SpawnContext && !emitter.isGrid() && blocks(section).isEmpty()) {
                 logger.warning(Component.translatable("vfx.warn.no_births"), section);
                 for (var births : List.of(new SpawnRateBlock(), new SpawnBurstBlock())) logger.fix(births.getDisplayName(), () -> graph.addBlock(section, births.getClass()));
@@ -114,6 +127,33 @@ final class EmitterAdvice {
         return BlendMode.Preset.of(slot.getEffectiveBlendMode()) == BlendMode.Preset.OPAQUE && slot.isEffectiveDepthTest() && !slot.isEffectiveDepthMask();
     }
 
+    /** Whether particles are to fade that a material shows all or nothing of. */
+    private void fading(Emitter emitter, ContextNodeModel section, OutputContext output) {
+        if (output.look().source().getMaterials().stream().anyMatch(slot -> !ignoresAlpha(slot))) return;
+        var fades = Stream.of(List.of(section), emitter.updates()).flatMap(List::stream).filter(EmitterAdvice::isOn).flatMap(each -> blocks(each).stream())
+                .filter(block -> VFXGraph.nodeOf(block) instanceof SetAttributeBlock.Alpha
+                        || (VFXGraph.nodeOf(block) instanceof AttributeOverLifeBlock || VFXGraph.nodeOf(block) instanceof SetAttributeBlock.Any) && AttributeOption.of(block) == VFXAttributes.ALPHA)
+                .findFirst();
+        if (fades.isEmpty()) return;
+        var node = (NodeModel) section;
+        logger.warning(Component.translatable("vfx.warn.opaque_alpha"), fades.get());
+        if (output.shape() == CompiledVFX.Shape.MESH) {
+            logger.fix(Component.translatable("vfx.fix.dissolve"), () -> VFXGraph.setOption(node, OutputContext.LOOK,
+                    output.look().with(MaterialLibrary.get("surface:dissolve"), BlendMode.Preset.OPAQUE)));
+        }
+        logger.fix(Component.translatable("vfx.fix.see_through"), () -> {
+            var setting = output.look().copy();
+            for (var slot : setting.getMaterials()) slot.setRenderStateSource(MaterialSetting.RenderStateSource.CUSTOM).setBlend(BlendMode.Preset.ALPHA.create());
+            VFXGraph.setOption(node, OutputContext.LOOK, new OutputLook(setting));
+        });
+    }
+
+    private static boolean ignoresAlpha(MaterialSetting slot) {
+        var material = slot.getMaterial() instanceof UIResourceMaterial link ? link.getInternalMaterial() : slot.getMaterial();
+        return BlendMode.Preset.of(slot.getEffectiveBlendMode()) == BlendMode.Preset.OPAQUE
+                && (material instanceof TextureMaterial || material instanceof KilaMaterial kila && !kila.followsAlpha());
+    }
+
     /** Whether something of the graph asks for its particles by its name. */
     private boolean isRead(Emitter emitter) {
         var name = emitter.name();
@@ -127,6 +167,19 @@ final class EmitterAdvice {
 
     private static boolean reads(NodeModel node, String name) {
         return name.equals(VFXContext.optionOf(node, SystemReference.SYSTEM, String.class, ""));
+    }
+
+    /** Whether what feeds smoke is enough to be seen; one particle easily takes the numbers that are right for dozens. */
+    private void smoke(List<ContextNodeModel> sections, float alive) {
+        for (var section : sections) {
+            var rate = VFXContext.of(section) instanceof SmokeOutputContext && section instanceof NodeModel node ? node.getInputsById().get("smokeRate") : null;
+            if (rate == null) continue;
+            float each = number(section, "smokeRate"), clears = number(section, "clearRate");
+            if (!(each > 0 && clears == 0 && alive > 0 && each * alive < LEAST_SMOKE)) continue;
+            float enough = round(3 * LEAST_SMOKE / alive);
+            logger.warning(Component.translatable("vfx.warn.thin_smoke", Mth.ceil(alive)), section)
+                    .fix(Component.translatable("vfx.fix.smoke", Mth.ceil(enough)), () -> VFXGraph.setInput(section, "smokeRate", enough));
+        }
     }
 
     private void room(Emitter emitter, List<ContextNodeModel> sections) {
@@ -150,6 +203,7 @@ final class EmitterAdvice {
         // without a number for one of them the other still says enough
         float steady = life > ENDLESS ? UNKNOWN : rate * spawning;
         float wanted = Float.isNaN(steady) ? burst : Float.isNaN(burst) ? steady : Math.max(burst, steady);
+        smoke(sections, wanted);
         int room = ((InitializeContext) VFXContext.of(emitter.initialize())).capacity();
         if (wanted > room * SPARE) {
             logger.warning(Component.translatable("vfx.warn.no_room", Mth.ceil(wanted), room), emitter.initialize());

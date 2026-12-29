@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.vfx.graph.context;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
@@ -11,6 +12,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibr
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import java.util.List;
@@ -53,12 +55,13 @@ public class MeshOutputContext extends OutputContext {
     @Override
     protected boolean isGivenMesh() {
         var port = getNodeModel() instanceof NodeModel model ? model.getInputsById().get(MESH) : null;
-        return port != null && port.isConnected();
+        return port != null && (port.isConnected() || showsPieces() && port.getNodeModel() instanceof ContextNodeModel output && VFXOutline.placesPieces(output));
     }
 
     @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
         if (ctx.isConnected(MESH)) vfx.draws(vfx.object(MESH));
+        else if (showsPieces() && vfx.pieces() != null) vfx.draws(vfx.pieces());
     }
 
     private boolean goBySize() {

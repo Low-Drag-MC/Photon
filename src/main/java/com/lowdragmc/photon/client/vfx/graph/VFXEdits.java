@@ -14,13 +14,24 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wire.WireModel;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.block.Composition;
+import com.lowdragmc.photon.client.vfx.graph.block.InheritBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.LiquidBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PositionMeshBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PositionPieceBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PositionRowsBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PositionShapeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
+import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
@@ -33,6 +44,7 @@ import com.lowdragmc.photon.client.vfx.graph.group.GroupRef;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups.Group;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
+import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -330,6 +342,42 @@ public final class VFXEdits {
         if (emitter == null || emitter.isGrid()) return;
         for (var source : List.copyOf(emitter.sources())) remove(emitter, source);
         setOff(trigger, initialize, true);
+        startAtSource(initialize);
+        if (emitter.outputs().stream().anyMatch(output -> VFXContext.of(output) instanceof RibbonOutputContext)) trailBehind(trigger, initialize);
+    }
+
+    /** Where its modules put particles is seen from the one that sets them off, no longer from the object. */
+    private void startAtSource(ContextNodeModel initialize) {
+        var places = new ArrayList<NodeModel>();
+        for (var block : initialize.getBlocks()) {
+            if (!(VFXGraph.nodeOf(block) instanceof VFXBlock module)) continue;
+            boolean about = VFXAttributes.POSITION.name().equals(VFXContext.optionOf(block, AttributeOption.ATTRIBUTE, String.class, null));
+            if (module instanceof InheritBlock && about) return;
+            if (module instanceof PositionShapeBlock || module instanceof PositionMeshBlock || module instanceof PositionRowsBlock || module instanceof PositionPieceBlock
+                    || module instanceof SetAttributeBlock.Position || module instanceof SetAttributeBlock && about) places.add(block);
+        }
+        for (var place : places) {
+            if (Composition.OVERWRITE.equals(VFXContext.optionOf(place, Composition.OPTION, String.class, Composition.OVERWRITE))) VFXGraph.setOption(place, Composition.OPTION, Composition.ADD);
+        }
+        VFXGraph.setOption(add(initialize, InheritBlock.class, 0), AttributeOption.ATTRIBUTE, VFXAttributes.POSITION.name());
+    }
+
+    /** One ribbon for each of those that set them off, in place of one through all of them. */
+    private void trailBehind(NodeModel trigger, ContextNodeModel initialize) {
+        if (((InitializeContext) VFXContext.of(initialize)).perStrip() > 0) return;
+        for (var block : initialize.getBlocks()) {
+            if (VFXAttributes.STRIP_INDEX.name().equals(VFXContext.optionOf(block, AttributeOption.ATTRIBUTE, String.class, null))) return;
+        }
+        var source = graph.addNode(GetAttributeNode.class, initialize.getPosition().x - 300, initialize.getPosition().y);
+        VFXGraph.setOption(source, AttributeOption.ATTRIBUTE, VFXAttributes.PARTICLE_ID.name());
+        VFXGraph.setOption(source, GetAttributeNode.FROM, GetAttributeNode.SOURCE);
+        var strip = add(initialize, SetAttributeBlock.Any.class, 1);
+        VFXGraph.setOption(strip, AttributeOption.ATTRIBUTE, VFXAttributes.STRIP_INDEX.name());
+        graph.connect(source, GetAttributeNode.VALUE, strip, "value");
+        // a single moment does not make a line
+        if (!List.of(TriggerBlock.DEATH, TriggerBlock.BIRTH, TriggerBlock.COLLISION).contains(VFXContext.optionOf(trigger, TriggerBlock.WHEN, String.class, TriggerBlock.DEATH))) return;
+        VFXGraph.setOption(trigger, TriggerBlock.WHEN, TriggerBlock.OVER_DISTANCE);
+        VFXGraph.setInput(trigger, "rate", 8f);
     }
 
     // ---- what feeds them ---------------------------------------------------------------------

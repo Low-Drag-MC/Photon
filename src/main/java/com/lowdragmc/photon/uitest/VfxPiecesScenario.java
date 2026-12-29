@@ -413,8 +413,9 @@ public class VfxPiecesScenario implements UIScenario {
             // a slice out of the middle comes loose after a quarter of a second
             try (var sim = sim(count, model, system -> {
                 system.update(GravityBlock.class);
+                system.start(SetAttributeBlock.Angle.class).input("value", new Vector3f(10, 20, 30));
+                system.start(SetAttributeBlock.AngularVelocity.class).input("value", new Vector3f(90, 0, 0));
                 var hold = system.update(HoldTogetherBlock.class).option(HoldTogetherBlock.STANDS, stands).input("velocity", new Vector3f(1, 0, 0));
-                if (!stands.equals(HoldTogetherBlock.NOTHING)) hold.input("mesh", new MeshValue(model));
                 var graph = system.graph();
                 var slice = graph.node(ShapeDistanceNode.class).option(ShapePorts.OPTION, VFXShapes.BOX.id()).input("size", new Vector3f(3, 0.6f, 3));
                 var here = graph.node(GetAttributeNode.class).option(AttributeOption.ATTRIBUTE, "position");
@@ -435,18 +436,22 @@ public class VfxPiecesScenario implements UIScenario {
                 var after = sim.run(1.8).particles();
                 var pieces = MeshPieces.of(model.getMesh()).pieces();
                 var hangs = hanging(pieces, stands);
-                double wrong = 0, moved = 0, off = 0;
+                double wrong = 0, moved = 0, off = 0, turned = 0, still = 0;
                 for (var p : after) {
                     var middle = pieces.get((int) p.get("meshIndex")).middle();
                     boolean held = p.get("sinceRelease") < 0;
                     if (held != hangs.contains((int) p.get("meshIndex"))) wrong++;
                     if (held) moved = Math.max(moved, middle.distance(vector(p, "position")));
                     else off = Math.max(off, Math.abs(p.get("position", 0) - middle.x - p.get("sinceRelease")));
+                    if (held) turned = Math.max(turned, Math.abs(p.get("angle", 0) - 10));
+                    else still = Math.max(still, Math.abs(p.get("angle", 0) - 10 - 90 * p.get("sinceRelease")));
                 }
                 ctx.log(stands + at(step) + ": still held " + after.stream().filter(p -> p.get("sinceRelease") < 0).count() + " of " + count + ", should be " + hangs.size());
                 near(ctx, stands + ": what still hangs on something stays" + at(step), 0, wrong, 0);
                 near(ctx, stands + ": and does not move" + at(step), 0, moved, 1e-5);
+                near(ctx, stands + ": nor turn" + at(step), 0, turned, 1e-4);
                 near(ctx, stands + ": the others go their way" + at(step), 0, off, 0.06);
+                near(ctx, stands + ": and turn" + at(step), 0, still, 90 * 0.06);
             }
         }
     }

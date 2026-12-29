@@ -265,6 +265,7 @@ public class KilaMaterial extends ShaderInstanceMaterial {
     private long scanMask;
     private boolean scanCustom;
     private boolean scanParticleData;
+    private boolean scanAlpha;
     private final BiConsumer<KilaParam, KilaDriver> scanner = (param, driver) -> scan(driver);
     private final BiConsumer<KilaLink.Slot, KilaLink> linkScanner = (slot, link) -> scan(link);
     private final BiConsumer<KilaColorLink.Slot, KilaColorLink> colorScanner = (slot, link) -> {
@@ -541,6 +542,7 @@ public class KilaMaterial extends ShaderInstanceMaterial {
         scanMask = 0;
         scanCustom = false;
         scanParticleData = false;
+        scanAlpha = false;
         scanner.accept(KilaParam.ALPHA, alpha);
         scanner.accept(KilaParam.INTENSITY, intensity);
         surfaceLinks(linkScanner);
@@ -559,6 +561,13 @@ public class KilaMaterial extends ShaderInstanceMaterial {
         scanMask |= link.channelMask();
         scanCustom |= link.readsCustomData();
         scanParticleData |= link.source.isParticleData();
+        scanAlpha |= link.source == KilaLink.Source.VERTEX_A;
+    }
+
+    /** Whether the alpha of a particle does something here besides making it see-through. */
+    public boolean followsAlpha() {
+        scanDrivers();
+        return scanAlpha;
     }
 
     @Override

@@ -3,7 +3,6 @@ package com.lowdragmc.photon.client.vfx.graph;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.CurveValue;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.photon.Photon;
-import com.lowdragmc.photon.client.vfx.graph.block.Contact;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlockTextureSheetMaterial;
@@ -17,6 +16,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.AbstractForceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.ComeToRestBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
+import com.lowdragmc.photon.client.vfx.graph.block.Contact;
 import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.JaggedBlock;
@@ -36,6 +36,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.SpawnPeriodicBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpeedBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.StretchBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TurbulenceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VortexBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
@@ -54,8 +55,10 @@ import java.util.function.Consumer;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Vector3f;
 
-/** Emitters to start one's own from: small, hardly more than modules, and nothing in them needs another emitter. */
+/** Emitters to start one's own from: small, hardly more than modules. The first emitter of one that has several is the one to start with. */
 public final class EmitterTemplates {
+    /** Of the object by itself, and of each particle once those of another emitter bring its own. */
+    public static final String TRAIL = "trail";
     private static final Map<String, Consumer<VFXSystemBuilder>> ALL = new LinkedHashMap<>();
 
     static {
@@ -71,7 +74,8 @@ public final class EmitterTemplates {
         ALL.put("breaking", EmitterTemplates::breaking);
         ALL.put("glow", EmitterTemplates::glow);
         ALL.put("ring", EmitterTemplates::ring);
-        ALL.put("trail", EmitterTemplates::trail);
+        ALL.put(TRAIL, EmitterTemplates::trail);
+        ALL.put("trails", EmitterTemplates::trails);
         ALL.put("beam", EmitterTemplates::beam);
         ALL.put("lightning", EmitterTemplates::lightning);
         ALL.put("surface", EmitterTemplates::surface);
@@ -207,7 +211,7 @@ public final class EmitterTemplates {
     private static void debris(VFXSystemBuilder system) {
         system.world().capacity(128).spawn(SpawnBurstBlock.class).input("count", 30f);
         system.start(SpeedBlock.class).option(SpeedBlock.MODE, SpeedBlock.VECTOR).input("spread", 60f).input("min", 4f).input("max", 9f);
-        system.start(SetAttributeBlock.Lifetime.class).onTheWay(2f, 3.5f);
+        system.start(SetAttributeBlock.Lifetime.class).onTheWay(4f, 6f);
         system.start(SetAttributeBlock.Size.class).onTheWay(0.08f, 0.22f);
         system.start(SetAttributeBlock.Angle.class).between(new Vector3f(), new Vector3f(360, 360, 360));
         system.start(SetAttributeBlock.AngularVelocity.class).between(new Vector3f(-500), new Vector3f(500));
@@ -218,7 +222,7 @@ public final class EmitterTemplates {
             setting.setLayer(RendererSetting.Layer.Opaque);
         });
         output.material(BlockTextureSheetMaterial.INSTANCE, BlendMode.Preset.OPAQUE);
-        PresetBuilder.overLife(output, "size", 1f, 0f, 0.8f);
+        PresetBuilder.overLife(output, "size", 1f, 0f, 0.95f);
     }
 
     private static void breaking(VFXSystemBuilder system) {
@@ -237,7 +241,6 @@ public final class EmitterTemplates {
         PresetBuilder.overLife(output, "size", 1f, 0f, 0.85f);
 
         var mesh = graph.expose("mesh", VFXTypes.MESH, new MeshValue(model), place.model(), "mesh");
-        graph.read(mesh, output.model(), MeshOutputContext.MESH);
         var info = graph.node(MeshInfoNode.class);
         graph.read(mesh, info.model(), "mesh");
         graph.connect(info.model(), MeshInfoNode.PIECES, burst.model(), "count");
@@ -270,6 +273,26 @@ public final class EmitterTemplates {
         var output = system.output(RibbonOutputContext.class).material(MaterialLibrary.get("trail:streaks"), BlendMode.Preset.ALPHA);
         PresetBuilder.overLife(output, "size", 1f, 0f);
         PresetBuilder.overLife(output, "alpha", 1f, 0f);
+    }
+
+    /** Sparks, and a ribbon behind each of them. */
+    private static void trails(VFXSystemBuilder heads) {
+        heads.world().capacity(256).spawn(SpawnRateBlock.class).input("rate", 30f);
+        heads.start(SpeedBlock.class).option(SpeedBlock.MODE, SpeedBlock.VECTOR).input("spread", 45f).input("min", 5f).input("max", 9f);
+        heads.start(SetAttributeBlock.Lifetime.class).onTheWay(1f, 1.8f);
+        heads.start(SetAttributeBlock.Size.class).input("value", 0.16f);
+        heads.start(SetAttributeBlock.Color.class).between(new HDRColor(1, 0.45f, 0.12f, 1, 2), new HDRColor(1, 0.8f, 0.3f, 1, 2));
+        heads.update(GravityBlock.class).input("force", PresetBuilder.down(9));
+        PresetBuilder.overLife(sprites(heads, "light:glow"), "size", 1f, 0f);
+
+        var points = heads.graph().system().named("trails").world().capacity(8192);
+        points.inherit("position", "color").inheritAs("stripIndex", "particleId");
+        points.start(SetAttributeBlock.Lifetime.class).input("value", 0.45f);
+        points.start(SetAttributeBlock.Size.class).input("value", 0.09f);
+        var ribbons = points.output(RibbonOutputContext.class).material(MaterialLibrary.get("trail:soft"), BlendMode.Preset.ALPHA);
+        PresetBuilder.overLife(ribbons, "size", 1f, 0f);
+        PresetBuilder.overLife(ribbons, "alpha", 1f, 0f);
+        heads.trigger(TriggerBlock.OVER_DISTANCE, points).input("rate", 8f);
     }
 
     /** One line of particles that never end, laid along the way anew in every step. */

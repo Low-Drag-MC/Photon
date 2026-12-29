@@ -35,6 +35,7 @@ public class PositionPieceBlock extends VFXBlock {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         choice(context, WHICH, List.of(IN_TURN, RANDOM, INPUT));
+        choice(context, Composition.OPTION, List.of(Composition.OVERWRITE, Composition.ADD));
         spaceOption(context);
     }
 
@@ -56,7 +57,9 @@ public class PositionPieceBlock extends VFXBlock {
 
     @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        var pieces = new PieceData(vfx.object("mesh"));
+        var mesh = vfx.object("mesh");
+        var pieces = new PieceData(mesh);
+        vfx.places(mesh);
         vfx.use(pieces);
         var placement = Placement.read(ctx);
         var piece = ctx.temp(GlslType.INT, switch (which()) {
@@ -68,7 +71,9 @@ public class PositionPieceBlock extends VFXBlock {
         vfx.kill();
         ctx.line("} else {");
         var middle = ctx.temp(GlslType.VEC3, pieces.of("Middle", piece));
-        ctx.line(vfx.write(VFXAttributes.POSITION) + " = " + vfx.toSimulation(new ShaderExpr(placement.outside(middle.code()), GlslType.VEC3), Meaning.POSITION, space()) + ";");
+        var composition = option(Composition.OPTION, String.class, Composition.OVERWRITE);
+        Composition.write(ctx, vfx, VFXAttributes.POSITION, composition, "(" + vfx.toSimulation(new ShaderExpr(placement.outside(middle.code()), GlslType.VEC3),
+                Composition.meaning(Meaning.POSITION, composition), space()) + ")");
         ctx.line(vfx.write(VFXAttributes.DIRECTION) + " = pv_direction(" + vfx.toSimulation(new ShaderExpr(
                 placement.outsideDirection("(" + middle + " - pd_" + pieces.name() + "Center.xyz)"), GlslType.VEC3), Meaning.DIRECTION, space()) + ");");
         var turn = ctx.temp(GlslType.VEC4, pieces.of("Turn", piece));

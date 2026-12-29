@@ -9,6 +9,7 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
+import java.util.List;
 
 /** Has particles that lie on something and hardly move any more stay exactly where they are, until they are pushed or lose their hold. */
 @UseWithContext(UpdateContext.class)
@@ -41,8 +42,12 @@ public class ComeToRestBlock extends VFXBlock {
             ctx.line("if (" + resting + " >= " + after + " && " + resting + " > 0.0) {");
             ctx.line(vfx.write(VFXAttributes.POSITION) + " = " + before + ";");
             ctx.line(vfx.write(VFXAttributes.VELOCITY) + " = vec3(0.0);");
-            if (vfx.isWritten(VFXAttributes.ORIENTATION)) ctx.line(vfx.write(VFXAttributes.ORIENTATION) + " = " + vfx.readStart(VFXAttributes.ORIENTATION) + ";");
-            if (vfx.isWritten(VFXAttributes.SPIN)) ctx.line(vfx.write(VFXAttributes.SPIN) + " = vec3(0.0);");
+            for (var kept : List.of(VFXAttributes.ORIENTATION, VFXAttributes.ANGLE)) {
+                if (vfx.isWritten(kept)) ctx.line(vfx.write(kept) + " = " + vfx.readStart(kept) + ";");
+            }
+            for (var turn : List.of(VFXAttributes.SPIN, VFXAttributes.ANGULAR_VELOCITY)) {
+                if (vfx.isWritten(turn)) ctx.line(vfx.write(turn) + " = vec3(0.0);");
+            }
             ctx.line("}");
         });
     }

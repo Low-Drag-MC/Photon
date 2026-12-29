@@ -10,13 +10,12 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefi
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
-import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.data.mesh.PieceData;
 import com.lowdragmc.photon.client.vfx.data.mesh.SupportData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
-import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import java.util.List;
+import net.minecraft.network.chat.Component;
 
 /** Keeps the pieces of a mesh where they were put until they are told to come loose, or nothing holds them up any more. */
 @UseWithContext(UpdateContext.class)
@@ -42,7 +41,6 @@ public class HoldTogetherBlock extends VFXBlock {
 
     @Override
     public void onDefinePorts(IPortDefinitionContext context) {
-        if (!stands().equals(NOTHING)) context.addInputPort("mesh", VFXTypes.MESH).withDefaultValue(MeshValue.defaultValue());
         context.addInputPort("loosen", TypeHandles.BOOL).withDefaultValue(false);
         vector(context, "velocity", 0, 0, 0);
     }
@@ -55,6 +53,10 @@ public class HoldTogetherBlock extends VFXBlock {
 
     @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
+        if (!stands().equals(NOTHING) && vfx.pieces() == null) {
+            ctx.error(Component.translatable("vfx.error.no_pieces"));
+            return;
+        }
         vfx.read(VFXAttributes.SINCE_RELEASE);
         var since = vfx.write(VFXAttributes.SINCE_RELEASE);
         onceForLiving(ctx, vfx, () -> {
@@ -70,11 +72,13 @@ public class HoldTogetherBlock extends VFXBlock {
     }
 
     private void hold(ShaderCompileContext ctx, VFXScope vfx, String since) {
-        for (var kept : List.of(VFXAttributes.POSITION, VFXAttributes.ORIENTATION)) ctx.line(vfx.write(kept) + " = " + vfx.readStart(kept) + ";");
+        for (var kept : List.of(VFXAttributes.POSITION, VFXAttributes.ORIENTATION, VFXAttributes.ANGLE)) {
+            if (vfx.isWritten(kept)) ctx.line(vfx.write(kept) + " = " + vfx.readStart(kept) + ";");
+        }
         ctx.line(vfx.write(VFXAttributes.VELOCITY) + " = vec3(0.0);");
         var loose = ctx.temp(GlslType.BOOL, ctx.input("loosen").code());
         if (!stands().equals(NOTHING)) {
-            var pieces = new PieceData(vfx.object("mesh"));
+            var pieces = new PieceData(vfx.pieces());
             var support = new SupportData(pieces);
             vfx.use(pieces);
             vfx.use(support);

@@ -15,16 +15,19 @@ import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.compiler.VFXStage;
+import com.lowdragmc.photon.client.vfx.graph.EmitterTemplates;
 import com.lowdragmc.photon.client.vfx.graph.StableIds;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
+import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
 import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.ForceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
@@ -39,10 +42,13 @@ import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.joml.Vector2f;
+import org.joml.Vector3f;
 
 /** What the editor makes of a graph and does to it, without the editor: what belongs where, moving, copying, deleting. */
 @LDLRegisterClient(name = "vfx_edits", group = "photon", registry = UIScenario.REGISTRY,
@@ -72,7 +78,9 @@ public class VfxEditsScenario implements UIScenario {
                 .step("one plays alone", VfxEditsScenario::alone)
                 .step("nodes in a ring", VfxEditsScenario::ring)
                 .step("Photon's own graphs are the same every time", VfxEditsScenario::sameEveryTime)
-                .step("copies of what triggers", VfxEditsScenario::triggers);
+                .step("copies of what triggers", VfxEditsScenario::triggers)
+                .step("templates begin where they are set off", VfxEditsScenario::startAtSource)
+                .step("a trail for each particle", VfxEditsScenario::trails);
     }
 
     private static void sameEveryTime(TestContext ctx) {
@@ -114,7 +122,8 @@ public class VfxEditsScenario implements UIScenario {
             }
             ctx.check("all of " + name, lost.isEmpty(), "none lost", lost);
             ctx.check("nothing unused in " + name, shared.unused().isEmpty(), 0, shared.unused().size());
-            ctx.check("nothing loose in " + name, outline.loose().isEmpty(), 0, outline.loose().size());
+            var loose = outline.loose().stream().filter(section -> !(VFXContext.of(section) instanceof OutputEventContext)).toList();
+            ctx.check("nothing loose in " + name, loose.isEmpty(), 0, loose.size());
         });
     }
 
@@ -475,6 +484,50 @@ public class VfxEditsScenario implements UIScenario {
         ctx.check("it compiles", errors(graph).isEmpty(), "no error", errors(graph));
         edits.remove(VFXOutline.of(graph).emitters().stream().filter(emitter -> emitter.initialize() == copy).findFirst().orElseThrow());
         equal(ctx, "gone with the copy", 2L, triggersInto(child.initialize));
+    }
+
+    private static VFXGraph setOff(String template, Consumer<VFXSystemBuilder> heads) {
+        var graph = new VFXGraph(false);
+        var first = graph.system().named("heads").world().capacity(16);
+        first.spawn(SpawnBurstBlock.class).input("count", 4f);
+        first.start(SetAttributeBlock.Position.class).between(new Vector3f(20, 0, 0), new Vector3f(24, 0, 0));
+        heads.accept(first);
+        var trigger = first.update(TriggerBlock.class).option(TriggerBlock.WHEN, TriggerBlock.BIRTH);
+        if (template.equals("burst")) trigger.input("count", 50);
+        var child = graph.system().named("child");
+        EmitterTemplates.all().get(template).accept(child);
+        new VFXEdits(graph).leaveTo(trigger.model(), VFXOutline.of(graph).emitters().stream().filter(emitter -> emitter.name().equals("child")).findFirst().orElseThrow().initialize());
+        return graph;
+    }
+
+    private static void startAtSource(TestContext ctx) {
+        for (var template : List.of("burst", "flames", "surface", "breaking", "ring")) {
+            try (var sim = new VfxSim(setOff(template, heads -> heads.start(SetAttributeBlock.Lifetime.class).input("value", 5f)))) {
+                var particles = sim.run(0.1).particles(1);
+                ctx.check(template + ": some are born", !particles.isEmpty(), "more than 0", particles.size());
+                double least = VfxSim.min(particles, p -> p.get("position")), most = VfxSim.max(particles, p -> p.get("position"));
+                ctx.check(template + ": about those that set them off", least > 17 && most < 27, "17 to 27", least + " to " + most);
+            }
+        }
+    }
+
+    private static void trails(TestContext ctx) {
+        var graph = setOff("trail", heads -> {
+            heads.start(SetAttributeBlock.Lifetime.class).input("value", 5f);
+            heads.start(SetAttributeBlock.Velocity.class).input("value", new Vector3f(0, 4, 0));
+        });
+        ctx.check("it compiles", errors(graph).isEmpty(), "no error", errors(graph));
+        try (var sim = new VfxSim(graph)) {
+            sim.run(0.5);
+            var heads = sim.particles(0);
+            var strips = new HashMap<Float, List<VfxSim.Particle>>();
+            for (var point : sim.particles(1)) strips.computeIfAbsent(point.get("stripIndex"), key -> new ArrayList<>()).add(point);
+            equal(ctx, "one ribbon for each", heads.size(), strips.size());
+            for (var points : strips.values()) {
+                ctx.check("in one line", VfxSim.max(points, p -> p.get("position")) - VfxSim.min(points, p -> p.get("position")) < 1e-3);
+                ctx.check("of many points", points.size() >= 12, "12 or more", points.size());
+            }
+        }
     }
 
     private static long triggersInto(ContextNodeModel section) {

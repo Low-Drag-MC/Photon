@@ -435,6 +435,21 @@ public final class MaterialLibrary {
             m.main.texture.nearest = true;
             m.main.texture.wrap(KilaTexture.Wrap.REPEAT, KilaTexture.Wrap.REPEAT);
         });
+        // burns away as the alpha of a particle goes from 1 to 0
+        add("surface", "dissolve", "own", MaterialLibrary::solid, m -> {
+            m.main.texture.nearest = true;
+            m.main.texture.wrap(KilaTexture.Wrap.REPEAT, KilaTexture.Wrap.REPEAT);
+            m.alphaClip = 0.02f;
+            m.dissolve.setEnable(true);
+            m.dissolve.texture.texture = texture("noise_value");
+            m.dissolve.texture.wrap(KilaTexture.Wrap.REPEAT, KilaTexture.Wrap.REPEAT);
+            m.dissolve.texture.tiling(3, 3);
+            m.dissolve.progress.value = 1.15f;
+            m.dissolve.progress.bind(KilaDriver.Source.VERTEX_A, -1.2f);
+            m.dissolve.softness = 0.02f;
+            m.dissolve.edgeWidth.value = 0.1f;
+            m.dissolve.edgeColor = new HDRColor(1, 0.42f, 0.1f, 1, 4);
+        });
         add("surface", "lava", "noise_cracks", m -> {
             m.blend = BlendMode.Preset.OPAQUE;
             m.worldLight = false;

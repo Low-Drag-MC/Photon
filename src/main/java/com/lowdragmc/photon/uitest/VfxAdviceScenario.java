@@ -20,6 +20,7 @@ import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
 import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FlipbookBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionPieceBlock;
@@ -29,6 +30,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.EffectTimeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.MeshInfoNode;
@@ -44,7 +46,8 @@ import net.minecraft.network.chat.contents.TranslatableContents;
         environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxAdviceScenario implements UIScenario {
     private static final String ROOM = "vfx.warn.no_room", OUTPUT = "vfx.warn.no_output", BIRTHS = "vfx.warn.no_births", TARGET = "vfx.warn.no_target",
-            FRAMES = "vfx.warn.no_frames", PIECES = "vfx.warn.few_pieces", PIECE_ROOM = "vfx.warn.no_room_for_pieces", DEPTH = "vfx.warn.no_depth";
+            FRAMES = "vfx.warn.no_frames", PIECES = "vfx.warn.few_pieces", PIECE_ROOM = "vfx.warn.no_room_for_pieces", DEPTH = "vfx.warn.no_depth",
+            OPAQUE = "vfx.warn.opaque_alpha", THIN = "vfx.warn.thin_smoke";
     /** Nobody but the one who made it knows what it should be. */
     private static final Set<String> UP_TO_YOU = Set.of(TARGET, FRAMES);
 
@@ -139,6 +142,11 @@ public class VfxAdviceScenario implements UIScenario {
                 system.spawn(SpawnBurstBlock.class);
                 system.update(FlipbookBlock.class);
             });
+            says(ctx, "a mesh that is to fade and cannot", List.of(OPAQUE), graph -> fading(graph, "surface:own"));
+            says(ctx, "one that dissolves", List.of(), graph -> fading(graph, "surface:dissolve"));
+            says(ctx, "one particle with a wisp of smoke", List.of(THIN), graph -> smoking(graph, 1, 3));
+            says(ctx, "one with more", List.of(), graph -> smoking(graph, 1, 30));
+            says(ctx, "many with little each", List.of(), graph -> smoking(graph, 30, 1));
             says(ctx, "one with a sheet", List.of(), graph -> {
                 var system = emitter(graph);
                 system.spawn(SpawnBurstBlock.class);
@@ -152,6 +160,19 @@ public class VfxAdviceScenario implements UIScenario {
             says(ctx, name, List.of(), graph);
         }));
         s.step("or a preset", ctx -> VFXPresets.all().forEach((name, preset) -> says(ctx, name, List.of(), preset.get())));
+    }
+
+    private static void fading(VFXGraph graph, String material) {
+        var system = graph.system();
+        system.spawn(SpawnBurstBlock.class);
+        system.output(MeshOutputContext.class).material(MaterialLibrary.get(material), BlendMode.Preset.OPAQUE)
+                .block(AttributeOverLifeBlock.class).option(AttributeOverLifeBlock.ATTRIBUTE, "alpha");
+    }
+
+    private static void smoking(VFXGraph graph, int particles, float each) {
+        var system = graph.system();
+        system.spawn(SpawnBurstBlock.class).input("count", (float) particles);
+        system.output(SmokeOutputContext.class).input("smokeRate", each);
     }
 
     private static VFXSystemBuilder emitter(VFXGraph graph) {

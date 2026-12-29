@@ -54,6 +54,7 @@ final class BreakingStatuePreset extends PresetNodes {
     private static final String HITS = "hits", MESH = "mesh";
     private static final IModelSource LION = new JsonModelSource(Photon.id("vfx/lion"));
     private static final int PIECES = 800;
+    private static final IModelSource STONE = new BrokenModelSource(LION, PIECES).setSeed(3).setUneven(0.6f).setInside(BrokenModelSource.Inside.Block, 0.7f);
     private static final float FLIGHT = 0.06f;
 
     private VFXSystemBuilder hits, puffs;
@@ -92,7 +93,7 @@ final class BreakingStatuePreset extends PresetNodes {
         var tries = graph.system().named("by itself").capacity(16).world();
         graph.expose("hitsPerSecond", TypeHandles.FLOAT, 1.5f, tries.spawn(SpawnRateBlock.class).model(), "rate");
         tries.start(SetAttributeBlock.Lifetime.class).input("value", 0.1f);
-        tries.start(PositionMeshBlock.class).input("mesh", new MeshValue(LION));
+        graph.expose(MESH, VFXTypes.MESH, new MeshValue(STONE), tries.start(PositionMeshBlock.class).model(), "mesh");
         tries.trigger(TriggerBlock.BIRTH, hits);
     }
 
@@ -111,17 +112,11 @@ final class BreakingStatuePreset extends PresetNodes {
         return value(LengthNode.class, "out", "v", of);
     }
 
-    private VFXSystemBuilder.Node mesh(VFXSystemBuilder.Node node) {
-        graph.read(MESH, node.model(), "mesh");
-        return node;
-    }
-
     private void statue() {
-        var stone = new BrokenModelSource(LION, PIECES).setSeed(3).setUneven(0.6f).setInside(BrokenModelSource.Inside.Block, 0.7f);
         var statue = graph.system().named("statue").capacity(1024).world();
         statue.spawn(SpawnBurstBlock.class).input("count", 1024f);
         graph.expose("rubbleLasts", TypeHandles.FLOAT, 60f, statue.start(SetAttributeBlock.Lifetime.class).model(), "value");
-        graph.expose(MESH, VFXTypes.MESH, new MeshValue(stone), statue.start(PositionPieceBlock.class).model(), "mesh");
+        graph.read(MESH, statue.start(PositionPieceBlock.class).model(), "mesh");
 
         statue.update(GravityBlock.class);
         statue.update(CollideParticlesBlock.class).option(CollideParticlesBlock.BULK, true).input("bounce", 0f).input("strength", 0.5f);
@@ -135,7 +130,7 @@ final class BreakingStatuePreset extends PresetNodes {
         put(reach, "handle", new Value(hit, "handle"));
         var near = isLess(new Value(hit, "distance"), times(new Value(reach, "value"), random(0.7f, 1.25f))).called("Near enough");
         var away = sum(times(get("direction"), random(0.6f, 4.2f)), vec3(random(-0.7f, 0.7f), random(0f, 1.8f), random(-0.7f, 0.7f)));
-        with(mesh(statue.update(HoldTogetherBlock.class)), "loosen", both(new Value(hit, "exists"), near), "velocity", away);
+        with(statue.update(HoldTogetherBlock.class), "loosen", both(new Value(hit, "exists"), near), "velocity", away);
 
         puffs = graph.system().named("puffs").capacity(256).world().inherit("position");
         put(statue.trigger(TriggerBlock.COLLISION, puffs).called("Where one lands").input("count", 2), VFXBlock.ONLY_WHEN, isLess(get("collisions"), 2f));
@@ -143,10 +138,9 @@ final class BreakingStatuePreset extends PresetNodes {
         var output = statue.output(MeshOutputContext.class).option(MeshOutputContext.MESH_BY, MeshOutputContext.PIECE)
                 .option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).material(stone(MaterialLibrary.texture("own")), BlendMode.Preset.OPAQUE)
                 .look(look -> {
-                    look.setModel(new MeshData(stone));
+                    look.setModel(new MeshData(STONE));
                     look.setShade(true);
                 });
-        graph.read(MESH, output.model(), MeshOutputContext.MESH);
         overLife(output, "size", 1, 0, 0.97f);
     }
 
