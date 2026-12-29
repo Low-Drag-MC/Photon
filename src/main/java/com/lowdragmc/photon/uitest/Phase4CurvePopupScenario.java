@@ -13,6 +13,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.data.TextWrap;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.DialogSizeStore;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.PopupFrame;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.ScrollerView;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.SplitView;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
@@ -41,7 +42,6 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.GradientColorConfigurator;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.RandomGradient;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.color.RandomGradientColorConfigurator;
-import com.lowdragmc.photon.client.gameobject.emitter.data.number.configurator.PopupFrame;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.Curve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveConfigurator;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.curve.CurveWrap;
@@ -702,7 +702,7 @@ public class Phase4CurvePopupScenario implements UIScenario {
         });
         s.step("it stops at its least size", ctx -> {
             var after = rect(curveConfigurator(ctx).frame.popup);
-            ctx.check("no smaller than 200x110", near(after[2], 200) && near(after[3], 110), "200x110",
+            ctx.check("no smaller than 250x150", near(after[2], 250) && near(after[3], 150), "250x150",
                     after[2] + "x" + after[3]);
         });
         drag(s, "the corner back out", ctx -> {
@@ -714,7 +714,7 @@ public class Phase4CurvePopupScenario implements UIScenario {
             var configurator = curveConfigurator(ctx);
             var popup = rect(configurator.frame.popup);
             var graph = rect(configurator.curveGraph);
-            ctx.check("the graph grew with the popup", graph[2] > popup[2] - 80 && graph[3] > popup[3] - 70,
+            ctx.check("the graph grew with the popup", graph[2] > popup[2] - 80 && graph[3] > popup[3] - 90,
                     "about the popup's size", graph[2] + "x" + graph[3]);
             ctx.put("left", popup);
         });
@@ -852,7 +852,9 @@ public class Phase4CurvePopupScenario implements UIScenario {
             ctx.check("the left edge stays", near(after[0], before[0]), before[0], after[0]);
             ctx.check("wider", near(after[2] - before[2], 60), 60, after[2] - before[2]);
             var picker = rect(configurator.gradientSelector.colorSelector.pickerContainer);
-            ctx.check("the colour picker spans the new width", picker[2] > after[2] - 20, after[2] - 8, picker[2]);
+            var numbers = rect(configurator.gradientSelector.colorSelector.textContainer);
+            ctx.check("the picker and its numbers span the new width", picker[0] < after[0] + 10 && numbers[0] + numbers[2] > after[0] + after[2] - 10,
+                    after[2], picker[0] + ".." + (numbers[0] + numbers[2]));
             ctx.check("a clicked stop opens the picker inside the frame", configurator.frame.popup.getParent() != null
                     && configurator.gradientSelector.colorSelector.colorPreview.isVisible(), "open, picker shown",
                     configurator.frame.popup.getParent() != null ? "picker hidden" : "closed");
@@ -890,7 +892,7 @@ public class Phase4CurvePopupScenario implements UIScenario {
     }
 
     private static boolean isOpenPopup(UIElement element) {
-        return element.getParent() != null && element.getChildren().stream().anyMatch(c -> c.hasClass("__photon-popup_header__"));
+        return element.getParent() != null && element.getChildren().stream().anyMatch(c -> c.hasClass("__popup-frame_header__"));
     }
 
     // ---- the inspector, narrow

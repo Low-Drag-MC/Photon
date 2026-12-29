@@ -92,17 +92,17 @@ public class CurveResource extends Resource<CurveResource.Curves> {
         container.setOnEdit((c, path) -> {
             var curves = provider.getResource(path);
             if (curves == null) return;
-            var dialog = new Dialog().width(TaffyDimension.length(250)).setTitle("editor.edit_curve");
+            var dialog = new Dialog().width(TaffyDimension.length(360)).setTitle("editor.edit_curve");
             if (curves.curves1 == null) {
                 var curveGraph = new CurveGraph();
                 curveGraph.style(style -> style.zIndex(1).backgroundTexture(Sprites.BORDER));
                 curveGraph.layout(layout -> {
                     layout.widthPercent(100);
-                    layout.height(100);
+                    layout.height(190);
                     layout.paddingAll(4);
                 });
                 curveGraph.setValue(curves.curves0.copy(), false);
-                dialog.addContent(curveGraph)
+                dialog.addContent(curveGraph.withTools())
                         .addButton(new Button().setOnClick(e -> {
                             var previousCurves = provider.getResource(path);
                             var newCurves = new Curves(curveGraph.getValue());
@@ -120,11 +120,11 @@ public class CurveResource extends Resource<CurveResource.Curves> {
                 curveGraph.style(style -> style.zIndex(1).backgroundTexture(Sprites.BORDER));
                 curveGraph.layout(layout -> {
                     layout.widthPercent(100);
-                    layout.height(100);
+                    layout.height(190);
                     layout.paddingAll(4);
                 });
                 curveGraph.setValue(new Pair<>(curves.curves0.copy(), curves.curves1.copy()), false);
-                dialog.addContent(curveGraph)
+                dialog.addContent(curveGraph.withTools())
                         .addButton(new Button().setOnClick(e -> {
                             var previousCurves = provider.getResource(path);
                             var newCurves = new Curves(curveGraph.getValue().getA(), curveGraph.getValue().getB());

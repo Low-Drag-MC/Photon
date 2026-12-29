@@ -1,7 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.number.curve;
 
 import com.lowdragmc.lowdraglib2.client.shader.LDLibRenderTypes;
-import com.lowdragmc.lowdraglib2.gui.ColorPattern;
 import com.mojang.blaze3d.systems.RenderSystem;
 import lombok.Getter;
 import net.minecraft.client.gui.GuiGraphics;
@@ -45,31 +44,22 @@ public class RandomCurveGraph extends AbstractCurveGraph<Pair<ECBCurves, ECBCurv
     }
 
     @Override
-    protected void drawArea(GuiGraphics graphics, float x, float y, float width, float height) {
+    protected void drawArea(GuiGraphics graphics) {
         if (value.getA().getSegments().isEmpty() || value.getB().getSegments().isEmpty()) return;
         var buffer = graphics.bufferSource().getBuffer(LDLibRenderTypes.guiOverlay());
         RenderSystem.disableDepthTest();
-
         var matrix = graphics.pose().last().pose();
-        var count = width * 2;
+        int count = Math.max(1, (int) (canvas.getSizeWidth() * 2)), color = 0x40ffffff;
+        var corners = new Vector2f[4];
         for (int i = 0; i < count; i++) {
-            float x0 = i * 1f / count;
-            float x1 = (i + 1) * 1f / count;
-
-            var p0 = toScreen(new Vector2f(x0, sampleY(value.getA(), x0)), x, y, width, height);
-            var p1 = toScreen(new Vector2f(x1, sampleY(value.getA(), x1)), x, y, width, height);
-            var p2 = toScreen(new Vector2f(x1, sampleY(value.getB(), x1)), x, y, width, height);
-            var p3 = toScreen(new Vector2f(x0, sampleY(value.getB(), x0)), x, y, width, height);
-
-            buffer.addVertex(matrix, p0.x, p0.y, 0.0f).setColor(ColorPattern.T_WHITE.color);
-            buffer.addVertex(matrix, p1.x, p1.y, 0.0f).setColor(ColorPattern.T_WHITE.color);
-            buffer.addVertex(matrix, p2.x, p2.y, 0.0f).setColor(ColorPattern.T_WHITE.color);
-            buffer.addVertex(matrix, p3.x, p3.y, 0.0f).setColor(ColorPattern.T_WHITE.color);
-
-            buffer.addVertex(matrix, p3.x, p3.y, 0.0f).setColor(ColorPattern.T_WHITE.color);
-            buffer.addVertex(matrix, p2.x, p2.y, 0.0f).setColor(ColorPattern.T_WHITE.color);
-            buffer.addVertex(matrix, p1.x, p1.y, 0.0f).setColor(ColorPattern.T_WHITE.color);
-            buffer.addVertex(matrix, p0.x, p0.y, 0.0f).setColor(ColorPattern.T_WHITE.color);
+            float x0 = i * 1f / count, x1 = (i + 1) * 1f / count;
+            corners[0] = canvas.toScreen(x0, sampleY(value.getA(), x0));
+            corners[1] = canvas.toScreen(x1, sampleY(value.getA(), x1));
+            corners[2] = canvas.toScreen(x1, sampleY(value.getB(), x1));
+            corners[3] = canvas.toScreen(x0, sampleY(value.getB(), x0));
+            // both windings, for where the curves cross
+            for (int k = 0; k < 4; k++) buffer.addVertex(matrix, corners[k].x, corners[k].y, 0).setColor(color);
+            for (int k = 3; k >= 0; k--) buffer.addVertex(matrix, corners[k].x, corners[k].y, 0).setColor(color);
         }
     }
 }

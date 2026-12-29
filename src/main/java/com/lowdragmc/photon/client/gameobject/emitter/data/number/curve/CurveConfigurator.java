@@ -6,13 +6,14 @@ import com.lowdragmc.lowdraglib2.configurator.ui.ValueConfigurator;
 import com.lowdragmc.lowdraglib2.gui.texture.DynamicTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.CurveCanvas;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.PopupFrame;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StyleOrigin;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
-import com.lowdragmc.photon.client.gameobject.emitter.data.number.configurator.PopupFrame;
 import com.lowdragmc.photon.gui.editor.resource.CurveResource;
 import com.lowdragmc.photon.gui.editor.resource.ResourceDialogs;
 import org.jetbrains.annotations.Nullable;
@@ -69,9 +70,36 @@ public class CurveConfigurator extends ValueConfigurator<Curve> {
         });
 
         this.curveGraph.setOnCurveChangeListener(curves -> updateValue());
-        // the drag readout shows the mapped value (lower..upper) instead of the normalized 0..1
-        this.curveGraph.setCoordFormatter((x, y) ->
-                "(%.2f, %.2f)".formatted(x, value.getLower() + (value.getUpper() - value.getLower()) * y));
+        this.curveGraph.setRange(new CurveCanvas.Range() {
+            @Override
+            public float lower() {
+                return value.getLower();
+            }
+
+            @Override
+            public float upper() {
+                return value.getUpper();
+            }
+
+            @Override
+            public float min() {
+                return value.getMin();
+            }
+
+            @Override
+            public float max() {
+                return value.getMax();
+            }
+
+            @Override
+            public boolean set(float lower, float upper) {
+                if (!boundContainer.isDisplayed()) return false;
+                value.setLower(lower);
+                value.setUpper(upper);
+                refreshBounds();
+                return true;
+            }
+        });
 
         inlineContainer.addChildren(curvePreview.layout(layout -> {
             layout.height(14);
@@ -97,8 +125,8 @@ public class CurveConfigurator extends ValueConfigurator<Curve> {
         this.dialog.layout(layout -> {
             layout.positionType(TaffyPosition.ABSOLUTE);
             layout.paddingAll(4);
-            layout.gapAll(2);
-        }).addChildren(new UIElement().layout(layout -> {
+            layout.gapAll(3);
+        }).addChildren(curveGraph.tools, new UIElement().layout(layout -> {
             layout.flexDirection(FlexDirection.ROW);
             layout.widthPercent(100);
             layout.flex(1);
@@ -112,7 +140,7 @@ public class CurveConfigurator extends ValueConfigurator<Curve> {
         }), createResourceButtons()), createWrapRow());
         this.dialog.setFocusable(true);
         this.dialog.moveInlineAsDefault().addClass("panel_bg");
-        this.frame = new PopupFrame(dialog, "photon.curve_popup", "photon.popup.curve", 200, 110, false);
+        this.frame = new PopupFrame(dialog, "photon.curve_popup", "photon.popup.curve", 250, 150, false);
         this.frame.closeOnBlur(() -> keepOpen, this::hide);
     }
 
@@ -221,6 +249,12 @@ public class CurveConfigurator extends ValueConfigurator<Curve> {
         if (newValue == value || newValue.equals(value)) return;
         super.onValueUpdatePassively(newValue);
         this.curveGraph.setValue(newValue.getCurves(), false);
+        refreshBounds();
+    }
+
+    private void refreshBounds() {
+        upperBound.setText(value.getUpper() + "", false);
+        lowerBound.setText(value.getLower() + "", false);
     }
 
     public void show() {
@@ -230,7 +264,7 @@ public class CurveConfigurator extends ValueConfigurator<Curve> {
         }
         var mui = getModularUI();
         if (mui != null) {
-            frame.open(mui.ui.rootElement, curvePreview, Math.max(curvePreview.getSizeWidth(), 300), 150);
+            frame.open(mui.ui.rootElement, curvePreview, Math.max(curvePreview.getSizeWidth(), 360), 210);
             this.dialog.focus();
         }
     }
@@ -238,7 +272,6 @@ public class CurveConfigurator extends ValueConfigurator<Curve> {
     public void hide() {
         var parent = this.dialog.getParent();
         if (parent != null) {
-            this.dialog.blur();
             parent.removeChild(this.dialog);
         }
     }

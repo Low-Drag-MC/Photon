@@ -5,12 +5,13 @@ import com.lowdragmc.lowdraglib2.configurator.ui.ValueConfigurator;
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.GradientEditor;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.PopupFrame;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvent;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.gui.ui.styletemplate.Sprites;
 import com.lowdragmc.lowdraglib2.gui.util.DrawerHelper;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
-import com.lowdragmc.photon.client.gameobject.emitter.data.number.configurator.PopupFrame;
 import com.lowdragmc.photon.gui.editor.resource.GradientResource;
 import com.lowdragmc.photon.gui.editor.resource.ResourceDialogs;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -62,9 +63,6 @@ public class GradientColorConfigurator extends ValueConfigurator<GradientColor> 
         this.gradientSelector.style(style -> style.zIndex(1).backgroundTexture(Sprites.BORDER));
         this.gradientSelector.layout(layout -> {
             layout.positionType(TaffyPosition.ABSOLUTE);
-            layout.widthPercent(100);
-            layout.maxWidth(150);
-            layout.minWidth(100);
             layout.paddingAll(4);
         });
         this.gradientSelector.moveInlineAsDefault().addClass("panel_bg");
@@ -84,7 +82,7 @@ public class GradientColorConfigurator extends ValueConfigurator<GradientColor> 
                         .addEventListener(UIEvents.MOUSE_DOWN, this::onClick)));
 
         this.gradientSelector.setValue(value, false);
-        this.frame = new PopupFrame(gradientSelector, "photon.gradient_popup", "photon.popup.gradient", 100, 40, true);
+        this.frame = new PopupFrame(gradientSelector, "photon.gradient_popup", "photon.popup.gradient", 180, 40, true);
         this.frame.closeOnBlur(() -> keepOpen, this::hide);
     }
 
@@ -181,7 +179,7 @@ public class GradientColorConfigurator extends ValueConfigurator<GradientColor> 
         }
         var mui = getModularUI();
         if (mui != null) {
-            frame.open(mui.ui.rootElement, colorPreview, Math.clamp(colorPreview.getSizeWidth(), 100, 150), 0);
+            frame.open(mui.ui.rootElement, colorPreview, Math.max(colorPreview.getSizeWidth(), 300), 0);
             this.gradientSelector.focus();
         }
     }
@@ -189,7 +187,6 @@ public class GradientColorConfigurator extends ValueConfigurator<GradientColor> 
     public void hide() {
         var parent = this.gradientSelector.getParent();
         if (parent != null) {
-            this.gradientSelector.blur();
             parent.removeChild(this.gradientSelector);
         }
     }
@@ -205,6 +202,7 @@ public class GradientColorConfigurator extends ValueConfigurator<GradientColor> 
     protected void drawColorPreview(GuiGraphics graphics, float mouseX, float mouseY, float x, float y, float width, float height, float partialTicks) {
         var gradientColor = value == null ? defaultValue : value;
         var mode = getMode();
+        GradientEditor.drawChecker(graphics, x - 1, y - 1, width + 2, height + 2);
         var mat = graphics.pose().last().pose();
         var buffer = graphics.bufferSource().getBuffer(LDLibRenderTypes.guiOverlay());
         RenderSystem.disableDepthTest();
