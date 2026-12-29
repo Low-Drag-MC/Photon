@@ -66,9 +66,9 @@ final class StonesPreset extends PresetNodes {
         put(stones.update(DragBlock.class), "drag", lerp(9f, 1.5f, loose));
         var round = rest(effectTime(), EACH * PATTERNS);
         toThe(stones, VFXShapes.RINGS, 0, round).input("radius", 10.272f).input("rings", 17);
-        toThe(stones, VFXShapes.WEAVE, 1, round).input("sides", 6).input("waveLength", 3.307f).input("lines", 2.1f);
-        toThe(stones, VFXShapes.SAND, 2, round).input("side", 2 * HALF).input("across", 2f).input("other", 6f).input("lines", 4.6f);
-        toThe(stones, VFXShapes.WEAVE, 3, round).input("sides", 5).input("waveLength", 3.307f).input("lines", 2.6f);
+        toThe(stones, VFXShapes.WEAVE, 1, round).input("sides", 6).input("waveLength", 3.307f).input("lineDensity", 2.1f);
+        toThe(stones, VFXShapes.SAND, 2, round).input("side", 2 * HALF).input("across", 2f).input("other", 6f).input("lineDensity", 4.6f);
+        toThe(stones, VFXShapes.WEAVE, 3, round).input("sides", 5).input("waveLength", 3.307f).input("lineDensity", 2.6f);
         var jumps = graph.node(ChanceNode.class).option(ChanceNode.HOW, ChanceNode.PER_SECOND);
         var jumping = both(new Value(with(jumps, "rate", times(loose, 9f)), "yes"), isLess(part(get("position"), "g"), GROUND + 0.08f));
         put(stones.update(SetAttributeBlock.Velocity.class).called("Jumps").option(Composition.OPTION, Composition.ADD), "value",
