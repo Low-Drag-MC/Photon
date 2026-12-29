@@ -1,9 +1,8 @@
 package com.lowdragmc.photon.client.vfx.render;
 
-import static org.lwjgl.opengl.GL30C.glBindVertexArray;
-
 import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialContext;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.OwnTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
@@ -23,6 +22,8 @@ import java.util.Objects;
 import java.util.stream.IntStream;
 import net.minecraft.client.Camera;
 import org.jetbrains.annotations.Nullable;
+
+import static org.lwjgl.opengl.GL30C.glBindVertexArray;
 
 /**
  * Draws outputs of GPU effects. Its queue holds {@link VFXOutputDraw}s where another pass has particles, one for each
@@ -86,7 +87,11 @@ public final class VFXOutputPass extends PhotonFXRenderPass {
             for (int pass = 0, passes = materialSetting.passes(); pass < passes; pass++) {
                 materialSetting.pre(pass);
                 if (flat && passes == 1) RenderSystem.disableCull();
+                var fog = RenderSystem.getShaderFogColor().clone();
+                var gone = goneInFog(materialSetting);
+                if (gone >= 0) RenderSystem.setShaderFogColor(gone, gone, gone, fog[3]);
                 drew |= drawAll(materialSetting, particles);
+                RenderSystem.setShaderFogColor(fog[0], fog[1], fog[2], fog[3]);
                 materialSetting.post();
                 RenderSystem.enableCull();
             }
@@ -94,6 +99,12 @@ public final class VFXOutputPass extends PhotonFXRenderPass {
         glBindVertexArray(0);
         BufferUploader.invalidate();
         return drew;
+    }
+
+    /** The fog behind has its color already: what is added to that or multiplied with it has to fade to what changes nothing. Else -1. */
+    private static float goneInFog(MaterialSetting material) {
+        var blend = BlendMode.Preset.of(material.getEffectiveBlendMode());
+        return blend == BlendMode.Preset.ADDITIVE ? 0 : blend == BlendMode.Preset.MULTIPLY ? 1 : -1;
     }
 
     private boolean drawAll(MaterialSetting materialSetting, Collection<IParticle> particles) {

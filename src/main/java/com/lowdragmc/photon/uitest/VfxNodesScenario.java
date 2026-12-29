@@ -3,9 +3,13 @@ package com.lowdragmc.photon.uitest;
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.artistic.adjustment.HueNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.logic.BranchNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.logic.CompareNode;
+import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.BlockNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.Node;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.UseWithContext;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
@@ -21,6 +25,7 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.gpu.ShaderSource;
+import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.SystemReference;
@@ -34,16 +39,16 @@ import com.lowdragmc.photon.client.vfx.graph.block.BranchBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CarriedByLiquidBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CarriedBySmokeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.ColorFromTextureBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FloatBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FoamBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FollowSourceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FollowTrailBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.JaggedBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.LiquidBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PathBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PinBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.LiquidBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.ShallowWaterBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
@@ -77,6 +82,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import org.joml.Vector2f;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
 
 /** Every node a VFX graph offers, in every setting and place it can have, goes through the driver's compiler. */
 @LDLRegisterClient(name = "vfx_nodes", group = "photon", registry = UIScenario.REGISTRY,
@@ -106,6 +114,18 @@ public class VfxNodesScenario implements UIScenario {
                     values(ctx, cases, type);
                 }
             }
+            cases.add(() -> check(ctx, "a branch of yes and no", graph -> {
+                var system = new VfxGraphs(graph).burst(1);
+                var branch = graph.addNode(BranchNode.class, 0, 0);
+                for (var to : List.of("predicate", "t", "f")) {
+                    var compare = graph.addNode(CompareNode.class, 0, 0);
+                    graph.connect(graph.addNode(EnvelopeNode.class, 0, 0), "value", compare, "a");
+                    graph.connect(compare, "out", branch, to);
+                }
+                var sink = graph.addBlock(system.update, CustomBlock.class);
+                VFXGraph.setOption(sink, CustomBlock.SPEC, VFXSystemBuilder.spec("yes:BOOL", "one:FLOAT", "one = yes ? 1.0 : 0.0;"));
+                graph.connect(branch, "out", sink, "yes");
+            }));
             ctx.log(cases.size() + " settings to build");
             ctx.check("there are some", cases.size() > (ONLY.equals(".*") ? 100 : 0));
         });
@@ -246,6 +266,21 @@ public class VfxNodesScenario implements UIScenario {
         }
     }
 
+    /** What it takes is not what it comes with. */
+    private static void vary(NodeModel node) {
+        for (var port : node.getInputsByDisplayOrder()) {
+            var constant = port.getEmbeddedValue();
+            if (constant == null) continue;
+            var value = constant.getValue();
+            if (value instanceof Boolean on) constant.setValue(!on);
+            if (value instanceof Float number) constant.setValue(number * 0.75f + 0.3f);
+            if (value instanceof Integer && port.getDataTypeHandle().equals(TypeHandles.INT)) constant.setValue(2);
+            if (value instanceof Vector2f v) constant.setValue(new Vector2f(v).mul(0.75f).add(0.3f, 0.2f));
+            if (value instanceof Vector3f v) constant.setValue(new Vector3f(v).mul(0.75f).add(0.3f, 0.2f, 0.1f));
+            if (value instanceof Vector4f v) constant.setValue(new Vector4f(v).mul(0.75f).add(0.3f, 0.2f, 0.1f, 0.2f));
+        }
+    }
+
     private interface Setup {
         void build(VFXGraph graph, Consumer<NodeModel> set, boolean wired);
     }
@@ -254,6 +289,7 @@ public class VfxNodesScenario implements UIScenario {
     private static void settings(TestContext ctx, List<Runnable> cases, String name, Setup setup) {
         cases.add(() -> check(ctx, name, graph -> setup.build(graph, node -> { }, false)));
         cases.add(() -> check(ctx, name + ", wired", graph -> setup.build(graph, node -> { }, true)));
+        cases.add(() -> check(ctx, name + ", other values", graph -> setup.build(graph, VfxNodesScenario::vary, false)));
         var graph = new VFXGraph(false);
         setup.build(graph, node -> {
             var custom = node instanceof ICustomNodeModel model ? model.getNode() : null;
@@ -280,21 +316,38 @@ public class VfxNodesScenario implements UIScenario {
                 failures.put(name, compiled.errors().getFirst().message());
                 return;
             }
-            for (var system : compiled.systems()) {
-                build(ctx, system.spawn().glsl());
-                build(ctx, system.initialize().glsl());
-                for (var pass : system.passes()) {
-                    build(ctx, pass.kernel().glsl());
-                }
-                for (var output : system.outputs()) {
-                    build(ctx, OutputGlsl.program(output, new OutputGlsl.Variant(0, false, false)));
-                }
-            }
+            var sources = sources(compiled);
+            for (var source : sources) build(ctx, source);
+            var loaded = new VFXGraph(false);
+            var registry = Platform.getFrozenRegistry();
+            loaded.graphModel.deserializeNBT(registry, graph.graphModel.serializeNBT(registry));
+            var again = sources(VFXCompiler.compile(loaded));
+            if (!again.equals(sources)) failures.put(name + ", saved and loaded", difference(sources, again));
         } catch (ComputeCompileException | RuntimeException e) {
             failures.put(name, String.valueOf(e.getMessage()));
         }
         long took = (System.nanoTime() - begun) / 1_000_000;
         if (took > 2000) Photon.LOGGER.info("{} took {} ms to build", name, took);
+    }
+
+    private static List<String> sources(CompiledVFX compiled) {
+        var sources = new ArrayList<String>();
+        for (var system : compiled.systems()) {
+            sources.add(system.spawn().glsl());
+            sources.add(system.initialize().glsl());
+            for (var pass : system.passes()) sources.add(pass.kernel().glsl());
+            for (var output : system.outputs()) sources.add(OutputGlsl.program(output, new OutputGlsl.Variant(0, false, false)));
+        }
+        return sources;
+    }
+
+    private static String difference(List<String> some, List<String> others) {
+        var before = String.join("\n", some).split("\n");
+        var after = String.join("\n", others).split("\n");
+        for (int i = 0; i < Math.min(before.length, after.length); i++) {
+            if (!before[i].equals(after[i])) return before[i].strip() + " became " + after[i].strip();
+        }
+        return before.length + " lines became " + after.length;
     }
 
     private static void build(TestContext ctx, String glsl) throws ComputeCompileException {

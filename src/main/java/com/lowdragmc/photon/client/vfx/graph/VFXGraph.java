@@ -21,16 +21,17 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.CustomBlockNodeModelImpl;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModelBase;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableScope;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.vfx.compiler.Problem;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
@@ -207,12 +208,13 @@ public class VFXGraph extends Graph {
         return model instanceof ICustomNodeModel custom ? custom.getNode() : null;
     }
 
+    /** @throws IllegalArgumentException for a value of another type, which could not be saved */
     public static void setOption(NodeModel node, String id, Object value) {
         for (var option : node.getNodeOptions()) {
             if (!option.id.equals(id)) continue;
             var constant = node.getInputConstantsById().get(option.portModel.getUniqueName());
             if (constant == null) break;
-            constant.setValue(value);
+            constant.setValue(fitting(value, constant.getValue(), "'" + id + "' on " + node));
             node.defineNode();
             return;
         }
@@ -224,14 +226,16 @@ public class VFXGraph extends Graph {
         var model = node.getInputsById().get(port);
         var constant = model == null ? null : model.getEmbeddedValue();
         if (constant == null) throw new IllegalArgumentException("No input '" + port + "' on " + node);
-        var before = constant.getValue();
-        if (value instanceof Vector4f plain && before instanceof HDRColor) value = new HDRColor(plain, 1);
-        if (value instanceof Integer whole && before instanceof Float) value = whole.floatValue();
-        if (value instanceof Float number && before instanceof Integer && number == number.intValue()) value = number.intValue();
-        if (before != null && !before.getClass().isInstance(value)) {
-            throw new IllegalArgumentException("'" + port + "' on " + node + " takes a " + before.getClass().getSimpleName() + ", not " + value);
-        }
-        constant.setValue(value);
+        constant.setValue(fitting(value, constant.getValue(), "'" + port + "' on " + node));
+    }
+
+    /** As something of the type of {@code usual}. */
+    private static Object fitting(Object value, @Nullable Object usual, String where) {
+        if (value instanceof Vector4f plain && usual instanceof HDRColor) return new HDRColor(plain, 1);
+        if (value instanceof Integer whole && usual instanceof Float) return whole.floatValue();
+        if (value instanceof Float number && usual instanceof Integer && number == number.intValue()) return number.intValue();
+        if (usual == null || usual.getClass().isInstance(value)) return value;
+        throw new IllegalArgumentException(where + " takes a " + usual.getClass().getSimpleName() + ", not " + value);
     }
 
     /** Gives a constant that holds a number, whole or not, another one. */
@@ -241,17 +245,19 @@ public class VFXGraph extends Graph {
     }
 
     public void connect(NodeModel from, String output, NodeModel to, String input) {
-        var source = from.getOutputsById().get(output);
-        var target = to.getInputsById().get(input);
-        if (source == null || target == null) {
-            throw new IllegalArgumentException("No wire from '" + output + "' to '" + input + "'");
-        }
-        graphModel.createWire(target, source);
+        graphModel.createWire(port(to, to.getInputsById(), input), port(from, from.getOutputsById(), output));
+    }
+
+    private static PortModel port(NodeModel node, Map<String, PortModel> ports, String name) {
+        var port = ports.get(name);
+        if (port == null) throw new IllegalArgumentException("No '" + name + "' on " + node + ", only " + ports.keySet());
+        return port;
     }
 
     /** @return the name it has, another one when that was taken */
     public String expose(String name, TypeHandle type, Object initial, NodeModel to, String input) {
-        var declaration = (VariableDeclarationModelBase) graphModel.createVariable(name, type, initial, VariableKind.LOCAL);
+        var declaration = (VariableDeclarationModelBase) graphModel.createVariable(name, type,
+                fitting(initial, type.getDefaultValue(), "The variable '" + name + "'"), VariableKind.LOCAL);
         declaration.setScope(VariableScope.EXPOSED);
         read(declaration, to, input);
         return declaration.getName();
@@ -263,7 +269,7 @@ public class VFXGraph extends Graph {
     }
 
     private void read(VariableDeclarationModelBase declaration, NodeModel to, String input) {
-        graphModel.createWire(to.getInputsById().get(input),
+        graphModel.createWire(port(to, to.getInputsById(), input),
                 graphModel.createVariableNode(declaration, new Vector2f(), null, null).getOutputPort());
     }
 

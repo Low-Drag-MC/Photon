@@ -1,8 +1,8 @@
 package com.lowdragmc.photon.uitest;
 
-import static com.lowdragmc.photon.uitest.VfxSim.*;
-import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
-
+import com.lowdragmc.kilagraph.rendertype.nodes.math.advanced.NormalizeNode;
+import com.lowdragmc.lowdraglib2.math.HDRColor;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
@@ -42,6 +42,9 @@ import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
+import static com.lowdragmc.photon.uitest.VfxSim.*;
+import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
+
 /** What only goes wrong where two things meet: several steps in a frame, a stage and an update, a reload and a pause. */
 @LDLRegisterClient(name = "vfx_corners", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
@@ -58,7 +61,9 @@ public class VfxCornersScenario implements UIScenario {
                 .step("a long prewarm", VfxCornersScenario::prewarm)
                 .step("one effect that fails", VfxCornersScenario::failing)
                 .step("a command that fails", VfxCornersScenario::command)
-                .step("a sort over a reload", VfxCornersScenario::reload);
+                .step("a sort over a reload", VfxCornersScenario::reload)
+                .step("the direction of nothing", VfxCornersScenario::unit)
+                .step("values of other types", VfxCornersScenario::types);
         origins(s);
         s.step("no OpenGL error", ctx -> ctx.check("none", VfxTest.glError() == 0));
     }
@@ -72,6 +77,43 @@ public class VfxCornersScenario implements UIScenario {
             org.lwjgl.opengl.GL11C.glFinish();
             sim.run(0.1, false);
             ctx.check("it is known to be over", sim.instance.isOver());
+        }
+    }
+
+    /** One that cannot be saved would only be missed after it was. */
+    private static void types(TestContext ctx) {
+        var graph = new VFXGraph(false);
+        var system = new VfxGraphs(graph);
+        var size = graph.addBlock(system.initialize, SetAttributeBlock.Size.class);
+        var color = graph.addBlock(system.initialize, SetAttributeBlock.Color.class);
+        refused(ctx, "a number", () -> VFXGraph.setInput(size, "value", true));
+        refused(ctx, "a setting", () -> VFXGraph.setOption(system.initialize, InitializeContext.CAPACITY, "many"));
+        refused(ctx, "a variable", () -> graph.expose("tint", TypeHandles.COLOR, new HDRColor(1, 0, 0, 1, 1), color, "value"));
+        refused(ctx, "a wire", () -> graph.expose("size", TypeHandles.FLOAT, 1f, size, "size"));
+        graph.expose("size", TypeHandles.FLOAT, 2, size, "value");
+        ctx.check("a whole number is one", graph.graphModel.getGraphVariableModels().getLast().getInitializationModel().getValue() instanceof Float);
+    }
+
+    private static void refused(TestContext ctx, String what, Runnable set) {
+        try {
+            set.run();
+            ctx.check(what, false, "refused", "taken");
+        } catch (IllegalArgumentException e) {
+            ctx.check(what, true, "refused", e.getMessage());
+        }
+    }
+
+    private static void unit(TestContext ctx) {
+        for (float x : new float[]{0, 3}) {
+            try (var sim = new VfxSim(graph -> {
+                var system = new VfxGraphs(graph).burst(1).start(SetAttributeBlock.Lifetime.class, 100f);
+                var normalize = graph.addNode(NormalizeNode.class, 0, 0);
+                VFXGraph.setInput(normalize, "v", new Vector3f(x, 0, 0));
+                graph.connect(normalize, "out", graph.addBlock(system.initialize, SetAttributeBlock.Position.class), "value");
+            })) {
+                sim.run(0.1);
+                near(ctx, "that of " + x, Math.signum(x), sim.particles().getFirst().get("position"), 1e-5);
+            }
         }
     }
 

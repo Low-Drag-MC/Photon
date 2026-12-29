@@ -60,6 +60,7 @@ public class VfxSmokeScenario implements UIScenario {
     @Override
     public void define(ScenarioBuilder s) {
         s.step("nothing is lost in a closed box", VfxSmokeScenario::conserves)
+                .step("one smaller than a cell", VfxSmokeScenario::tiny)
                 .step("very many in one place", VfxSmokeScenario::crowds)
                 .step("hot gas rises", VfxSmokeScenario::rises)
                 .step("as much comes in as goes out", VfxSmokeScenario::isFreeOfDivergence)
@@ -225,6 +226,25 @@ public class VfxSmokeScenario implements UIScenario {
             double expected = 2 * Math.pow(0.6, 3) * 32 * Math.PI / 105 / volume(grid);
             ctx.check("about as much while it is pulled along", Math.abs(before / expected - 1) < 0.1, expected, before);
             ctx.check("it goes with the particle", new Cells(grid.smoke()).center(3).x > 27, "> 27", new Cells(grid.smoke()).center(3).x);
+        }
+    }
+
+    private static void tiny(TestContext ctx) {
+        for (float at : new float[]{0, 0.25f, 0.5f}) {
+            float radius = 0.05f;
+            // the box is around the middle of the effect, and so is a corner of the cells that take it in, of twice the size
+            try (var sim = sim(system -> {
+                set(system, SmokeOutputContext.WALLS, true);
+                VFXGraph.setInput(system.output, "smokeRate", 200f);
+                VFXGraph.setInput(system.output, "heatRate", 0f);
+                VFXGraph.setInput(system.output, "radius", radius);
+                system.start(SetAttributeBlock.Position.class, new Vector3f(at * 2 * 4 / 48f));
+            })) {
+                var grid = grid(sim.run(1));
+                double expected = 200 * Math.pow(radius, 3) * 32 * Math.PI / 105, given = new Cells(grid.smoke()).sum(3) * volume(grid);
+                ctx.log("cells of %.4f, %.2f of one from a corner: %.4f of %.4f".formatted(grid.place().cell, at, given, expected));
+                ctx.check("as much wherever it is", given > expected * 0.75 && given < expected * 1.25, expected, given);
+            }
         }
     }
 

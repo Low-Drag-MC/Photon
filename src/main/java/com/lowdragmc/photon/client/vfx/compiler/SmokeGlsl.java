@@ -208,9 +208,10 @@ public final class SmokeGlsl {
                             for (int i = 0; i < 3; i++) ps_splats[to + 4 + i] = floatBitsToInt(ps_line[i]);
                             for (int i = 0; i < PS_SPLAT_WORDS; i++) ps_splats[to + 7 + i] = floatBitsToInt(ps_give[i]);
                         } else {
-                            // with many of them each can only reach so many cells
+                            // with many of them each can only reach so many cells. Less than 1.1, and how much it gives
+                            // depends on where between the cells it is
                             bool ps_isLine = dot(ps_line, ps_line) > 0.0;
-                            float ps_radius = clamp(ps_wanted, ps_isLine ? 1.2 : 0.8, min(@large, 0.5 * pow(4e6 / float(pv_alive + 1u), 1.0 / 3.0)));
+                            float ps_radius = clamp(ps_wanted, ps_isLine ? 1.2 : 1.1, min(@large, 0.5 * pow(4e6 / float(pv_alive + 1u), 1.0 / 3.0)));
                             // but gives as much, closer together or, when it is smaller than a cell, thinner
                             ps_line *= min(1.0, @long / max(length(ps_line), 1e-6));
                             float ps_length = 1.09375 * length(ps_line);
