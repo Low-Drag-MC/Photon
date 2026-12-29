@@ -160,11 +160,19 @@ final class VfxTest {
     }
 
     static void stop() {
-        VfxCost.end(PLAYING.isEmpty() ? "" : String.valueOf(playing().getConfig().getGraph()));
+        VfxCost.end(PLAYING.isEmpty() ? "" : graphOf(PLAYING.getLast()));
         for (var executor : PLAYING) {
             if (executor.getRuntime() != null) executor.getRuntime().destroy(true);
         }
         PLAYING.clear();
+    }
+
+    /** Empty for what is played from the CPU. */
+    private static String graphOf(BlockEffectExecutor executor) {
+        for (var object : executor.getRuntime().objects.values()) {
+            if (object instanceof VFXEmitter emitter) return String.valueOf(emitter.getConfig().getGraph());
+        }
+        return "";
     }
 
     static void clean() {

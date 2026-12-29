@@ -14,6 +14,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.Photon;
@@ -77,6 +78,11 @@ public class VfxNodesScenario implements UIScenario {
     /** For some of them only: {@code -Dphoton.vfx.nodes=PathBlock|BendBlock}. */
     private static final String ONLY = System.getProperty("photon.vfx.nodes", ".*");
     private static final List<Class<?>> ON_STRIPS = List.of(AttributeOverLifeBlock.class, PathBlock.class, JaggedBlock.class, BranchBlock.class, BendBlock.class, PinBlock.class);
+
+    @Override
+    public void configure(ScenarioOptions options) {
+        options.scenarioTimeoutMs(300_000);
+    }
 
     @Override
     public void define(ScenarioBuilder s) {

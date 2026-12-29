@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.photon.client.gpu.FixedKernels;
 import com.lowdragmc.photon.client.gpu.GpuSort;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
+import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXLibrary.Saved;
@@ -57,6 +58,10 @@ public final class VFXPrograms {
     /** For a graph that is in no library, or not as it is there. */
     public static Entry build(VFXGraph graph) {
         return new Entry(null, Map.of(), graph, VFXProgram.build(graph));
+    }
+
+    public static Entry build(VFXGraph graph, CompiledVFX compiled) {
+        return new Entry(null, Map.of(), graph, VFXProgram.build(compiled));
     }
 
     /** The same with particles that can be told apart: {@link VFXAttributes#PARTICLE_ID} is always stored. */

@@ -456,6 +456,11 @@ public final class VFXInstance implements AutoCloseable {
         return true;
     }
 
+    /** Whether births go on without an end, or its cells do. */
+    public boolean isEndless() {
+        return !isOver() && systems.all.stream().noneMatch(system -> system.finished && system.program.system().slots() > 1 && system.program.system().grid() == null);
+    }
+
     int generation() {
         return generation;
     }
@@ -553,6 +558,7 @@ public final class VFXInstance implements AutoCloseable {
 
     void writeVariables(Std140Layout block, ByteBuffer target, int base, Map<String, Object> values) {
         var inputs = program.compiled().inputs();
+        program.compiled().writeTuned(block, target, base);
         inputs.variableDefaults().forEach((name, components) -> block.put(target, base, name, components));
         values.forEach((variable, value) -> {
             var field = inputs.variableFields().get(variable);

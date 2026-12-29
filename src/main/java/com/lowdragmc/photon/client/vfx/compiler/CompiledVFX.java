@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.vfx.compiler;
 
 import com.lowdragmc.kilagraph.rendertype.compiler.ComputeGraphCompiler;
 import com.lowdragmc.kilagraph.rendertype.compiler.StageError;
+import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
 import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.RibbonSection;
 import com.lowdragmc.photon.client.vfx.attribute.AttributeLayout;
@@ -12,10 +13,13 @@ import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.grid.GridShape;
 import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import com.lowdragmc.photon.client.vfx.smoke.SmokeSettings;
+import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiPredicate;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector4f;
 
@@ -24,10 +28,40 @@ import org.joml.Vector4f;
  *
  * @param objects  exposed variables no uniform holds: the meshes and volumes it reads
  * @param borrowed the nodes of other graphs with code in here, and the block of this graph that each is there for
+ * @param tuned    the numbers of the graph, when they are not part of the code
  */
 public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> objects, List<ParticleSystem> systems, List<Queue> queues,
                           List<InputEvent> inputEvents, List<OutputEvent> outputEvents, List<StageError> errors,
-                          Map<UUID, UUID> borrowed) {
+                          Map<UUID, UUID> borrowed, @Nullable float[] tuned) {
+
+    /** Whether nothing but values sets the two apart, which what plays the one can take over from the other. */
+    public boolean isLike(CompiledVFX other) {
+        return tuned != null && other.tuned != null && errors.isEmpty() && other.errors.isEmpty()
+                && inputs.samplers().equals(other.inputs.samplers()) && inputs.samplerDefaults().equals(other.inputs.samplerDefaults())
+                && inputs.variableFields().equals(other.inputs.variableFields()) && inputs.variableSamplers().equals(other.inputs.variableSamplers())
+                && objects.equals(other.objects) && queues.equals(other.queues) && inputEvents.equals(other.inputEvents)
+                && outputEvents.equals(other.outputEvents) && alike(systems, other.systems, ParticleSystem::isLike);
+    }
+
+    /** The same with the values of another that {@link #isLike} it. */
+    public CompiledVFX with(CompiledVFX other) {
+        return new CompiledVFX(other.inputs, objects, systems, queues, inputEvents, outputEvents, errors, other.borrowed, other.tuned);
+    }
+
+    /** Writes {@link #tuned} into the block of variables that begins at {@code base}. */
+    public void writeTuned(Std140Layout block, ByteBuffer target, int base) {
+        if (tuned == null) return;
+        int at = base + Objects.requireNonNull(block.member(TunedValues.NAME)).offset();
+        for (int i = 0; i < tuned.length; i++) target.putFloat(at + i * 4, tuned[i]);
+    }
+
+    private static <T> boolean alike(List<T> some, List<T> others, BiPredicate<T, T> alike) {
+        if (some.size() != others.size()) return false;
+        for (int i = 0; i < some.size(); i++) {
+            if (!alike.test(some.get(i), others.get(i))) return false;
+        }
+        return true;
+    }
 
     /** What the driver refused, as a node of this graph. */
     public Problem problem(ComputeCompileException refused) {
@@ -58,14 +92,27 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
     public record ParticleSystem(UUID id, int capacity, VFXSpace space, @Nullable GridShape grid, AttributeLayout layout, int slots, boolean particlesDie,
                                  int level, int queue, boolean looped, Kernel spawn, Kernel initialize, List<Pass> passes,
                                  List<Output> outputs) {
+        private boolean isLike(ParticleSystem other) {
+            return id.equals(other.id) && capacity == other.capacity && space == other.space && Objects.equals(grid, other.grid)
+                    && layout.equals(other.layout) && slots == other.slots && particlesDie == other.particlesDie && level == other.level
+                    && queue == other.queue && looped == other.looped && spawn.isLike(other.spawn) && initialize.isLike(other.initialize)
+                    && alike(passes, other.passes, Pass::isLike) && alike(outputs, other.outputs, Output::isLike);
+        }
     }
 
     /** @param first which iteration of its stage it begins with, of {@code all}; -1 when it does not ask */
     public record Pass(Kernel kernel, int times, int first, int all) {
+        private boolean isLike(Pass other) {
+            return kernel.isLike(other.kernel) && times == other.times && first == other.first && all == other.all;
+        }
     }
 
     /** @param glsl complete but for its {@code #moj_import} lines */
     public record Kernel(String name, String glsl, List<Binding> data, List<QueueBinding> queues) {
+        private boolean isLike(Kernel other) {
+            return name.equals(other.name) && glsl.equals(other.glsl) && queues.equals(other.queues)
+                    && alike(data, other.data, (mine, theirs) -> mine.slots.equals(theirs.slots) && mine.data.isLike(theirs.data));
+        }
     }
 
     public record Binding(VFXData data, VFXData.Slots slots) {
@@ -131,6 +178,13 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
     public record Output(UUID id, String name, Shape shape, Kernel kernel, Set<VFXAttribute> written, String lighting,
                          String sort, boolean culls, @Nullable Range range, int columns, int rows, @Nullable Vector4f meshSizes, @Nullable Ribbon ribbon, @Nullable GridShape surface,
                          @Nullable LightGlsl.Settings light, @Nullable SmokeSettings smoke, int feeds, OutputLook look) {
+        private boolean isLike(Output other) {
+            return id.equals(other.id) && name.equals(other.name) && shape == other.shape && kernel.isLike(other.kernel) && written.equals(other.written)
+                    && lighting.equals(other.lighting) && sort.equals(other.sort) && culls == other.culls && Objects.equals(range, other.range)
+                    && columns == other.columns && rows == other.rows && Objects.equals(meshSizes, other.meshSizes) && Objects.equals(ribbon, other.ribbon)
+                    && Objects.equals(surface, other.surface) && Objects.equals(light, other.light) && feeds == other.feeds && look.equals(other.look)
+                    && (smoke == null) == (other.smoke == null) && (smoke == null || smoke.box().equals(other.smoke.box()));
+        }
     }
 
     /**

@@ -26,6 +26,16 @@ public final class AttributeLayout {
         }
     }
 
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof AttributeLayout other && offsets.equals(other.offsets);
+    }
+
+    @Override
+    public int hashCode() {
+        return offsets.hashCode();
+    }
+
     public Collection<VFXAttribute> attributes() {
         return offsets.keySet();
     }

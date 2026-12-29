@@ -70,6 +70,12 @@ public final class GridTarget implements VFXData {
     }
 
     @Override
+    public boolean isLike(VFXData other) {
+        return other instanceof GridTarget target && system == target.system && space == target.space && shape.equals(target.shape)
+                && late == target.late && attributes.equals(target.attributes) && ways.equals(target.ways) && deposits.isLike(target.deposits);
+    }
+
+    @Override
     public int storages() {
         return isKept() ? 2 : 1;
     }

@@ -14,6 +14,7 @@ import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.grid.GridShape;
 import java.util.LinkedHashSet;
+import java.util.Objects;
 import java.util.Set;
 import org.jetbrains.annotations.Nullable;
 
@@ -47,6 +48,14 @@ public class OtherParticles implements VFXData {
         this.system = system;
         this.space = space;
         this.capacity = capacity;
+    }
+
+    @Override
+    public boolean isLike(VFXData other) {
+        return other.getClass() == getClass() && other instanceof OtherParticles particles && system == particles.system && space == particles.space
+                && capacity == particles.capacity && perStrip == particles.perStrip && asked.equals(particles.asked) && followed == particles.followed
+                && late == particles.late && layout.equals(particles.layout)
+                && Objects.equals(grid == null ? null : grid.shape(), particles.grid == null ? null : particles.grid.shape());
     }
 
     /** Null when it is none. */

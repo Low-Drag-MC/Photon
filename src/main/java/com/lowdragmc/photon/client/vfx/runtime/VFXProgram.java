@@ -20,6 +20,7 @@ import com.lowdragmc.photon.client.vfx.compiler.RibbonGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.smoke.SmokeGrid;
+import com.lowdragmc.photon.client.vfx.smoke.SmokeSettings;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
@@ -141,6 +143,11 @@ public final class VFXProgram {
             return system;
         }
 
+        /** What the gas of one of its outputs is like by now, see {@link VFXProgram#tune}. */
+        public SmokeSettings smoke(CompiledVFX.Output output) {
+            return smokes.getOrDefault(output.id(), Objects.requireNonNull(output.smoke()));
+        }
+
         /** Whether nothing it was asked for is still being built. */
         public boolean isBuilt() {
             return waits() || drawing.values().stream().allMatch(Later::isReady);
@@ -242,7 +249,8 @@ public final class VFXProgram {
     private record Order(String sort, boolean culls, OutputGlsl.Pick pick) {
     }
 
-    private final CompiledVFX compiled;
+    private CompiledVFX compiled;
+    private final Map<UUID, SmokeSettings> smokes = new HashMap<>();
     private final List<SystemProgram> systems = new ArrayList<>();
     /** By queue. */
     private final Map<Integer, ComputePipeline> senders = new HashMap<>();
@@ -317,7 +325,7 @@ public final class VFXProgram {
 
     static VFXProgram failed(String problem) {
         var program = new VFXProgram(new CompiledVFX(new ComputeGraphCompiler.Inputs(new Std140Layout(),
-                new Std140Layout(), List.of(), Map.of(), Map.of(), Map.of(), Map.of()), Set.of(), List.of(), List.of(), List.of(), List.of(), List.of(), Map.of()));
+                new Std140Layout(), List.of(), Map.of(), Map.of(), Map.of(), Map.of()), Set.of(), List.of(), List.of(), List.of(), List.of(), List.of(), Map.of(), null));
         program.problems.add(new Problem(Component.literal(problem), null));
         return program;
     }
@@ -427,6 +435,19 @@ public final class VFXProgram {
             Photon.LOGGER.error("A kernel of a VFX graph does not build", e);
             problems.add(compiled.problem(e));
         }
+    }
+
+    /**
+     * Goes on with the values of {@code other}, for all that plays it. False, with nothing done, when they are not all
+     * that is different about it.
+     */
+    public boolean tune(CompiledVFX other) {
+        if (!compiled.isLike(other)) return false;
+        for (var system : other.systems()) {
+            for (var output : system.outputs()) if (output.smoke() != null) smokes.put(output.id(), output.smoke());
+        }
+        compiled = compiled.with(other);
+        return true;
     }
 
     public CompiledVFX compiled() {

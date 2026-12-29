@@ -10,6 +10,7 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
@@ -92,7 +93,14 @@ public class VfxEditorPreviewScenario implements UIScenario {
         options(s, "photon.vfx.preview.floor");
         options(s, "photon.vfx.preview.bright");
         s.ticks(20).screenshot("bright without a floor");
-        s.step("change it while it plays", ctx -> view(ctx).edit(() -> VFXGraph.setInput(emitters(ctx).getFirst().sources().getFirst().getBlocks().getFirst(), "rate", 32f)))
+        s.step("a number changes while it plays", ctx -> {
+            ctx.put("seconds", preview(ctx).seconds());
+            view(ctx).edit(() -> VFXGraph.setInput(emitters(ctx).getFirst().sources().getFirst().getBlocks().getFirst(), "rate", 32f));
+        }).ticks(20).step("it goes on with it", ctx -> {
+            float seconds = ctx.<Float>get("seconds");
+            ctx.check("later", preview(ctx).seconds() > seconds + 0.5f, "> " + seconds, preview(ctx).seconds());
+        });
+        s.step("a module less", ctx -> view(ctx).edit(() -> emitters(ctx).getFirst().sources().getFirst().getBlocks().getFirst().setState(ModelState.DISABLED)))
                 .ticks(12)
                 .step("it has started over", ctx -> ctx.check("early", preview(ctx).seconds() < 0.6f, "< 0.6", preview(ctx).seconds()));
         s.teardown("close it", ctx -> ctx.mc().setScreen(null));

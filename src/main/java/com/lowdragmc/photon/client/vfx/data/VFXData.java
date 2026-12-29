@@ -15,6 +15,11 @@ public interface VFXData {
     record Slots(int storage, int uniform, int texture) {
     }
 
+    /** Whether the GPU is given the same for either, once the graph they are of was compiled. */
+    default boolean isLike(VFXData other) {
+        return equals(other);
+    }
+
     default int storages() {
         return 0;
     }

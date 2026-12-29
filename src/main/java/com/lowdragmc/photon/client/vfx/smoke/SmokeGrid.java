@@ -21,7 +21,6 @@ import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import net.minecraft.client.Camera;
 import net.minecraft.util.Mth;
@@ -80,7 +79,7 @@ public final class SmokeGrid implements AutoCloseable {
     }
 
     private final CompiledVFX.Output output;
-    private final SmokeSettings settings;
+    private final VFXProgram.SystemProgram program;
     private final VFXSpace space;
     private final SmokeKernels kernels;
     private final SmokeGlsl.Obstacles obstacles;
@@ -110,14 +109,15 @@ public final class SmokeGrid implements AutoCloseable {
     private Report report;
 
     /** @param detail the share of the cells its settings ask for along each edge */
-    private SmokeGrid(GpuDevice device, CompiledVFX.Output output, VFXSpace space, SmokeKernels kernels, float detail) {
+    private SmokeGrid(GpuDevice device, VFXProgram.SystemProgram program, CompiledVFX.Output output, SmokeKernels kernels, float detail) {
         this.output = output;
-        this.settings = Objects.requireNonNull(output.smoke());
-        this.space = space;
+        this.program = program;
+        this.space = program.system().space();
         this.kernels = kernels;
-        this.obstacles = SmokeGlsl.Obstacles.of(settings.box());
-        var size = settings.box().size();
-        double edge = Math.max(size.x, Math.max(size.y, size.z)) / Math.max(settings.box().cells() * detail, 8);
+        var box = settings().box();
+        this.obstacles = SmokeGlsl.Obstacles.of(box);
+        var size = box.size();
+        double edge = Math.max(size.x, Math.max(size.y, size.z)) / Math.max(box.cells() * detail, 8);
         cell = (float) Math.max(edge, Math.cbrt((double) size.x * size.y * size.z / MOST_CELLS));
         width = cells(size.x);
         height = cells(size.y);
@@ -152,7 +152,7 @@ public final class SmokeGrid implements AutoCloseable {
     @Nullable
     public static SmokeGrid create(GpuDevice device, VFXProgram.SystemProgram program, CompiledVFX.Output output, float detail) {
         var kernels = SmokeKernels.build(program, output);
-        return kernels == null ? null : new SmokeGrid(device, output, program.system().space(), kernels, detail);
+        return kernels == null ? null : new SmokeGrid(device, program, output, kernels, detail);
     }
 
     /** Has what {@link #preload} waits for begun with. */
@@ -191,7 +191,7 @@ public final class SmokeGrid implements AutoCloseable {
     }
 
     public SmokeSettings settings() {
-        return settings;
+        return program.smoke(output);
     }
 
     public long cellCount() {
@@ -266,7 +266,7 @@ public final class SmokeGrid implements AutoCloseable {
                     .image(0, addedSmoke, GpuAccess.WRITE).image(1, pull, GpuAccess.WRITE).image(2, addedHeat, GpuAccess.WRITE)
                     .dispatchIndirect(groups(1));
         });
-        int rounds = Mth.ceil(settings.detail().rounds() * Math.min(step * USUAL_STEPS, 4));
+        int rounds = Mth.ceil(settings().detail().rounds() * Math.min(step * USUAL_STEPS, 4));
         for (var turn : grids) turn(parts, commands, recorder, instance, system, turn, rounds);
 
         GpuVolume flow = this.flow, smoke = this.smoke;
@@ -276,7 +276,7 @@ public final class SmokeGrid implements AutoCloseable {
                     .image(0, bricks, GpuAccess.WRITE).image(1, glow, GpuAccess.WRITE)
                     .storage(SmokeGlsl.SPLATS, plan.all(), GpuAccess.READ_WRITE).dispatchIndirect(groups(0));
         });
-        for (int i = 0; i < GLOW_ROUNDS * 2 && settings.look().glows(); i++) {
+        for (int i = 0; i < GLOW_ROUNDS * 2 && settings().look().glows(); i++) {
             var spread = i % 2 == 0 ? kernels.glowEven() : kernels.glowOdd();
             parts.add(() -> kernel(commands, spread, grid).volume(TEXTURES, bricks, false).image(0, glow, GpuAccess.READ_WRITE)
                     .dispatchIndirect(groups(2)));
@@ -334,13 +334,13 @@ public final class SmokeGrid implements AutoCloseable {
 
     /** With more frames than it needs, or from far away, one step serves several of them. */
     private float shortestStep(double distance) {
-        double away = distance / settings.box().size().get(settings.box().size().maxComponent());
+        double away = distance / settings().box().size().get(settings().box().size().maxComponent());
         return away < 8 ? 0.01f : away < 16 ? 0.025f : 0.05f;
     }
 
     /** Has the box come along; by how many cells, as far as what is in it can stay. */
     private Vector3f place(VFXPose pose) {
-        var center = settings.box().center();
+        var center = settings().box().center();
         if (space == VFXSpace.LOCAL) {
             corner.set(center.x - width * cell / 2, center.y - height * cell / 2, center.z - depth * cell / 2);
             return new Vector3f();
@@ -365,8 +365,8 @@ public final class SmokeGrid implements AutoCloseable {
         boolean local = space == VFXSpace.LOCAL;
         var toWorld = local ? pose.localToWorld() : new Matrix4f();
         var fromWorld = toWorld.invert(new Matrix4f());
-        var gas = settings.gas();
-        var detail = settings.detail();
+        var gas = settings().gas();
+        var detail = settings().detail();
         grid.put(buffer, base, "ps_toWorld", toWorld.get(new float[16]));
         grid.put(buffer, base, "ps_fromWorld", fromWorld.get(new float[16]));
         var from = local ? new Vector3d() : pose.origin();
@@ -387,7 +387,7 @@ public final class SmokeGrid implements AutoCloseable {
                 (float) ((corner.z + (seed >> 10 & 1023)) % period));
         grid.put(buffer, base, "ps_turbulence", detail.turbulence());
         put(buffer, base, "ps_sun", direction(fromWorld, sun(instance.host().level())));
-        grid.put(buffer, base, "ps_thickness", settings.look().thickness());
+        grid.put(buffer, base, "ps_thickness", settings().look().thickness());
         grid.put(buffer, base, "ps_turbulenceDetail", 1 / detail.turbulenceSize());
         grid.put(buffer, base, "ps_turbulenceSpeed", detail.turbulenceSpeed());
         float hurry = Math.max(idle - PATIENCE, 0) * 0.2f;
@@ -396,9 +396,9 @@ public final class SmokeGrid implements AutoCloseable {
         grid.put(buffer, base, "ps_drag", gas.drag());
         grid.put(buffer, base, "ps_vorticity", detail.vorticity());
         grid.put(buffer, base, "ps_expansion", gas.expansion());
-        grid.put(buffer, base, "ps_hotAt", settings.look().hotAt());
+        grid.put(buffer, base, "ps_hotAt", settings().look().hotAt());
         grid.put(buffer, base, "ps_keptPressure", kept);
-        grid.putInts(buffer, base, "ps_closed", settings.box().walls() ? 1 : 0);
+        grid.putInts(buffer, base, "ps_closed", settings().box().walls() ? 1 : 0);
         grid.putInts(buffer, base, "ps_fresh", fresh ? 1 : 0);
         grid.putInts(buffer, base, "ps_later", later ? 1 : 0);
     }
@@ -503,7 +503,7 @@ public final class SmokeGrid implements AutoCloseable {
      * @param high towards the far sides, not the near ones
      */
     public Vector3f fade(VFXPose pose, boolean high) {
-        if (settings.box().walls()) return new Vector3f();
+        if (settings().box().walls()) return new Vector3f();
         var up = space == VFXSpace.LOCAL ? direction(pose.localToWorld().invert(new Matrix4f()), new Vector3f(0, 1, 0)) : new Vector3f(0, 1, 0);
         var fade = new Vector3f(width, height, depth).mul(FADE);
         int axis = up.maxComponent();

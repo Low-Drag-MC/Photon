@@ -7,10 +7,12 @@ import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderStage;
 import com.lowdragmc.kilagraph.rendertype.compiler.StageAffinity;
 import com.lowdragmc.kilagraph.rendertype.compiler.StageError;
+import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.IConstantNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.IVariableNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.variable.IVariable;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
@@ -156,11 +158,18 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     private final List<Use> uses = new ArrayList<>();
     private final Map<UUID, UUID> borrowed = new HashMap<>();
 
+    /** Null to write them into the code, where they cost nothing. */
+    @Nullable
+    private TunedValues tuned;
+
     private VFXCompiler(VFXGraph graph, Map<Integer, Set<VFXAttribute>> writtenLater) {
         super(graph);
         this.graph = graph;
         this.writtenLater = writtenLater;
     }
+
+    /** For tests: whether every graph is built the way the editor plays it. */
+    private static final boolean ALWAYS_TUNABLE = Boolean.getBoolean("photon.vfx.tunable");
 
     /** Never throws for what is wrong with the graph: see {@link CompiledVFX#errors}. */
     public static CompiledVFX compile(VFXGraph graph) {
@@ -169,10 +178,19 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
 
     /** @param kept attributes to store even where nothing in the graph asks for them */
     public static CompiledVFX compile(VFXGraph graph, Set<VFXAttribute> kept) {
+        return compile(graph, kept, ALWAYS_TUNABLE);
+    }
+
+    /**
+     * @param kept    see {@link #compile(VFXGraph, Set)}
+     * @param tunable whether its numbers are to be changed while it plays: see {@link CompiledVFX#isLike}
+     */
+    public static CompiledVFX compile(VFXGraph graph, Set<VFXAttribute> kept, boolean tunable) {
         var writtenLater = new HashMap<Integer, Set<VFXAttribute>>();
         while (true) {
             var compiler = new VFXCompiler(graph, writtenLater);
             compiler.wanted = kept;
+            if (tunable) compiler.tuned = new TunedValues();
             var compiled = compiler.compile();
             if (compiled != null) return compiled;
         }
@@ -230,7 +248,21 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             }
         }
         return new CompiledVFX(inputs(), Set.copyOf(objects), List.copyOf(systems), List.copyOf(queues), List.copyOf(inputEvents), outputEvents,
-                List.copyOf(stageErrors()), Map.copyOf(borrowed));
+                List.copyOf(stageErrors()), Map.copyOf(borrowed), tuned == null ? null : tuned.values());
+    }
+
+    @Override
+    @Nullable
+    protected ShaderExpr chosen(AbstractNodeModel node, String id, GlslType type, @Nullable Object value) {
+        var there = tuned == null ? null : tuned.place(node.getUid(), id, type, value);
+        if (there != null && type == GlslType.GRADIENT) addFunction("pv_tunedGradient", TunedValues.GRADIENT_FUNCTION);
+        if (there != null && type == GlslType.CURVE) addFunction("pv_tunedCurve", TunedValues.CURVE_FUNCTION);
+        return there;
+    }
+
+    @Override
+    public Std140Layout variables() {
+        return tuned == null ? super.variables() : super.variables().addArray(TunedValues.NAME, GlslType.VEC4, TunedValues.SLOTS);
     }
 
     private boolean hasMissed(List<Draft> drafts) {

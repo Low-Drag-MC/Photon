@@ -8,6 +8,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.lowdragmc.photon.client.gpu.gl.GlDevice;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
+import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.KernelInterface;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
@@ -24,6 +25,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.ToDoubleFunction;
 import net.minecraft.world.level.Level;
@@ -80,13 +82,26 @@ final class VfxSim implements AutoCloseable {
         return graph;
     }
 
+    /** With its numbers beside the code, the way the editor plays a graph. */
+    static VfxSim tunable(VFXGraph graph) {
+        return new VfxSim(VFXCompiler.compile(graph, Set.of(), true), 12345);
+    }
+
     private VfxSim(VFXGraph graph, int seed, boolean keep) {
+        this(VFXCompiler.compile(graph, kept(graph, keep)), seed);
+    }
+
+    private static Set<VFXAttribute> kept(VFXGraph graph, boolean keep) {
         var kept = new HashSet<VFXAttribute>();
         for (var model : graph.graphModel.getNodeModels()) {
             if (!keep || !(model instanceof ContextNodeModel context)) continue;
             for (var block : context.getBlocks()) if (block.getNodeOptionById(AttributeOption.ATTRIBUTE) != null) kept.add(AttributeOption.of(block).stored());
         }
-        program = VFXProgram.build(VFXCompiler.compile(graph, kept));
+        return kept;
+    }
+
+    private VfxSim(CompiledVFX compiled, int seed) {
+        program = VFXProgram.build(compiled);
         if (!program.problems().isEmpty()) {
             throw new IllegalStateException("The graph does not build: " + program.problems());
         }

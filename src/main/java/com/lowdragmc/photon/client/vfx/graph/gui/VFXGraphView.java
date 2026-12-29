@@ -77,6 +77,7 @@ import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups.Group;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance.Parent;
+import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.FXEditor;
 import com.lowdragmc.photon.gui.editor.resource.GraphLibrary;
@@ -174,6 +175,10 @@ public class VFXGraphView extends KGGraphView {
     /** The next one to play, as long as it is being built. */
     @Nullable
     private VFXPrograms.Entry underWay;
+    /** Ticks until values someone is changing are handed on again; below zero once more than values has changed. */
+    private int untilTuned;
+    /** Whether what plays has other values than it began with. */
+    private boolean tuned;
     /** What was built last. */
     @Nullable
     private CompoundTag played;
@@ -272,6 +277,7 @@ public class VFXGraphView extends KGGraphView {
         left = null;
         played = null;
         underWay = null;
+        tuned = false;
         previewTool.setBuilding(false);
         recorded = null;
         if (graph instanceof VFXGraph loaded) {
@@ -1576,16 +1582,51 @@ public class VFXGraphView extends KGGraphView {
         }
         play();
         var graph = vfx();
+        if (building > 0 && graph != null) tune();
         if (building < 0 || building-- > 0 || graph == null) return;
         record();
+        untilTuned = 0;
         var next = played();
-        var tag = VFXGraphModel.withoutPlaces(next.graphModel.serializeNBT(Platform.getFrozenRegistry()));
-        if (tag.equals(played)) return;
+        var tag = tagOf(next);
+        if (tag.equals(played)) {
+            if (tuned) previewTool.showTuned();
+            tuned = false;
+            return;
+        }
         played = tag;
         building = -1;
-        underWay = VFXPrograms.build(next);
+        var compiled = VFXCompiler.compile(next, Set.of(), true);
+        if (underWay == null && previewTool.tune(compiled)) {
+            previewTool.showTuned();
+            return;
+        }
+        tuned = false;
+        underWay = VFXPrograms.build(next, compiled);
         if (previewTool.getShown() != null) underWay.program().prepareLike(previewTool.getShown().program());
         play();
+    }
+
+    private static CompoundTag tagOf(VFXGraph graph) {
+        return VFXGraphModel.withoutPlaces(graph.graphModel.serializeNBT(Platform.getFrozenRegistry()));
+    }
+
+    /** Has what plays follow a number while it is being dragged. Anything else waits until nothing changes any more. */
+    private void tune() {
+        if (underWay != null || untilTuned < 0 || untilTuned-- > 0 || previewTool.getShown() == null) return;
+        long began = System.nanoTime();
+        var next = played();
+        var tag = tagOf(next);
+        if (!tag.equals(played)) {
+            if (previewTool.tune(VFXCompiler.compile(next, Set.of(), true))) {
+                played = tag;
+                tuned = true;
+            } else {
+                untilTuned = -1;
+                return;
+            }
+        }
+        // no more than a fifth of the time
+        untilTuned = (int) ((System.nanoTime() - began) / 10_000_000);
     }
 
     /** What is there plays on until the new one is built. */

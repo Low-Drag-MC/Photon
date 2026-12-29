@@ -194,6 +194,20 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         playAnew(!paused && startingOver ? 0 : seconds());
     }
 
+    /** Goes on with the values of {@code compiled} when nothing else is new about it. */
+    boolean tune(CompiledVFX compiled) {
+        if (shown == null || !shown.program().tune(compiled)) return false;
+        if (paused && Float.isNaN(sought) && age > 0 && age <= REPLAYED) playAnew(seconds());
+        return true;
+    }
+
+    /** What new values make of the beginning, unless it begins all the time. */
+    void showTuned() {
+        var instance = instance();
+        if (paused && age > REPLAYED) playAnew(seconds());
+        if (!paused && startingOver && (instance == null || !instance.isEndless())) playAnew(0);
+    }
+
     /** Whether there is something newer than what plays, on its way. */
     void setBuilding(boolean building) {
         behind = building ? behind + 1 : 0;

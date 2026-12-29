@@ -56,6 +56,11 @@ public final class Deposits implements VFXData {
         if (!entries.contains(entry)) entries.add(entry);
     }
 
+    @Override
+    public boolean isLike(VFXData other) {
+        return other instanceof Deposits deposits && entries.equals(deposits.entries);
+    }
+
     public boolean isEmpty() {
         return entries.isEmpty();
     }

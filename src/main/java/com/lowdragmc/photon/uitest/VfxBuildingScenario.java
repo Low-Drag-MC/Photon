@@ -15,6 +15,7 @@ import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.fx.FXHelper;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.gui.VFXPreviewTool;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXProgram;
@@ -126,7 +127,11 @@ public class VfxBuildingScenario implements UIScenario {
         s.waitUntil("the preview plays", ctx -> alive(ctx) == BORN).step("change it", ctx -> {
             ctx.put("shown", preview(ctx).getShown());
             VFXProgram.hold(true);
-            view(ctx).edit(() -> VFXGraph.setInput(emitters(ctx).getFirst().sources().getFirst().getBlocks().getFirst(), "count", BORN * 2f));
+            view(ctx).edit(() -> {
+                VFXGraph.setInput(emitters(ctx).getFirst().sources().getFirst().getBlocks().getFirst(), "count", BORN * 2f);
+                // another number alone would only be handed on
+                VFXGraph.setOption(emitters(ctx).getFirst().initialize(), InitializeContext.CAPACITY, 1000 + ThreadLocalRandom.current().nextInt(9000));
+            });
         }).ticks(20).screenshot("compiling").step("what was there plays on", ctx -> {
             ctx.check("the same", preview(ctx).getShown() == ctx.get("shown"));
             equal(ctx, "alive", BORN, alive(ctx));
