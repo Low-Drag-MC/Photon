@@ -363,6 +363,7 @@ public record MeshSurfaceData(VFXInput mesh, VFXSpace space, int across) impleme
             held(context).update(source, commands);
             return;
         }
+        context.instance().hides(entity);
         // the numbers of a far away place in the world are too coarse
         var from = space == VFXSpace.WORLD ? new Vector3f().set(context.origin()) : new Vector3f();
         var form = entity.find(context.level(), context.host().owner(), context.place(), context.instance().clock(), context.instance());

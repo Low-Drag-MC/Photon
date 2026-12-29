@@ -5,6 +5,9 @@ import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.photon.client.vfx.runtime.HiddenEntities;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
+import java.lang.ref.WeakReference;
+import java.util.Comparator;
+import java.util.Objects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -17,10 +20,6 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
-
-import java.lang.ref.WeakReference;
-import java.util.Comparator;
-import java.util.Objects;
 import org.joml.Vector3f;
 
 /**
@@ -138,6 +137,11 @@ public final class EntityModelSource implements IModelSource {
         if (entity == null) return null;
         hide(entity, seconds, effect);
         return EntityForm.of(entity, layers);
+    }
+
+    /** Keeps whom it shows out of sight, for an effect that has no use for the model itself just now. */
+    public void hide(Moment moment, VFXInstance effect) {
+        if (hides) hide(whom(moment.level(), moment.owner(), moment.place()), moment.seconds(), effect);
     }
 
     private void hide(@Nullable Entity entity, double seconds, @Nullable VFXInstance by) {

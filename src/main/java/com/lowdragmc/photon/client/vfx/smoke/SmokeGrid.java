@@ -1,7 +1,5 @@
 package com.lowdragmc.photon.client.vfx.smoke;
 
-import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
-
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gpu.CommandList.UniformRange;
 import com.lowdragmc.photon.client.gpu.CommandList;
@@ -23,6 +21,7 @@ import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
 import com.lowdragmc.photon.client.vfx.runtime.VFXProgram;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
+import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
@@ -92,7 +91,8 @@ public final class SmokeGrid implements AutoCloseable {
     private final SmokeKernels kernels;
     private final Obstacles obstacles;
     public final int width, height, depth;
-    private final VFXInstance instance;
+    /** Weak: the cleaner that frees this once nobody has the instance any more holds this. */
+    private final WeakReference<VFXInstance> instance;
     private final VFXBox box;
 
     private final List<Source> sources = new ArrayList<>(1);
@@ -129,7 +129,7 @@ public final class SmokeGrid implements AutoCloseable {
 
     /** @param detail the share of the cells its settings ask for along each edge */
     private SmokeGrid(GpuDevice device, VFXInstance instance, VFXProgram.SystemProgram program, CompiledVFX.Output output, SmokeKernels kernels, float detail) {
-        this.instance = instance;
+        this.instance = new WeakReference<>(instance);
         this.output = output;
         this.program = program;
         this.space = program.system().space();
@@ -185,7 +185,7 @@ public final class SmokeGrid implements AutoCloseable {
         if (before != null || detail == refused || Math.abs(wanted / box.cell - 1) < 0.05f) return this;
         SmokeGrid next;
         try {
-            next = new SmokeGrid(device, instance, program, output, kernels, detail);
+            next = new SmokeGrid(device, Objects.requireNonNull(instance.get()), program, output, kernels, detail);
         } catch (RuntimeException e) {
             Photon.LOGGER.warn("Smoke stays as detailed as it is", e);
             refused = detail;
@@ -251,7 +251,7 @@ public final class SmokeGrid implements AutoCloseable {
         var now = program.smoke(output);
         if (settings == null || now != source || now.inputs().vary()) {
             source = now;
-            settings = now.of(instance);
+            settings = now.of(Objects.requireNonNull(instance.get()));
         }
         return settings;
     }

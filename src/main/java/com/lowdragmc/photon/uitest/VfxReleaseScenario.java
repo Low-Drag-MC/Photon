@@ -127,6 +127,7 @@ public class VfxReleaseScenario implements UIScenario {
             float lifetime = 1 + i;
             new VfxSim(graph -> new VfxGraphs(graph).burst(8).start(SetAttributeBlock.Lifetime.class, lifetime)).run(0.1);
         }
+        new VfxSim(VfxSmokeScenario::calm).run(0.1);
     }
 
     private static void edit(int version) {

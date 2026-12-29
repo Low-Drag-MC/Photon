@@ -5,8 +5,9 @@ import com.lowdragmc.kilagraph.rendertype.compiler.SamplerDefault;
 import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.AutoCloseCleaner;
-import com.lowdragmc.photon.client.gpu.CommandList;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
+import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.gpu.GpuSlice;
@@ -266,6 +267,8 @@ public final class VFXInstance implements AutoCloseable {
     private final Map<String, Object> values = new HashMap<>();
     private Map<String, Object> taken = Map.of();
     private final Map<IModelSource, IModelSource> models = new HashMap<>();
+    /** Those that may hide whom they show, as of the last step that looked at them. */
+    private final List<EntityModelSource> hiding = new ArrayList<>(0);
     final ArrayDeque<Step> steps = new ArrayDeque<>();
     final Map<String, List<Consumer<VFXEvent>>> listeners = new HashMap<>();
     private final Systems systems;
@@ -391,6 +394,7 @@ public final class VFXInstance implements AutoCloseable {
         broken = false;
         generation++;
         models.clear();
+        hiding.clear();
         systems.events.clear();
         systems.all.forEach(SystemState::forget);
         if (playback != null) playback.reset();
@@ -407,7 +411,10 @@ public final class VFXInstance implements AutoCloseable {
      * triggers or from each other.
      */
     void settle(Step step) {
-        if (before == null || before.values != step.values || before.spawning != step.spawning || compiledBefore != program.compiled()) touched = step.index;
+        if (before == null || before.values != step.values || before.spawning != step.spawning || compiledBefore != program.compiled()) {
+            touched = step.index;
+            hiding.clear();
+        }
         before = step;
         compiledBefore = program.compiled();
         for (var system : systems.all) system.resting = VFXScheduler.rests && system.canRest(step, touched);
@@ -422,7 +429,15 @@ public final class VFXInstance implements AutoCloseable {
         }
         for (var system : systems.all) if (system.resting) system.rest(step);
         // nobody asks for what those that rest look like, and some have to be told how time goes by
-        if (systems.all.stream().anyMatch(SystemState::isResting)) models.values().forEach(model -> model.shown(moment(step.pose)));
+        if (systems.all.stream().noneMatch(SystemState::isResting)) return;
+        var moment = moment(step.pose);
+        models.values().forEach(model -> model.shown(moment));
+        hiding.forEach(model -> model.hide(moment, this));
+    }
+
+    /** Has whom {@code model} hides stay hidden also while the particles that took their place rest. */
+    public void hides(EntityModelSource model) {
+        if (!hiding.contains(model)) hiding.add(model);
     }
 
     private IModelSource.Moment moment(VFXPose pose) {

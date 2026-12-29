@@ -37,6 +37,6 @@ public class ShakeReaction implements IVFXReaction {
     public void react(VFXEmitter emitter, VFXEvent event) {
         // the camera is not in an editor's scene
         if (emitter.getLevel() != Minecraft.getInstance().level) return;
-        ScreenEffects.shake(event.position(), distance, seconds, strength, frequency, emitter::timeScale);
+        ScreenEffects.shake(event.position(), distance, seconds, strength, frequency, emitter::pace);
     }
 }

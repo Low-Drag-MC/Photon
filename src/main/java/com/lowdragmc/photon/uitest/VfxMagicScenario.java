@@ -27,12 +27,16 @@ import com.lowdragmc.photon.client.postfx.PhotonPostFX;
 import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
 import com.lowdragmc.photon.client.postfx.runtime.PostFXCamera;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
+import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
+import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
+import com.lowdragmc.photon.client.vfx.graph.block.PositionMeshBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.runtime.HiddenEntities;
 import com.lowdragmc.photon.client.vfx.runtime.VFXEvent;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
@@ -172,6 +176,17 @@ public class VfxMagicScenario implements UIScenario {
 
         blow(s, "near", 20, true);
         blow(s, "too far", 3, false);
+        s.step("a blow of an effect that is taken away while it stands still", ctx -> {
+                    HEARD.clear();
+                    play(ctx, "blow", graph -> quads(graph, 1, 1).tells(TriggerBlock.BIRTH, "OnBlow", new PostEffectReaction("sepia").setSeconds(1), new ShakeReaction().setSeconds(1)));
+                    VfxTest.playing().listen("OnBlow", HEARD::add);
+                }).timeoutMs(20_000).waitUntil("is heard", ctx -> !HEARD.isEmpty()).ticks(2)
+                .step("hold it still", ctx -> VfxTest.rate(0)).ticks(30)
+                .step("both wait", ctx -> {
+                    ctx.check("going on", ScreenEffects.going() == 2, 2, ScreenEffects.going());
+                    VfxTest.stop();
+                }).ticks(25)
+                .step("and end without it", ctx -> ctx.check("nothing goes on", ScreenEffects.going() == 0, 0, ScreenEffects.going()));
         s.step("a single one", ctx -> play(ctx, "single", graph -> quads(graph, 1, 1)))
                 .timeoutMs(20_000).waitUntil("is drawn", ctx -> VfxTest.drawn(last()) == 1).step("done", ctx -> VfxTest.stop())
                 .step("three", ctx -> play(ctx, "three", graph -> quads(graph, 8, 3)))
@@ -188,6 +203,24 @@ public class VfxMagicScenario implements UIScenario {
                     ctx.check("as long as it stands still", HiddenEntities.isHidden(left()), true, HiddenEntities.isHidden(left()));
                     VfxTest.rate(1);
                 }).ticks(10).step("and then not", ctx -> ctx.check("to be seen again", !HiddenEntities.isHidden(left()), true, !HiddenEntities.isHidden(left())))
+                .step("stop", ctx -> VfxTest.stop())
+                .step("one that shows someone now and then", ctx -> {
+                    play(ctx, "now_and_then", graph -> {
+                        var system = graph.system().capacity(64);
+                        system.spawner().option(SpawnContext.RUNS, SpawnContext.AGAIN).input(SpawnContext.DURATION, 3f);
+                        system.spawn(SpawnBurstBlock.class).input("count", 64f);
+                        system.start(SetAttributeBlock.Lifetime.class).input("value", 0.2f);
+                        graph.expose("shape", VFXTypes.MESH, MeshValue.defaultValue(), system.start(PositionMeshBlock.class).model(), "mesh");
+                        system.output(QuadOutputContext.class);
+                    });
+                    VfxTest.playing().getRuntime().setVariable("shape", new EntityModelSource(left()).setHides(true));
+                })
+                .timeoutMs(20_000).waitUntil("rests", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().systems().getFirst().isResting())
+                .ticks(10).step("stays in its place", ctx -> {
+                    ctx.check("still at rest", VfxTest.playing().instance().systems().getFirst().isResting());
+                    ctx.check("hidden", HiddenEntities.isHidden(left()));
+                    VfxTest.stop();
+                }).ticks(5).step("until it is over", ctx -> ctx.check("to be seen again", !HiddenEntities.isHidden(left())))
                 .step("no OpenGL error", ctx -> ctx.check("none", VfxTest.glError() == 0));
         packs().forEach(pack -> under(s, pack));
         s.teardown("stop", ctx -> {

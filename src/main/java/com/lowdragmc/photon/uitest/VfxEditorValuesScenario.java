@@ -10,11 +10,16 @@ import com.lowdragmc.lowdraglib2.configurator.ui.SelectorConfigurator;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.DialogSizeStore;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Menu;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextArea;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.TextField;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.math.GradientKeys;
 import com.lowdragmc.lowdraglib2.math.curve.CurveKeys.Tangent;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModelBase;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ElementBounds;
@@ -25,9 +30,9 @@ import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.lowdraglib2.uitest.input.Keys;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
-import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.joml.Vector2f;
@@ -56,8 +61,25 @@ public class VfxEditorValuesScenario implements UIScenario {
         curve(s);
         numbers(s);
         choices(s);
+        described(s);
         s.step("all is translated", VfxEditing::translated);
         s.teardown("close it", ctx -> ctx.mc().setScreen(null));
+    }
+
+    /** The words are typed into the inspector, one line after the other. */
+    private static void described(ScenarioBuilder s) {
+        s.step("select a variable", ctx -> {
+                    var variable = VfxEditing.graph(ctx).graphModel.getGraphVariableModels().getFirst();
+                    ctx.put("variable", variable);
+                    VfxEditing.select(ctx, List.of(variable));
+                })
+                .frames(8).step("find where it is described", ctx -> VfxEditing.reveal(ctx, "graph.variable_description")).frames(5);
+        s.click("unfold it", ctx -> VfxEditing.configurator(ctx, "graph.variable_description").label, 0).frames(5)
+                .click("the text", ctx -> ctx.query().type(TextArea.class).visible().list().getLast().element(), 0)
+                .type("one").key(Keys.ENTER).frames(12)
+                .step("the new line stays", ctx -> equal(ctx, "described", "one\n", ctx.<VariableDeclarationModelBase>get("variable").getDescription()))
+                .type("two").frames(12)
+                .step("and is written on", ctx -> equal(ctx, "described", "one\ntwo", ctx.<VariableDeclarationModelBase>get("variable").getDescription()));
     }
 
     static VFXGraph graph() {
@@ -65,6 +87,7 @@ public class VfxEditorValuesScenario implements UIScenario {
         var system = new VfxGraphs(graph).rate(200).start(SetAttributeBlock.Lifetime.class, 1f).start(SetAttributeBlock.Size.class, 0.05f);
         system.each(AttributeOverLifeBlock.class);
         VFXGraph.setOption(system.each(AttributeOverLifeBlock.class), AttributeOverLifeBlock.ATTRIBUTE, "size");
+        graph.expose("speed", TypeHandles.FLOAT, 1f, system.each(DragBlock.class), "drag");
         graph.arrange();
         return graph;
     }

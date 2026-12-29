@@ -836,7 +836,7 @@ public class VFXGraphView extends KGGraphView {
     }
 
     private List<FreeRoom> freeRooms() {
-        return FreeRoom.around(panels(), graphView.getContentWidth(), graphView.getContentHeight() - 16);
+        return FreeRoom.around(panels(), graphView.getContentWidth(), Math.max(0, graphView.getContentHeight() - 16));
     }
 
     @Override

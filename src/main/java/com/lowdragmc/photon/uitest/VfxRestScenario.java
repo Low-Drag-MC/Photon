@@ -43,7 +43,7 @@ public class VfxRestScenario implements UIScenario {
         private final double step;
         private int steps, rested, all;
         private final List<String> differences = new ArrayList<>();
-        /** Alive and ever born, by emitter: of the one that never rests after each of the last steps, and of the other after the second last. */
+        /** Alive and ever born, by emitter: of the one that never rests after each of the last steps, and of the other after the one in the middle. */
         private final List<int[][]> usual = new ArrayList<>();
         private int[][] mine;
         private boolean spawning = true;
@@ -93,20 +93,21 @@ public class VfxRestScenario implements UIScenario {
 
         /**
          * About how many there are, for what pushes each other or goes by the world. What is due where two steps meet may
-         * come with either, so that it takes the counts of three steps.
+         * come with either, and once more from one emitter to the next, so that it takes the counts of two steps before and after.
+         * A few more or less live on: which one gets which random numbers is up to the order the GPU gets to them in.
          *
          * @param nth of them, from 0 on
          */
         void look(int nth) {
             if (nth == 0) usual.clear();
             usual.add(counts(without));
-            if (nth == 1) mine = counts(with);
-            if (nth < 2) return;
+            if (nth == 2) mine = counts(with);
+            if (nth < 4) return;
             for (int i = 0; i < mine.length; i++) {
                 int at = i;
-                if (usual.stream().anyMatch(counts -> Math.abs(mine[at][0] - counts[at][0]) <= 3 + counts[at][0] * 0.1
+                if (usual.stream().anyMatch(counts -> Math.abs(mine[at][0] - counts[at][0]) <= 3 + counts[at][0] * 0.1 + counts[at][1] * 0.025
                         && Math.abs(mine[at][1] - counts[at][1]) <= counts[at][1] * 0.02)) continue;
-                differences.add("emitter " + i + " after %.2f s: ".formatted((steps - 1) * step) + mine[i][0] + " of " + mine[i][1] + " instead of "
+                differences.add("emitter " + i + " after %.2f s: ".formatted((steps - 2) * step) + mine[i][0] + " of " + mine[i][1] + " instead of "
                         + usual.stream().map(counts -> counts[at][0] + " of " + counts[at][1]).toList());
             }
         }
@@ -204,7 +205,7 @@ public class VfxRestScenario implements UIScenario {
                     pair.both(sim -> sim.in(ctx.level(), at(ctx)));
                     for (int i = 1; i <= 160; i++) {
                         pair.step();
-                        if (i % 16 < 3 && i > 2) pair.look(i % 16);
+                        if (i % 16 < 5 && i > 4) pair.look(i % 16);
                     }
                     ctx.log("%s: %.0f%% of %d emitters rested".formatted(name, 100 * pair.share(), pair.with.instance.systems().size()));
                     ctx.check(name, pair.differences.isEmpty(), List.of(), pair.differences);

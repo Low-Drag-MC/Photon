@@ -16,6 +16,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.synth.PerlinNoise;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
@@ -30,6 +31,8 @@ public final class ScreenEffects {
 
     private static final List<Moment> MOMENTS = new ArrayList<>();
     private static double last = Double.NaN;
+    /** Where all of them are. */
+    private static WeakReference<Level> level = new WeakReference<>(null);
 
     private ScreenEffects() {
     }
@@ -153,11 +156,12 @@ public final class ScreenEffects {
     /** Before anything is drawn. */
     public static void onFrame() {
         var client = Minecraft.getInstance();
-        if (client.level == null) {
+        if (client.level == null || client.level != level.get()) {
             MOMENTS.clear();
             last = Double.NaN;
-            return;
+            level = new WeakReference<>(client.level);
         }
+        if (client.level == null) return;
         double now = client.level.getGameTime() + client.getTimer().getGameTimeDeltaPartialTick(false);
         float passed = Double.isNaN(last) ? 0 : (float) Mth.clamp((now - last) / 20, 0, 0.25);
         last = now;

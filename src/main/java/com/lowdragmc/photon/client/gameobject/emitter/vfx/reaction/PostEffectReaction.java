@@ -78,7 +78,7 @@ public class PostEffectReaction implements IVFXReaction {
         }
         var entities = clip.entities().find(emitter.getLevel(), executor.owner(), event.position(), emitter.getRuntime()::value);
         ScreenEffects.flare(new ScreenEffects.Where(event.position(), event.vector("velocity"), center, direction), fades ? distance : 0, seconds, clip,
-                executor.postEffectSink(), entities, hidesHand, emitter::timeScale);
+                executor.postEffectSink(), entities, hidesHand, emitter::pace);
     }
 
     @Override
@@ -94,7 +94,8 @@ public class PostEffectReaction implements IVFXReaction {
 
     @Override
     public void buildConfigurator(ConfiguratorGroup father) {
-        PostProcessTrackEditor.build(father, clip, () -> { }, () -> { });
+        // a chosen effect and a value put back are no edits of a row
+        PostProcessTrackEditor.build(father, clip, father::notifyChanges, () -> { });
         IVFXReaction.super.buildConfigurator(father);
     }
 }

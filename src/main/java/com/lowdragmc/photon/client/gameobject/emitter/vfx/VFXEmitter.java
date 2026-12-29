@@ -742,6 +742,11 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
         else Minecraft.getInstance().particleEngine.add(solid);
     }
 
+    /** How fast time goes for what it has set off elsewhere. Once it is gone nothing holds that any more. */
+    public double pace() {
+        return removed || isDiscarded() ? 1 : timeScale();
+    }
+
     boolean isDrawnBy(SolidOutputs outputs) {
         return solid == outputs && isAlive();
     }
