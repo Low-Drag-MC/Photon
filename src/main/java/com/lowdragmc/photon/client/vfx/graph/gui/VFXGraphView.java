@@ -180,6 +180,9 @@ public class VFXGraphView extends KGGraphView {
     private int untilTuned;
     /** Whether what plays has other values than it began with. */
     private boolean tuned;
+    /** Whether something may have changed since then, and in which gesture. */
+    private boolean touched;
+    private long gesture;
     /** What was built last. */
     @Nullable
     private CompoundTag played;
@@ -190,12 +193,14 @@ public class VFXGraphView extends KGGraphView {
             public void undo() {
                 record();
                 super.undo();
+                if (getModularUI() != null) getModularUI().nextGesture();
             }
 
             @Override
             public void redo() {
                 record();
                 super.redo();
+                if (getModularUI() != null) getModularUI().nextGesture();
             }
         };
         historyStack.setMaxHistoryCount(UNDOS);
@@ -380,6 +385,8 @@ public class VFXGraphView extends KGGraphView {
     @Override
     public void refreshGraphLogger() {
         super.refreshGraphLogger();
+        touched = true;
+        gesture = gesture();
         boolean covered = canvas.getChildren().stream().anyMatch(child -> child.hasClass("__node-graph-view_log-footer__") && child.isDisplayed());
         Style.defaultPipeline(hint.getLayout(), layout -> layout.bottom(covered ? 27 : 3));
         problems.clear();
@@ -1004,9 +1011,23 @@ public class VFXGraphView extends KGGraphView {
         var after = state();
         if (!after.equals(before)) {
             recorded = after;
-            historyStack.pushHistory(Component.translatable("photon.vfx.editor.values"), EditAction.of(() -> restore(after), () -> restore(before)), null, false);
+            historyStack.pushHistory(Component.translatable("photon.vfx.editor.values"), EditAction.of(() -> restore(after), () -> restore(before)),
+                    new Values(gesture), false);
         }
         settle();
+        touched = false;
+    }
+
+    /** What is dragged or typed in one go is one step. */
+    private record Values(long gesture) {
+    }
+
+    private long gesture() {
+        return getModularUI() == null ? 0 : getModularUI().getGesture();
+    }
+
+    private boolean isHandOn() {
+        return getModularUI() != null && getModularUI().getLastMouseDownButton() != -1;
     }
 
     private void restore(CompoundTag tag) {
@@ -1582,7 +1603,7 @@ public class VFXGraphView extends KGGraphView {
             if (element instanceof CardElement card) card.count();
         }
         VFXLibrary.readAhead();
-        if (behind && !isTyping()) record();
+        if (behind && !isTyping() || touched && (gesture != gesture() || !isTyping() && !isHandOn())) record();
         if (fitting && isLaidOut()) {
             fitting = false;
             takeKeys();

@@ -146,12 +146,9 @@ public class VfxEditorGroupsScenario implements UIScenario {
                     equal(ctx, "with what they gave", 5f, value(use(ctx, "flames"), "gusts now"));
                     plays(ctx);
                 });
-        // typed in two goes
-        click(s, UNDO);
-        s.step("half of it", ctx -> equal(ctx, "with what they gave", 5f, value(use(ctx, "flames"), "gusts")));
+        // typed in two goes, but without leaving the field
         click(s, UNDO);
         s.step("and back", ctx -> equal(ctx, "with what they gave", 5f, value(use(ctx, "flames"), text("vfx.port.strength"))));
-        click(s, REDO);
         click(s, REDO);
         s.step("and there again", ctx -> equal(ctx, "with what they gave", 5f, value(use(ctx, "flames"), "gusts now")));
     }
