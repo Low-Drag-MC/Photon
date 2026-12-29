@@ -75,6 +75,7 @@ import com.lowdragmc.photon.client.vfx.graph.group.GroupContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups.Group;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
+import com.lowdragmc.photon.client.vfx.graph.gui.handle.Handles;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance.Parent;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
@@ -205,6 +206,7 @@ public class VFXGraphView extends KGGraphView {
         var corner = dockManager.getCornerPanel(DockSlot.BOTTOM_RIGHT);
         if (corner != null) {
             corner.selectTool(previewTool);
+            corner.addEventListener(UIEvents.LAYOUT_CHANGED, event -> arrangePanels());
             Style.defaultPipeline(corner.getLayout(), layout -> layout.width(PARAMETERS_WIDTH));
         }
         var tablePanel = new GraphPanel(this, particleTable);
@@ -264,6 +266,9 @@ public class VFXGraphView extends KGGraphView {
             var variables = dockManager.getCornerPanel(DockSlot.TOP_LEFT);
             if (width < NARROW && variables != null && !arePanelsArranged()) variables.setCollapsed(true);
         }
+        if (preview != null && canvas.getSizeHeight() > 0) {
+            Style.defaultPipeline(preview.getLayout(), layout -> layout.height(Mth.clamp(canvas.getSizeHeight() * 0.45f, 110, 420)));
+        }
         if (parameters == null || preview == null || parameters.isCollapsed()) return;
         float height = canvas.getSizeHeight() - (preview.isDisplayed() ? preview.getSizeHeight() : 0) - 4;
         if (height > 100) Style.defaultPipeline(parameters.getLayout(), layout -> layout.height(height));
@@ -288,6 +293,7 @@ public class VFXGraphView extends KGGraphView {
         // a shader function opened from here has nothing to play
         boolean plays = graph instanceof VFXGraph;
         dockManager.setToolShown(previewTool, plays);
+        if (plays) previewTool.load(model().getPreview());
         // the other preview is of colours, for the shader functions
         dockManager.setToolShown(preview, !plays);
         showTable(tableShown);
@@ -295,7 +301,7 @@ public class VFXGraphView extends KGGraphView {
         building = plays ? 0 : -1;
         fitting = plays;
         sought = null;
-        recorded = plays ? graph.graphModel.serializeNBT(Platform.getFrozenRegistry()) : null;
+        recorded = plays ? state() : null;
         showTools();
         return this;
     }
@@ -658,7 +664,7 @@ public class VFXGraphView extends KGGraphView {
         });
         takeKeys();
         inspector.scrollerView.verticalScroller.setValue(scrolled);
-        recorded = vfx().graphModel.serializeNBT(Platform.getFrozenRegistry());
+        recorded = state();
         showTools();
     }
 
@@ -956,7 +962,7 @@ public class VFXGraphView extends KGGraphView {
         keepPlaces();
         boolean done = super.dispatchCommand(command);
         if (done && vfx() != null) {
-            recorded = vfx().graphModel.serializeNBT(Platform.getFrozenRegistry());
+            recorded = state();
             settle();
         }
         return done;
@@ -974,8 +980,17 @@ public class VFXGraphView extends KGGraphView {
         if (!behind) followed |= groups.sync();
         if (!followed) return;
         outline = null;
-        recorded = vfx().graphModel.serializeNBT(Platform.getFrozenRegistry());
+        recorded = state();
         refreshGraphLogger();
+    }
+
+    private VFXGraphModel model() {
+        return (VFXGraphModel) vfx().graphModel;
+    }
+
+    /** What the history compares: looking at it from elsewhere is no change of it. */
+    private CompoundTag state() {
+        return VFXGraphModel.withoutPreview(model().serializeNBT(Platform.getFrozenRegistry()));
     }
 
     private boolean isTyping() {
@@ -986,7 +1001,7 @@ public class VFXGraphView extends KGGraphView {
     private void record() {
         if (recorded == null || vfx() == null) return;
         var before = recorded;
-        var after = vfx().graphModel.serializeNBT(Platform.getFrozenRegistry());
+        var after = state();
         if (!after.equals(before)) {
             recorded = after;
             historyStack.pushHistory(Component.translatable("photon.vfx.editor.values"), EditAction.of(() -> restore(after), () -> restore(before)), null, false);
@@ -995,7 +1010,9 @@ public class VFXGraphView extends KGGraphView {
     }
 
     private void restore(CompoundTag tag) {
-        vfx().graphModel.deserializeNBT(Platform.getFrozenRegistry(), tag);
+        var preview = model().getPreview();
+        model().deserializeNBT(Platform.getFrozenRegistry(), tag);
+        model().setPreview(preview);
         rebuildGraphUI();
     }
 
@@ -1580,6 +1597,12 @@ public class VFXGraphView extends KGGraphView {
                 show(element);
             }
         }
+        if (vfx() != null) model().setPreview(previewTool.save());
+        previewTool.showHandles(handles());
+        if (previewTool.getStage().takeChanged()) {
+            refreshGraphLogger();
+            refreshRows();
+        }
         play();
         var graph = vfx();
         if (building > 0 && graph != null) tune();
@@ -1604,6 +1627,13 @@ public class VFXGraphView extends KGGraphView {
         underWay = VFXPrograms.build(next, compiled);
         if (previewTool.getShown() != null) underWay.program().prepareLike(previewTool.getShown().program());
         play();
+    }
+
+    /** Of what is selected. */
+    private Handles handles() {
+        if (vfx() == null || isReadOnly() || getSelected().size() != 1 || !(getSelected().iterator().next() instanceof NodeModel node)) return Handles.NONE;
+        var emitter = emitterOf(node);
+        return Handles.of(node, emitter == null ? null : emitter.initialize());
     }
 
     private static CompoundTag tagOf(VFXGraph graph) {

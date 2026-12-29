@@ -108,6 +108,7 @@ public class VfxMotionScenario implements UIScenario {
                 .step("lines on the ground", VfxMotionScenario::figures)
                 .step("again all around", VfxMotionScenario::repeats)
                 .step("follows a trail", VfxMotionScenario::follows)
+                .frames(3)
                 .step("where the camera sees it", VfxMotionScenario::seen)
                 .step("cracks", VfxMotionScenario::cracks)
                 .step("light and shade", VfxMotionScenario::shades)

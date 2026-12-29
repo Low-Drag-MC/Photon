@@ -6157,5 +6157,8 @@
   "kg.node.vfx_orient.option.mode.tooltip.Flat On Ground": "Lying down and facing up, its top to the north. Angle turns it.",
   "kg.node.vfx_flipbook.desc.1": "The sheet is the one of the material, if it has its own. Otherwise say here how many pictures are side by side and below each other.",
   "kg.node.vfx_flipbook.option.columns.tooltip": "Pictures side by side. 0 to go by the material or the output.",
-  "kg.node.vfx_flipbook.option.rows.tooltip": "Pictures below each other. 0 to go by the material or the output."
+  "kg.node.vfx_flipbook.option.rows.tooltip": "Pictures below each other. 0 to go by the material or the output.",
+
+  "photon.vfx.preview.fit": "Keep the Effect in View",
+  "photon.vfx.preview.handles": "Handles of What Is Selected"
 }

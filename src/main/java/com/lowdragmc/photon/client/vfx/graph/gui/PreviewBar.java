@@ -111,6 +111,8 @@ public final class PreviewBar extends UIElement {
         });
         menu.crossLine();
         toggle(menu, "photon.vfx.preview.starting_over", preview.isStartingOver(), preview::setStartingOver);
+        choice(menu, Component.translatable("photon.vfx.preview.fit"), preview.getCamera().isAutomatic(), preview.getCamera()::fit);
+        toggle(menu, "photon.vfx.preview.handles", preview.isHandling(), preview::setHandling);
         toggle(menu, "photon.vfx.preview.floor", preview.isFloor(), preview::setFloor);
         toggle(menu, "photon.vfx.preview.bright", preview.isBright(), preview::setBright);
         menu.crossLine();

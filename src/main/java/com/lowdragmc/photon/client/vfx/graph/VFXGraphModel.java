@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import lombok.Getter;
+import lombok.Setter;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -19,6 +20,7 @@ import org.joml.Vector2f;
 
 public class VFXGraphModel extends ShaderGraphModelBase {
     private static final String CANVASES = "canvases";
+    private static final String PREVIEW = "vfxPreview";
 
     /**
      * For the canvases something was changed on: where the module or section itself is on its own, and what it shares
@@ -26,6 +28,11 @@ public class VFXGraphModel extends ShaderGraphModelBase {
      */
     @Getter
     private final Map<UUID, Map<UUID, Vector2f>> canvases = new HashMap<>();
+
+    /** How the editor plays it and from where, which is no part of what it is. */
+    @Getter
+    @Setter
+    private CompoundTag preview = new CompoundTag();
 
     public VFXGraphModel(Graph graph) {
         super(graph);
@@ -43,6 +50,7 @@ public class VFXGraphModel extends ShaderGraphModelBase {
     @Override
     public Tag serializeAdditionalNBT(HolderLookup.@NotNull Provider provider) {
         var tag = (CompoundTag) super.serializeAdditionalNBT(provider);
+        if (!preview.isEmpty()) tag.put(PREVIEW, preview.copy());
         canvases.keySet().removeIf(place -> getModel(place) == null);
         if (canvases.isEmpty()) return tag;
         var saved = new CompoundTag();
@@ -59,7 +67,9 @@ public class VFXGraphModel extends ShaderGraphModelBase {
     public void deserializeAdditionalNBT(Tag tag, HolderLookup.@NotNull Provider provider) {
         super.deserializeAdditionalNBT(tag, provider);
         canvases.clear();
+        preview = new CompoundTag();
         if (!(tag instanceof CompoundTag compound)) return;
+        preview = compound.getCompound(PREVIEW);
         var saved = compound.getCompound(CANVASES);
         for (var place : saved.getAllKeys()) {
             var nodes = new HashMap<UUID, Vector2f>();
@@ -72,8 +82,15 @@ public class VFXGraphModel extends ShaderGraphModelBase {
         }
     }
 
-    /** Leaves out of a saved graph where its nodes are. */
+    /** Leaves out how it is looked at. */
+    public static CompoundTag withoutPreview(CompoundTag graph) {
+        graph.getCompound("_additional").remove(PREVIEW);
+        return graph;
+    }
+
+    /** Leaves out of a saved graph where its nodes are, too. */
     public static CompoundTag withoutPlaces(CompoundTag graph) {
+        withoutPreview(graph);
         var content = graph.getCompound("_additional");
         for (var node : content.getList("nodes", Tag.TAG_COMPOUND)) ((CompoundTag) node).remove("position");
         content.remove(CANVASES);

@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.vfx.shape;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import java.util.List;
+import java.util.function.Consumer;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -11,9 +12,15 @@ import org.jetbrains.annotations.Nullable;
  * @param distance  {@code float (vec3 p, <parameters>)}
  * @param point     {@code vec3 (vec3 u, float thickness, <parameters>, out vec3 away)}
  * @param slope     {@code vec3 (vec3 p, <parameters>)}, null to find it by trying
+ * @param lines     draws {@link #outline}
  */
 public record GlslShape(String id, String library, String distance, String point, @Nullable String slope, boolean encloses,
-                        List<Parameter> parameters) implements VFXShape {
+                        List<Parameter> parameters, Consumer<ShapeLines> lines) implements VFXShape {
+
+    @Override
+    public void outline(ShapeLines into) {
+        lines.accept(into);
+    }
 
     @Override
     public Functions functions(ShaderCompileContext ctx, VFXScope vfx) {

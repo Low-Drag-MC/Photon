@@ -175,6 +175,7 @@ public class VFXEmitter extends Emitter {
     private double distance;
     @Nullable
     private VFXBounds bounds;
+    private boolean measured;
     private float shownPartialTicks;
     /** Waiting for the next step: there may be no instance yet. */
     private final List<Sent> sent = new ArrayList<>();
@@ -538,7 +539,7 @@ public class VFXEmitter extends Emitter {
         for (var event : sent) instance.send(event.event, event.count, event.position, event.values);
         sent.clear();
         instance.advance(to.time, to.pose, to.spawning);
-        if (config.getCull().isRecording() || config.getCull().isEnable() && config.getCull().isAutomatic()) {
+        if (measured || config.getCull().isRecording() || config.getCull().isEnable() && config.getCull().isAutomatic()) {
             if (bounds == null) bounds = new VFXBounds(instance, this::draws, this::smokes, box -> config.getCull().include(box, transform().scale()));
             bounds.request();
         }
@@ -715,6 +716,13 @@ public class VFXEmitter extends Emitter {
 
     private void submitLights(LightSink sink, float partialTicks) {
         if (isVisible() && isActive() && hasBegun() && !isBeyond() && !isDiscarded()) lights.forEach(light -> light.submit(sink));
+    }
+
+    /** Around all it draws, for an editor. Null while that is not known, which takes some frames. */
+    @Nullable
+    public AABB measure() {
+        measured = true;
+        return bounds == null ? null : bounds.box(pose());
     }
 
     @Override

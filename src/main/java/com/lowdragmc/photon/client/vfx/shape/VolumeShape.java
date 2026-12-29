@@ -32,6 +32,11 @@ final class VolumeShape implements VFXShape {
     }
 
     @Override
+    public void outline(ShapeLines lines) {
+        lines.box(lines.vector(SIZE));
+    }
+
+    @Override
     public Functions functions(ShaderCompileContext ctx, VFXScope vfx) {
         var data = new VolumeData(vfx.object(VOLUME));
         vfx.use(data);

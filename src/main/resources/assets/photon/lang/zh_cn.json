@@ -6157,5 +6157,8 @@
   "kg.node.vfx_orient.option.mode.tooltip.Flat On Ground": "平躺朝上，图的顶部朝北，可用“角度”旋转。",
   "kg.node.vfx_flipbook.desc.1": "材质自带序列帧图时就播放它；否则在这里设置一行有几张图、共有几行。",
   "kg.node.vfx_flipbook.option.columns.tooltip": "一行有几张图。0 表示按材质或输出的设置。",
-  "kg.node.vfx_flipbook.option.rows.tooltip": "共有几行图。0 表示按材质或输出的设置。"
+  "kg.node.vfx_flipbook.option.rows.tooltip": "共有几行图。0 表示按材质或输出的设置。",
+
+  "photon.vfx.preview.fit": "自动取景",
+  "photon.vfx.preview.handles": "显示所选项的操纵手柄"
 }

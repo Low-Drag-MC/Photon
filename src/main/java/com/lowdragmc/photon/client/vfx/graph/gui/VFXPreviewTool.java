@@ -19,6 +19,8 @@ import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
 import com.lowdragmc.photon.client.light.DynamicLightManager;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
+import com.lowdragmc.photon.client.vfx.graph.gui.handle.HandleStage;
+import com.lowdragmc.photon.client.vfx.graph.gui.handle.Handles;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.FXProjectEffectExecutor;
@@ -31,18 +33,21 @@ import java.util.concurrent.ThreadLocalRandom;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Blocks;
+import org.apache.commons.lang3.EnumUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /** Plays the graph as it is being edited, on a small platform of its own, over and over. */
 public class VFXPreviewTool extends UIElement implements IGraphTool {
-    private static final int RANGE = 3;
+    private static final int RANGE = 8;
     /** Ticks someone waits without wondering why. */
     private static final int NOTICED = 4;
     /** Ticks between the end of an effect and its next start. */
@@ -85,7 +90,11 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         }
     };
     private final List<BlockPos> blocks = new ArrayList<>();
-    private final Scene scene = new Scene();
+    @Getter
+    private final HandleStage stage = new HandleStage(this::object);
+    private final Scene scene = stage.scene;
+    @Getter
+    private final PreviewCamera camera = new PreviewCamera(scene);
     private final Label count = new Label();
     @Getter
     private final PreviewBar bar = new PreviewBar(this);
@@ -119,6 +128,10 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
     private boolean floor = true;
     @Getter
     private boolean bright;
+    /** Whether what is selected in the graph can be dragged here. */
+    @Getter
+    @Setter
+    private boolean handling = true;
     /** Whether a change of the graph has it start over while it plays. */
     @Getter
     @Setter
@@ -162,14 +175,11 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         scene.createScene(level).setTickWorld(true).useCacheBuffer();
         scene.setRenderSelect(false);
         layFloor();
-        scene.setCenter(new Vector3f(0.5f, 2f, 0.5f));
-        scene.setZoom(6);
-        scene.setCameraYawAndPitch(45, 20);
-        Style.defaultPipeline(scene.getLayout(), layout -> layout.widthPercent(100).flex(1).minHeight(0));
+        Style.defaultPipeline(stage.getLayout(), layout -> layout.widthPercent(100).flex(1).minHeight(0));
         count.setText("photon.vfx.preview.nothing");
         Style.defaultPipeline(count.getLayout(), layout -> layout.positionType(TaffyPosition.ABSOLUTE).left(2).top(2).height(12));
         setPaused(false);
-        addChildren(scene, bar, count);
+        addChildren(stage, bar, count);
     }
 
     private void layFloor() {
@@ -181,6 +191,14 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         CollisionWorld.blocksReplaced(level);
     }
 
+    private Matrix4f object() {
+        return runtime == null ? new Matrix4f().translation(CENTER) : new Matrix4f(runtime.root.transform().localToWorldMatrix());
+    }
+
+    void showHandles(Handles handles) {
+        stage.show(handling ? handles : Handles.NONE);
+    }
+
     @Override
     public Component getTitle() {
         return Component.translatable("photon.vfx.preview");
@@ -189,6 +207,7 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
     // ---- what plays --------------------------------------------------------------------------
 
     public void show(@Nullable VFXPrograms.Entry entry, VFXConfig config) {
+        if (shown == null || entry == null || shown.graph() != entry.graph()) camera.renew();
         shown = entry;
         this.config = config;
         playAnew(!paused && startingOver ? 0 : seconds());
@@ -345,6 +364,30 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         Style.importantPipeline(scene.getStyle(), style -> style.backgroundTexture(bright ? new ColorRectTexture(0xFFB8C4D4) : IGuiTexture.EMPTY));
     }
 
+    // ---- kept with the graph -----------------------------------------------------------------
+
+    /** Only what someone chose. */
+    CompoundTag save() {
+        var tag = new CompoundTag();
+        camera.save(tag);
+        if (motion != Motion.STILL) tag.putString("motion", motion.name());
+        if (creatures.who() != PreviewCreatures.Who.NOBODY) tag.putString("creatures", creatures.who().name());
+        if (!floor) tag.putBoolean("floor", false);
+        if (bright) tag.putBoolean("bright", true);
+        if (repeat > 0) tag.putFloat("repeat", repeat);
+        return tag;
+    }
+
+    void load(CompoundTag tag) {
+        camera.load(tag);
+        motion = EnumUtils.getEnum(Motion.class, tag.getString("motion"), Motion.STILL);
+        creatures.invite(EnumUtils.getEnum(PreviewCreatures.Who.class, tag.getString("creatures"), PreviewCreatures.Who.NOBODY));
+        repeat = tag.getFloat("repeat");
+        boolean floor = !tag.contains("floor") || tag.getBoolean("floor");
+        if (floor != this.floor) setFloor(floor);
+        setBright(tag.getBoolean("bright"));
+    }
+
     PreviewCreatures.Who getCreatures() {
         return creatures.who();
     }
@@ -386,6 +429,8 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         if (ended && particles.isPlaying()) play();
         var instance = instance();
         if (instance == null) return;
+        var box = camera.isAutomatic() && particles.isPlaying() ? emitter().measure() : null;
+        if (box != null) camera.follow(box);
         instance.setMeasured(true);
         var text = Component.translatable("photon.vfx.preview.particles", instance.alive());
         double millis = instance.systems().stream().mapToDouble(system -> Math.max(cost(system), 0)).sum();

@@ -26,6 +26,10 @@ public interface VFXShape {
     record Parameter(String port, TypeHandle type, Object initial) {
     }
 
+    /** What shows someone where it is; nothing leaves that to its place alone. */
+    default void outline(ShapeLines lines) {
+    }
+
     /**
      * Names of GLSL functions, all in the shape's own frame.
      *
