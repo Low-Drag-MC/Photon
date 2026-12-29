@@ -6,7 +6,6 @@ import com.lowdragmc.kilagraph.rendertype.nodes.logic.ExpressionNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.BlockNode;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
-import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
@@ -137,13 +136,7 @@ public final class VFXSystemBuilder {
 
         /** Only for outputs. Takes the place of all their materials. */
         public Context material(IMaterial material, BlendMode.Preset blend) {
-            return look(setting -> {
-                var slot = new MaterialSetting(material);
-                slot.setBlend(blend.create());
-                slot.setDepthMask(blend == BlendMode.Preset.OPAQUE);
-                setting.getMaterials().clear();
-                setting.getMaterials().add(slot);
-            });
+            return option(OutputContext.LOOK, ((OutputContext) VFXContext.of(context)).look().with(material, blend));
         }
     }
 

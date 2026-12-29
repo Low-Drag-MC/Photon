@@ -40,6 +40,7 @@ public class MaterialResource extends Resource<IMaterial> {
         provider.addResource("block_atlas", BlockTextureSheetMaterial.INSTANCE);
 
         addBuiltinShaderMaterial(provider, "circle");
+        addBuiltinShaderMaterial(provider, "water");
         addBuiltinTextureMaterial(provider, "kila_tail");
         addBuiltinTextureMaterial(provider, "laser");
         addBuiltinTextureMaterial(provider, "smoke");

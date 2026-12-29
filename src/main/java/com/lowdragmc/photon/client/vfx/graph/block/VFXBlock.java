@@ -9,6 +9,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
@@ -39,6 +40,10 @@ public abstract class VFXBlock extends ShaderBlockNode {
      */
     public boolean isLast() {
         return false;
+    }
+
+    /** Someone put it into {@code context}, which may need something for it to show. */
+    public void added(ContextNodeModel context) {
     }
 
     /** How much more room its editors take than a row per option and port, for {@link VFXGraph#arrange}. */

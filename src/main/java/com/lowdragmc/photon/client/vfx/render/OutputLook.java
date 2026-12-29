@@ -1,6 +1,9 @@
 package com.lowdragmc.photon.client.vfx.render;
 
 import com.lowdragmc.lowdraglib2.Platform;
+import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.vfx.data.SourceValue;
 import com.mojang.serialization.Codec;
 import net.minecraft.nbt.CompoundTag;
@@ -20,6 +23,17 @@ public final class OutputLook extends SourceValue<VFXOutputSetting> {
 
     public static OutputLook defaultValue() {
         return DEFAULT;
+    }
+
+    /** The same with one material instead of those it has. */
+    public OutputLook with(IMaterial material, BlendMode.Preset blend) {
+        var setting = copy();
+        var slot = new MaterialSetting(material);
+        slot.setBlend(blend.create());
+        slot.setDepthMask(blend == BlendMode.Preset.OPAQUE);
+        setting.getMaterials().clear();
+        setting.getMaterials().add(slot);
+        return new OutputLook(setting);
     }
 
     @Override

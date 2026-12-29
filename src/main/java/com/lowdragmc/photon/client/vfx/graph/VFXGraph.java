@@ -26,6 +26,7 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.vfx.compiler.Problem;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
@@ -183,6 +184,7 @@ public class VFXGraph extends Graph {
         }
         context.insertBlock(block, context.getBlockCount());
         block.defineNode();
+        if (nodeOf(block) instanceof VFXBlock own) own.added(context);
         return block;
     }
 
