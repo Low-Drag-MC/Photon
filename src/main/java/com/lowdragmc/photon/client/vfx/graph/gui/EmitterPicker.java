@@ -91,12 +91,12 @@ final class EmitterPicker extends ItemLibraryPanel<EmitterPicker.Start> {
                 templates.leaf(template, null);
             }));
             root.branch(folder("photon.vfx.editor.copied_emitter"), copies -> copies(copies, view, at, trigger));
-            root.branch(folder("photon.vfx.inherit.new"), followers -> parents(followers, view, parent -> view.follow(parent, at.get(), trigger)));
+            root.branch(folder("photon.vfx.inherit.new"), followers -> parents(followers, view, true, parent -> view.follow(parent, at.get(), trigger)));
         });
     }
 
     static EmitterPicker ofParents(VFXGraphView view, Consumer<Parent> chosen) {
-        return new EmitterPicker(view, "photon.vfx.inherit.change", "photon.vfx.editor.double_click_choose", root -> parents(root, view, chosen));
+        return new EmitterPicker(view, "photon.vfx.inherit.change", "photon.vfx.editor.double_click_choose", root -> parents(root, view, false, chosen));
     }
 
     private static Start folder(String key) {
@@ -131,12 +131,13 @@ final class EmitterPicker extends ItemLibraryPanel<EmitterPicker.Start> {
         }
     }
 
-    private static void parents(TreeBuilder<Start, Void> tree, VFXGraphView view, Consumer<Parent> chosen) {
+    /** @param marked whether to tell them from copies of the same emitters */
+    private static void parents(TreeBuilder<Start, Void> tree, VFXGraphView view, boolean marked, Consumer<Parent> chosen) {
         Inheritance.library(view.savedAt()).forEach((path, parents) -> {
             for (int i = 0; i < parents.size(); i++) {
                 var parent = parents.get(i);
                 var start = ofLibrary(Icons.LINK, path, parent.name(), parents.size() == 1 ? 0 : i + 1);
-                start.setDisplayName(start.getDisplayName().copy()
+                if (marked) start.setDisplayName(start.getDisplayName().copy()
                         .append(Component.literal("  · ").append(Component.translatable("photon.vfx.inherit.follows")).withColor(EditorParts.FAINT)));
                 start.tip = "photon.vfx.inherit.new.tip";
                 start.chosen = () -> chosen.accept(parent);

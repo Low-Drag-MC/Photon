@@ -80,8 +80,8 @@ public class VfxEditorMistakesScenario implements UIScenario {
                     var element = view(ctx).getModelElement(ctx.<AbstractNodeModel>get("node"));
                     ctx.require("it is on the canvas", element != null);
                     var at = ElementBounds.of(element);
-                    float width = ctx.mc().getWindow().getGuiScaledWidth();
-                    ctx.check("in sight", at.x() > width * 0.15f && at.right() < width * 0.8f, "between the panels", at);
+                    float width = ctx.mc().getWindow().getGuiScaledWidth(), height = ctx.mc().getWindow().getGuiScaledHeight();
+                    ctx.check("in sight", at.x() > width * 0.03f && at.right() < width * 0.75f && at.y() > height * 0.05f && at.bottom() < height * 0.9f, "clear of the panels", at);
                     ctx.check("where its module is worked on", view(ctx).getPlace() == ctx.get("module"));
                     ctx.check("and selected", view(ctx).isSelected(ctx.<AbstractNodeModel>get("node")));
                 })

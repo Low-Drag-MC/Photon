@@ -35,10 +35,24 @@ import org.joml.Vector2f;
 @LDLRegisterClient(name = "vfx_arrangement", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxArrangementScenario implements UIScenario {
+    private static final int HALVES = 2;
+
+    @LDLRegisterClient(name = "vfx_arrangement_others", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
+    public static class Others extends VfxArrangementScenario {
+        @Override
+        int half() {
+            return 1;
+        }
+    }
 
     @Override
     public void configure(ScenarioOptions options) {
         options.tags("photon", "editor").requiresWorld(true).scenarioTimeoutMs(1_800_000);
+    }
+
+    /** Which part of the presets this one looks at, so that several can at the same time. */
+    int half() {
+        return 0;
     }
 
     @Override
@@ -52,10 +66,12 @@ public class VfxArrangementScenario implements UIScenario {
                 .awaitScreen(ModularUIScreen.class)
                 .awaitModularUI();
         var only = System.getProperty("photon.vfx.presets", "");
-        VFXPresets.all().forEach((name, graph) -> {
-            if (only.isEmpty() || List.of(only.split(",")).contains(name)) arranged(s, name, graph);
-        });
-        arranged(s, "inherited", VfxArrangementScenario::inherited);
+        var names = List.copyOf(VFXPresets.all().keySet());
+        for (int i = 0; i < names.size(); i++) {
+            var name = names.get(i);
+            if (only.isEmpty() ? i % HALVES == half() : List.of(only.split(",")).contains(name)) arranged(s, name, VFXPresets.all().get(name));
+        }
+        if (half() == 0) arranged(s, "inherited", VfxArrangementScenario::inherited);
         s.teardown("close", ctx -> {
             VfxTest.clean();
             ctx.mc().setScreen(null);
@@ -103,8 +119,8 @@ public class VfxArrangementScenario implements UIScenario {
     /** One after the other, each with a few frames to come up in. */
     private static void modules(TestContext ctx, String name) {
         var places = ctx.<ArrayDeque<AbstractNodeModel>>get("places");
-        int turn = (ctx.attempt() - 1) % 4;
-        if (turn == 3) {
+        int turn = (ctx.attempt() - 1) % 3;
+        if (turn == 2) {
             var place = places.poll();
             if (place != null) apart(ctx, name + ", " + place.getTitle().getString());
         }
