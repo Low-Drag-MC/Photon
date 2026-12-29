@@ -99,7 +99,7 @@ abstract class PresetBuilder {
         return new ExplicitCubicBezierCurve2(new Vector2f(0, 0), new Vector2f(0.15f, 0.6f), new Vector2f(0.45f, 1), new Vector2f(1, 1));
     }
 
-    static ExplicitCubicBezierCurve2 line(float x0, float y0, float x1, float y1) {
+    protected static ExplicitCubicBezierCurve2 line(float x0, float y0, float x1, float y1) {
         return new ExplicitCubicBezierCurve2(new Vector2f(x0, y0), new Vector2f(x0 + (x1 - x0) / 3, y0 + (y1 - y0) / 3),
                 new Vector2f(x1 - (x1 - x0) / 3, y1 - (y1 - y0) / 3), new Vector2f(x1, y1));
     }
