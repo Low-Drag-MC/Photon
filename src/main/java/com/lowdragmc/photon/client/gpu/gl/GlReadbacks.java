@@ -2,6 +2,10 @@ package com.lowdragmc.photon.client.gpu.gl;
 
 import static org.lwjgl.opengl.GL32C.*;
 import static org.lwjgl.opengl.GL43C.GL_BUFFER;
+import static org.lwjgl.opengl.GL44C.GL_CLIENT_STORAGE_BIT;
+import static org.lwjgl.opengl.GL44C.GL_MAP_COHERENT_BIT;
+import static org.lwjgl.opengl.GL44C.GL_MAP_PERSISTENT_BIT;
+import static org.lwjgl.opengl.GL44C.glBufferStorage;
 
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gpu.GpuSlice;
@@ -10,6 +14,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import org.jetbrains.annotations.Nullable;
+import org.lwjgl.opengl.GL;
 import org.lwjgl.system.MemoryUtil;
 
 /** Copies on their way back from the GPU, in the order they were asked for. */
@@ -17,7 +23,35 @@ final class GlReadbacks {
     private static final int LARGEST_KEPT = 1 << 20;
     private static final int MOST_KEPT = 64;
 
-    private record Staging(int id, int size) {
+    /**
+     * @param mapped what is in it, there to be read as soon as the copy is done. Asking the driver for it instead makes
+     *               some of them, AMD's for one, finish everything that was sent to the GPU since. Null without the means
+     */
+    private record Staging(int id, int size, @Nullable ByteBuffer mapped) {
+        private static final int ACCESS = GL_MAP_READ_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
+
+        static Staging create(int size) {
+            var caps = GL.getCapabilities();
+            boolean lasting = caps.OpenGL44 || caps.GL_ARB_buffer_storage;
+            int id = glGenBuffers();
+            glBindBuffer(GL_COPY_WRITE_BUFFER, id);
+            if (lasting) glBufferStorage(GL_COPY_WRITE_BUFFER, size, ACCESS | GL_CLIENT_STORAGE_BIT);
+            else glBufferData(GL_COPY_WRITE_BUFFER, size, GL_STREAM_READ);
+            var mapped = lasting ? glMapBufferRange(GL_COPY_WRITE_BUFFER, 0, size, ACCESS) : null;
+            glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+            GlDevice.label(GL_BUFFER, id, "readback");
+            return new Staging(id, size, mapped);
+        }
+
+        void read(ByteBuffer target) {
+            if (mapped != null) {
+                MemoryUtil.memCopy(MemoryUtil.memAddress(mapped), MemoryUtil.memAddress(target), target.remaining());
+                return;
+            }
+            glBindBuffer(GL_COPY_READ_BUFFER, id);
+            glGetBufferSubData(GL_COPY_READ_BUFFER, 0, target);
+            glBindBuffer(GL_COPY_READ_BUFFER, 0);
+        }
     }
 
     private record Pending(Staging staging, int size, long fence, Consumer<ByteBuffer> receiver) {
@@ -46,9 +80,7 @@ final class GlReadbacks {
             glDeleteSync(next.fence);
             var data = MemoryUtil.memAlloc(next.size);
             try {
-                glBindBuffer(GL_COPY_READ_BUFFER, next.staging.id);
-                glGetBufferSubData(GL_COPY_READ_BUFFER, 0, data);
-                glBindBuffer(GL_COPY_READ_BUFFER, 0);
+                next.staging.read(data);
                 giveBack(next.staging);
                 next.receiver.accept(data);
             } catch (RuntimeException e) {
@@ -68,12 +100,6 @@ final class GlReadbacks {
         for (int i = 0; i < free.size(); i++) {
             if (free.get(i).size >= size) return free.remove(i);
         }
-        int capacity = Math.max(256, Integer.highestOneBit(Math.max(1, size - 1)) << 1);
-        int id = glGenBuffers();
-        glBindBuffer(GL_COPY_WRITE_BUFFER, id);
-        glBufferData(GL_COPY_WRITE_BUFFER, capacity, GL_STREAM_READ);
-        glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
-        GlDevice.label(GL_BUFFER, id, "readback");
-        return new Staging(id, capacity);
+        return Staging.create(Math.max(256, Integer.highestOneBit(Math.max(1, size - 1)) << 1));
     }
 }
