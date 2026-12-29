@@ -77,6 +77,11 @@ final class ScreenshotCompare {
         return width + "x" + height;
     }
 
+    /** The colour so many heights of the frame right of and below its middle. */
+    int at(double right, double below) {
+        return pixels[(int) (height * (0.5 + below)) * width + (int) (width * 0.5 + height * right)];
+    }
+
     /** The central {@code fraction} of the frame. */
     Region middle(double fraction) {
         int marginX = (int) (width * (1 - fraction) / 2);
