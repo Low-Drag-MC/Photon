@@ -804,6 +804,16 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     }
 
     @Override
+    public void place() {
+        stage.places = true;
+    }
+
+    @Override
+    public boolean isPlaced(boolean here) {
+        return stage.places || !here && stage.stage == VFXStage.UPDATE && draft.updates.stream().anyMatch(update -> update.places);
+    }
+
+    @Override
     public boolean moves() {
         return moves;
     }

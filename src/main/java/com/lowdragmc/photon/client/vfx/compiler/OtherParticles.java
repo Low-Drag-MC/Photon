@@ -26,6 +26,7 @@ public class OtherParticles implements VFXData {
     final int system;
     final VFXSpace space;
     private final int capacity;
+    private final int perStrip;
     @Nullable
     private final GridCells grid;
     final Set<VFXAttribute> asked = new LinkedHashSet<>();
@@ -36,10 +37,11 @@ public class OtherParticles implements VFXData {
     boolean late;
 
     OtherParticles(VFXScope scope, int system, InitializeContext of) {
-        this(scope, system, of.space(), of.capacity(), of.grid());
+        this(scope, system, of.space(), of.capacity(), of.perStrip(), of.grid());
     }
 
-    OtherParticles(VFXScope scope, int system, VFXSpace space, int capacity, @Nullable GridShape grid) {
+    OtherParticles(VFXScope scope, int system, VFXSpace space, int capacity, int perStrip, @Nullable GridShape grid) {
+        this.perStrip = perStrip;
         this.grid = grid == null ? null : new GridCells(this, grid);
         this.scope = scope;
         this.system = system;
@@ -51,6 +53,11 @@ public class OtherParticles implements VFXData {
     @Nullable
     public GridCells grid() {
         return grid;
+    }
+
+    /** How many of them are born together as a strip, 0 when they come one by one. */
+    public int perStrip() {
+        return perStrip;
     }
 
     /** Whether it looks for particles by their handles. */
@@ -77,7 +84,8 @@ public class OtherParticles implements VFXData {
     }
 
     String address() {
-        return words().address("uint(slot)");
+        // a driver that works out that it is below zero turns it down, even where that is asked first
+        return words().address("uint(max(slot, 0))");
     }
 
     /** How they are kept where this reads them. */

@@ -58,6 +58,12 @@ public interface VFXScope {
     /** Sends the particle to whatever the block being compiled is wired to. Only while particles are updated. */
     void fire(Firing firing, String amount);
 
+    /** Says that the position was worked out anew just now, from anything but where the particle was. */
+    void place();
+
+    /** Whether some block further up did that in this step: in the same stage, or else in one before it. */
+    boolean isPlaced(boolean here);
+
     ShaderExpr isNewborn();
 
     /** The particle ends with this step. The blocks below still run. */

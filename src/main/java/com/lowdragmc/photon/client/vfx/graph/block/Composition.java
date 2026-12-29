@@ -5,6 +5,7 @@ import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import java.util.List;
 
@@ -30,6 +31,7 @@ public final class Composition {
     }
 
     static void write(ShaderCompileContext ctx, VFXScope vfx, VFXAttribute attribute, String composition, String value) {
+        if (attribute == VFXAttributes.POSITION && composition.equals(OVERWRITE)) vfx.place();
         boolean number = attribute.type() != GlslType.BOOL;
         String result = switch (number ? composition : OVERWRITE) {
             case ADD -> vfx.read(attribute) + " + " + value;
