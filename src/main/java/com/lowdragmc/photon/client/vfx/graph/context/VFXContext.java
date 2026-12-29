@@ -72,7 +72,7 @@ public abstract class VFXContext extends ContextNode implements IShaderNodeDescr
 
     @Override
     public Component getFieldDisplayName(String id) {
-        return Choices.field(id);
+        return Choices.field(this, id);
     }
 
     @Override

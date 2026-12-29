@@ -44,6 +44,11 @@ public class GroupBlock extends VFXBlock {
 
     /** The compiler puts the modules of the group here, each on its own. */
     @Override
+    public boolean mayEnd() {
+        return true;
+    }
+
+    @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
     }
 }

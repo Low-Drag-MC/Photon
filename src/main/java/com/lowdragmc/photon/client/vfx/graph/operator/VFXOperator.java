@@ -94,7 +94,7 @@ public abstract class VFXOperator extends ShaderNode {
 
     @Override
     public Component getFieldDisplayName(String id) {
-        return Choices.field(id);
+        return Choices.field(this, id);
     }
 
     @Override

@@ -6445,5 +6445,25 @@
   "vfx_carried_by_liquid.keywords": "float, buoyancy, swim, drift, boat, debris",
   "vfx_liquid_at.keywords": "sample liquid, water, flow, fluid, underwater, normal",
   "vfx_liquid_drop.keywords": "water, spray, splash, fluid, surface, vorticity",
-  "vfx_output_liquid.keywords": "water, fluid, screen space fluid, surface, sand, metaball, render, refraction"
+  "vfx_output_liquid.keywords": "water, fluid, screen space fluid, surface, sand, metaball, render, refraction",
+
+  "vfx.port.vfx_path.from": "From",
+  "vfx.port.vfx_path.to": "To",
+  "vfx.port.vfx_position_shape.from": "From",
+  "vfx.port.vfx_position_shape.to": "To",
+  "vfx.port.vfx_conform.from": "From",
+  "vfx.port.vfx_conform.to": "To",
+  "vfx.port.vfx_shape_distance.from": "From",
+  "vfx.port.vfx_shape_distance.to": "To",
+  "vfx.port.vfx_shape_point.from": "From",
+  "vfx.port.vfx_shape_point.to": "To",
+  "vfx.port.vfx_attribute_over_life.from": "From",
+  "vfx.port.vfx_attribute_over_life.to": "To",
+  "vfx.port.vfx_change_space.to": "To",
+  "vfx.port.vfx_pin.to": "To",
+  "vfx.port.vfx_path.sides": "Sides",
+  "vfx.port.vfx_position_shape.sides": "Sides",
+  "vfx.port.vfx_conform.sides": "Sides",
+  "vfx.port.vfx_shape_distance.sides": "Sides",
+  "vfx.port.vfx_shape_point.sides": "Sides"
 }

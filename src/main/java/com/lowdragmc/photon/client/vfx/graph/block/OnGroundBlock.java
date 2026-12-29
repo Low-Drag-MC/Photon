@@ -82,6 +82,11 @@ public class OnGroundBlock extends VFXBlock {
     }
 
     @Override
+    public boolean mayEnd() {
+        return without().equals(KILL);
+    }
+
+    @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
         ctx.line("{");
         var what = CollideBlocksBlock.what(option(WHAT, String.class, CollideBlocksBlock.BLOCKS));

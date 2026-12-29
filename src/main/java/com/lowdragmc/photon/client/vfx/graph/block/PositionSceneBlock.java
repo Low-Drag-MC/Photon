@@ -50,6 +50,11 @@ public class PositionSceneBlock extends VFXBlock {
     }
 
     @Override
+    public boolean mayEnd() {
+        return true;
+    }
+
+    @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
         vfx.use(SceneData.INSTANCE);
         var uv = ctx.temp(GlslType.VEC2, switch (option(WHERE, String.class, RANDOM)) {

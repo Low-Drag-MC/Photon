@@ -29,6 +29,11 @@ public class KillInBlocksBlock extends VFXBlock {
     }
 
     @Override
+    public boolean mayEnd() {
+        return true;
+    }
+
+    @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
         vfx.use(BlockData.INSTANCE);
         var at = ctx.temp(GlslType.VEC3, vfx.simulationToWorld(vfx.read(VFXAttributes.POSITION), Meaning.POSITION).code());

@@ -94,6 +94,11 @@ public class CustomBlock extends VFXBlock {
     }
 
     @Override
+    public boolean mayEnd() {
+        return true;
+    }
+
+    @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
         var parameters = new ArrayList<String>();
         var arguments = new ArrayList<String>();

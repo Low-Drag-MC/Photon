@@ -31,6 +31,11 @@ public class KillShapeBlock extends VFXBlock {
     }
 
     @Override
+    public boolean mayEnd() {
+        return true;
+    }
+
+    @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
         var shape = ShapePorts.read(ctx, vfx, ShapePorts.of(getNodeModel()));
         var local = shape.inside(vfx.fromSimulation(vfx.read(VFXAttributes.POSITION), Meaning.POSITION, space()).code());

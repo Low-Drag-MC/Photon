@@ -6445,5 +6445,25 @@
   "vfx_carried_by_liquid.keywords": "漂浮, 浮力, 漂流, 随波, 浮沫, Carried by Liquid, float, buoyancy, swim, drift, boat, debris",
   "vfx_liquid_at.keywords": "采样, 水, 流速, 流体, 水下, 法线, Liquid at Position, sample liquid, water, flow, fluid, underwater, normal",
   "vfx_liquid_drop.keywords": "水, 飞沫, 溅起, 流体, 表面, 涡量, Liquid Drop, water, spray, splash, fluid, surface, vorticity",
-  "vfx_output_liquid.keywords": "水面, 流体, 屏幕空间流体, 渲染, 沙子, 融球, 折射, Liquid Output, water, fluid, screen space fluid, surface, sand, metaball, render, refraction"
+  "vfx_output_liquid.keywords": "水面, 流体, 屏幕空间流体, 渲染, 沙子, 融球, 折射, Liquid Output, water, fluid, screen space fluid, surface, sand, metaball, render, refraction",
+
+  "vfx.port.vfx_path.from": "起点",
+  "vfx.port.vfx_path.to": "终点",
+  "vfx.port.vfx_position_shape.from": "起点",
+  "vfx.port.vfx_position_shape.to": "终点",
+  "vfx.port.vfx_conform.from": "起点",
+  "vfx.port.vfx_conform.to": "终点",
+  "vfx.port.vfx_shape_distance.from": "起点",
+  "vfx.port.vfx_shape_distance.to": "终点",
+  "vfx.port.vfx_shape_point.from": "起点",
+  "vfx.port.vfx_shape_point.to": "终点",
+  "vfx.port.vfx_attribute_over_life.from": "曲线 0 处的值",
+  "vfx.port.vfx_attribute_over_life.to": "曲线 1 处的值",
+  "vfx.port.vfx_change_space.to": "转换到",
+  "vfx.port.vfx_pin.to": "固定到",
+  "vfx.port.vfx_path.sides": "来波方向数",
+  "vfx.port.vfx_position_shape.sides": "来波方向数",
+  "vfx.port.vfx_conform.sides": "来波方向数",
+  "vfx.port.vfx_shape_distance.sides": "来波方向数",
+  "vfx.port.vfx_shape_point.sides": "来波方向数"
 }

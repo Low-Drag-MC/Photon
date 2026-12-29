@@ -19,6 +19,11 @@ public class KillBlock extends VFXBlock {
     }
 
     @Override
+    public boolean mayEnd() {
+        return true;
+    }
+
+    @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
         ctx.line("if (" + ctx.input("condition") + ") {");
         vfx.kill();

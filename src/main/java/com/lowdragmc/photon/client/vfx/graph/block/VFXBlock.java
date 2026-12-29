@@ -71,6 +71,11 @@ public abstract class VFXBlock extends ShaderBlockNode {
                 && !(port.getEmbeddedValue() != null && Boolean.FALSE.equals(port.getEmbeddedValue().getValue()));
     }
 
+    /** Whether particles may end by it before their time, so that nobody can tell how many there will be. */
+    public boolean mayEnd() {
+        return option("kill", Boolean.class, false);
+    }
+
     /** Someone put it into {@code context}, which may need something for it to show. */
     public void added(ContextNodeModel context) {
     }
@@ -133,7 +138,7 @@ public abstract class VFXBlock extends ShaderBlockNode {
 
     @Override
     public Component getFieldDisplayName(String id) {
-        return Choices.field(id);
+        return Choices.field(this, id);
     }
 
     @Override

@@ -126,6 +126,11 @@ public class LiquidBlock extends VFXBlock {
     }
 
     @Override
+    public boolean mayEnd() {
+        return END.equals(option(OUTSIDE, String.class, END));
+    }
+
+    @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
         var settings = settings();
         vfx.use(new LiquidData(settings));

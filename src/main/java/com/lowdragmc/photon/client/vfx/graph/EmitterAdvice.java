@@ -9,22 +9,18 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.block.AddToGridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
-import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FlipbookBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.KillBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.KillInBlocksBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.KillShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
-import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.network.chat.Component;
@@ -111,14 +107,10 @@ final class EmitterAdvice {
                 switch (VFXGraph.nodeOf(block)) {
                     case SpawnRateBlock ignored -> rate += number(block, "rate");
                     case SpawnBurstBlock ignored -> burst = Math.max(burst, number(block, "count"));
-                    // whoever of them dies early makes room
-                    case KillBlock ignored -> rate = UNKNOWN;
-                    case KillShapeBlock ignored -> rate = UNKNOWN;
-                    case KillInBlocksBlock ignored -> rate = UNKNOWN;
-                    case GroupBlock ignored -> rate = UNKNOWN;
-                    case CustomBlock ignored -> rate = UNKNOWN;
                     case SetAttributeBlock ignored when EmitterTiming.setsLifetime(block) -> life = VFXContext.of(section) instanceof InitializeContext
                             && VFXContext.optionOf(block, Composition.OPTION, String.class, "").equals(Composition.OVERWRITE) ? lifetime(block) : UNKNOWN;
+                    // whoever of them dies early makes room
+                    case VFXBlock module when module.mayEnd() -> rate = UNKNOWN;
                     case null, default -> {
                     }
                 }
