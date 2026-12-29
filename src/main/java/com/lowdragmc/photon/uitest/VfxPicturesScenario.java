@@ -47,6 +47,7 @@ public class VfxPicturesScenario implements UIScenario {
             "ring", PreviewSettings.camera(0.5f, 1.3f, 0.5f, 4, 45, 24),
             "surface", PreviewSettings.camera(0.5f, 1.5f, 0.5f, 3.4f, 45, 24),
             "water", PreviewSettings.camera(0.5f, 1.4f, 0.5f, 4, 45, 24),
+            "beam", PreviewSettings.camera(0.5f, 1.5f, 3.5f, 7, 25, 16),
             "sand", PreviewSettings.camera(0.5f, 1.8f, 0.5f, 5, 45, 18),
             "trail", PreviewSettings.camera(0.5f, 1.5f, 0.5f, 5, 45, 22));
 

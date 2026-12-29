@@ -13,12 +13,15 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.graph.block.AbstractForceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.JaggedBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.LiquidFoamBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillInBlocksBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.LiquidBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.OrientBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PathBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionMeshBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.Sampling;
@@ -63,6 +66,8 @@ public final class EmitterTemplates {
         ALL.put("glow", EmitterTemplates::glow);
         ALL.put("ring", EmitterTemplates::ring);
         ALL.put("trail", EmitterTemplates::trail);
+        ALL.put("beam", EmitterTemplates::beam);
+        ALL.put("lightning", EmitterTemplates::lightning);
         ALL.put("surface", EmitterTemplates::surface);
         ALL.put("light", EmitterTemplates::light);
         ALL.put("fluid", EmitterTemplates::fluid);
@@ -235,6 +240,36 @@ public final class EmitterTemplates {
         var output = system.output(RibbonOutputContext.class).material(MaterialLibrary.get("trail:streaks"), BlendMode.Preset.ALPHA);
         PresetBuilder.overLife(output, "size", 1f, 0f);
         PresetBuilder.overLife(output, "alpha", 1f, 0f);
+    }
+
+    /** One line of particles that never end, laid along the way anew in every step. */
+    private static VFXSystemBuilder.Node line(VFXSystemBuilder system, int strips, int points, Vector3f to) {
+        system.strips(strips, points).spawn(SpawnBurstBlock.class).input("count", (float) strips);
+        system.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
+        return system.update(PathBlock.class).input("to", to);
+    }
+
+    private static void beam(VFXSystemBuilder system) {
+        line(system, 1, 16, new Vector3f(0, 0, 6));
+        system.start(SetAttributeBlock.Size.class).input("value", 0.35f);
+        system.start(SetAttributeBlock.Color.class).input("value", bright(0.35f, 0.75f, 1, 2));
+        system.output(RibbonOutputContext.class).material(MaterialLibrary.get("trail:beam"), BlendMode.Preset.ALPHA);
+        halo(system, 4);
+    }
+
+    private static void halo(VFXSystemBuilder system, float wider) {
+        var halo = system.output(RibbonOutputContext.class).material(MaterialLibrary.get("trail:soft"), BlendMode.Preset.ALPHA);
+        halo.block(SetAttributeBlock.Size.class).option(Composition.OPTION, Composition.MULTIPLY).input("value", wider);
+        halo.block(SetAttributeBlock.Alpha.class).input("value", 0.25f);
+    }
+
+    private static void lightning(VFXSystemBuilder system) {
+        line(system, 4, 32, new Vector3f(0, -3, 0)).input("from", new Vector3f(0, 2, 0));
+        system.update(JaggedBlock.class).input("rate", 12f).input("amplitude", 0.5f);
+        system.start(SetAttributeBlock.Size.class).onTheWay(0.04f, 0.14f);
+        system.start(SetAttributeBlock.Color.class).input("value", bright(0.35f, 0.55f, 1, 3));
+        system.output(RibbonOutputContext.class).material(MaterialLibrary.get("trail:soft"), BlendMode.Preset.ALPHA);
+        halo(system, 6);
     }
 
     private static void surface(VFXSystemBuilder system) {

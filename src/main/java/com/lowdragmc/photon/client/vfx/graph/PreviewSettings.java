@@ -27,7 +27,7 @@ public final class PreviewSettings {
         of("missile_swarm").from(4.5f, 14, 45, 12);
         of("lidar").from(2, 10, 45, 18);
         of("stone_patterns").from(1, 7, 45, 50);
-        of("hologram_map").from(1.4f, 3.2f, 45, 24);
+        of("hologram_map").from(2, 3.4f, 45, 34);
         of("chain_lightning").from(2, 6, 45, 14).with(CREATURES, "AROUND");
         of("gommage").from(2.2f, 4, 45, 8);
         of("ink_dissolve").from(2.2f, 4, 45, 8);

@@ -6468,5 +6468,12 @@
   "vfx.port.vfx_shape_point.sides": "Sides",
 
   "photon.vfx.preview.picture": "Keep This as the Thumbnail",
-  "photon.vfx.editor.double_click_choose": "Double Click to Choose"
+  "photon.vfx.editor.double_click_choose": "Double Click to Choose",
+
+  "photon.vfx.template.beam": "Beam",
+  "photon.vfx.template.beam.tip": "A steady ray from here to the end of its path. Give the path another end to aim it.",
+  "photon.vfx.template.beam.keywords": "laser, ray, link, tether, line",
+  "photon.vfx.template.lightning": "Lightning",
+  "photon.vfx.template.lightning.tip": "Bolts between two places that strike anew all the time.",
+  "photon.vfx.template.lightning.keywords": "electricity, thunder, bolt, arc, zap, spark"
 }

@@ -6468,5 +6468,12 @@
   "vfx.port.vfx_shape_point.sides": "来波方向数",
 
   "photon.vfx.preview.picture": "固定用当前画面作缩略图",
-  "photon.vfx.editor.double_click_choose": "双击选择"
+  "photon.vfx.editor.double_click_choose": "双击选择",
+
+  "photon.vfx.template.beam": "光束",
+  "photon.vfx.template.beam.tip": "从这里射向路径终点的持续光束。改变路径的终点即可瞄准。",
+  "photon.vfx.template.beam.keywords": "激光, 射线, 连线, 光线, beam",
+  "photon.vfx.template.lightning": "闪电",
+  "photon.vfx.template.lightning.tip": "在两点之间不断重新劈下的电弧。",
+  "photon.vfx.template.lightning.keywords": "雷电, 电弧, 电流, 雷击, 电击, lightning"
 }
