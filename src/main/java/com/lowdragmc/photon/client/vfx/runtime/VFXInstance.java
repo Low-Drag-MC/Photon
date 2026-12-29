@@ -4,7 +4,6 @@ import com.lowdragmc.kilagraph.rendertype.compiler.GlslFormat;
 import com.lowdragmc.kilagraph.rendertype.compiler.SamplerDefault;
 import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
 import com.lowdragmc.photon.Photon;
-import com.lowdragmc.photon.PhotonConfig;
 import com.lowdragmc.photon.client.AutoCloseCleaner;
 import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;

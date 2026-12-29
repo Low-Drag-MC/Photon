@@ -10,16 +10,21 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.Choices;
 import com.lowdragmc.photon.client.vfx.graph.Per;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import java.util.List;
 import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
 /**
@@ -28,6 +33,8 @@ import org.joml.Vector3f;
  */
 public abstract class VFXBlock extends ShaderBlockNode {
     public static final String SPACE = "space";
+    /** What decides whether it does anything, for each particle and each step; nothing to be told unless someone uses it. */
+    public static final String ONLY_WHEN = "only_when";
 
     private final Choices choices = new Choices();
 
@@ -40,6 +47,28 @@ public abstract class VFXBlock extends ShaderBlockNode {
      */
     public boolean isLast() {
         return false;
+    }
+
+    /** Whether it can be made to depend on something. */
+    protected boolean canDepend() {
+        return true;
+    }
+
+    @Override
+    public final void onDefineCommonPorts(IPortDefinitionContext context) {
+        if (canDepend()) context.addInputPort(ONLY_WHEN, TypeHandles.BOOL).withDefaultValue(true);
+    }
+
+    /** What the block of {@code node} depends on; null for one that is never asked. */
+    @Nullable
+    public static PortModel dependsOn(NodeModel node) {
+        return VFXGraph.nodeOf(node) instanceof VFXBlock ? node.getInputsById().get(ONLY_WHEN) : null;
+    }
+
+    /** Whether {@code port} is a condition that nobody set. */
+    public static boolean isUnset(PortModel port) {
+        return port.getUniqueName().equals(ONLY_WHEN) && VFXOutline.sourceOf(port) == null
+                && !(port.getEmbeddedValue() != null && Boolean.FALSE.equals(port.getEmbeddedValue().getValue()));
     }
 
     /** Someone put it into {@code context}, which may need something for it to show. */

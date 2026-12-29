@@ -17,10 +17,12 @@ import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
@@ -156,11 +158,42 @@ final class EditorParts {
 
     private static final IGuiTexture HOVER = new SDFRectTexture().setRadius(2).setColor(0x33FFFFFF);
 
+    static final String EYE = "__vfx-editor_eye__";
+
     static UIElement eye(VFXGraphView view, AbstractNodeModel node) {
         boolean on = isOn(node);
         var eye = button(on ? Icons.EYE : Icons.EYE_OFF, BUTTON, on ? "photon.vfx.editor.switch_off" : "photon.vfx.editor.switch_on", event -> view.setOn(node, !on));
-        eye.addClass("__vfx-editor_eye__");
+        eye.addClass(EYE);
+        var condition = node instanceof NodeModel model ? VFXBlock.dependsOn(model) : null;
+        if (condition != null) {
+            eye.addEventListener(UIEvents.CLICK, event -> {
+                if (event.button != 1) return;
+                var menu = TreeBuilder.Menu.start();
+                addWhen(menu, view, (NodeModel) node, event.x, event.y);
+                open(view, menu, event.x, event.y);
+            });
+            refreshEye(eye, node);
+        }
         return eye;
+    }
+
+    static void refreshEye(UIElement eye, AbstractNodeModel node) {
+        var condition = node instanceof NodeModel model && isOn(node) ? VFXBlock.dependsOn(model) : null;
+        boolean depends = condition != null && !VFXBlock.isUnset(condition);
+        Style.defaultPipeline(eye.getChildren().getFirst().getStyle(), style -> style.color(depends ? ValueText.COMPUTED : -1));
+        if (!depends) return;
+        var source = VFXOutline.sourceOf(condition);
+        Style.defaultPipeline(eye.getStyle(), style -> style.tooltips(Component.empty().append(condition.getDisplayName()).append(": ")
+                .append(source == null ? ValueText.value(condition) : ValueText.source(source))));
+    }
+
+    /** When {@code module} is to do something: always, never, or only when. */
+    static void addWhen(TreeBuilder.Menu menu, VFXGraphView view, NodeModel module, float x, float y) {
+        var condition = VFXBlock.dependsOn(module);
+        boolean on = isOn(module), depends = !VFXBlock.isUnset(condition);
+        menu.leaf(on && !depends ? Icons.CHECK : IGuiTexture.EMPTY, "photon.vfx.editor.always", () -> view.always(module));
+        menu.leaf(on ? IGuiTexture.EMPTY : Icons.CHECK, "photon.vfx.editor.never", () -> view.setOn(module, false));
+        menu.branch(on && depends ? Icons.CHECK : IGuiTexture.EMPTY, condition.getDisplayName(), branch -> new ValueSources(view, condition).addTo(branch, x, y));
     }
 
     static UIElement card(UIElement card) {

@@ -70,6 +70,7 @@ final class ValueText {
     static Summary of(NodeModel node) {
         var values = new ArrayList<PortModel>();
         for (var port : node.getInputsByDisplayOrder()) {
+            if (port.getUniqueName().equals(VFXBlock.ONLY_WHEN)) continue;
             var source = VFXOutline.sourceOf(port);
             if (source != null) return new Summary(source(source), true);
             if (port.getEmbeddedValue() != null && port.isConfiguratorEnabled()) values.add(port);

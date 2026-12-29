@@ -22,6 +22,8 @@ final class ModuleRow extends OverviewRow<AbstractNodeModel> {
     @Nullable
     private FlowPort event;
     private UIElement nodes;
+    @Nullable
+    private UIElement eye;
 
     ModuleRow(VFXGraphView view, AbstractNodeModel model) {
         super(view, model);
@@ -50,13 +52,15 @@ final class ModuleRow extends OverviewRow<AbstractNodeModel> {
         nodes = EditorParts.button(PhotonIcons.VFX_NODES, EditorParts.BUTTON, "photon.vfx.editor.nodes", event -> view.open(getModel()));
         nodes.addClass(NODES);
         line.addChild(nodes);
-        if (getModel() instanceof BlockNodeModel && !view.isReadOnly()) line.addChild(EditorParts.eye(view, getModel()));
+        eye = getModel() instanceof BlockNodeModel && !view.isReadOnly() ? EditorParts.eye(view, getModel()) : null;
+        line.addChild(eye);
         line.addChild(event);
     }
 
     @Override
     void refresh() {
         super.refresh();
+        if (eye != null) EditorParts.refreshEye(eye, getModel());
         boolean used = !view.outline().nodesOf(getModel()).isEmpty();
         EditorParts.setStyle(nodes, "__vfx-editor_used__", used);
         Style.defaultPipeline(nodes.getChildren().getFirst().getStyle(), style -> style.color(used ? ValueText.COMPUTED : -1));

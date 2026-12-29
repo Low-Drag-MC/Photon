@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeOption;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import java.util.ArrayList;
@@ -36,7 +37,7 @@ final class SettingRows {
 
     static boolean any(NodeModel node) {
         return node.getNodeOptions().stream().anyMatch(option -> option.getPortModel().isConfiguratorEnabled())
-                || node.getInputsByDisplayOrder().stream().anyMatch(VFXOutline::isValue);
+                || node.getInputsByDisplayOrder().stream().anyMatch(port -> VFXOutline.isValue(port) && !VFXBlock.isUnset(port));
     }
 
     /** What decides which rows there are; values change in the rows themselves. */
@@ -55,6 +56,7 @@ final class SettingRows {
         for (var input : model.getInputsByDisplayOrder()) {
             shape.add(input.getUniqueName());
             shape.add(input.getDataTypeHandle());
+            shape.add(VFXBlock.isUnset(input));
             var source = VFXOutline.sourceOf(input);
             if (source == null) continue;
             shape.add(source.getUniqueName());
@@ -72,6 +74,8 @@ final class SettingRows {
 
     private void add(ConfiguratorGroup group, NodeModel node, int depth) {
         var context = depth == 0 ? VFXContext.of(node) : null;
+        var condition = VFXBlock.dependsOn(node);
+        if (condition != null && !VFXBlock.isUnset(condition)) input(group, condition, depth);
         var sections = new LinkedHashMap<String, List<NodeOption>>();
         for (var option : node.getNodeOptions()) {
             var section = context == null ? null : context.section(option.id);
@@ -81,12 +85,15 @@ final class SettingRows {
         sections.forEach((name, options) -> group.addConfigurators(fold(Component.translatable("vfx.section." + name), node, name, false,
                 inner -> options.forEach(option -> option(inner, option, depth)))));
         for (var input : node.getInputsByDisplayOrder()) {
-            if (!VFXOutline.isValue(input)) continue;
-            var source = VFXOutline.sourceOf(input);
-            var setting = depth == 0 ? Inheritance.input(input.getUniqueName()) : null;
-            if (source == null) constant(group, input, source(input), setting);
-            else fed(group, input, source, depth, setting);
+            if (VFXOutline.isValue(input) && input != condition) input(group, input, depth);
         }
+    }
+
+    private void input(ConfiguratorGroup group, PortModel input, int depth) {
+        var source = VFXOutline.sourceOf(input);
+        var setting = depth == 0 ? Inheritance.input(input.getUniqueName()) : null;
+        if (source == null) constant(group, input, source(input), setting);
+        else fed(group, input, source, depth, setting);
     }
 
     private void option(ConfiguratorGroup group, NodeOption option, int depth) {

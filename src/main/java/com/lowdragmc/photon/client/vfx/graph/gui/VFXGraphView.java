@@ -61,6 +61,7 @@ import com.lowdragmc.photon.client.vfx.graph.VFXLibrary;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
+import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.FeedSmokeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.LightOutputContext;
@@ -1091,6 +1092,14 @@ public class VFXGraphView extends KGGraphView {
         edit(on ? "photon.vfx.editor.switch_on" : "photon.vfx.editor.switch_off", () -> node.setState(on ? ModelState.ENABLED : ModelState.DISABLED));
     }
 
+    void always(NodeModel module) {
+        edit("photon.vfx.editor.always", () -> {
+            module.setState(ModelState.ENABLED);
+            edits().release(VFXBlock.dependsOn(module));
+            VFXGraph.setInput(module, VFXBlock.ONLY_WHEN, true);
+        });
+    }
+
     void addModule(ContextNodeModel section, int index, float x, float y) {
         itemLibrary.showBlocksForContext(x, y, section, item -> {
             if (!(item instanceof BlockLibraryItem block)) return;
@@ -1494,7 +1503,7 @@ public class VFXGraphView extends KGGraphView {
         var emitters = selectedEmitters();
         var section = selected(ContextNodeModel.class).stream().filter(model -> emitterOf(model) != null || isGroup(model)).findFirst().orElse(null);
         if (!modules.isEmpty()) {
-            if (modules.size() == 1) moduleMenu(menu, modules.getFirst());
+            if (modules.size() == 1) moduleMenu(menu, modules.getFirst(), x, y);
             if (modules.stream().map(BlockNodeModel::getContextNodeModel).distinct().count() == 1) menu.leaf("photon.vfx.editor.pack", () -> pack(modules));
         } else if (!emitters.isEmpty()) {
             var emitter = emitters.getFirst();
@@ -1548,8 +1557,9 @@ public class VFXGraphView extends KGGraphView {
         if (parents.isChanged(part, null)) menu.leaf(Icons.REPLAY, "photon.vfx.inherit.revert", () -> parents.revert(part, null));
     }
 
-    private void moduleMenu(TreeBuilder.Menu menu, BlockNodeModel module) {
+    private void moduleMenu(TreeBuilder.Menu menu, BlockNodeModel module, float x, float y) {
         menu.leaf("photon.vfx.editor.open", () -> open(module));
+        if (VFXBlock.dependsOn(module) != null) menu.branch("photon.vfx.editor.when", branch -> EditorParts.addWhen(branch, this, module, x, y));
         revertable(menu, module);
         var group = VFXGroups.of(module);
         if (group == null) return;

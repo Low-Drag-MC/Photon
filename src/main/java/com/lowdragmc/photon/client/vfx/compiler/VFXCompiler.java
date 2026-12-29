@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.vfx.compiler;
 import com.lowdragmc.kilagraph.graph.exec.EvaluationEnvironment;
 import com.lowdragmc.kilagraph.rendertype.compiler.ComputeGraphCompiler;
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
+import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderStage;
 import com.lowdragmc.kilagraph.rendertype.compiler.StageAffinity;
@@ -148,6 +149,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     private final Set<VFXAttribute> writtenBefore = new LinkedHashSet<>();
     private boolean particlesDie;
     private boolean moves;
+    private int unless;
     private final List<CompiledVFX.Queue> queues = new ArrayList<>();
     private final Set<String> objects = new LinkedHashSet<>();
     /** By grid, what others leave for its cells. */
@@ -519,9 +521,36 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                 emitGroup(block, use.ref(), section, wanted);
             } else if (wanted.test(emitter)) {
                 line("// " + emitter.getClass().getSimpleName());
-                isolated(() -> compileNode(block, ctx -> emitter.emit(ctx, this)));
+                isolated(() -> compileNode(block, ctx -> onlyWhen(condition(block, ctx), () -> emitter.emit(ctx, this))));
             }
         }
+    }
+
+    @Nullable
+    private static ShaderExpr condition(NodeModel block, ShaderCompileContext ctx) {
+        var port = VFXBlock.dependsOn(block);
+        return port == null || VFXBlock.isUnset(port) ? null : ctx.input(VFXBlock.ONLY_WHEN);
+    }
+
+    /** What {@code statements} need is worked out inside, so that it costs nothing where it is not wanted. */
+    private void onlyWhen(@Nullable ShaderExpr condition, Runnable statements) {
+        if (condition == null) {
+            statements.run();
+            return;
+        }
+        if (stage.stage == VFXStage.SPAWN) {
+            // it still says when its spawner is done
+            var before = "pv_unless" + unless++;
+            line("vec2 " + before + " = vec2(pv_births, pv_burstCount);");
+            statements.run();
+            line("if (!(" + condition + ")) {");
+            line("pv_births = " + before + ".x;");
+            line("pv_burstCount = " + before + ".y;");
+        } else {
+            line("if (" + condition + ") {");
+            statements.run();
+        }
+        line("}");
     }
 
     /** What it is given is worked out once, before its modules change anything. */
@@ -548,17 +577,21 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         }
         isolated(() -> {
             var given = new HashMap<String, ShaderExpr>();
+            var condition = new ShaderExpr[1];
             compileNode(block, ctx -> {
+                condition[0] = condition(block, ctx);
                 for (var input : ref.inputs()) {
                     if (GlslType.of(GroupInputNode.typeOf(input.type())) != null) given.put(input.name(), ctx.input(input.name()));
                 }
             });
-            uses.add(new Use(block, group, given));
-            try {
-                emitBlocks(modules, section, wanted);
-            } finally {
-                uses.removeLast();
-            }
+            onlyWhen(condition[0], () -> {
+                uses.add(new Use(block, group, given));
+                try {
+                    emitBlocks(modules, section, wanted);
+                } finally {
+                    uses.removeLast();
+                }
+            });
         });
     }
 

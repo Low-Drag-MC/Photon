@@ -30,6 +30,11 @@ public class GroupBlock extends VFXBlock {
     }
 
     @Override
+    protected boolean canDepend() {
+        return ref().inputs().stream().noneMatch(input -> input.name().equals(ONLY_WHEN));
+    }
+
+    @Override
     public void onDefinePorts(IPortDefinitionContext context) {
         var ref = ref();
         for (var input : ref.inputs()) {

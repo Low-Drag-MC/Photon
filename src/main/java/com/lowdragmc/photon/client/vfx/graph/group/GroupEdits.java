@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.vfx.graph.group;
 
 import com.lowdragmc.kilagraph.graph.exec.EvaluationEnvironment;
+import com.lowdragmc.kilagraph.rendertype.nodes.logic.AndNode;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.IVariableNode;
@@ -12,9 +13,11 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModelBase;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableScope;
+import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups.Group;
 import java.util.ArrayList;
@@ -230,7 +233,10 @@ public final class GroupEdits {
         var section = block.getContextNodeModel();
         var copy = new VFXEdits(group.graph()).copyModules(group.model().getBlocks()).alone();
         var modules = edits.pasteModules(copy, section, section.indexOf(block) + 1, group.path());
-        boolean on = block.getState() != ModelState.DISABLED && group.model().getState() != ModelState.DISABLED;
+        var condition = VFXBlock.dependsOn(block);
+        var source = condition == null ? null : VFXOutline.sourceOf(condition);
+        boolean on = block.getState() != ModelState.DISABLED && group.model().getState() != ModelState.DISABLED
+                && (source != null || condition == null || VFXBlock.isUnset(condition));
         var nodes = new LinkedHashSet<AbstractNodeModel>();
         for (var module : modules) {
             if (!on) module.setState(ModelState.DISABLED);
@@ -241,8 +247,25 @@ public final class GroupEdits {
             var given = block.getInputsById().get(input.name());
             if (given != null) fill((NodeModel) node, given);
         }
+        if (source != null) modules.forEach(module -> depend(module, source));
         edits.remove(List.of(block));
         return modules;
+    }
+
+    /** Has {@code module} depend on {@code condition}, besides what it depends on already. */
+    private void depend(NodeModel module, PortModel condition) {
+        var port = VFXBlock.dependsOn(module);
+        if (port == null) return;
+        var own = VFXOutline.sourceOf(port);
+        if (own == null) {
+            if (VFXBlock.isUnset(port)) replaceSource(port, condition);
+            return;
+        }
+        var at = ((AbstractNodeModel) own.getNodeModel()).getPosition();
+        var both = graph.addNode(AndNode.class, at.x, at.y + VFXArrangement.NODE_GAP);
+        graph.connect((NodeModel) own.getNodeModel(), own.getUniqueName(), both, "a");
+        graph.connect((NodeModel) condition.getNodeModel(), condition.getUniqueName(), both, "b");
+        replaceSource(port, both.getOutputsById().get("out"));
     }
 
     private static void collect(AbstractNodeModel node, Set<AbstractNodeModel> nodes) {

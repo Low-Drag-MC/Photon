@@ -3,11 +3,13 @@ package com.lowdragmc.photon.client.vfx.graph.gui;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.CurveValue;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes.GradientValue;
 import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
+import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.kilagraph.rendertype.nodes.artistic.curve.SampleCurveNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.artistic.gradient.SampleGradientNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.input.basic.Vec2Node;
 import com.lowdragmc.kilagraph.rendertype.nodes.input.basic.Vec3Node;
 import com.lowdragmc.kilagraph.rendertype.nodes.input.basic.Vec4Node;
+import com.lowdragmc.kilagraph.rendertype.nodes.logic.CompareNode;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
@@ -23,6 +25,8 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.InputOutputPortsNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModelBase;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
@@ -35,6 +39,8 @@ import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupInputNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.AgeNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.ChanceNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.EffectTimeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.EnvelopeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
@@ -77,6 +83,11 @@ final class ValueSources {
 
     TreeBuilder.Menu menu(float x, float y) {
         var menu = TreeBuilder.Menu.start();
+        addTo(menu, x, y);
+        return menu;
+    }
+
+    void addTo(TreeBuilder.Menu menu, float x, float y) {
         if (input.isConnected()) {
             menu.leaf("photon.vfx.editor.source.value", () -> view.edit("photon.vfx.editor.source.value", () -> new VFXEdits(graph).release(input)));
             menu.crossLine();
@@ -112,6 +123,10 @@ final class ValueSources {
             }));
         }
         if (VECTORS.containsKey(type)) leaf(menu, "parts", this::parts);
+        if (type.equals(TypeHandles.BOOL)) {
+            comparisons(menu, spawns);
+            if (!spawns) leaf(menu, "chance", () -> node(ChanceNode.class).getOutputsById().get("yes"));
+        }
         if (!spawns) attributes(menu);
         groupInputs(menu);
         parameters(menu);
@@ -119,7 +134,43 @@ final class ValueSources {
         menu.crossLine();
         menu.leaf("photon.vfx.editor.source.operator", () -> operators(x, y));
         menu.leaf("photon.vfx.editor.open", () -> view.open(view.outline().placeOf((AbstractNodeModel) input.getNodeModel())));
-        return menu;
+    }
+
+    /** A number that is more than another. */
+    private void comparisons(TreeBuilder.Menu menu, boolean spawns) {
+        menu.branch("photon.vfx.editor.source.compare", branch -> {
+            if (!spawns) {
+                leaf(branch, "age", () -> isMore(overLife()));
+                for (var attribute : VFXAttributes.all()) {
+                    if (attribute.type() != GlslType.FLOAT) continue;
+                    branch.leaf("vfx.attribute." + attribute.name(), () -> feed("photon.vfx.editor.source.compare", () -> isMore(read(attribute))));
+                }
+            }
+            leaf(branch, "effect_time", () -> isMore(node(EffectTimeNode.class).getOutputsById().get("time")));
+            for (var variable : graph.graphModel.getGraphVariableModels()) {
+                if (variable == null || !NUMBERS.contains(variable.getDataTypeHandle())) continue;
+                branch.leaf(Component.literal(variable.getName()), () -> feed("photon.vfx.editor.source.compare", () -> isMore(read(variable))));
+            }
+        });
+    }
+
+    private PortModel isMore(PortModel value) {
+        var node = after(value, CompareNode.class);
+        VFXGraph.setOption(node, "op", "greater");
+        VFXGraph.setInput(node, "b", 0.5f);
+        graph.connect((NodeModel) value.getNodeModel(), value.getUniqueName(), node, "a");
+        return node.getOutputsById().get("out");
+    }
+
+    private PortModel read(VFXAttribute attribute) {
+        var node = node(GetAttributeNode.class);
+        VFXGraph.setOption(node, AttributeOption.ATTRIBUTE, attribute.name());
+        return node.getOutputsById().get(GetAttributeNode.VALUE);
+    }
+
+    private PortModel read(VariableDeclarationModelBase variable) {
+        var outline = VFXOutline.of(graph);
+        return graph.graphModel.createVariableNode(variable, VFXArrangement.room(outline, outline.placeOf((AbstractNodeModel) input.getNodeModel())), null, null).getOutputPort();
     }
 
     private void feed(String name, Supplier<PortModel> source) {
@@ -154,11 +205,17 @@ final class ValueSources {
     }
 
     private NodeModel readAt(PortModel time, Class<? extends Node> type) {
-        var from = (NodeModel) time.getNodeModel();
+        var node = after(time, type);
+        graph.connect((NodeModel) time.getNodeModel(), time.getUniqueName(), node, "time");
+        return node;
+    }
+
+    /** A node at the place of the one that has {@code output}, which moves to the left for it. */
+    private NodeModel after(PortModel output, Class<? extends Node> type) {
+        var from = (AbstractNodeModel) output.getNodeModel();
         var at = from.getPosition();
         var node = graph.addNode(type, at.x, at.y);
         from.setPosition(new Vector2f(at.x - VFXArrangement.NODE_WIDTH - VFXArrangement.NODE_GAP, at.y));
-        graph.connect(from, time.getUniqueName(), node, "time");
         return node;
     }
 
@@ -241,11 +298,7 @@ final class ValueSources {
         menu.branch("photon.vfx.editor.source.attribute", branch -> {
             for (var attribute : VFXAttributes.all()) {
                 if (!converts(AttributeOption.portType(attribute.type()))) continue;
-                branch.leaf("vfx.attribute." + attribute.name(), () -> feed("photon.vfx.editor.source.attribute", () -> {
-                    var node = node(GetAttributeNode.class);
-                    VFXGraph.setOption(node, AttributeOption.ATTRIBUTE, attribute.name());
-                    return node.getOutputsById().get(GetAttributeNode.VALUE);
-                }));
+                branch.leaf("vfx.attribute." + attribute.name(), () -> feed("photon.vfx.editor.source.attribute", () -> read(attribute)));
             }
         });
     }
@@ -254,11 +307,7 @@ final class ValueSources {
         menu.branch("photon.vfx.editor.source.parameter", branch -> {
             for (var variable : graph.graphModel.getGraphVariableModels()) {
                 if (variable == null || !converts(variable.getDataTypeHandle())) continue;
-                branch.leaf(Component.literal(variable.getName()), () -> feed("photon.vfx.editor.source.parameter", () -> {
-                    var outline = VFXOutline.of(graph);
-                    var at = VFXArrangement.room(outline, outline.placeOf((AbstractNodeModel) input.getNodeModel()));
-                    return graph.graphModel.createVariableNode(variable, at, null, null).getOutputPort();
-                }));
+                branch.leaf(Component.literal(variable.getName()), () -> feed("photon.vfx.editor.source.parameter", () -> read(variable)));
             }
             if (!VFXTypes.VARIABLES.contains(type)) return;
             branch.crossLine();
