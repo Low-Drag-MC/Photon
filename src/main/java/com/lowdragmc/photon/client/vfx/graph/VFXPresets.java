@@ -106,11 +106,17 @@ public final class VFXPresets {
         creatures.put("teleport_out", CreaturePresets::teleportOut);
         creatures.put("teleport_in", CreaturePresets::teleportIn);
         creatures.put("afterimage", CreaturePresets::afterimage);
+        creatures.put("polygon_swap", PolygonSwapPreset::build);
+        creatures.put("living_lightning", LivingLightningPreset::build);
         var magic = group("magic");
         magic.put("guardian", GuardianPreset::build);
         magic.put("hammer_strike", HammerPreset::build);
         magic.put("chain_lightning", LightningPreset::chain);
         magic.put("haunted_shelf", BooksPreset::build);
+        magic.put("breaking_statue", BreakingStatuePreset::build);
+        magic.put("frost_prison", FrostPrisonPreset::build);
+        magic.put("black_hole", BlackHolePreset::build);
+        magic.put("incinerator_beam", IncineratorPreset::build);
         var tech = group("tech");
         tech.put("lidar", LidarPreset::build);
         tech.put("hologram_map", HologramPreset::build);

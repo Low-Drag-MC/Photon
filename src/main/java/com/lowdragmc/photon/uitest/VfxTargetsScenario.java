@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Rotations;
@@ -88,6 +89,7 @@ public class VfxTargetsScenario implements UIScenario {
         scenes.put("force_field", VfxTargetsScenario::forceField);
         scenes.put("floodgate", VfxTargetsScenario::floodgate);
         scenes.put("sand", VfxTargetsScenario::sand);
+        VfxPiecesTargets.put(scenes);
         scenes.forEach((name, scene) -> {
             if (wanted.contains("") || wanted.contains(name)) scene.accept(s);
         });
@@ -725,7 +727,7 @@ public class VfxTargetsScenario implements UIScenario {
 
     // ---- 26, 27, 28 --------------------------------------------------------------------------
 
-    private static void stage(ScenarioBuilder s, EntityType<? extends Mob> type, int light, Vec3 from, Vec3 to) {
+    static void stage(ScenarioBuilder s, EntityType<? extends Mob> type, int light, Vec3 from, Vec3 to) {
         build(s, "a stage", level -> {
             for (int x = -WIDE; x <= WIDE; x++) for (int z = -WIDE; z <= WIDE; z++) {
                 set(level, ORIGIN.get().offset(x, -1, z), ((x + z & 1) == 0 ? Blocks.POLISHED_DEEPSLATE : Blocks.DEEPSLATE_TILES).defaultBlockState());
@@ -739,34 +741,42 @@ public class VfxTargetsScenario implements UIScenario {
         s.waitUntil("someone is there", ctx -> someone(ctx) != null);
     }
 
-    private static Entity someone(TestContext ctx) {
+    static Entity someone(TestContext ctx) {
         return ctx.level().getEntities(null, new AABB(ORIGIN.get()).inflate(48)).stream().filter(Mob.class::isInstance).findFirst().orElse(null);
     }
 
-    private static void playOn(ScenarioBuilder s, String name) {
+    static void playOn(ScenarioBuilder s, String name) {
+        playOn(s, name, VfxTargetsScenario::someone);
+    }
+
+    static void playOn(ScenarioBuilder s, String name, Function<TestContext, Entity> whom) {
         s.step("play " + name, ctx -> {
+            VfxCost.begin();
             var fx = new FX();
             fx.getFxData().objects().add(VfxTest.emitter(VFXPresets.path(name)));
-            var executor = new EntityEffectExecutor(fx, ctx.level(), someone(ctx), EntityEffectExecutor.AutoRotate.NONE);
+            var executor = new EntityEffectExecutor(fx, ctx.level(), whom.apply(ctx), EntityEffectExecutor.AutoRotate.NONE);
             executor.setAllowMulti(true);
             executor.start();
             ctx.put("effect", executor);
         });
     }
 
-    private static VFXInstance instance(TestContext ctx) {
+    static VFXInstance instance(TestContext ctx) {
         return ctx.<EntityEffectExecutor>get("effect").getRuntime().getObjects().values().stream()
                 .filter(VFXEmitter.class::isInstance).map(VFXEmitter.class::cast).findFirst().orElseThrow().instance();
     }
 
-    private static void moments(ScenarioBuilder s, String name, float... moments) {
+    static void moments(ScenarioBuilder s, String name, float... moments) {
         for (var moment : moments) {
             s.waitUntil(moment + " s into it", ctx -> instance(ctx) != null && instance(ctx).clock() >= moment).screenshot(name + "_%03.1f".formatted(moment));
         }
     }
 
-    private static void stopIt(ScenarioBuilder s) {
-        s.step("stop it", ctx -> ctx.<EntityEffectExecutor>get("effect").getRuntime().destroy(true)).ticks(3);
+    static void stopIt(ScenarioBuilder s) {
+        s.step("stop it", ctx -> {
+            VfxCost.end("on a creature");
+            ctx.<EntityEffectExecutor>get("effect").getRuntime().destroy(true);
+        }).ticks(3);
     }
 
     private static void gommage(ScenarioBuilder s) {

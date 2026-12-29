@@ -35,7 +35,8 @@ public final class PreviewSettings {
         of("hammer_strike").from(2, 14, 45, 24);
         of("teleport_in").from(2.6f, 5, 45, 8);
         of("teleport_out").from(2.6f, 5, 45, 8);
-        of("colliding_balls").from(2, 9, 45, 20);
+        of("colliding_balls").from(3.4f, 13, 45, 16);
+        of("sand").from(0.8f, 5, 45, 26);
         of("force_field").from(1.6f, 9, 45, 26);
         of("floodgate").from(1.6f, 10, 45, 22);
         of("wind_field").from(1, 12, 45, 26);
@@ -46,6 +47,12 @@ public final class PreviewSettings {
         of("swimming_cells").from(4, 17, 45, 4);
         of("scan_morph").from(1.8f, 9, 45, 12);
         of("fire_ribbons").from(1.6f, 6, 45, 16);
+        of("breaking_statue").from(1.8f, 5.5f, 45, 14);
+        of("frost_prison").from(1.8f, 9, 45, 16);
+        of("black_hole").from(4, 20, 45, 20);
+        of("incinerator_beam").from(5, 1.6f, 11, 20, 14);
+        of("polygon_swap").from(2.2f, 4, 45, 8);
+        of("living_lightning").from(1.8f, 5, 45, 14);
     }
 
     private final CompoundTag tag = new CompoundTag();
@@ -67,6 +74,12 @@ public final class PreviewSettings {
     /** Looks at the middle at {@code height}, where the effect is at 1.5, from {@code far} away. */
     private PreviewSettings from(float height, float far, float yaw, float pitch) {
         tag.put(CAMERA, camera(0.5f, height, 0.5f, far, yaw, pitch));
+        return this;
+    }
+
+    /** Looks at what is {@code ahead} of the effect, along X. */
+    private PreviewSettings from(float ahead, float height, float far, float yaw, float pitch) {
+        tag.put(CAMERA, camera(0.5f + ahead, height, 0.5f, far, yaw, pitch));
         return this;
     }
 
