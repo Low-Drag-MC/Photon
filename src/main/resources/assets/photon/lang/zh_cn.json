@@ -5111,5 +5111,10 @@
   "photon.vfx.config.graph.new.tips": "为这个物体新建一张图。",
   "photon.vfx.config.graph.empty": "新建图…",
   "photon.vfx.config.graph.copy": "复制当前的图…",
-  "photon.vfx.config.graph.name": "图的名称"
+  "photon.vfx.config.graph.name": "图的名称",
+
+  "vfx.warn.no_target": "还没有触发任何东西：请把它的箭头拖到一个发射器上",
+  "vfx.warn.no_births": "这里不会生成粒子：请添加“持续生成”或“爆发生成”",
+  "vfx.warn.no_output": "它的粒子不会被画出来：请添加一个输出",
+  "vfx.warn.no_room": "同一时刻大约会有 %s 个粒子，但容量只有 %s：请调高“容量”"
 }

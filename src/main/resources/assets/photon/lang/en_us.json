@@ -5111,5 +5111,10 @@
   "photon.vfx.config.graph.new.tips": "Begins a graph of its own for this object.",
   "photon.vfx.config.graph.empty": "New Graph…",
   "photon.vfx.config.graph.copy": "Copy of This Graph…",
-  "photon.vfx.config.graph.name": "Name of the Graph"
+  "photon.vfx.config.graph.name": "Name of the Graph",
+
+  "vfx.warn.no_target": "Sets off nothing: drag its arrow to an emitter",
+  "vfx.warn.no_births": "Nothing is born here: add Spawn Rate or Spawn Burst",
+  "vfx.warn.no_output": "Its particles are not drawn: add an Output",
+  "vfx.warn.no_room": "About %s particles want to live at the same time, but there is only room for %s: raise its Capacity"
 }

@@ -2,6 +2,7 @@ package com.lowdragmc.photon.uitest;
 
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphLogger;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -49,6 +50,9 @@ public class VfxPresetsScenario implements UIScenario {
                     var graph = new VFXGraph(false);
                     graph.graphModel.deserializeNBT(registry, saved);
                     ctx.check(name, saved.equals(graph.graphModel.serializeNBT(registry)));
+                    var log = new GraphLogger();
+                    graph.onGraphChanged(log);
+                    ctx.check(name + " has nothing to complain about", log.getEntries().isEmpty(), List.of(), log.getEntries());
                 }))
                 .step("look ahead", ctx -> ctx.requirePlayer().setXRot(-5)).frames(10);
         for (var name : VFXPresets.all().keySet()) {

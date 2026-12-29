@@ -24,9 +24,9 @@ public abstract class SetAttributeBlock extends VFXBlock {
     public static final String UNIFORM = "Uniform";
     public static final String PER_COMPONENT = "Per Component";
     private static final List<String> RANDOMS = List.of(OFF, UNIFORM, PER_COMPONENT);
-    private static final String VALUE = "value";
-    private static final String A = "a";
-    private static final String B = "b";
+    public static final String VALUE = "value";
+    public static final String A = "a";
+    public static final String B = "b";
 
     protected abstract VFXAttribute attribute();
 

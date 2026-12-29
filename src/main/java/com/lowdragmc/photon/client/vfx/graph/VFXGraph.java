@@ -152,6 +152,7 @@ public class VFXGraph extends Graph {
                 logger.warning(Component.translatable("vfx.warn.not_reached", context.getDisplayName()), node);
             }
         }
+        EmitterAdvice.give(this, logger);
     }
 
     /** Call {@link #arrange()} once everything is there. */
