@@ -15,10 +15,10 @@ import org.joml.Vector4f;
 
 @NodeAttribute(name = "vfx_rotate", group = "vfx_operator/vfx_rotation", graphTypes = VFXGraph.class, priority = 9)
 public class RotateNode extends VFXOperator {
-    private static final String WHAT = "what";
-    private static final String VECTOR = "Vector";
-    private static final String BACK = "Vector Back";
-    private static final String ROTATION = "Rotation";
+    public static final String WHAT = "what";
+    public static final String VECTOR = "Vector";
+    public static final String BACK = "Vector Back";
+    public static final String ROTATION = "Rotation";
 
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {

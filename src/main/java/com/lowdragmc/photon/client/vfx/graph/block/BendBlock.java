@@ -36,13 +36,17 @@ public class BendBlock extends VFXBlock {
     private static final VFXAttribute SPEED = VFXAttribute.custom("leanSpeed", GlslType.VEC3);
     private static final VFXAttribute ROOT = new VFXAttribute("bendRoot", GlslType.VEC3, "vec3(0.0)", Meaning.POSITION, null);
 
+    private String stands() {
+        return option(STANDS, String.class, FIRST_POINT);
+    }
+
     private boolean givesWay() {
         return option(GIVES_WAY, Boolean.class, false);
     }
 
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
-        choice(context, STANDS, List.of(FIRST_POINT, BIRTHPLACE));
+        choice(context, STANDS, List.of(FIRST_POINT, BIRTHPLACE, PinBlock.PLACE));
         flag(context, GIVES_WAY, false);
         if (givesWay()) EntityOptions.define(context, this::choice);
         spaceOption(context);
@@ -50,6 +54,7 @@ public class BendBlock extends VFXBlock {
 
     @Override
     public void onDefinePorts(IPortDefinitionContext context) {
+        if (stands().equals(PinBlock.PLACE)) vector(context, "place", 0, 0, 0);
         number(context, "length", 1f);
         vector(context, "up", 0, 1, 0);
         vector(context, "wind", 0, 0, 0);
@@ -66,7 +71,9 @@ public class BendBlock extends VFXBlock {
         vfx.include("photon:vfx/strips.glsl");
         var strip = StripPlace.of(ctx, vfx);
         var root = ctx.temp(GlslType.VEC3, vfx.read(VFXAttributes.POSITION).code());
-        if (option(STANDS, String.class, FIRST_POINT).equals(BIRTHPLACE)) {
+        if (stands().equals(PinBlock.PLACE)) {
+            ctx.line(root + " = " + vfx.toSimulation(ctx.input("place"), Meaning.POSITION, space()) + ";");
+        } else if (stands().equals(BIRTHPLACE)) {
             ctx.line("if (" + vfx.isNewborn() + ") " + vfx.write(ROOT) + " = " + root + ";");
             ctx.line(root + " = " + vfx.read(ROOT) + ";");
         } else {
@@ -85,8 +92,10 @@ public class BendBlock extends VFXBlock {
         vfx.read(LEAN);
         var speed = vfx.write(SPEED);
         vfx.read(SPEED);
+        var swings = ctx.temp(GlslType.FLOAT, ctx.input("swings").code());
+        var damping = ctx.temp(GlslType.FLOAT, ctx.input("damping").code());
         ctx.line("if (" + vfx.isNewborn() + ") " + lean + " = " + wind + ";");
-        ctx.line("else pv_swing(" + lean + ", " + speed + ", " + wind + ", " + ctx.input("swings") + ", " + ctx.input("damping") + ", " + vfx.deltaTime() + ");");
+        ctx.line("else pv_swing(" + lean + ", " + speed + ", " + wind + ", " + swings + ", " + damping + ", " + vfx.deltaTime() + ");");
         var side = ctx.temp(GlslType.VEC3, lean + " - " + up + " * dot(" + lean + ", " + up + ")");
         var far = ctx.temp(GlslType.FLOAT, "length(" + side + ")");
         // the farther it leans, the harder it gets to lean farther
