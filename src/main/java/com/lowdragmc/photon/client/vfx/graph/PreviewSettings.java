@@ -55,11 +55,11 @@ public final class PreviewSettings {
         of("living_lightning").from(1.8f, 5, 45, 14);
         of("meteor_impact").from(3.5f, 22, 0, 8);
         of("cartoon_blasts").from(1.8f, 14, 45, 24);
-        of("smoke_portal").from(2.6f, 8, 0, 4);
+        of("smoke_portal").from(2.6f, 10, 80, 6);
         of("tactical_smoke").from(2, 14, 0, 10);
         of("reactive_smoke").from(1.6f, 6.5f, 20, 8);
         of("laser_smoke").from(1, 9, 25, 18);
-        of("sandstorm").from(3, 22, 30, 14);
+        of("sandstorm").from(4, 30, 30, 12);
     }
 
     private final CompoundTag tag = new CompoundTag();

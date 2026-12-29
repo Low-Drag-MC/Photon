@@ -1,8 +1,8 @@
 package com.lowdragmc.photon.uitest;
 
-import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
+import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -60,7 +60,7 @@ final class VfxBlastsTargets {
     private static void play(ScenarioBuilder s, String name, Map<String, Object> parameters) {
         s.step("play " + name, ctx -> {
             VfxTest.glError();
-            var emitter = VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath(name));
+            var emitter = VfxTest.emitter(VFXPresets.path(name));
             parameters.forEach(emitter.getConfig().getVariables()::put);
             VfxTest.play(ctx, ORIGIN.get(), emitter);
         });
