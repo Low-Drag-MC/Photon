@@ -210,6 +210,10 @@ public class VfxTableScenario implements UIScenario {
         }
         s.screenshot("sorted")
                 .clickAt("the age again", ctx -> age(ctx), 0).frames(3)
+                .step("select the other emitter", ctx -> VfxEditing.select(ctx, List.of(VfxEditing.emitter(ctx, "broken").initialize())))
+                .waitUntil("the table follows", ctx -> table(ctx).sample() != null && table(ctx).sample().alive() == 5)
+                .step("and back", ctx -> VfxEditing.select(ctx, List.of(VfxEditing.emitter(ctx, "sparks").initialize())))
+                .waitUntil("again", ctx -> table(ctx).sample() != null && table(ctx).sample().rows().size() > 10)
                 .step("by slot again", ctx -> {
                     var slots = column(ctx, "#");
                     ctx.check("sorted", slots.equals(slots.stream().sorted().toList()), "by slot", slots);

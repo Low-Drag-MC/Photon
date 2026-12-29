@@ -31,6 +31,8 @@ public class VfxEditorStartsScenario implements UIScenario {
     @Override
     public void define(ScenarioBuilder s) {
         open(s, "uitest_starts", () -> new VFXGraph(false));
+        s.step("it says what to do", ctx -> ctx.check("in the middle", !ctx.query().withText(text("photon.vfx.editor.empty")).visible().list().isEmpty()))
+                .screenshot("nothing yet");
         choose(s);
         modules(s);
         s.step("close it", ctx -> ctx.mc().setScreen(null)).frames(3);
@@ -68,6 +70,7 @@ public class VfxEditorStartsScenario implements UIScenario {
                 })
                 .ticks(20)
                 .step("and plays", ctx -> {
+                    ctx.check("no more need to say what to do", ctx.query().withClass("__vfx-editor_beginning__").list().stream().noneMatch(found -> found.element().isDisplayed()));
                     ctx.check("beside it", view(ctx).getPreviewTool().emitter().instance().alive() > 10);
                     var card = view(ctx).getModelElement(emitter(ctx, "flames").initialize());
                     ctx.check("how many there are and what they cost", line(card, "\\d+ / 512 · \\d+\\.\\d\\d ms"));

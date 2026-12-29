@@ -142,9 +142,11 @@ public class ParticleTable extends UIElement implements IGraphTool {
 
     // ---- what is looked at -------------------------------------------------------------------
 
-    private void choose(@Nullable UUID system) {
-        if (system == null || system.equals(chosen)) return;
+    /** @param system the emitter to show, by its Initialize; one that does not play is not shown */
+    void choose(@Nullable UUID system) {
+        if (system == null || system.equals(chosen) || program != null && program.systems().stream().noneMatch(one -> one.system().id().equals(system))) return;
         chosen = system;
+        systems.setSelected(system, false);
         sample = null;
         lines = List.of();
         look();

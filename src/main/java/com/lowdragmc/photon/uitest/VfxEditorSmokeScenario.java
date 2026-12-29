@@ -31,7 +31,8 @@ public class VfxEditorSmokeScenario implements UIScenario {
                     for (var section : SECTIONS) configurator(ctx, "vfx.section." + section);
                     ctx.check("what is in them", ctx.query().withText(text("vfx.port.buoyancy")).visible().list().isEmpty());
                 });
-        for (var section : SECTIONS) {
+        // from below, so that the others stay where they are
+        for (var section : SECTIONS.reversed()) {
             s.click(section, ctx -> texts(configurator(ctx, "vfx.section." + section), text("vfx.section." + section)).getFirst(), 0).frames(5);
         }
         s.screenshot("smoke_output_unfolded")

@@ -142,6 +142,10 @@ public class VFXGraphView extends KGGraphView {
     private final UIElement tools = EditorParts.row(14);
     private final CanvasPath path = new CanvasPath(this);
     private final Label hint = EditorParts.text(Component.empty(), EditorParts.FAINT);
+    /** What to do where there is nothing. */
+    private final UIElement beginning = new UIElement();
+    @Nullable
+    private UUID chosen;
     /** The rows whose settings are shown in their cards. */
     private final Set<UUID> unfolded = new HashSet<>();
     final SettingRows cardSettings = new SettingRows(this, new HashMap<>());
@@ -235,6 +239,12 @@ public class VFXGraphView extends KGGraphView {
         Style.defaultPipeline(hint.getStyle(), style -> style.background(new SDFRectTexture().setRadius(2).setColor(0xD0141519)));
         Style.defaultPipeline(hint.getTextStyle(), style -> style.fontSize(8));
         canvas.addChildAt(hint, 1);
+        beginning.addClass("__vfx-editor_beginning__");
+        beginning.addChildren(EditorParts.text(Component.translatable("photon.vfx.editor.empty"), EditorParts.FAINT),
+                tool("photon.vfx.editor.add_emitter", event -> newEmitter(event.x, event.y, this::middle)));
+        Style.defaultPipeline(beginning.getLayout(), layout -> layout.positionType(TaffyPosition.ABSOLUTE).leftPercent(30).widthPercent(40).topPercent(38).height(30)
+                .alignItems(AlignItems.CENTER).gapAll(4));
+        canvas.addChildAt(beginning, 1);
         graphView.addEventListener(UIEvents.LAYOUT_CHANGED, event -> arrangePanels());
         // a shader function or a module group of the library was opened in place of it, or is saved somewhere else
         SubgraphRegistry.Listener library = path -> playAnew();
@@ -1036,6 +1046,14 @@ public class VFXGraphView extends KGGraphView {
         return getModularUI() != null && getModularUI().getFocusedElement() instanceof TextField;
     }
 
+    /** The table shows the emitter that was selected last. */
+    private void follow() {
+        var emitters = vfx() == null ? List.<Emitter>of() : selectedEmitters();
+        var now = emitters.size() == 1 ? emitters.getFirst().initialize().getUid() : null;
+        if (now != null && !now.equals(chosen)) particleTable.choose(now);
+        chosen = now;
+    }
+
     /** Values are written right into the graph while they are being changed: makes a step of the history of that. */
     private void record() {
         if (recorded == null || vfx() == null) return;
@@ -1651,7 +1669,12 @@ public class VFXGraphView extends KGGraphView {
             }
         }
         if (vfx() != null) model().setPreview(previewTool.save());
+        var below = dockManager.getCornerPanel(DockSlot.BOTTOM_LEFT);
+        float beside = below == null || !below.isDisplayed() ? 4 : below.getSizeWidth() + 4;
+        Style.defaultPipeline(hint.getLayout(), layout -> layout.left(beside));
         previewTool.showHandles(handles());
+        beginning.setDisplay(vfx() != null && !isReadOnly() && getPlace() == null && outline().emitters().isEmpty());
+        follow();
         if (previewTool.getStage().takeChanged()) {
             valuesChanged();
         }
