@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.vfx.graph.block;
 
+import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
@@ -12,6 +13,7 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.data.CameraData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
@@ -30,10 +32,11 @@ public class OrientBlock extends VFXBlock {
     public static final String AXES = "Forward And Up";
     public static final String DIRECTION = "Along Direction";
     public static final String RANDOM = "Random";
+    public static final String GROUND = "Flat On Ground";
 
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
-        choice(context, MODE, List.of(CAMERA_PLANE, CAMERA_POSITION, VELOCITY, DIRECTION, AXIS, LOOK_AT, AXES, RANDOM));
+        choice(context, MODE, List.of(CAMERA_PLANE, CAMERA_POSITION, VELOCITY, DIRECTION, AXIS, LOOK_AT, AXES, GROUND, RANDOM));
         spaceOption(context);
     }
 
@@ -72,10 +75,15 @@ public class OrientBlock extends VFXBlock {
                     + vfx.read(VFXAttributes.POSITION) + ")";
             case LOOK_AT -> "pv_look(" + vfx.toSimulation(ctx.input("target"), Meaning.POSITION, space()) + " - "
                     + vfx.read(VFXAttributes.POSITION) + ", " + direction(ctx, vfx, "up") + ")";
+            case GROUND -> "pv_look(" + world(vfx, "vec3(0.0, 1.0, 0.0)") + ", " + world(vfx, "vec3(0.0, 0.0, -1.0)") + ")";
             case AXES -> "pv_look(" + direction(ctx, vfx, "forward") + ", " + direction(ctx, vfx, "up") + ")";
             default -> "pv_look(-" + CameraData.forward(vfx) + ", " + CameraData.up(vfx) + ")";
         };
         ctx.line(vfx.write(VFXAttributes.ORIENTATION) + " = " + turn + ";");
+    }
+
+    private static ShaderExpr world(VFXScope vfx, String direction) {
+        return vfx.toSimulation(new ShaderExpr(direction, GlslType.VEC3), Meaning.DIRECTION, VFXSpace.WORLD);
     }
 
     static String alongVelocity(VFXScope vfx) {
