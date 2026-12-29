@@ -53,6 +53,7 @@ public class VfxTargetsScenario implements UIScenario {
 
     static void script(ScenarioBuilder s) {
         var pack = System.getProperty("photon.vfx.pack", "");
+        s.step("what it costs", ctx -> VfxCost.listen());
         s.step("shader pack " + pack, ctx -> LightTestConfig.selectShaderPack(pack.isEmpty() ? null : pack)).ticks(pack.isEmpty() ? 0 : 100);
         var wanted = List.of(System.getProperty(WANTED, "").split(","));
         var scenes = new LinkedHashMap<String, Consumer<ScenarioBuilder>>();

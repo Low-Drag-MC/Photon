@@ -117,6 +117,7 @@ final class VfxTest {
     static BlockEffectExecutor play(TestContext ctx, BlockPos at, FX fx) {
         var executor = new BlockEffectExecutor(fx, ctx.requirePlayer().level(), at);
         executor.setAllowMulti(true);
+        VfxCost.begin();
         executor.start();
         PLAYING.add(executor);
         return executor;
@@ -159,6 +160,7 @@ final class VfxTest {
     }
 
     static void stop() {
+        VfxCost.end(PLAYING.isEmpty() ? "" : String.valueOf(playing().getConfig().getGraph()));
         for (var executor : PLAYING) {
             if (executor.getRuntime() != null) executor.getRuntime().destroy(true);
         }

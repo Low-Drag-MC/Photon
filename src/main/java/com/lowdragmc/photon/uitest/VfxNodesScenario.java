@@ -9,11 +9,13 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.BlockNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.gpu.ShaderSource;
@@ -21,14 +23,21 @@ import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.SystemReference;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
 import com.lowdragmc.photon.client.vfx.graph.block.AddToGridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.BendBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.BranchBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CarriedBySmokeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.ColorFromTextureBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FloatBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.FoamBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GridBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.JaggedBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PathBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PinBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.ShallowWaterBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
@@ -61,6 +70,9 @@ import java.util.function.Function;
 @LDLRegisterClient(name = "vfx_nodes", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxNodesScenario implements UIScenario {
+    /** For some of them only: {@code -Dphoton.vfx.nodes=PathBlock|BendBlock}. */
+    private static final String ONLY = System.getProperty("photon.vfx.nodes", ".*");
+    private static final List<Class<?>> ON_STRIPS = List.of(AttributeOverLifeBlock.class, PathBlock.class, JaggedBlock.class, BranchBlock.class, BendBlock.class, PinBlock.class);
 
     @Override
     public void define(ScenarioBuilder s) {
@@ -70,6 +82,7 @@ public class VfxNodesScenario implements UIScenario {
             ctx.put("failures", new LinkedHashMap<String, String>());
             ctx.put("built", new java.util.HashSet<String>());
             for (var type : new VFXGraph(false).getSupportNodes()) {
+                if (!type.getSimpleName().matches(ONLY)) continue;
                 if (VFXBlock.class.isAssignableFrom(type)) {
                     blocks(ctx, cases, type.asSubclass(VFXBlock.class));
                 } else if (ShaderNode.class.isAssignableFrom(type) && !BlockNode.class.isAssignableFrom(type)) {
@@ -77,7 +90,7 @@ public class VfxNodesScenario implements UIScenario {
                 }
             }
             ctx.log(cases.size() + " settings to build");
-            ctx.check("there are some", cases.size() > 100);
+            ctx.check("there are some", cases.size() > (ONLY.equals(".*") ? 100 : 0));
         });
         s.timeoutMs(120_000).waitUntil("all are built", ctx -> {
             var cases = ctx.<List<Runnable>>get("cases");
@@ -117,7 +130,7 @@ public class VfxNodesScenario implements UIScenario {
                     graph.addBlock(system.stage(4), ShallowWaterBlock.class);
                 }
                 // where a particle is on its strip is known at birth only if it is born as one
-                if (type == AttributeOverLifeBlock.class) VFXGraph.setOption(system.initialize, InitializeContext.ARRANGED, InitializeContext.STRIPS);
+                if (ON_STRIPS.contains(type)) VFXGraph.setOption(system.initialize, InitializeContext.ARRANGED, InitializeContext.STRIPS);
                 var block = graph.addBlock(place.apply(system), type);
                 if (type == AddToGridBlock.class || type == FloatBlock.class) {
                     var grid = new VfxGraphs(graph);
@@ -126,10 +139,20 @@ public class VfxNodesScenario implements UIScenario {
                     VFXGraph.setOption(grid.initialize, InitializeContext.NAME, "grid");
                     VFXGraph.setOption((NodeModel) block, SystemReference.SYSTEM, "grid");
                 }
+                if (type == BranchBlock.class) {
+                    var trunk = new VfxGraphs(graph).burst(1);
+                    VFXGraph.setOption(trunk.initialize, InitializeContext.NAME, "trunk");
+                    VFXGraph.setOption((NodeModel) block, SystemReference.SYSTEM, "trunk");
+                }
                 if (type == GroupBlock.class) GroupEdits.point((BlockNodeModel) block, new GroupEdits(graph).create("empty", new org.joml.Vector2f()));
                 set.accept(block);
                 if (type == ColorFromTextureBlock.class && ColorFromTextureBlock.CELL.equals(((NodeModel) block).getNodeOptions().stream()
                         .filter(option -> option.getId().equals(ColorFromTextureBlock.WHERE)).findFirst().flatMap(option -> option.tryGetValue(String.class).result()).orElse(null))) arrange(system);
+                // only a birth has a source
+                if (type == BranchBlock.class && context != InitializeContext.class) {
+                    VFXGraph.setOption((NodeModel) block, BranchBlock.FROM, BranchBlock.RANDOM_POINT);
+                    VFXGraph.setOption((NodeModel) block, SystemReference.SYSTEM, "trunk");
+                }
             });
         }
     }
@@ -165,23 +188,22 @@ public class VfxNodesScenario implements UIScenario {
                     if (glsl == null || glsl.components() > 0 && glsl != GlslType.INT && glsl != GlslType.BOOL) graph.connect(position, GetAttributeNode.VALUE, node, port.getUniqueName());
                 }
             }
+            var ports = new ArrayList<PortModel>();
+            var inputs = new StringBuilder();
+            var outputs = new StringBuilder();
+            var body = new StringBuilder();
             for (var port : node.getOutputsByDisplayOrder()) {
                 var glsl = GlslType.of(port.getDataTypeHandle());
                 if (glsl == null || glsl.components() == 0) continue;
-                // only a birth has a source
-                var sink = graph.addBlock(source ? system.initialize : system.update, SetAttributeBlock.Any.class);
-                VFXGraph.setOption(sink, AttributeOption.ATTRIBUTE, AttributeOption.CUSTOM);
-                VFXGraph.setOption(sink, AttributeOption.NAME, port.getUniqueName());
-                VFXGraph.setOption(sink, AttributeOption.TYPE, switch (glsl) {
-                    case INT -> "Int";
-                    case BOOL -> "Bool";
-                    case VEC2 -> "Vec2";
-                    case VEC3 -> "Vec3";
-                    case VEC4 -> "Vec4";
-                    default -> "Float";
-                });
-                graph.connect(node, port.getUniqueName(), sink, "value");
+                inputs.append(" in%d:%s".formatted(ports.size(), glsl));
+                outputs.append(" out%d:%s".formatted(ports.size(), glsl));
+                body.append("out%1$d = in%1$d;\n".formatted(ports.size()));
+                ports.add(port);
             }
+            // all in one block: each block works a node out anew. Only a birth has a source
+            var sink = graph.addBlock(source ? system.initialize : system.update, CustomBlock.class);
+            VFXGraph.setOption(sink, CustomBlock.SPEC, VFXSystemBuilder.spec(inputs.toString(), outputs.toString(), body.toString()));
+            for (int i = 0; i < ports.size(); i++) graph.connect(node, ports.get(i).getUniqueName(), sink, "in" + i);
         });
     }
 
@@ -213,6 +235,7 @@ public class VfxNodesScenario implements UIScenario {
 
     private static void check(TestContext ctx, String name, Consumer<VFXGraph> build) {
         var failures = ctx.<Map<String, String>>get("failures");
+        long begun = System.nanoTime();
         try {
             var graph = new VFXGraph(false);
             build.accept(graph);
@@ -234,6 +257,8 @@ public class VfxNodesScenario implements UIScenario {
         } catch (ComputeCompileException | RuntimeException e) {
             failures.put(name, String.valueOf(e.getMessage()));
         }
+        long took = (System.nanoTime() - begun) / 1_000_000;
+        if (took > 2000) Photon.LOGGER.info("{} took {} ms to build", name, took);
     }
 
     private static void build(TestContext ctx, String glsl) throws ComputeCompileException {

@@ -29,7 +29,7 @@ public class VfxGuardianScenario implements UIScenario {
 
     @Override
     public void define(ScenarioBuilder s) {
-        s.step("no shader pack", ctx -> LightTestConfig.selectShaderPack(null))
+        s.step("what it costs", ctx -> VfxCost.listen()).step("no shader pack", ctx -> LightTestConfig.selectShaderPack(null))
                 .server("build the site", sc -> {
                     var level = sc.level();
                     var origin = LightSite.claim(sc.player()).above(40);
