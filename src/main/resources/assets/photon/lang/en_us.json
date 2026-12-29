@@ -7360,5 +7360,8 @@
 
   "photon.vfx.look.order": "Drawing Order",
   "photon.vfx.look.order.tips": "When it is drawn among other see-through things. An object that plays the graph can have its own instead.",
-  "photon.vfx.editor.mesh_of_look": "The one of the look below"
+  "photon.vfx.editor.mesh_of_look": "The one of the look below",
+
+  "vfx.port.vfx_output_smoke.look": "Drawing Order",
+  "vfx.port.vfx_output_liquid.look": "Drawing Order"
 }

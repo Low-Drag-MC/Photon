@@ -7360,5 +7360,8 @@
 
   "photon.vfx.look.order": "绘制顺序",
   "photon.vfx.look.order.tips": "与其他半透明物体之间的绘制先后。播放它的物体可以改用自己的设置。",
-  "photon.vfx.editor.mesh_of_look": "用下方外观里的模型"
+  "photon.vfx.editor.mesh_of_look": "用下方外观里的模型",
+
+  "vfx.port.vfx_output_smoke.look": "绘制顺序",
+  "vfx.port.vfx_output_liquid.look": "绘制顺序"
 }

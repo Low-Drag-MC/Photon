@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.vfx.graph.gui;
 
 import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ui.Style;
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.GraphViewLod;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Label;
 import com.lowdragmc.lowdraglib2.gui.ui.event.HoverTooltips;
@@ -13,7 +14,6 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.photon.client.PhotonIcons;
-import com.lowdragmc.photon.client.vfx.graph.gui.EditorParts.Kind;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
 import com.lowdragmc.photon.client.vfx.graph.VFXEdits;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline.Emitter;
@@ -23,6 +23,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupContext;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
+import com.lowdragmc.photon.client.vfx.graph.gui.EditorParts.Kind;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -43,6 +44,7 @@ final class CardElement extends NodeElement {
     private FlowPort flowIn;
     private Label name;
     private Label facts;
+    private UIElement gap;
 
     /** @param computed the shared computations only this one uses */
     CardElement(VFXGraphView view, Emitter emitter, List<AbstractNodeModel> computed) {
@@ -93,10 +95,11 @@ final class CardElement extends NodeElement {
         Style.defaultPipeline(title.getStyle(), style -> style.opacity(EditorParts.isOn(getModel()) ? 1 : 0.4f));
         name = EditorParts.text(called(), 0xFFFFFFFF);
         name.addClass("__vfx-editor_name__");
+        gap = EditorParts.space();
         facts = EditorParts.shrinking(EditorParts.FAINT, 7, "__vfx-editor_faint__");
         facts.setText(facts());
         facts.addEventListener(UIEvents.HOVER_TOOLTIPS, event -> event.hoverTooltips = HoverTooltips.empty().append(explain()));
-        title.addChildren(flowIn, name, EditorParts.space(), facts);
+        title.addChildren(flowIn, name, gap, facts);
         if (!view.isReadOnly()) {
             if (emitter != null) {
                 title.addChild(EditorParts.button(PhotonIcons.VFX_ADD, EditorParts.BUTTON, "photon.vfx.editor.add_section", event -> EditorParts.open(this, view.sectionMenu(emitter), event.x, event.y)));
@@ -144,7 +147,11 @@ final class CardElement extends NodeElement {
         // none that is born from here on finds room
         if (grid == null && playing.alive() >= initialize.capacity()) text.withColor(EditorParts.WARNING);
         double millis = VFXPreviewTool.cost(playing);
-        return millis < 0 ? text : Component.empty().append(text).append(" · ").append(VFXPreviewTool.milliseconds(millis));
+        if (millis < 0) return text;
+        var timed = Component.empty().append(text).append(" · ").append(VFXPreviewTool.milliseconds(millis));
+        // beside a long name there is only room for how many there are
+        float room = gap.getSizeWidth() + facts.getSizeWidth();
+        return room > 0 && OverviewRow.width(facts, timed) > room ? text : timed;
     }
 
     /** What the numbers in the title are. */
