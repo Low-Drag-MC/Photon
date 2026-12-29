@@ -59,16 +59,21 @@ public class VfxObjectGraphScenario implements UIScenario {
                     var chosen = editor.hierarchyView.treeList.getSelected();
                     ctx.require("it alone is selected", chosen.size() == 1);
                     var created = chosen.iterator().next().getKey();
+                    ctx.put("created", created);
                     ctx.check("a vfx graph", created instanceof VFXEmitter);
                     ctx.check("its row is in sight", texts(editor.hierarchyView, created.getName()).size() == 1);
                     ctx.check("in the inspector", editor.inspectorView.inspector.getInspectedConfigurable() == created);
                 })
                 .screenshot("a new object")
-                .step("take it back", ctx -> {
-                    var editor = KilaUiTestKit.editor(ctx);
-                    // that it was selected is a step of its own
-                    for (int i = 0; i < 2; i++) editor.historyView.undo();
-                    equal(ctx, "objects", 1L, editor.runtime.objects.values().stream().filter(VFXEmitter.class::isInstance).count());
+                .step("take it back", ctx -> KilaUiTestKit.editor(ctx).historyView.undo()).ticks(3)
+                .step("it is gone at once", ctx -> {
+                    equal(ctx, "objects", 1L, emitters(ctx));
+                    KilaUiTestKit.editor(ctx).historyView.redo();
+                }).ticks(3)
+                .step("and comes back as it was", ctx -> {
+                    equal(ctx, "objects", 2L, emitters(ctx));
+                    ctx.check("in the inspector", KilaUiTestKit.editor(ctx).inspectorView.inspector.getInspectedConfigurable() == ctx.get("created"));
+                    KilaUiTestKit.editor(ctx).historyView.undo();
                 }).ticks(3)
                 .step("select it", ctx -> {
                     var editor = KilaUiTestKit.editor(ctx);
@@ -136,5 +141,9 @@ public class VfxObjectGraphScenario implements UIScenario {
                 }
             }
         }
+    }
+
+    private static long emitters(TestContext ctx) {
+        return KilaUiTestKit.editor(ctx).runtime.objects.values().stream().filter(VFXEmitter.class::isInstance).count();
     }
 }

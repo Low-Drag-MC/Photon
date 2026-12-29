@@ -555,8 +555,10 @@ public class FXHierarchyView extends View {
     }
 
     private void show(IFXObject created) {
-        select(List.of(created));
-        inspect(created);
+        fxEditor.historyView.attach(() -> {
+            select(List.of(created));
+            inspect(created);
+        });
     }
 
     @Nullable
