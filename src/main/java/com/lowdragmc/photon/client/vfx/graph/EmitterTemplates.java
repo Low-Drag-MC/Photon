@@ -6,6 +6,7 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlockTextureSheetMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
@@ -75,31 +76,37 @@ public final class EmitterTemplates {
         return new HDRColor(r, g, b, 1, intensity);
     }
 
+    /** Sprites of a material of the library. */
+    private static VFXSystemBuilder.Context sprites(VFXSystemBuilder system, String material) {
+        return system.output(QuadOutputContext.class).material(MaterialLibrary.get(material), BlendMode.Preset.ALPHA);
+    }
+
     private static void turned(VFXSystemBuilder system) {
         system.start(SetAttributeBlock.Angle.class).between(new Vector3f(), new Vector3f(0, 0, 360));
     }
 
     private static void fountain(VFXSystemBuilder system) {
-        system.world().capacity(1024).spawn(SpawnRateBlock.class).input("rate", 120f);
+        system.world().capacity(1024).spawn(SpawnRateBlock.class).input("rate", 160f);
         system.start(SpeedBlock.class).option(SpeedBlock.MODE, SpeedBlock.VECTOR).input("spread", 14f).input("min", 5f).input("max", 7f);
         system.start(SetAttributeBlock.Lifetime.class).onTheWay(1f, 1.6f);
-        system.start(SetAttributeBlock.Size.class).onTheWay(0.04f, 0.09f);
+        system.start(SetAttributeBlock.Size.class).onTheWay(0.07f, 0.17f);
         system.update(GravityBlock.class).input("force", PresetBuilder.down(9.8f));
-        PresetBuilder.fade(system.output(QuadOutputContext.class).material(PresetBuilder.circle(), BlendMode.Preset.ADDITIVE),
-                0xFFE6F6FF, 0xFF60B8FF, 0x002060FF);
+        var output = sprites(system, "water:drop").option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD);
+        output.block(StretchBlock.class).input("bySpeed", 0.12f).input("most", 2f);
+        PresetBuilder.fade(output, 0xFFFFFFFF, 0xFFE0F4FF, 0x00C8ECFF);
     }
 
     private static void burst(VFXSystemBuilder system) {
         system.world().capacity(512).spawn(SpawnBurstBlock.class).input("count", 160f);
         system.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "sphere").input("radius", 0.1f);
-        system.start(SpeedBlock.class).input("min", 2f).input("max", 8f);
+        system.start(SpeedBlock.class).input("min", 2f).input("max", 9f);
         system.start(SetAttributeBlock.Lifetime.class).onTheWay(0.4f, 1.1f);
-        system.start(SetAttributeBlock.Size.class).onTheWay(0.03f, 0.07f);
+        system.start(SetAttributeBlock.Size.class).onTheWay(0.08f, 0.2f);
         system.start(SetAttributeBlock.Color.class).input("value", bright(1, 1, 1, 2));
         system.update(DragBlock.class).input("drag", 3f);
         system.update(GravityBlock.class).input("force", PresetBuilder.down(3));
-        var output = system.output(QuadOutputContext.class).material(PresetBuilder.circle(), BlendMode.Preset.ADDITIVE);
-        output.block(StretchBlock.class).input("bySpeed", 0.6f).input("most", 8f);
+        var output = sprites(system, "light:streak");
+        output.block(StretchBlock.class).input("bySpeed", 0.35f).input("most", 5f);
         PresetBuilder.fade(output, 0xFFFFFFFF, 0xFFFFC860, 0xFFFF6A20, 0x00C02000);
     }
 
@@ -107,51 +114,48 @@ public final class EmitterTemplates {
         system.world().capacity(2048).spawn(SpawnRateBlock.class).input("rate", 150f);
         system.start(SpeedBlock.class).option(SpeedBlock.MODE, SpeedBlock.VECTOR).input("spread", 40f).input("min", 3f).input("max", 8f);
         system.start(SetAttributeBlock.Lifetime.class).onTheWay(0.6f, 1.6f);
-        system.start(SetAttributeBlock.Size.class).onTheWay(0.02f, 0.04f);
-        system.start(SetAttributeBlock.Color.class).input("value", bright(1, 1, 1, 3));
+        system.start(SetAttributeBlock.Size.class).onTheWay(0.05f, 0.11f);
+        system.start(SetAttributeBlock.Color.class).input("value", bright(1, 1, 1, 2.5f));
         system.update(GravityBlock.class).input("force", PresetBuilder.down(12));
         system.update(CollideBlocksBlock.class).input("bounce", 0.45f).input("friction", 0.25f);
-        var output = system.output(QuadOutputContext.class).material(PresetBuilder.circle(), BlendMode.Preset.ADDITIVE);
-        output.block(StretchBlock.class).input("bySpeed", 0.9f).input("most", 9f);
+        var output = sprites(system, "light:streak");
+        output.block(StretchBlock.class).input("bySpeed", 0.5f).input("most", 6f);
         PresetBuilder.fade(output, 0xFFFFF4D8, 0xFFFFB347, 0xFFFF5A1E, 0x00C01800);
     }
 
     private static void flames(VFXSystemBuilder system) {
-        system.world().capacity(512).spawn(SpawnRateBlock.class).input("rate", 90f);
-        system.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").input("radius", 0.3f);
-        system.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.15f, 1.2f, -0.15f), new Vector3f(0.15f, 2.4f, 0.15f));
-        system.start(SetAttributeBlock.Lifetime.class).onTheWay(0.45f, 0.95f);
-        system.start(SetAttributeBlock.Size.class).onTheWay(0.45f, 0.8f);
-        turned(system);
-        system.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 0.4f, 1.3f));
-        system.update(TurbulenceBlock.class).input("strength", 2.2f).input("frequency", 0.9f).input("evolution", 1.2f);
-        var output = PresetBuilder.puffs(system, BlendMode.Preset.ADDITIVE);
-        PresetBuilder.overLife(output, "size", 1f, 0.25f);
-        PresetBuilder.fade(output, 0x00FFE9A0, 0xFFFFC04A, 0xFFFF6A14, 0x80B01C04, 0x00300400);
+        system.world().capacity(512).spawn(SpawnRateBlock.class).input("rate", 28f);
+        system.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").input("radius", 0.22f).input("center", new Vector3f(0, 0.4f, 0));
+        system.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.1f, 0.3f, -0.1f), new Vector3f(0.1f, 1f, 0.1f));
+        system.start(SetAttributeBlock.Lifetime.class).onTheWay(0.7f, 1.2f);
+        system.start(SetAttributeBlock.Size.class).onTheWay(0.8f, 1.5f);
+        system.start(SetAttributeBlock.Angle.class).between(new Vector3f(0, 0, -14), new Vector3f(0, 0, 14));
+        system.update(TurbulenceBlock.class).input("strength", 0.9f).input("frequency", 0.9f).input("evolution", 1.2f);
+        PresetBuilder.fade(sprites(system, "fire:flame"), 0x90FFFFFF, 0x80FFFFFF);
     }
 
     private static void puffs(VFXSystemBuilder system) {
-        system.world().capacity(256).spawn(SpawnRateBlock.class).input("rate", 18f);
+        system.world().capacity(256).spawn(SpawnRateBlock.class).input("rate", 14f);
         system.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "circle").input("radius", 0.25f);
         system.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.1f, 0.8f, -0.1f), new Vector3f(0.1f, 1.4f, 0.1f));
-        system.start(SetAttributeBlock.Lifetime.class).onTheWay(1.8f, 3f);
-        system.start(SetAttributeBlock.Size.class).onTheWay(0.5f, 0.8f);
+        system.start(SetAttributeBlock.Lifetime.class).onTheWay(1.8f, 3.2f);
+        system.start(SetAttributeBlock.Size.class).onTheWay(0.7f, 1.1f);
         turned(system);
-        system.start(SetAttributeBlock.AngularVelocity.class).between(new Vector3f(0, 0, -30), new Vector3f(0, 0, 30));
+        system.start(SetAttributeBlock.AngularVelocity.class).between(new Vector3f(0, 0, -25), new Vector3f(0, 0, 25));
         system.update(TurbulenceBlock.class).input("strength", 0.5f).input("frequency", 0.5f);
-        var output = PresetBuilder.puffs(system, BlendMode.Preset.ALPHA).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD);
+        var output = sprites(system, "fire:smoke_cloud").option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD);
         PresetBuilder.overLife(output, "size", 1f, 2.6f);
-        PresetBuilder.fade(output, 0x00D0D0D0, 0xA0C8C8C8, 0x60C0C0C0, 0x00B8B8B8);
+        PresetBuilder.fade(output, 0x00FFFFFF, 0xC0FFFFFF, 0x70FFFFFF, 0x00FFFFFF);
     }
 
     private static void dust(VFXSystemBuilder system) {
         system.world().capacity(1024).spawn(SpawnRateBlock.class).input("rate", 60f);
         system.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "box").input("size", new Vector3f(10, 5, 10)).input("center", new Vector3f(0, 2, 0));
         system.start(SetAttributeBlock.Lifetime.class).onTheWay(4f, 8f);
-        system.start(SetAttributeBlock.Size.class).onTheWay(0.015f, 0.04f);
+        system.start(SetAttributeBlock.Size.class).onTheWay(0.03f, 0.08f);
         system.update(TurbulenceBlock.class).input("strength", 0.25f).input("frequency", 0.3f).input("evolution", 0.2f);
         system.update(DragBlock.class).input("drag", 0.5f);
-        PresetBuilder.fade(system.output(QuadOutputContext.class).material(PresetBuilder.circle(), BlendMode.Preset.ADDITIVE),
+        PresetBuilder.fade(sprites(system, "light:glow"),
                 0x00FFF0D0, 0xB0FFF0D0, 0xB0FFE8C0, 0x00FFE8C0);
     }
 
@@ -160,22 +164,24 @@ public final class EmitterTemplates {
         system.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "box").input("size", new Vector3f(16, 1, 16)).input("center", new Vector3f(0, 8, 0));
         system.start(SetAttributeBlock.Velocity.class).between(new Vector3f(-0.2f, -1.7f, -0.2f), new Vector3f(0.2f, -1.1f, 0.2f));
         system.start(SetAttributeBlock.Lifetime.class).input("value", 8f);
-        system.start(SetAttributeBlock.Size.class).onTheWay(0.04f, 0.1f);
+        system.start(SetAttributeBlock.Size.class).onTheWay(0.07f, 0.17f);
+        turned(system);
+        system.start(SetAttributeBlock.AngularVelocity.class).between(new Vector3f(0, 0, -60), new Vector3f(0, 0, 60));
         system.update(TurbulenceBlock.class).input("strength", 0.7f).input("frequency", 0.25f);
         system.update(KillInBlocksBlock.class).option(KillInBlocksBlock.WHEN, KillInBlocksBlock.IN_EITHER);
-        PresetBuilder.fade(system.output(QuadOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
-                .material(PresetBuilder.circle(), BlendMode.Preset.ALPHA), 0x00FFFFFF, 0xE6FFFFFF, 0xE6FFFFFF, 0xE6FFFFFF, 0x00FFFFFF);
+        PresetBuilder.fade(sprites(system, "nature:snowflake").option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD),
+                0x00FFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0x00FFFFFF);
     }
 
     private static void swirl(VFXSystemBuilder system) {
         system.capacity(8192).spawn(SpawnRateBlock.class).input("rate", 1500f);
         system.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "torus").input("radius", 2f).input("tubeRadius", 0.25f);
         system.start(SetAttributeBlock.Lifetime.class).onTheWay(1.6f, 2.6f);
-        system.start(SetAttributeBlock.Size.class).onTheWay(0.02f, 0.045f);
+        system.start(SetAttributeBlock.Size.class).onTheWay(0.03f, 0.08f);
         system.update(VortexBlock.class).option(AbstractForceBlock.FLOW, AbstractForceBlock.WIND)
                 .input("strength", 3f).input("pull", 0.8f).input("drag", 8f);
         system.update(TurbulenceBlock.class).input("strength", 0.8f).input("frequency", 0.6f);
-        PresetBuilder.fade(system.output(QuadOutputContext.class).material(PresetBuilder.circle(), BlendMode.Preset.ADDITIVE),
+        PresetBuilder.fade(sprites(system, "light:spark"),
                 0x003C6CFF, 0xFF3C8CFF, 0xFF8A5CFF, 0x00FF7AD8);
     }
 
@@ -199,10 +205,9 @@ public final class EmitterTemplates {
     private static void glow(VFXSystemBuilder system) {
         system.capacity(4).spawn(SpawnPeriodicBlock.class).input("count", 1f).input("period", 1f);
         system.start(SetAttributeBlock.Lifetime.class).input("value", 2f);
-        system.start(SetAttributeBlock.Size.class).input("value", 1.6f);
+        system.start(SetAttributeBlock.Size.class).input("value", 1.8f);
         system.start(SetAttributeBlock.Color.class).input("value", bright(1, 1, 1, 1.5f));
-        var output = system.output(QuadOutputContext.class).material(PresetBuilder.circle(), BlendMode.Preset.ADDITIVE);
-        PresetBuilder.fade(output, 0x0060C8FF, 0xFF60C8FF, 0x0060C8FF);
+        PresetBuilder.fade(sprites(system, "light:glow"), 0x0060C8FF, 0xFF60C8FF, 0x0060C8FF);
     }
 
     private static void ring(VFXSystemBuilder system) {
@@ -210,8 +215,8 @@ public final class EmitterTemplates {
         system.start(SetAttributeBlock.Lifetime.class).input("value", 0.7f);
         system.start(SetAttributeBlock.Size.class).input("value", 6f);
         system.start(SetAttributeBlock.Color.class).input("value", bright(1, 1, 1, 2));
-        var output = system.output(QuadOutputContext.class).material(PresetBuilder.texture("ring"), BlendMode.Preset.ADDITIVE);
-        output.block(OrientBlock.class).option(OrientBlock.MODE, OrientBlock.AXES).input("forward", new Vector3f(0, 1, 0)).input("up", new Vector3f(0, 0, 1));
+        var output = sprites(system, "ground:shockwave");
+        output.block(OrientBlock.class).option(OrientBlock.MODE, OrientBlock.GROUND);
         PresetBuilder.overLife(output, "size", 0.05f, 1f).input("curve", new CurveValue(List.of(PresetBuilder.easeOut()), 0, 1));
         PresetBuilder.fade(output, 0xFFFFFFFF, 0xFFA0D8FF, 0x003080FF);
     }
@@ -221,7 +226,7 @@ public final class EmitterTemplates {
         system.start(SetAttributeBlock.Lifetime.class).input("value", 1f);
         system.start(SetAttributeBlock.Size.class).input("value", 0.3f);
         system.start(SetAttributeBlock.Color.class).input("value", bright(0.4f, 0.8f, 1, 1.5f));
-        var output = system.output(RibbonOutputContext.class).material(PresetBuilder.texture("laser"), BlendMode.Preset.ADDITIVE);
+        var output = system.output(RibbonOutputContext.class).material(MaterialLibrary.get("trail:streaks"), BlendMode.Preset.ALPHA);
         PresetBuilder.overLife(output, "size", 1f, 0f);
         PresetBuilder.overLife(output, "alpha", 1f, 0f);
     }
@@ -231,9 +236,9 @@ public final class EmitterTemplates {
         system.start(PositionMeshBlock.class).input("mesh", new MeshValue(new ObjModelSource(Photon.id("models/sphere.obj")))).input("size", new Vector3f(2));
         system.start(SpeedBlock.class).input("min", 0f).input("max", 0.3f);
         system.start(SetAttributeBlock.Lifetime.class).onTheWay(0.6f, 1.8f);
-        system.start(SetAttributeBlock.Size.class).onTheWay(0.015f, 0.035f);
+        system.start(SetAttributeBlock.Size.class).onTheWay(0.025f, 0.06f);
         system.update(TurbulenceBlock.class).input("strength", 1f).input("frequency", 0.9f);
-        PresetBuilder.fade(system.output(QuadOutputContext.class).material(PresetBuilder.circle(), BlendMode.Preset.ADDITIVE),
+        PresetBuilder.fade(sprites(system, "light:spark"),
                 0x0060FFF0, 0xFF40E8D8, 0xFF2090FF, 0x002030FF);
     }
 
