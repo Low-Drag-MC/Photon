@@ -11,7 +11,6 @@ import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.collider.ColliderConfig;
 import com.lowdragmc.photon.client.gameobject.collider.ColliderObject;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
-import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;

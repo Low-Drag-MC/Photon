@@ -6,7 +6,6 @@ import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
 import com.lowdragmc.lowdraglib2.configurator.ui.ArrayConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.configurator.ui.Configurator;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
-import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.gui.texture.TextTexture;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
@@ -20,11 +19,11 @@ import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.SoundReaction
 import com.lowdragmc.photon.client.shadergraph.GraphVariableOverrides;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.Problem;
+import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputSetting;
 import com.lowdragmc.photon.client.vfx.graph.gui.ParticleTable;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.OverriddenRow;
-import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import dev.vfyjxf.taffy.style.AlignItems;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -93,7 +92,7 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
     private int revision;
 
     public static IResourcePath defaultGraph() {
-        return BuiltinResourceProvider.TYPE.createFullPath(VFXGraphResource.DEFAULT);
+        return VFXPresets.path(VFXPresets.FIRST);
     }
 
     /** Never null, though a path that was saved empty reads back as null. */

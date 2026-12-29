@@ -2,9 +2,9 @@ package com.lowdragmc.photon.uitest;
 
 import static com.lowdragmc.photon.uitest.VfxTargetsScenario.*;
 
-import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
+import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.mojang.authlib.GameProfile;
 import java.util.Arrays;
 import java.util.List;
@@ -53,7 +53,7 @@ final class VfxSwarmTargets {
     private static void play(ScenarioBuilder s, String name) {
         s.step("play " + name, ctx -> {
             VfxTest.glError();
-            VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath(name)));
+            VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VFXPresets.path(name)));
         });
     }
 
@@ -100,7 +100,7 @@ final class VfxSwarmTargets {
         film(s, "picture", t -> {
             t.step("play it", ctx -> {
                 VfxTest.glError();
-                VfxTest.play(ctx, ORIGIN.get().above(2), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("living_picture")));
+                VfxTest.play(ctx, ORIGIN.get().above(2), VfxTest.emitter(VFXPresets.path("living_picture")));
             });
             shots(t, "picture", 1);
             for (int i = 0; i <= 40; i++) {
@@ -153,7 +153,7 @@ final class VfxSwarmTargets {
         film(s, "fish", t -> {
             t.step("play it", ctx -> {
                 VfxTest.glError();
-                VfxTest.play(ctx, ORIGIN.get().above(5), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("fish_school")));
+                VfxTest.play(ctx, ORIGIN.get().above(5), VfxTest.emitter(VFXPresets.path("fish_school")));
             });
             shots(t, "fish", 1, 3, 5, 7, 9, 11, 13, 15);
             for (int i = 0; i <= 60; i++) {
@@ -270,7 +270,7 @@ final class VfxSwarmTargets {
             t.step("somebody is there", ctx -> visitor(0, 0, 2, 180, false)).ticks(10);
             t.step("play it", ctx -> {
                 VfxTest.glError();
-                VfxTest.play(ctx, ORIGIN.get().offset(-3, 0, -14), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("silverfish_horde")));
+                VfxTest.play(ctx, ORIGIN.get().offset(-3, 0, -14), VfxTest.emitter(VFXPresets.path("silverfish_horde")));
             });
             shots(t, "horde", 1, 2, 3, 4, 5, 6, 7, 8);
             walk(t, "horde_walks", null, 48, 4, 0, 2, -3, -4);
@@ -339,7 +339,7 @@ final class VfxSwarmTargets {
                 VfxTest.glError();
                 visitor(0, 0, 8, 180, false);
                 VfxTest.play(ctx, ORIGIN.get(), Arrays.stream(SHELVES).map(shelf -> {
-                    var emitter = VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("haunted_shelf"));
+                    var emitter = VfxTest.emitter(VFXPresets.path("haunted_shelf"));
                     emitter.getConfig().setRandomSeed((int) (shelf[0] * 31 + shelf[1]));
                     emitter.transform().position(new Vector3f((float) shelf[0], -0.5f, (float) shelf[1]));
                     emitter.transform().rotation(new Quaternionf().rotationY((float) Math.toRadians(shelf[2])));
@@ -426,7 +426,7 @@ final class VfxSwarmTargets {
         film(s, "cells", t -> {
             t.step("play it", ctx -> {
                 VfxTest.glError();
-                VfxTest.play(ctx, ORIGIN.get().offset(0, 6, 22), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("swimming_cells")));
+                VfxTest.play(ctx, ORIGIN.get().offset(0, 6, 22), VfxTest.emitter(VFXPresets.path("swimming_cells")));
             });
             shots(t, "cells", 1, 2, 4, 6, 8, 10);
             for (int i = 0; i <= 80; i++) {

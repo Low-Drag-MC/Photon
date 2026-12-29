@@ -1,7 +1,6 @@
 package com.lowdragmc.photon.uitest;
 
 import com.lowdragmc.lowdraglib2.Platform;
-import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphLogger;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
@@ -80,11 +79,11 @@ public class VfxPresetsScenario implements UIScenario {
         var player = ctx.requirePlayer();
         var look = player.getLookAngle();
         var at = player.position().add(new Vec3(look.x, 0, look.z).normalize().scale(view.away)).add(0, view.up, 0);
-        VfxTest.play(ctx, BlockPos.containing(at), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath(name)));
+        VfxTest.play(ctx, BlockPos.containing(at), VfxTest.emitter(VFXPresets.path(name)));
     }
 
     private static void check(TestContext ctx, String name) {
-        var problems = VFXPrograms.get(BuiltinResourceProvider.TYPE.createFullPath(name)).program().problems();
+        var problems = VFXPrograms.get(VFXPresets.path(name)).program().problems();
         ctx.check(name + " builds", problems.isEmpty(), List.of(), problems);
         var emitter = VfxTest.playing();
         // shades of something that does not move are not to be seen

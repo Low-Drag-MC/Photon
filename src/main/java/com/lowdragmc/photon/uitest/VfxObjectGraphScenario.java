@@ -16,6 +16,7 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
+import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.gui.editor.FXEditor;
 import com.lowdragmc.photon.gui.editor.FXProject;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
@@ -44,7 +45,7 @@ public class VfxObjectGraphScenario implements UIScenario {
                 .waitUntil("the editor is laid out", ctx -> !ctx.query().type(FXEditor.class).list().isEmpty())
                 .step("a fire", ctx -> {
                     var project = new FXProject();
-                    var emitter = VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("fire"));
+                    var emitter = VfxTest.emitter(VFXPresets.path("fire"));
                     project.getFx().getFxData().objects().add(emitter);
                     KilaUiTestKit.editor(ctx).loadProject(project, null);
                     ctx.put("before", graphs());
@@ -107,7 +108,7 @@ public class VfxObjectGraphScenario implements UIScenario {
     }
 
     private static void clean() {
-        var names = List.of(BEGUN, VFXGraphResource.nameOf(BuiltinResourceProvider.TYPE.createFullPath("fire")).getString());
+        var names = List.of(BEGUN, VFXGraphResource.nameOf(VFXPresets.path("fire")).getString());
         for (var provider : VFXGraphResource.INSTANCE.getResourceInstance().listWritableProviders()) {
             for (var path : graphs()) {
                 var name = VFXGraphResource.nameOf(path).getString();

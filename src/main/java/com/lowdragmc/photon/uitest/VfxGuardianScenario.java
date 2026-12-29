@@ -1,11 +1,11 @@
 package com.lowdragmc.photon.uitest;
 
-import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -50,7 +50,7 @@ public class VfxGuardianScenario implements UIScenario {
                         && !ctx.level().getBlockState(ORIGIN.get().offset(14, -1, 14)).isAir())
                 .step("play", ctx -> {
                     VfxTest.glError();
-                    VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("guardian")));
+                    VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VFXPresets.path("guardian")));
                 });
         for (var moment : MOMENTS) at(s, moment, "guardian_%04.1f".formatted(moment));
         s.step("it stands", VfxGuardianScenario::stands);
@@ -106,7 +106,7 @@ public class VfxGuardianScenario implements UIScenario {
     }
 
     private static void stands(TestContext ctx) {
-        var problems = VFXPrograms.get(BuiltinResourceProvider.TYPE.createFullPath("guardian")).program().problems();
+        var problems = VFXPrograms.get(VFXPresets.path("guardian")).program().problems();
         ctx.check("builds", problems.isEmpty(), List.of(), problems);
         var instance = VfxTest.playing().instance();
         ctx.log(instance.alive() + " alive");

@@ -1,6 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -104,7 +103,7 @@ public class VfxReleaseScenario implements UIScenario {
     private static void playAll(TestContext ctx) {
         var playing = new ArrayList<BlockEffectExecutor>();
         for (var name : VFXPresets.all().keySet()) {
-            playing.add(VfxTest.play(ctx, ahead(ctx), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath(name))));
+            playing.add(VfxTest.play(ctx, ahead(ctx), VfxTest.emitter(VFXPresets.path(name))));
         }
         playing.add(VfxTest.play(ctx, ahead(ctx), VfxCacheScenario.cached()));
         ctx.put("playing", playing);

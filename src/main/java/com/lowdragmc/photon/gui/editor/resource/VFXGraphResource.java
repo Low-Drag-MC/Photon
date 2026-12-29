@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourceProvider;
+import com.lowdragmc.lowdraglib2.editor.resource.ResourceInstance;
 import com.lowdragmc.lowdraglib2.editor.ui.resource.ResourceProviderContainer;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResource;
@@ -27,9 +28,6 @@ import org.jetbrains.annotations.Nullable;
 
 public class VFXGraphResource extends GraphResource<VFXGraph> {
     public static final VFXGraphResource INSTANCE = new VFXGraphResource();
-    /** The built-in graph a new object plays. */
-    public static final String DEFAULT = "fountain";
-
     @Nullable
     private Consumer<IResourcePath> pathSelectListener;
 
@@ -46,15 +44,26 @@ public class VFXGraphResource extends GraphResource<VFXGraph> {
         var name = path.getResourceName();
         if (path.getType() == BuiltinResourceProvider.TYPE) {
             name = name.substring(name.indexOf(':') + 1);
-            if (VFXPresets.all().containsKey(name)) return Component.translatable("photon.vfx.preset." + name);
+            if (VFXPresets.isOne(name)) return Component.translatable("photon.vfx.preset." + name);
         }
         return Component.literal(StringUtils.removeEnd(name, "." + INSTANCE.getName()));
     }
 
     @Override
     public void buildBuiltin(BuiltinResourceProvider<CompoundTag> provider) {
-        VFXPresets.all().forEach((name, graph) -> addBuiltin(provider, name, graph));
+        VFXPresets.groups().get(VFXPresets.BASICS).forEach((name, graph) -> addBuiltin(provider, name, graph));
         addBuiltin(provider, CommonGroups.NAME, CommonGroups::build);
+    }
+
+    @Override
+    public void buildBuiltin(ResourceInstance<CompoundTag> instance) {
+        super.buildBuiltin(instance);
+        VFXPresets.groups().forEach((group, graphs) -> {
+            if (group.equals(VFXPresets.BASICS)) return;
+            var provider = new BuiltinResourceProvider<>(group, instance);
+            graphs.forEach((name, graph) -> addBuiltin(provider, name, graph));
+            instance.addBuiltinProvider(provider);
+        });
     }
 
     private void addBuiltin(BuiltinResourceProvider<CompoundTag> provider, String name, Supplier<VFXGraph> graph) {

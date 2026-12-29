@@ -1,6 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
@@ -27,6 +26,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleRendererSetting;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideSceneBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
@@ -213,8 +213,8 @@ public class VfxPacksScenario implements UIScenario {
         var picture = "vfxpack_smoke_" + route + "_" + name;
         var place = new Vec3(0, 2.2, 7);
         s.step("smoke " + route + " (" + name + ")", ctx -> {
-                    play(VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("smoke")), new Vec3(-1.5, 0, 7));
-                    play(VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("burning_gas")), new Vec3(1.8, 0, 7));
+                    play(VfxTest.emitter(VFXPresets.path("smoke")), new Vec3(-1.5, 0, 7));
+                    play(VfxTest.emitter(VFXPresets.path("burning_gas")), new Vec3(1.8, 0, 7));
                 })
                 .ticks(70)
                 .screenshot(picture)

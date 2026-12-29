@@ -1,6 +1,5 @@
 package com.lowdragmc.photon.uitest;
 
-import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -12,6 +11,7 @@ import com.lowdragmc.photon.client.fx.EntityEffectExecutor;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
+import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import java.util.LinkedHashMap;
@@ -171,7 +171,7 @@ public class VfxTargetsScenario implements UIScenario {
         film(s, "missiles", t -> {
             t.step("play the missiles", ctx -> {
                 VfxTest.glError();
-                VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("missile_swarm")));
+                VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VFXPresets.path("missile_swarm")));
             });
             for (var moment : new float[]{0.7f, 1f, 1.3f, 1.7f, 2.2f, 3f, 4.5f}) {
                 t.waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
@@ -185,7 +185,7 @@ public class VfxTargetsScenario implements UIScenario {
     static void builds(ScenarioBuilder s, String name) {
         s.step(name + " builds", ctx -> {
             long start = System.nanoTime();
-            var problems = VFXPrograms.get(BuiltinResourceProvider.TYPE.createFullPath(name)).program().problems();
+            var problems = VFXPrograms.get(VFXPresets.path(name)).program().problems();
             ctx.check(name + " builds", problems.isEmpty(), List.of(), problems);
             ctx.log(name + " took " + (System.nanoTime() - start) / 1_000_000 + " ms to build");
         }).timeoutMs(60_000);
@@ -233,7 +233,7 @@ public class VfxTargetsScenario implements UIScenario {
         }, new Vec3(0.2, 1.6, 3.3), new Vec3(-0.1, 0.7, 0));
         builds(s, "anemones");
         film(s, "anemones", t -> {
-            t.step("play them", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("anemones"))));
+            t.step("play them", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VFXPresets.path("anemones"))));
             crossed(t, "anemones", -3, 3, -0.2);
         });
     }
@@ -245,7 +245,7 @@ public class VfxTargetsScenario implements UIScenario {
         }, new Vec3(0.4, 1.5, 4.3), new Vec3(0, 1.9, 0));
         builds(s, "strand_curtain");
         film(s, "curtain", t -> {
-            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(3), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("strand_curtain"))));
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(3), VfxTest.emitter(VFXPresets.path("strand_curtain"))));
             t.ticks(60).screenshot("curtain_rests");
             for (int i = 0; i <= 12; i++) {
                 double z = -3 + i * 0.5;
@@ -268,7 +268,7 @@ public class VfxTargetsScenario implements UIScenario {
         }, new Vec3(-1.5, 4.6, 8.2), new Vec3(-0.3, 0, 0.6));
         builds(s, "pond");
         film(s, "pond", t -> {
-            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("pond"))));
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VFXPresets.path("pond"))));
             t.ticks(40).screenshot("pond_rests");
             for (int i = 0; i <= 40; i++) {
                 double turn = i * 0.08;
@@ -296,7 +296,7 @@ public class VfxTargetsScenario implements UIScenario {
         }, new Vec3(0, 3.5, 3.9), new Vec3(0, 3.5, 0));
         builds(s, "mycelium");
         film(s, "mycelium", t -> {
-            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(3), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("mycelium"))));
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(3), VfxTest.emitter(VFXPresets.path("mycelium"))));
             for (var moment : new float[]{1.5f, 3f, 5f, 8f, 12f, 18f, 25f}) {
                 t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
                         .screenshot("mycelium_%04.1f".formatted(moment));
@@ -321,7 +321,7 @@ public class VfxTargetsScenario implements UIScenario {
         }, new Vec3(-1, 4.2, 10.5), new Vec3(0.3, 0.2, 0));
         builds(s, "wind_field");
         film(s, "wind", t -> {
-            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("wind_field"))));
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VFXPresets.path("wind_field"))));
             t.ticks(80).screenshot("wind_breeze");
             for (int i = 0; i <= 24; i++) {
                 double x = -6 + i * 0.42;
@@ -375,7 +375,7 @@ public class VfxTargetsScenario implements UIScenario {
         }, new Vec3(10.5, 4.6, 7.5), new Vec3(-2, -0.6, -1));
         builds(s, "sea_shore");
         film(s, "shore", t -> {
-            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("sea_shore"))));
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VFXPresets.path("sea_shore"))));
             t.ticks(20).screenshot("shore_begins").ticks(100);
             for (int i = 0; i < 6; i++) t.ticks(14).screenshot("shore_waves" + i);
             for (int i = 0; i <= 40; i++) {
@@ -410,7 +410,7 @@ public class VfxTargetsScenario implements UIScenario {
         }, new Vec3(12, 9, 15), new Vec3(0, 1.5, 0));
         builds(s, "rotor_wash");
         film(s, "rotor", t -> {
-            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(4), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("rotor_wash"))));
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(4), VfxTest.emitter(VFXPresets.path("rotor_wash"))));
             for (var moment : new float[]{0.6f, 1.5f, 3f, 5f}) {
                 t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
                         .screenshot("rotor_%04.1f".formatted(moment));
@@ -432,7 +432,7 @@ public class VfxTargetsScenario implements UIScenario {
         }, new Vec3(0, 6.2, 10.5), new Vec3(0, 0.8, 0));
         builds(s, "hammer_strike");
         film(s, "hammer", t -> {
-            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("hammer_strike"))));
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VFXPresets.path("hammer_strike"))));
             for (var moment : new float[]{0.08f, 0.2f, 0.45f, 0.9f, 1.6f, 2.3f, 3.2f, 4.5f, 6f}) {
                 t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
                         .screenshot("hammer_%04.2f".formatted(moment));
@@ -479,7 +479,7 @@ public class VfxTargetsScenario implements UIScenario {
         }, new Vec3(4.6, 1.75, 2.9), new Vec3(0, 1.15, 2));
         builds(s, "water_jet");
         film(s, "jet", t -> {
-            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("water_jet"))));
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(), VfxTest.emitter(VFXPresets.path("water_jet"))));
             for (var moment : new float[]{0.2f, 0.4f, 0.7f, 1.1f, 1.6f, 2.2f, 3f, 4f}) {
                 t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
                         .screenshot("jet_%04.2f".formatted(moment));
@@ -497,7 +497,7 @@ public class VfxTargetsScenario implements UIScenario {
                 ball.transform().position(new Vector3f(0, 0.1f, 2.4f));
                 var shown = VfxTest.emitter(VfxTest.path("ball"));
                 shown.transform().position(new Vector3f(0, 0.1f, 2.4f));
-                VfxTest.play(ctx, ORIGIN.get().above(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("water_jet")), ball, shown);
+                VfxTest.play(ctx, ORIGIN.get().above(), VfxTest.emitter(VFXPresets.path("water_jet")), ball, shown);
             });
             t.ticks(30).screenshot("jet_ball_1").ticks(20).screenshot("jet_ball_2");
             t.hold(1000);
@@ -525,7 +525,7 @@ public class VfxTargetsScenario implements UIScenario {
         }, new Vec3(4, 8, 7.5), new Vec3(-0.3, 0, -0.4));
         builds(s, "force_field");
         film(s, "force_field", t -> {
-            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("force_field"))));
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VFXPresets.path("force_field"))));
             for (var moment : new float[]{0.6f, 1.2f, 2f, 3f, 5f, 6f}) {
                 t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
                         .screenshot("force_field_%04.2f".formatted(moment));
@@ -578,7 +578,7 @@ public class VfxTargetsScenario implements UIScenario {
         }, new Vec3(0.6, 7.6, 17), new Vec3(0, 2.4, 7));
         builds(s, "floodgate");
         film(s, "floodgate", t -> {
-            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(6), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("floodgate"))));
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get().above(6), VfxTest.emitter(VFXPresets.path("floodgate"))));
             for (var moment : new float[]{1f, 2f, 3.5f, 6f, 9f}) {
                 t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
                         .screenshot("floodgate_%04.2f".formatted(moment));
@@ -613,7 +613,7 @@ public class VfxTargetsScenario implements UIScenario {
                     one.setName("ball");
                     one.transform().position(new Vector3f(1.6f, 0.05f, -5));
                 }
-                playing.set(VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("sand")), ball, shown));
+                playing.set(VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VFXPresets.path("sand")), ball, shown));
             });
             for (var moment : new float[]{0.4f, 1.2f, 3f, 5f}) {
                 t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
@@ -663,7 +663,7 @@ public class VfxTargetsScenario implements UIScenario {
         }, new Vec3(0.8, 2.3, 2.7), new Vec3(0, 0.95, 0));
         builds(s, "hologram_map");
         film(s, "hologram", t -> {
-            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("hologram_map"))));
+            t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VFXPresets.path("hologram_map"))));
             for (var moment : new float[]{1.2f, 2.5f, 5f, 7.3f}) {
                 t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
                         .screenshot("hologram_%04.1f".formatted(moment));
@@ -686,7 +686,7 @@ public class VfxTargetsScenario implements UIScenario {
         }, new Vec3(0, 11, 0.05), new Vec3(0, 0, 0));
         builds(s, "stone_patterns");
         film(s, "stones", t -> {
-            t.step("play them", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("stone_patterns"))));
+            t.step("play them", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VFXPresets.path("stone_patterns"))));
             // the later patterns only for one who asks for this scene
             for (var moment : System.getProperty(WANTED, "").isEmpty() ? new float[]{1f, 3f, 8.8f, 10.5f} : new float[]{1f, 3f, 8.8f, 10.5f, 17.8f, 26.8f, 35.8f}) {
                 t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
@@ -711,7 +711,7 @@ public class VfxTargetsScenario implements UIScenario {
         });
         builds(s, "chain_lightning");
         film(s, "lightning", t -> {
-            t.step("cast it", ctx -> VfxTest.play(ctx, ORIGIN.get().offset(-4, 1, 1), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("chain_lightning"))));
+            t.step("cast it", ctx -> VfxTest.play(ctx, ORIGIN.get().offset(-4, 1, 1), VfxTest.emitter(VFXPresets.path("chain_lightning"))));
             for (var moment : new float[]{0.16f, 0.3f, 0.6f, 1f, 1.35f, 1.8f}) {
                 t.waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
                         .screenshot("lightning_%04.2f".formatted(moment));
@@ -746,7 +746,7 @@ public class VfxTargetsScenario implements UIScenario {
     private static void playOn(ScenarioBuilder s, String name) {
         s.step("play " + name, ctx -> {
             var fx = new FX();
-            fx.getFxData().objects().add(VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath(name)));
+            fx.getFxData().objects().add(VfxTest.emitter(VFXPresets.path(name)));
             var executor = new EntityEffectExecutor(fx, ctx.level(), someone(ctx), EntityEffectExecutor.AutoRotate.NONE);
             executor.setAllowMulti(true);
             executor.start();
@@ -905,7 +905,7 @@ public class VfxTargetsScenario implements UIScenario {
         film(s, "lidar", t -> {
             t.waitUntil("there is a cart", ctx -> cart(ctx) != null).step("play the scanner", ctx -> {
                 var fx = new FX();
-                fx.getFxData().objects().add(VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath("lidar")));
+                fx.getFxData().objects().add(VfxTest.emitter(VFXPresets.path("lidar")));
                 var executor = new EntityEffectExecutor(fx, ctx.level(), cart(ctx), EntityEffectExecutor.AutoRotate.NONE);
                 executor.start();
                 VfxCost.begin();

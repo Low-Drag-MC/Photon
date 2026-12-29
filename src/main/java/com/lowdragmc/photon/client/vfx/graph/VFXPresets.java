@@ -8,6 +8,8 @@ import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.overLife;
 import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.puffs;
 import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.texture;
 
+import com.lowdragmc.lowdraglib2.editor.resource.BuiltinPath;
+import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.RendererSetting;
@@ -47,6 +49,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.RibbonOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -56,72 +59,111 @@ import org.joml.Vector3f;
 
 /** The graphs Photon brings along, built in code so that they follow changes to the nodes. */
 public final class VFXPresets {
-    private static final Map<String, Consumer<VFXGraph>> BUILDERS = new LinkedHashMap<>();
+    /** The page of the library everybody sees first. */
+    public static final String BASICS = "built-in";
+    /** The graph a new object plays. */
+    public static final String FIRST = "fountain";
+    private static final Map<String, Map<String, Consumer<VFXGraph>>> GROUPS = new LinkedHashMap<>();
+    private static final Map<String, IResourcePath> PATHS = new HashMap<>();
 
     static {
-        BUILDERS.put("sparks", VFXPresets::sparks);
-        BUILDERS.put("fire", VFXPresets::fire);
-        BUILDERS.put("explosion", VFXPresets::explosion);
-        BUILDERS.put("fireworks", VFXPresets::fireworks);
-        BUILDERS.put("snow", VFXPresets::snow);
-        BUILDERS.put("rain", VFXPresets::rain);
-        BUILDERS.put("vortex", VFXPresets::vortex);
-        BUILDERS.put("ribbons", VFXPresets::ribbons);
-        BUILDERS.put("flock", VFXPresets::flock);
-        BUILDERS.put("mesh_dust", VFXPresets::meshDust);
-        BUILDERS.put("guardian", GuardianPreset::build);
-        BUILDERS.put("missile_swarm", MissileSwarmPreset::build);
-        BUILDERS.put("lidar", LidarPreset::build);
-        BUILDERS.put("anemones", RopesPreset::anemones);
-        BUILDERS.put("strand_curtain", RopesPreset::curtain);
-        BUILDERS.put("stone_patterns", StonesPreset::patterns);
-        BUILDERS.put("pond", PondPreset::build);
-        BUILDERS.put("mycelium", MyceliumPreset::build);
-        BUILDERS.put("hologram_map", HologramPreset::build);
-        BUILDERS.put("chain_lightning", LightningPreset::chain);
-        BUILDERS.put("gommage", CreaturePresets::gommage);
-        BUILDERS.put("ink_dissolve", CreaturePresets::inkDissolve);
-        BUILDERS.put("wind_field", WindPreset::build);
-        BUILDERS.put("sea_shore", ShorePreset::build);
-        BUILDERS.put("rotor_wash", RotorWashPreset::build);
-        BUILDERS.put("hammer_strike", HammerPreset::build);
-        BUILDERS.put("teleport_out", CreaturePresets::teleportOut);
-        BUILDERS.put("teleport_in", CreaturePresets::teleportIn);
-        BUILDERS.put("afterimage", CreaturePresets::afterimage);
-        BUILDERS.put("colliding_balls", SwarmPresets::collidingBalls);
-        BUILDERS.put("living_picture", SwarmPresets::livingPicture);
-        BUILDERS.put("fish_school", FishPreset::build);
-        BUILDERS.put("silverfish_horde", HordePreset::build);
-        BUILDERS.put("haunted_shelf", BooksPreset::build);
-        BUILDERS.put("swimming_cells", CellsPreset::build);
-        BUILDERS.put("scan_morph", PointsPreset::build);
-        BUILDERS.put("fire_ribbons", FireRibbonsPreset::build);
-        BUILDERS.put("smoke", VFXPresets::smoke);
-        BUILDERS.put("water_jet", LiquidPresets::jet);
-        BUILDERS.put("force_field", LiquidPresets::forceField);
-        BUILDERS.put("floodgate", LiquidPresets::floodgate);
-        BUILDERS.put("sand", LiquidPresets::sand);
-        BUILDERS.put("burning_gas", VFXPresets::burningGas);
+        var basics = group(BASICS);
+        basics.put("sparks", VFXPresets::sparks);
+        basics.put("fireworks", VFXPresets::fireworks);
+        basics.put("vortex", VFXPresets::vortex);
+        basics.put("ribbons", VFXPresets::ribbons);
+        basics.put("mesh_dust", VFXPresets::meshDust);
+        basics.put("flock", VFXPresets::flock);
+        basics.put("colliding_balls", SwarmPresets::collidingBalls);
+        var fire = group("fire");
+        fire.put("fire", VFXPresets::fire);
+        fire.put("explosion", VFXPresets::explosion);
+        fire.put("smoke", VFXPresets::smoke);
+        fire.put("burning_gas", VFXPresets::burningGas);
+        fire.put("missile_swarm", MissileSwarmPreset::build);
+        fire.put("fire_ribbons", FireRibbonsPreset::build);
+        fire.put("rotor_wash", RotorWashPreset::build);
+        var water = group("water");
+        water.put("pond", PondPreset::build);
+        water.put("sea_shore", ShorePreset::build);
+        water.put("water_jet", LiquidPresets::jet);
+        water.put("force_field", LiquidPresets::forceField);
+        water.put("floodgate", LiquidPresets::floodgate);
+        water.put("sand", LiquidPresets::sand);
+        var nature = group("nature");
+        nature.put("rain", VFXPresets::rain);
+        nature.put("snow", VFXPresets::snow);
+        nature.put("wind_field", WindPreset::build);
+        nature.put("fish_school", FishPreset::build);
+        nature.put("silverfish_horde", HordePreset::build);
+        nature.put("swimming_cells", CellsPreset::build);
+        nature.put("anemones", RopesPreset::anemones);
+        nature.put("mycelium", MyceliumPreset::build);
+        nature.put("stone_patterns", StonesPreset::patterns);
+        var creatures = group("creatures");
+        creatures.put("gommage", CreaturePresets::gommage);
+        creatures.put("ink_dissolve", CreaturePresets::inkDissolve);
+        creatures.put("teleport_out", CreaturePresets::teleportOut);
+        creatures.put("teleport_in", CreaturePresets::teleportIn);
+        creatures.put("afterimage", CreaturePresets::afterimage);
+        var magic = group("magic");
+        magic.put("guardian", GuardianPreset::build);
+        magic.put("hammer_strike", HammerPreset::build);
+        magic.put("chain_lightning", LightningPreset::chain);
+        magic.put("haunted_shelf", BooksPreset::build);
+        var tech = group("tech");
+        tech.put("lidar", LidarPreset::build);
+        tech.put("hologram_map", HologramPreset::build);
+        tech.put("scan_morph", PointsPreset::build);
+        tech.put("strand_curtain", RopesPreset::curtain);
+        tech.put("living_picture", SwarmPresets::livingPicture);
+        PATHS.put(FIRST, new BuiltinPath(BASICS + ":" + FIRST));
+        GROUPS.forEach((group, graphs) -> graphs.keySet().forEach(name -> PATHS.put(name, new BuiltinPath(group + ":" + name))));
     }
 
     private VFXPresets() {
     }
 
+    private static Map<String, Consumer<VFXGraph>> group(String name) {
+        return GROUPS.computeIfAbsent(name, any -> new LinkedHashMap<>());
+    }
+
+    /** By group, a page of the library each, and by name. No two of them have the same name. */
+    public static Map<String, Map<String, Supplier<VFXGraph>>> groups() {
+        var groups = new LinkedHashMap<String, Map<String, Supplier<VFXGraph>>>();
+        GROUPS.forEach((group, builders) -> {
+            var graphs = groups.computeIfAbsent(group, any -> new LinkedHashMap<>());
+            if (group.equals(BASICS)) graphs.put(FIRST, () -> prepared(new VFXGraph(), FIRST));
+            builders.forEach((name, builder) -> graphs.put(name, () -> {
+                var graph = new VFXGraph(false);
+                builder.accept(graph);
+                graph.arrange();
+                return prepared(graph, name);
+            }));
+        });
+        return groups;
+    }
+
     public static Map<String, Supplier<VFXGraph>> all() {
         var presets = new LinkedHashMap<String, Supplier<VFXGraph>>();
-        presets.put("fountain", () -> {
-            var graph = new VFXGraph();
-            ((VFXGraphModel) graph.graphModel).setPreview(PreviewSettings.builtIn("fountain"));
-            return graph;
-        });
-        BUILDERS.forEach((name, builder) -> presets.put(name, () -> {
-            var graph = new VFXGraph(false);
-            builder.accept(graph);
-            graph.arrange();
-            ((VFXGraphModel) graph.graphModel).setPreview(PreviewSettings.builtIn(name));
-            return graph;
-        }));
+        groups().values().forEach(presets::putAll);
         return presets;
+    }
+
+    public static boolean isOne(String name) {
+        return PATHS.containsKey(name);
+    }
+
+    /** Where the library has it. */
+    public static IResourcePath path(String name) {
+        var path = PATHS.get(name);
+        if (path == null) throw new IllegalArgumentException("No graph " + name);
+        return path;
+    }
+
+    private static VFXGraph prepared(VFXGraph graph, String name) {
+        ((VFXGraphModel) graph.graphModel).setPreview(PreviewSettings.builtIn(name));
+        return graph;
     }
 
     // ---- the graphs --------------------------------------------------------------------------

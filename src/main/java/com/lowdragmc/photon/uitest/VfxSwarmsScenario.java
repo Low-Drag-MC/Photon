@@ -4,7 +4,6 @@ import static com.lowdragmc.photon.uitest.VfxSim.max;
 import static com.lowdragmc.photon.uitest.VfxSim.mean;
 import static com.lowdragmc.photon.uitest.VfxSim.min;
 
-import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -12,6 +11,7 @@ import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.vfx.data.ListValue;
 import com.lowdragmc.photon.client.vfx.data.points.PointFile;
+import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
@@ -125,7 +125,7 @@ public class VfxSwarmsScenario implements UIScenario {
 
     /** What has no end of its own must not be left behind by an effect that is over. */
     private static void ends(ScenarioBuilder s, String name) {
-        s.step("play " + name, ctx -> VfxTest.play(ctx, ORIGIN.get().above(4), VfxTest.emitter(BuiltinResourceProvider.TYPE.createFullPath(name))))
+        s.step("play " + name, ctx -> VfxTest.play(ctx, ORIGIN.get().above(4), VfxTest.emitter(VFXPresets.path(name))))
                 .timeoutMs(20_000).waitUntil(name + " is there", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() > 1 && VfxTest.playing().instance().alive() > 0)
                 .step("tell it to end", ctx -> VfxTest.playing().remove(false))
                 .ticks(4)
