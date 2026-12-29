@@ -13,7 +13,7 @@ public class VfxArtist2CrumbleScenario implements UIScenario {
     private static final String MAKE = """
             # what breaks is a variable of the template: the model and the skin of a creature
             emitter breaking
-            await card "breaking"
+            await card "Breaking Apart"
             open "Blackboard"
             click variable "Mesh"
             pick "Model Source"[1] "Entity Model"
@@ -29,8 +29,8 @@ public class VfxArtist2CrumbleScenario implements UIScenario {
             set field "Pieces" 90
             fold "Blackboard"
             # it stands until the edge has come down to a piece
-            look "breaking"
-            add "breaking/Update" hold together
+            look "Breaking Apart"
+            add "Breaking Apart/Update" hold together
             menu ring "Loosen" -> More than a Number > Effect Time
             wait 3
             menu ring "b" -> Other Nodes…
@@ -48,22 +48,22 @@ public class VfxArtist2CrumbleScenario implements UIScenario {
             set field "Lasts" 1.3
             shot edge
             # held pieces go on turning in their place
-            click row "breaking/Set Angular Velocity"
+            click row "Breaking Apart/Set Angular Velocity"
             key delete
-            click row "breaking/Speed"
+            click row "Breaking Apart/Speed"
             set field "Min" 0.2
             set field "Max" 1
             # the pieces fade instead of getting smaller, which takes a material that lets through
-            click row "breaking/Attribute over Life · Size"
+            click row "Breaking Apart/Attribute over Life · Size"
             pick "Attribute" "Alpha"
             curve "Curve" 0.7:0
             click "Make It See-Through"
             # dust where a piece lands
-            add "breaking/Update" trigger
+            add "Breaking Apart/Update" trigger
             pick "When" "On Collision"
             menu "Nothing Yet…" -> New Emitter…
             choose smoke puffs
-            await card "puffs"
+            await card "Smoke Puffs"
             set field "Name" dust
             click row "dust/Position (Shape)"
             key delete
@@ -74,7 +74,7 @@ public class VfxArtist2CrumbleScenario implements UIScenario {
             shot dust
             # motes that rise from the hands
             emitter glitter
-            await card "surface"
+            await card "Surface Glitter"
             set field "Name" motes
             pick "Space" "World"
             pick "Runs" "Once"
@@ -146,9 +146,9 @@ public class VfxArtist2CrumbleScenario implements UIScenario {
     @Override
     public void define(ScenarioBuilder s) {
         VfxArtist2.make(s, "vfx_artist2_crumble", MAKE);
-        VfxArtist2.came(s, "the zombie", Map.of("breaking", 80, "dust", 100, "motes", 50));
+        VfxArtist2.came(s, "the zombie", Map.of("Breaking Apart", 80, "dust", 100, "motes", 50));
         s.step("as it was set", ctx -> {
-            VfxArtist2.holds(ctx, "breaking/Speed", "max", 1f);
+            VfxArtist2.holds(ctx, "Breaking Apart/Speed", "max", 1f);
             VfxArtist2.holds(ctx, "dust/Set Size", "b", 0.45f);
             VfxArtist2.holds(ctx, "dust/Set Alpha", "value", 0.2f);
             VfxArtist2.holds(ctx, "motes/Spawn Rate", "rate", 70f);

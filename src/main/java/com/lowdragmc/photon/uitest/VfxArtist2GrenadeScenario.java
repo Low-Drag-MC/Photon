@@ -13,8 +13,8 @@ public class VfxArtist2GrenadeScenario implements UIScenario {
     private static final String MAKE = """
             # the smoke of a template, set to the size of a room
             emitter simulated smoke
-            await card "fluid"
-            click row "fluid/Smoke Output"
+            await card "Simulated Smoke"
+            click row "Simulated Smoke/Smoke Output"
             set field "Smoke per Second" 6
             set field "Heat per Second" 1
             set field "Carries Along" 0
@@ -38,15 +38,15 @@ public class VfxArtist2GrenadeScenario implements UIScenario {
             set field "Opacity" 1.4
             shot gr_smoke
             # the can, which gets this smoke as a second output
-            click row "fluid/Smoke Output"
+            click row "Simulated Smoke/Smoke Output"
             key ctrl+c
             emitter debris
-            await card "debris"
-            click row "debris/Mesh Output"
+            await card "Debris"
+            click row "Debris/Mesh Output"
             key ctrl+v
-            await row "debris/Smoke Output"
+            await row "Debris/Smoke Output"
             shot gr_pasted
-            click row "debris/Initialize"
+            click row "Debris/Initialize"
             set field "Place"[0] -3
             set field "Place"[1] 1.6
             set field "Name" can
@@ -90,7 +90,7 @@ public class VfxArtist2GrenadeScenario implements UIScenario {
             add "can/Light Output" set color
             color "Color" 170 60 255
             shot gr_can
-            look "fluid"
+            look "Simulated Smoke"
             key delete
             wait 3
             # gas that shoots out of it

@@ -24,9 +24,9 @@ public class VfxArtist2PresetsScenario implements UIScenario {
             await entry "Smoke Grenade"
             dclick entry "Smoke Grenade"
             # what is built in cannot be changed
-            await "Make a Copy"
+            await "Edit a Copy"
             shot builtin
-            click "Make a Copy"
+            click "Edit a Copy"
             await "Save"
             wait 6
             dclick tab "Smoke Grenade"
@@ -56,9 +56,9 @@ public class VfxArtist2PresetsScenario implements UIScenario {
             type statue
             await entry "Breaking Statue"
             dclick entry "Breaking Statue"
-            await "Make a Copy"
+            await "Edit a Copy"
             wait 4
-            click "Make a Copy"
+            click "Edit a Copy"
             await "Save"
             wait 6
             dclick tab "Breaking Statue"
@@ -93,9 +93,9 @@ public class VfxArtist2PresetsScenario implements UIScenario {
             type sandstorm
             await entry "Sandstorm"
             dclick entry "Sandstorm"
-            await "Make a Copy"
+            await "Edit a Copy"
             wait 4
-            click "Make a Copy"
+            click "Edit a Copy"
             await "Save"
             wait 6
             dclick tab "Sandstorm"

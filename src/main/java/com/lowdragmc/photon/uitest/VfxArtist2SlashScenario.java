@@ -17,7 +17,7 @@ public class VfxArtist2SlashScenario implements UIScenario {
     private static final String MAKE = """
             # the arc: a beam round a circle whose ends run after each other
             emitter beam
-            await card "beam"
+            await card "Beam"
             set field "Points per Strip" 48
             set field "Name" slash
             set value "slash/Set Lifetime" 0.35
@@ -52,44 +52,44 @@ public class VfxArtist2SlashScenario implements UIScenario {
             fold "Blackboard"
             # sparks out of the hit at the front of the arc, each with a trail of its own
             emitter sparks
-            await card "sparks"
+            await card "Sparks"
             shot sparks
-            click row "sparks/Spawn Rate"
+            click row "Sparks/Spawn Rate"
             key delete
-            add "sparks/Spawn" spawn burst
-            set value "sparks/Spawn Burst" 70
-            click row "sparks/Initialize"
+            add "Sparks/Spawn" spawn burst
+            set value "Sparks/Spawn Burst" 70
+            click row "Sparks/Initialize"
             set field "Place"[1] 1.1
             set field "Place"[2] 1.8
             set field "Capacity" 256
             set field "Delay Before" 0.1
-            add "sparks/Update" trigger
+            add "Sparks/Update" trigger
             shot trigger
             pick "When" "Over Time"
             set field "Rate" 60
             menu "Nothing Yet…" -> New Emitter…
             choose trail
-            await card "trail"
+            await card "Trail"
             shot trail
-            set value "trail/Set Lifetime" 0.22
-            set value "trail/Set Size" 0.05
-            click row "trail/Set Color"
+            set value "Trail/Set Lifetime" 0.22
+            set value "Trail/Set Size" 0.05
+            click row "Trail/Set Color"
             menu ring "Color" -> Exposed Variable > Slash Color
             shot trails
             # the flash, the chips and the dust, a tenth of a second after the arc begins
             emitter glow
-            await card "glow"
-            click row "glow/Spawn Periodic Burst"
+            await card "Glow"
+            click row "Glow/Spawn Periodic Burst"
             key delete
-            add "glow/Spawn" spawn burst
-            set value "glow/Spawn Burst" 1
-            set value "glow/Set Lifetime" 0.18
-            set value "glow/Set Size" 2.6
-            click row "glow/Set Color"
+            add "Glow/Spawn" spawn burst
+            set value "Glow/Spawn Burst" 1
+            set value "Glow/Set Lifetime" 0.18
+            set value "Glow/Set Size" 2.6
+            click row "Glow/Set Color"
             menu ring "Color" -> Exposed Variable > Slash Color
-            click row "glow/Attribute over Life · Color"
+            click row "Glow/Attribute over Life · Color"
             pick "Attribute" "Alpha"
-            click row "glow/Initialize"
+            click row "Glow/Initialize"
             set field "Place"[1] 1.1
             set field "Place"[2] 1.8
             set field "Delay Before" 0.1
@@ -97,32 +97,32 @@ public class VfxArtist2SlashScenario implements UIScenario {
             menu more "flash" -> Light Output
             shot flash
             emitter debris
-            await card "debris"
-            set value "debris/Spawn Burst" 9
-            click row "debris/Attribute over Life · Size"
+            await card "Debris"
+            set value "Debris/Spawn Burst" 9
+            click row "Debris/Attribute over Life · Size"
             curve "Curve" 0.85:0
-            click row "debris/Set Angular Velocity"
+            click row "Debris/Set Angular Velocity"
             key delete
-            add "debris/Update" spin
-            click row "debris/Initialize"
+            add "Debris/Update" spin
+            click row "Debris/Initialize"
             set field "Place"[1] 1
             set field "Place"[2] 1.8
             set field "Delay Before" 0.1
             set field "Name" chips
             shot chips
             emitter smoke puffs
-            await card "puffs"
-            click row "puffs/Spawn Rate"
+            await card "Smoke Puffs"
+            click row "Smoke Puffs/Spawn Rate"
             key delete
-            add "puffs/Spawn" spawn burst
-            set value "puffs/Spawn Burst" 9
-            click row "puffs/Set Lifetime"
+            add "Smoke Puffs/Spawn" spawn burst
+            set value "Smoke Puffs/Spawn Burst" 9
+            click row "Smoke Puffs/Set Lifetime"
             set field "From" 0.6
             set field "To" 1.3
-            click row "puffs/Set Size"
+            click row "Smoke Puffs/Set Size"
             set field "From" 0.5
             set field "To" 0.9
-            click row "puffs/Initialize"
+            click row "Smoke Puffs/Initialize"
             set field "Place"[1] 0.2
             set field "Place"[2] 1.8
             set field "Delay Before" 0.1
@@ -197,11 +197,11 @@ public class VfxArtist2SlashScenario implements UIScenario {
     @Override
     public void define(ScenarioBuilder s) {
         VfxArtist2.make(s, "vfx_artist2_slash", MAKE);
-        VfxArtist2.came(s, "the slash", Map.of("slash", 40, "sparks", 60, "trail", 200, "flash", 1, "chips", 9, "dust", 9));
+        VfxArtist2.came(s, "the slash", Map.of("slash", 40, "Sparks", 60, "Trail", 200, "flash", 1, "chips", 9, "dust", 9));
         s.step("as it was set", ctx -> {
             VfxArtist2.holds(ctx, "slash/Set Lifetime", "value", 0.35f);
-            VfxArtist2.holds(ctx, "sparks/Spawn Burst", "count", 70f);
-            VfxArtist2.holds(ctx, "trail/Set Size", "value", 0.05f);
+            VfxArtist2.holds(ctx, "Sparks/Spawn Burst", "count", 70f);
+            VfxArtist2.holds(ctx, "Trail/Set Size", "value", 0.05f);
             VfxArtist2.holds(ctx, "flash/Set Size", "value", 2.6f);
             VfxArtist2.holds(ctx, "dust/Set Size", "a", 0.5f);
             VfxArtist2.holds(ctx, "dust/Set Size", "b", 0.9f);
