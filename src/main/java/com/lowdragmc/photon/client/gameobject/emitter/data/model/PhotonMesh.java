@@ -509,6 +509,15 @@ public final class PhotonMesh {
             return this;
         }
 
+        /** The same for any vertices, with the four numbers at {@code offset}. */
+        public Builder sprite(int first, int count, float[] bounds, int offset) {
+            anySprite = true;
+            for (int i = 0; i < count * FLOATS_PER_SPRITE; i++) {
+                spriteBounds.set(spriteOffset(first) + i, bounds[offset + i % FLOATS_PER_SPRITE]);
+            }
+            return this;
+        }
+
         /** glTF's {@code TANGENT}, whose vec4 is already Photon's convention. All or nothing. */
         public Builder tangent(int vertex, float tx, float ty, float tz, float w) {
             int off = tangentOffset(vertex);

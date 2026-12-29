@@ -89,7 +89,7 @@ public final class OutputGlsl {
             case LIQUID -> glsl.replace(DECLARATIONS, DropGlsl.declarations()).replace(EXPANSION, DropGlsl.expansion(output));
             case RIBBON -> glsl.replace(DECLARATIONS, RibbonGlsl.pointDeclarations(Objects.requireNonNull(output.ribbon())))
                     .replace(EXPANSION, RibbonGlsl.point(output.ribbon(), light(output), variant.custom));
-            case QUAD, MESH -> glsl.replace(DECLARATIONS, declarations(variant)).replace(EXPANSION, expansion(output, variant));
+            case QUAD, MESH -> glsl.replace(DECLARATIONS, declarations(variant) + (output.pieces() ? PieceGlsl.BUFFER : "")).replace(EXPANSION, expansion(output, variant));
             case SURFACE -> glsl.replace(DECLARATIONS, declarations(variant) + SurfaceGlsl.DECLARATIONS).replace(EXPANSION, expansion(output, variant));
         };
     }
@@ -196,7 +196,8 @@ public final class OutputGlsl {
         words.vector("p_color", 4);
         // v runs down a texture and up a quad
         if (!mesh) words.vector("(pv_wholeSheet == 1 ? vec4(0.0, 1.0, 1.0, 0.0) : pv_uv.xwzy)", 4);
-        words.word("uint(pv_light)");
+        words.word(output.pieces() ? "PV_MARKED(uint(pv_light))" : "uint(pv_light)");
+        if (output.pieces()) sb.append(PieceGlsl.draw(written.contains(MESH_INDEX)));
         sb.append(words);
 
         appendRecords(sb, output, variant);

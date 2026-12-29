@@ -67,6 +67,8 @@ public final class VFXAttributes {
     public static final VFXAttribute TRAVELLED = plain("travelled", GlslType.FLOAT, "0.0");
     /** Seconds since what held it let it go, below zero until then. */
     public static final VFXAttribute SINCE_RELEASE = plain("sinceRelease", GlslType.FLOAT, "0.0");
+    /** Seconds it has not moved from where it lies, for those that come to rest. */
+    public static final VFXAttribute RESTING_FOR = plain("restingFor", GlslType.FLOAT, "0.0");
     public static final VFXAttribute CUSTOM_DATA_0 = plain("customData0", GlslType.VEC4, "vec4(0.0)");
     public static final VFXAttribute CUSTOM_DATA_1 = plain("customData1", GlslType.VEC4, "vec4(0.0)");
     public static final VFXAttribute CUSTOM_DATA_2 = plain("customData2", GlslType.VEC4, "vec4(0.0)");

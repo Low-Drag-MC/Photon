@@ -79,6 +79,12 @@ final class SurfaceTexels {
 
     private final Map<ResourceLocation, Texture> textures = new HashMap<>();
     private final List<Tile> tiles = new ArrayList<>();
+    private final int across;
+
+    /** @param across how many texels each way are listed as one */
+    SurfaceTexels(int across) {
+        this.across = across;
+    }
 
     /** The number of the tile this face shows a part of, from 1; 0 for none. */
     int show(List<TextureLayer> layers, PhotonMesh mesh, int... corners) {
@@ -118,8 +124,12 @@ final class SurfaceTexels {
         return texture;
     }
 
-    /** Adds the texels of the tile that the face shows, once {@link #show} went through all of them. */
-    void list(IntArrayList list, int tile, int face, PhotonMesh mesh, int... corners) {
+    /**
+     * Adds the texels of the tile that the face shows, once {@link #show} went through all of them.
+     *
+     * @param sizes how many each way are one, in eight bits each, when it is more than one
+     */
+    void list(IntArrayList list, IntArrayList sizes, int tile, int face, PhotonMesh mesh, int... corners) {
         if (tile == 0 || face >= MOST_FACES) return;
         var shown = tiles.get(tile - 1);
         var at = new Vector2d[3];
@@ -133,8 +143,11 @@ final class SurfaceTexels {
         if (area < 0) at = new Vector2d[]{at[0], at[2], at[1]};
         int x0 = Math.max(0, Mth.floor(Math.min(at[0].x, Math.min(at[1].x, at[2].x)))), y0 = Math.max(0, Mth.floor(Math.min(at[0].y, Math.min(at[1].y, at[2].y))));
         int x1 = Math.min(shown.width(), Mth.ceil(Math.max(at[0].x, Math.max(at[1].x, at[2].x)))), y1 = Math.min(shown.height(), Mth.ceil(Math.max(at[0].y, Math.max(at[1].y, at[2].y))));
-        for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
-            if (within(at, x + 0.5, y + 0.5) && list.size() < MOST_LISTED) list.add(face << 14 | y << 7 | x);
+        for (int y = y0; y < y1; y += across) for (int x = x0; x < x1; x += across) {
+            int wide = Math.min(across, x1 - x), high = Math.min(across, y1 - y);
+            if (!within(at, x + wide * 0.5, y + high * 0.5) || list.size() >= MOST_LISTED) continue;
+            list.add(face << 14 | y << 7 | x);
+            if (across > 1) sizes.add(high << 8 | wide);
         }
     }
 

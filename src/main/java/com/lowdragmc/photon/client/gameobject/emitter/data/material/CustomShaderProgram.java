@@ -1,5 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.material;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.lowdragmc.lowdraglib2.client.shader.LDProgramDefineManager;
 import com.lowdragmc.lowdraglib2.client.shader.LDShaderHolder;
 import com.lowdragmc.photon.Photon;
@@ -52,6 +54,9 @@ final class CustomShaderProgram {
     private final List<CustomShaderValues.Declared> uniforms = new ArrayList<>();
     @Getter
     private final List<String> textures = new ArrayList<>();
+    /** What a sampler shows as long as nothing else is chosen: {@code "texture"} next to its name in the shader's json. */
+    @Getter
+    private final Map<String, ResourceLocation> defaultTextures = new HashMap<>();
     @Getter
     private boolean lit;
     @Getter
@@ -148,18 +153,30 @@ final class CustomShaderProgram {
                 uniforms.add(new CustomShaderValues.Declared(name, read(uniform)));
             }
         });
-        readingCustomData = vertexShaderHas("photon_custom_data(");
+        var file = file();
+        readingCustomData = vertexShaderHas(file, "photon_custom_data(");
+        for (var sampler : GsonHelper.getAsJsonArray(file, "samplers", new JsonArray())) {
+            var texture = ResourceLocation.tryParse(GsonHelper.getAsString(sampler.getAsJsonObject(), "texture", ""));
+            if (texture != null && !texture.getPath().isEmpty()) defaultTextures.put(GsonHelper.getAsString(sampler.getAsJsonObject(), "name"), texture);
+        }
         attachEngineUniforms(holder);
     }
 
     /** By its text: a variant that has no use for it leaves the sampler out of its program. */
-    private boolean vertexShaderHas(String text) {
+    private boolean vertexShaderHas(JsonObject file, String text) {
         try {
             var resources = Minecraft.getInstance().getResourceManager();
-            var file = GsonHelper.parse(read(resources, location, ".json"));
             return read(resources, ResourceLocation.parse(GsonHelper.getAsString(file, "vertex")), ".vsh").contains(text);
         } catch (IOException | RuntimeException e) {
             return false;
+        }
+    }
+
+    private JsonObject file() {
+        try {
+            return GsonHelper.parse(read(Minecraft.getInstance().getResourceManager(), location, ".json"));
+        } catch (IOException | RuntimeException e) {
+            return new JsonObject();
         }
     }
 

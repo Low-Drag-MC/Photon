@@ -3,6 +3,11 @@ const float PD_SKIN = 1e-3;
 // what gets less deep than this in a step slides along
 const float PD_SLIDE = 1e-4;
 
+// how far a box reaches along the world's axes, from half its edges and where they point
+vec3 pd_boxReach(mat3 axes, vec3 half_) {
+    return abs(axes[0]) * half_.x + abs(axes[1]) * half_.y + abs(axes[2]) * half_.z;
+}
+
 struct PD_Hit {
     // how far along the way, more than 1 when nothing was hit
     float time;

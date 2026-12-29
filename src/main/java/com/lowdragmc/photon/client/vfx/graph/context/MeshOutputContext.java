@@ -16,6 +16,8 @@ public class MeshOutputContext extends OutputContext {
     public static final String MESH_BY = "meshBy";
     public static final String WEIGHT = "Weight";
     public static final String SCREEN_SIZE = "Screen Size";
+    /** One part of the mesh each: that with its mesh index or, when nothing sets that, any. It fills the particle's box. */
+    public static final String PIECE = "Piece";
     /** The share of the picture's height a particle takes up at least with the first mesh, the second.. */
     public static final String SIZES = "meshSizes";
     private static final Vector4f DEFAULT_SIZES = new Vector4f(0.1f, 0.03f, 0.01f, 0);
@@ -23,12 +25,16 @@ public class MeshOutputContext extends OutputContext {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         super.onDefineOptions(context);
-        choices.add(context, MESH_BY, List.of(WEIGHT, SCREEN_SIZE));
+        choices.add(context, MESH_BY, List.of(WEIGHT, SCREEN_SIZE, PIECE));
         if (goBySize()) context.addOption(SIZES, RenderTypeGraphTypes.VEC4).withDefaultValue(new Vector4f(DEFAULT_SIZES)).build();
     }
 
     private boolean goBySize() {
         return option(MESH_BY, String.class, WEIGHT).equals(SCREEN_SIZE);
+    }
+
+    public boolean showsPieces() {
+        return option(MESH_BY, String.class, WEIGHT).equals(PIECE);
     }
 
     @Nullable

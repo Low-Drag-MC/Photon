@@ -1,0 +1,34 @@
+{
+    "vertex": "photon:black_hole",
+    "fragment": "photon:black_hole",
+    "attributes": [
+        "Position",
+        "UV0",
+        "Color",
+        "UV2"
+    ],
+    "samplers": [
+        { "name": "SamplerSceneColor" },
+        { "name": "SamplerSceneDepth" },
+        { "name": "SamplerNoise", "texture": "photon:textures/particle/vfx/noise_value.png" }
+    ],
+    "uniforms": [
+        { "name": "ModelViewMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "ProjMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "U_InverseProjectionMatrix", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
+        { "name": "GameTime", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "ColorModulator", "type": "float", "count": 4, "values": [ 1.0, 1.0, 1.0, 1.0 ] },
+        { "name": "Horizon", "type": "float", "count": 1, "values": [ 0.032 ] },
+        { "name": "Bending", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "DiskInner", "type": "float", "count": 1, "values": [ 3.6 ] },
+        { "name": "DiskOuter", "type": "float", "count": 1, "values": [ 15.0 ] },
+        { "name": "Thickness", "type": "float", "count": 1, "values": [ 0.8 ] },
+        { "name": "Density", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "Speed", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "Brightness", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "RingBrightness", "type": "float", "count": 1, "values": [ 1.0 ] },
+        { "name": "InnerColor", "type": "float", "count": 3, "values": [ 1.0, 0.75, 0.55 ] },
+        { "name": "MiddleColor", "type": "float", "count": 3, "values": [ 0.75, 0.36, 0.42 ] },
+        { "name": "OuterColor", "type": "float", "count": 3, "values": [ 0.17, 0.16, 0.42 ] }
+    ]
+}

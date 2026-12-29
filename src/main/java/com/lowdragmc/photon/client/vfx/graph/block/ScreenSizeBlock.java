@@ -16,10 +16,10 @@ import java.util.List;
 @UseWithContext(OutputContext.class)
 @NodeAttribute(name = "vfx_screen_size", group = "vfx_block/vfx_output", graphTypes = VFXGraph.class, priority = 7)
 public class ScreenSizeBlock extends VFXBlock {
-    private static final String MODE = "mode";
+    public static final String MODE = "mode";
     private static final String EXACT = "Exact";
     /** Grows what gets too small, and fades it by as much: it stops flickering in and out. */
-    private static final String AT_LEAST = "At Least";
+    public static final String AT_LEAST = "At Least";
     private static final String AT_MOST = "At Most";
 
     @Override

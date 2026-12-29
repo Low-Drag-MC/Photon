@@ -78,10 +78,11 @@ final class CustomShaderValues {
     /** The authored colour and intensity, which the four premultiplied floats of the uniform cannot give back. */
     private final Map<String, HDRColor> hdrColors = new HashMap<>();
     private List<String> textureNames = List.of();
+    private Map<String, ResourceLocation> defaultTextures = Map.of();
     private final Map<String, Object> textures = new HashMap<>();
 
     /** Takes up what a freshly compiled shader declares, keeping the values it still has. */
-    void declare(List<Declared> uniforms, List<String> textureNames) {
+    void declare(List<Declared> uniforms, List<String> textureNames, Map<String, ResourceLocation> defaultTextures) {
         var values = save();
         var unsaved = new HashMap<>(textures);
         this.uniforms.clear();
@@ -90,6 +91,7 @@ final class CustomShaderValues {
                     ? ints.clone() : ((float[]) uniform.value()).clone());
         }
         this.textureNames = textureNames;
+        this.defaultTextures = defaultTextures;
         declared = true;
         read(values);
         // a render target dropped in is not part of the save
@@ -203,8 +205,14 @@ final class CustomShaderValues {
     }
 
     @Nullable
+    private Object chosen(String name) {
+        var texture = textures.get(name);
+        return texture != null ? texture : defaultTextures.get(name);
+    }
+
+    @Nullable
     Object texture(String name) {
-        return switch (textures.get(name)) {
+        return switch (chosen(name)) {
             case ResourceLocation location -> Minecraft.getInstance().getTextureManager().getTexture(location);
             case RenderTarget target -> target;
             case null, default -> null;
@@ -212,7 +220,9 @@ final class CustomShaderValues {
     }
 
     List<ResourceLocation> textureLocations() {
-        return textures.values().stream().filter(ResourceLocation.class::isInstance).map(ResourceLocation.class::cast).toList();
+        var all = new HashMap<String, Object>(defaultTextures);
+        all.putAll(textures);
+        return all.values().stream().filter(ResourceLocation.class::isInstance).map(ResourceLocation.class::cast).toList();
     }
 
     float[] floats(String name, int count) {
@@ -357,7 +367,7 @@ final class CustomShaderValues {
     }
 
     private int textureId(String name) {
-        return switch (textures.get(name)) {
+        return switch (chosen(name)) {
             case ResourceLocation location -> Minecraft.getInstance().getTextureManager().getTexture(location).getId();
             case RenderTarget target -> target.getColorTextureId();
             case null, default -> -1;

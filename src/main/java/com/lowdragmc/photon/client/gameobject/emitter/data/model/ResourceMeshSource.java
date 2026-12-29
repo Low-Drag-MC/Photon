@@ -87,6 +87,16 @@ public final class ResourceMeshSource implements IModelSource {
     }
 
     @Override
+    public IModelSource taken(Moment moment) {
+        // one that stays the same goes on being looked up
+        var taken = forward(source -> {
+            var now = source.taken(moment);
+            return now == source ? null : now;
+        }, null);
+        return taken == null ? this : taken;
+    }
+
+    @Override
     public void preload(PreloadContext context) {
         forward(source -> {
             source.preload(context);

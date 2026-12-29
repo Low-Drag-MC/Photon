@@ -10,7 +10,9 @@ import lombok.Getter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL40;
+import org.lwjgl.opengl.GL43;
 
 import javax.annotation.Nullable;
 import java.lang.ref.Cleaner;
@@ -703,6 +705,19 @@ abstract class InstancedRenderBackend {
         prepareDraw(shader, 0);
         glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, arguments);
         GL40.glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, offset);
+        glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, 0);
+        drawCalls++;
+    }
+
+    void drawIndirect(ShaderInstance shader, int arguments, int count) {
+        if (resource == null) return;
+        prepareDraw(shader, 0);
+        glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, arguments);
+        if (GL.getCapabilities().glMultiDrawElementsIndirect != 0) {
+            GL43.glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, 0, count, 0);
+        } else {
+            for (int i = 0; i < count; i++) GL40.glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, i * 20L);
+        }
         glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, 0);
         drawCalls++;
     }

@@ -46,6 +46,9 @@ public interface VFXScope {
     /** Whether anything up to this point gives it a value of its own. */
     boolean isWritten(VFXAttribute attribute);
 
+    /** Whether a particle just born has been given one of its own by now. */
+    boolean isBornWith(VFXAttribute attribute);
+
     enum Firing {
         /** At the end of the step, as many times as told. */
         NOW,

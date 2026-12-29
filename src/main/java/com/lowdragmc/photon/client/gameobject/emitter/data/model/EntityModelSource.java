@@ -13,11 +13,14 @@ import net.minecraft.world.phys.AABB;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix3f;
+import org.joml.Matrix4f;
 import org.joml.Vector3d;
 
 import java.lang.ref.WeakReference;
 import java.util.Comparator;
 import java.util.Objects;
+import org.joml.Vector3f;
 
 /**
  * What an entity looks like. VFX graphs follow the entity itself, pose, textures and all ({@link #find}); whatever
@@ -91,17 +94,46 @@ public final class EntityModelSource implements IModelSource {
         return whose;
     }
 
+    /** In the pose it has then, in the space of the object. */
+    @Override
+    public IModelSource taken(Moment moment) {
+        var entity = entity(moment.level(), moment.owner(), moment.place());
+        var form = entity == null ? figure() : EntityForm.of(entity, layers);
+        if (form == null || form.mesh().isEmpty()) return new TakenMeshSource(PhotonMesh.EMPTY, false);
+        var place = entity == null ? new Matrix4f() : moment.toLocal(form.place());
+        var turn = place.normal(new Matrix3f());
+        var geometry = form.geometry().clone();
+        var point = new Vector3f();
+        for (int i = 0; i < geometry.length; i += PhotonMesh.FLOATS_PER_GEOMETRY) {
+            place.transformPosition(point.set(geometry[i], geometry[i + 1], geometry[i + 2]));
+            for (int axis = 0; axis < 3; axis++) geometry[i + axis] = point.get(axis);
+            turn.transform(point.set(geometry[i + 3], geometry[i + 4], geometry[i + 5])).normalize();
+            for (int axis = 0; axis < 3; axis++) geometry[i + 3 + axis] = point.get(axis);
+        }
+        var whom = new WeakReference<>(entity);
+        return new TakenMeshSource(form.mesh().withGeometry(geometry, null, 0), false, now -> hide(whom.get(), now.seconds()));
+    }
+
     /** The entity as it is now, for an effect of {@code owner} at {@code place} that plays for {@code seconds}. Null when there is none. */
     @Nullable
     public EntityForm find(@Nullable Level level, @Nullable Entity owner, Vector3d place, double seconds) {
-        var entity = given != null ? given.get() : switch (whose) {
+        var entity = entity(level, owner, place);
+        if (entity == null) return null;
+        hide(entity, seconds);
+        return EntityForm.of(entity, layers);
+    }
+
+    private void hide(@Nullable Entity entity, double seconds) {
+        if (entity != null && hides && (hidesFor <= 0 || seconds < hidesFor)) HiddenEntities.hide(entity);
+    }
+
+    @Nullable
+    private Entity entity(@Nullable Level level, @Nullable Entity owner, Vector3d place) {
+        return given != null ? given.get() : switch (whose) {
             case Owner -> owner;
             case Nobody -> null;
             default -> nearest(level, owner, place);
         };
-        if (entity == null) return null;
-        if (hides && (hidesFor <= 0 || seconds < hidesFor)) HiddenEntities.hide(entity);
-        return EntityForm.of(entity, layers);
     }
 
     @Nullable

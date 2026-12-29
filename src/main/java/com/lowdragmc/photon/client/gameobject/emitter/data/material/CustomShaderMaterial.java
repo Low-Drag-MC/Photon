@@ -83,7 +83,7 @@ public class CustomShaderMaterial extends ShaderInstanceMaterial {
         var fresh = program == null || program.isClosed() || !program.getLocation().equals(shaderLocation);
         if (fresh) program = CustomShaderProgram.of(shaderLocation);
         if ((fresh || !values.isDeclared()) && program.getError().isEmpty()) {
-            values.declare(program.getUniforms(), program.getTextures());
+            values.declare(program.getUniforms(), program.getTextures(), program.getDefaultTextures());
         }
         return program;
     }

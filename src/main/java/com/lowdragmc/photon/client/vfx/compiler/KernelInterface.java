@@ -33,6 +33,8 @@ public final class KernelInterface {
     public static final int ORDER = 7;
     /** Where this system's triggered births wait. */
     public static final int QUEUE = 8;
+    /** Of outputs that draw pieces, which have no queue. */
+    public static final int PIECES = 8;
     public static final int FIRST_DATA_STORAGE = 9;
 
     public static final int VARIABLES_BINDING = 0;
@@ -171,6 +173,9 @@ public final class KernelInterface {
             // the step begins and ends that far into the loop it begins in
             float pv_t0, pv_t1, pv_delay, pv_duration, pv_cycle, pv_lastMoment;
             float pv_loopsBefore, pv_loopsLeft;
+            // One that never ends counts its seconds from pv_past on, so that they do not run out of digits.
+            const float PV_LONG = 1024.0;
+            float pv_past = 0.0;
             int pv_loops;
             bool pv_endless;
             // the loop the middle of this step is in, and how far into the part of it the spawner is on for that is
@@ -181,7 +186,7 @@ public final class KernelInterface {
                 return int(pv_loopsBefore + pv_loopHere());
             }
             float pv_loopTime() {
-                return 0.5 * (pv_t0 + pv_t1) - (pv_duration < 0.0 ? 0.0 : pv_loopHere() * pv_cycle) - pv_delay;
+                return pv_past + 0.5 * (pv_t0 + pv_t1) - (pv_duration < 0.0 ? 0.0 : pv_loopHere() * pv_cycle) - pv_delay;
             }
             // the loops that are over by then, and how long the spawner has been on for in the one after them
             vec2 pv_loopsUntil(float t) {
@@ -191,7 +196,7 @@ public final class KernelInterface {
             }
             // seconds of this step the spawner is on for
             float pv_active() {
-                if (pv_duration < 0.0) return max(0.0, pv_t1 - max(pv_t0, pv_delay));
+                if (pv_duration < 0.0) return clamp(pv_past + pv_t1 - pv_delay, 0.0, pv_stepTime);
                 vec2 on = pv_loopsUntil(pv_t1) - pv_loopsUntil(pv_t0);
                 return max(0.0, on.x * pv_duration + on.y);
             }
@@ -203,7 +208,7 @@ public final class KernelInterface {
             float pv_passes(float moment) {
                 pv_lastMoment = max(pv_lastMoment, moment);
                 float at = pv_delay + moment;
-                if (pv_duration < 0.0) return at >= pv_t0 && at < pv_t1 ? 1.0 : 0.0;
+                if (pv_duration < 0.0) return at - pv_past >= pv_t0 && at - pv_past < pv_t1 ? 1.0 : 0.0;
                 if (moment > pv_duration) return 0.0;
                 return min(pv_until(pv_t1, at, pv_cycle), pv_loopsLeft) - min(pv_until(pv_t0, at, pv_cycle), pv_loopsLeft);
             }
@@ -211,7 +216,9 @@ public final class KernelInterface {
             float pv_repeats(float first, float period) {
                 if (pv_duration < 0.0) {
                     pv_endless = true;
-                    return pv_until(pv_t1 - pv_delay, first, period) - pv_until(pv_t0 - pv_delay, first, period);
+                    float at = pv_past - pv_delay;
+                    if (at > first) at = first + mod(at - first, period);
+                    return pv_until(at + pv_t1, first, period) - pv_until(at + pv_t0, first, period);
                 }
                 vec2 before = pv_loopsUntil(pv_t0);
                 vec2 after = pv_loopsUntil(pv_t1);
@@ -219,7 +226,7 @@ public final class KernelInterface {
                         + pv_until(after.y, first, period) - pv_until(before.y, first, period);
             }
             bool pv_done() {
-                if (pv_duration < 0.0) return !pv_endless && pv_t1 > pv_delay + pv_lastMoment;
+                if (pv_duration < 0.0) return !pv_endless && pv_past + pv_t1 > pv_delay + pv_lastMoment;
                 return pv_loops >= 0 && floor(pv_t1 / pv_cycle) >= pv_loopsLeft;
             }
             """;

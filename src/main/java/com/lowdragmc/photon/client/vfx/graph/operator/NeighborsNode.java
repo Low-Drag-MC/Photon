@@ -45,7 +45,7 @@ public class NeighborsNode extends VFXOperator {
     public static NeighborData data(ShaderCompileContext ctx, String port) {
         var input = ctx.isConnected(port) ? null : ctx.node().getInputsById().get(port);
         return new NeighborData(input != null && input.getEmbeddedValue() != null
-                && input.getEmbeddedValue().getValue() instanceof Number number ? Math.max(number.floatValue(), 0) : 0);
+                && input.getEmbeddedValue().getValue() instanceof Number number ? Math.max(number.floatValue(), 0) : 0, false);
     }
 
     @Override

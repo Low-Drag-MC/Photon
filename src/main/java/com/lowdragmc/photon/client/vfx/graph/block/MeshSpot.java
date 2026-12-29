@@ -11,6 +11,7 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshSurfaceData;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import com.lowdragmc.photon.client.vfx.shape.Placement;
 
@@ -19,12 +20,14 @@ import com.lowdragmc.photon.client.vfx.shape.Placement;
  *
  * @param position in the block's space, as is {@code normal}
  */
-record MeshSpot(Placement placement, ShaderExpr position, ShaderExpr normal) {
+record MeshSpot(MeshSurfaceData mesh, Placement placement, ShaderExpr position, ShaderExpr normal) {
 
     static void options(VFXBlock block, IOptionDefinitionContext context) {
         block.choice(context, PositionMeshBlock.PLACE, MeshSurfaceData.PLACES);
         Sampling.option(block, context);
-        if (isTexel(block)) block.flag(context, PositionMeshBlock.ANYWHERE, false);
+        if (!isTexel(block)) return;
+        context.addOption(MeshSurfaceData.ACROSS, TypeHandles.INT).withDefaultValue(1).build();
+        block.flag(context, PositionMeshBlock.ANYWHERE, false);
     }
 
     static void ports(VFXBlock block, IPortDefinitionContext context) {
@@ -45,7 +48,8 @@ record MeshSpot(Placement placement, ShaderExpr position, ShaderExpr normal) {
 
     /** Declares {@code place}: within braces of its own. */
     static MeshSpot pick(VFXBlock block, ShaderCompileContext ctx, VFXScope vfx) {
-        var mesh = new MeshSurfaceData(vfx.object("mesh"), block.space());
+        var mesh = new MeshSurfaceData(vfx.object("mesh"), block.space(),
+                isTexel(block) ? block.option(MeshSurfaceData.ACROSS, Integer.class, 1) : 1);
         vfx.use(mesh);
         var placement = Placement.read(ctx);
         var part = ctx.temp(GlslType.INT, ctx.input("part").code());
@@ -59,7 +63,13 @@ record MeshSpot(Placement placement, ShaderExpr position, ShaderExpr normal) {
             ctx.line("place.position += cross(place.up, place.normal) * (" + where + ".x * place.texel.x) + place.up * (" + where + ".y * place.texel.y);");
         }
         var normal = ctx.temp(GlslType.VEC3, placement.outsideNormal("place.normal"));
-        return new MeshSpot(placement, ctx.temp(GlslType.VEC3, placement.outside("place.position") + " + " + normal + " * " + ctx.input("lift")), normal);
+        return new MeshSpot(mesh, placement, ctx.temp(GlslType.VEC3, placement.outside("place.position") + " + " + normal + " * " + ctx.input("lift")), normal);
+    }
+
+    /** Where it is for the simulation, or with another meaning which way. */
+    ShaderExpr simulated(VFXBlock block, VFXScope vfx, Meaning meaning) {
+        if (block.space() == VFXSpace.LOCAL || meaning != Meaning.POSITION) return vfx.toSimulation(position, meaning, block.space());
+        return vfx.worldToSimulation(new ShaderExpr("(" + position + " + (" + mesh.from() + " - pv_worldOrigin))", GlslType.VEC3), meaning);
     }
 
     void face(VFXBlock block, ShaderCompileContext ctx, VFXScope vfx) {

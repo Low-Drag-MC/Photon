@@ -14,6 +14,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -25,11 +26,11 @@ import org.joml.Vector3f;
  * Meshes the way kernels pick points of them, each in GPU memory once. In words: a header; the parts, the first being
  * all of it; six per vertex for where it is and its normal; four for its uv, its colour and the tile of its texture;
  * four per triangle, its corners and what share of the surface is in it and those before; three per edge likewise; the
- * vertices of each part; the texels of each part; the {@link SurfaceTexels tiles} and their colours.
+ * vertices of each part; the texels of each part, when they are taken together each with how many each way; the {@link SurfaceTexels tiles} and their colours.
  */
 final class MeshSurfaces {
-    static final int HEADER_WORDS = 20;
-    /** In the header: two corners of the box around it, with a word to spare after each. */
+    static final int HEADER_WORDS = 24;
+    /** In the header: two corners of the box around it and what it counts from, with a word to spare after each. */
     private static final int BOUNDS_WORD = 12;
     private static final int PART_WORDS = 8;
     private static final int ATTRIBUTE_WORDS = 4;
@@ -37,20 +38,21 @@ final class MeshSurfaces {
     private static final List<TextureLayer> BLOCKS = List.of(new TextureLayer(TextureAtlas.LOCATION_BLOCKS, -1));
 
     // by identity: a mesh that was loaded again is another one
-    private static final Map<PhotonMesh, GpuBuffer> BUFFERS = new MapMaker().weakKeys().makeMap();
+    private static final Map<PhotonMesh, Map<Integer, GpuBuffer>> BUFFERS = new MapMaker().weakKeys().makeMap();
 
     private MeshSurfaces() {
     }
 
-    /** Has the mesh in {@code buffer} be where {@code geometry} says, as {@link PhotonMesh#geometry()} would. */
-    static void pose(CommandList commands, GpuBuffer buffer, PhotonMesh mesh, float[] geometry) {
+    /** Has the mesh in {@code buffer} be where {@code geometry} says, as {@link PhotonMesh#geometry()} would, counted from {@code from}. */
+    static void pose(CommandList commands, GpuBuffer buffer, PhotonMesh mesh, float[] geometry, Vector3f from) {
         if (geometry.length == 0) return;
         var data = ByteBuffer.allocateDirect(geometry.length * 4).order(ByteOrder.nativeOrder());
         data.asFloatBuffer().put(geometry);
         commands.upload(geometry(buffer, mesh), data);
-        var bounds = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder());
+        var bounds = ByteBuffer.allocateDirect(12 * 4).order(ByteOrder.nativeOrder());
         for (float edge : bounds(geometry)) bounds.putFloat(edge);
-        commands.upload(buffer.slice(BOUNDS_WORD * 4L, 8 * 4), bounds.flip());
+        bounds.putFloat(from.x).putFloat(from.y).putFloat(from.z).putFloat(0);
+        commands.upload(buffer.slice(BOUNDS_WORD * 4L, 12 * 4), bounds.flip());
     }
 
     private static float[] bounds(float[] geometry) {
@@ -75,18 +77,18 @@ final class MeshSurfaces {
      *
      * @param blocks whether it is textured with blocks and items
      */
-    static GpuBuffer of(PhotonMesh topology, boolean blocks, CommandList commands) {
-        var known = BUFFERS.get(topology);
-        if (known != null) return known;
-        var buffer = create(topology, part -> blocks ? BLOCKS : List.of(), commands);
-        BUFFERS.put(topology, buffer);
+    static GpuBuffer of(PhotonMesh topology, boolean blocks, int across, CommandList commands) {
+        var known = BUFFERS.computeIfAbsent(topology, mesh -> new HashMap<>());
+        if (known.containsKey(across)) return known.get(across);
+        var buffer = create(topology, part -> blocks ? BLOCKS : List.of(), across, commands);
+        known.put(across, buffer);
         AutoCloseCleaner.registerRenderThread(topology, buffer);
         return buffer;
     }
 
     /** @param textures of each part, the lowest first */
-    static GpuBuffer create(PhotonMesh mesh, IntFunction<List<TextureLayer>> textures, CommandList commands) {
-        var texels = new SurfaceTexels();
+    static GpuBuffer create(PhotonMesh mesh, IntFunction<List<TextureLayer>> textures, int across, CommandList commands) {
+        var texels = new SurfaceTexels(across);
         var words = describe(mesh, textures, texels);
         var buffer = Objects.requireNonNull(GpuDevice.get()).createBuffer("vfx mesh", (words.length + texels.texels()) * 4L);
         var bytes = ByteBuffer.allocateDirect(words.length * 4).order(ByteOrder.nativeOrder());
@@ -111,6 +113,7 @@ final class MeshSurfaces {
         var tiles = new int[vertices];
         int listed = 0;
         var texelList = new IntArrayList();
+        var sizes = new IntArrayList();
         var ends = new int[parts];
         for (int part = 0; part < parts; part++) {
             int from = mesh.submeshCount() > 1 ? mesh.submeshIndexStart(part) : 0;
@@ -146,7 +149,7 @@ final class MeshSurfaces {
             ranges[at + 6] = texelList.size();
             for (; face < ends[part]; face++) {
                 int a = corners.indices[face * 3];
-                texels.list(texelList, tiles[a], face, mesh, a, corners.indices[face * 3 + 1], corners.indices[face * 3 + 2]);
+                texels.list(texelList, sizes, tiles[a], face, mesh, a, corners.indices[face * 3 + 1], corners.indices[face * 3 + 2]);
             }
             ranges[at + 7] = texelList.size();
         }
@@ -160,7 +163,7 @@ final class MeshSurfaces {
         int edgesAt = trianglesAt + corners.count * 4;
         int listAt = edgesAt + edges.count * 3;
         int texelsAt = listAt + listed;
-        int tilesAt = texelsAt + texelList.size();
+        int tilesAt = texelsAt + texelList.size() + sizes.size();
         var words = new int[HEADER_WORDS + tilesAt + Math.max(texels.tiles(), 1) * SurfaceTexels.TILE_WORDS];
         words[0] = vertices;
         words[1] = parts;
@@ -192,6 +195,7 @@ final class MeshSurfaces {
         edges.write(words, HEADER_WORDS + edgesAt);
         System.arraycopy(list, 0, words, HEADER_WORDS + listAt, listed);
         texelList.getElements(0, words, HEADER_WORDS + texelsAt, texelList.size());
+        sizes.getElements(0, words, HEADER_WORDS + texelsAt + texelList.size(), sizes.size());
         texels.describe(words, HEADER_WORDS + tilesAt, words.length - HEADER_WORDS);
         return words;
     }

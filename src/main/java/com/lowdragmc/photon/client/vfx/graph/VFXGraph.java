@@ -225,6 +225,8 @@ public class VFXGraph extends Graph {
         if (constant == null) throw new IllegalArgumentException("No input '" + port + "' on " + node);
         var before = constant.getValue();
         if (value instanceof Vector4f plain && before instanceof HDRColor) value = new HDRColor(plain, 1);
+        if (value instanceof Integer whole && before instanceof Float) value = whole.floatValue();
+        if (value instanceof Float number && before instanceof Integer && number == number.intValue()) value = number.intValue();
         if (before != null && !before.getClass().isInstance(value)) {
             throw new IllegalArgumentException("'" + port + "' on " + node + " takes a " + before.getClass().getSimpleName() + ", not " + value);
         }

@@ -25,14 +25,26 @@ import org.joml.Vector3f;
  * {@code pd_<name>Vertex} pick a {@code PD_Surface} of it for three numbers in 0..1 and one of its parts, all for -1.
  *
  * @param space where the picks are when the mesh is that of an entity; any other mesh is where it is put
+ * @param across how many texels each way a pick by {@link #TEXEL} takes together
  */
-public record MeshSurfaceData(VFXInput mesh, VFXSpace space) implements VFXData {
+public record MeshSurfaceData(VFXInput mesh, VFXSpace space, int across) implements VFXData {
     public static final String SURFACE = "Surface";
     public static final String EDGE = "Edge";
     public static final String VERTEX = "Vertex";
     /** One after the other for the first number: those of the texture, so there are none without one. */
     public static final String TEXEL = "Texel";
     public static final List<String> PLACES = List.of(SURFACE, EDGE, VERTEX, TEXEL);
+    /** The option for {@link #across} of what picks a place. */
+    public static final String ACROSS = "texelsAcross";
+    private static final int MOST_ACROSS = 16;
+
+    public MeshSurfaceData {
+        across = Math.clamp(across, 1, MOST_ACROSS);
+    }
+
+    public MeshSurfaceData(VFXInput mesh, VFXSpace space) {
+        this(mesh, space, 1);
+    }
 
     public String pick(String place, String numbers, String part) {
         return "pd_" + name() + place + "(" + numbers + ", " + part + ")";
@@ -43,9 +55,14 @@ public record MeshSurfaceData(VFXInput mesh, VFXSpace space) implements VFXData 
         return "pd_" + name() + "Count(" + part + ", " + PLACES.indexOf(place) + "u)";
     }
 
-    /** The lower corner of the box around it, or the upper one. That of a mesh posed on the GPU is of its rest pose. */
+    /** The lower corner of the box around it, or the upper one, both without {@link #from}. That of a mesh posed on the GPU is of its rest pose. */
     public String corner(boolean upper) {
         return "pd_" + name() + (upper ? "High" : "Low") + ".xyz";
+    }
+
+    /** What all its places count from. Nothing but for a creature in the world. */
+    public String from() {
+        return "pd_" + name() + "From.xyz";
     }
 
     /** Blocks squared, when nothing makes it larger. */
@@ -68,21 +85,28 @@ public record MeshSurfaceData(VFXInput mesh, VFXSpace space) implements VFXData 
         private Object posedBy;
         private long revision;
         private final Matrix4f placed = new Matrix4f();
+        private final Vector3f from = new Vector3f();
+        private final int across;
 
-        private void update(@Nullable EntityForm form, Matrix4f place, CommandList commands) {
+        private Held(int across) {
+            this.across = across;
+        }
+
+        /** @param from what {@code place} counts from */
+        private void update(@Nullable EntityForm form, Matrix4f place, Vector3f from, CommandList commands) {
             if (form == null) {
-                shown = MeshSurfaces.of(PhotonMesh.EMPTY, false, commands);
+                shown = MeshSurfaces.of(PhotonMesh.EMPTY, false, across, commands);
                 return;
             }
             var mesh = form.mesh();
             if (own == null || topology != mesh) {
                 if (own != null) commands.closeAfter(own);
-                own = MeshSurfaces.create(mesh, form.textures()::get, commands);
+                own = MeshSurfaces.create(mesh, form.textures()::get, across, commands);
                 topology = mesh;
                 posedBy = null;
             }
             shown = own;
-            if (mesh.isEmpty() || posedBy == form && revision == form.pose() && placed.equals(place)) return;
+            if (mesh.isEmpty() || posedBy == form && revision == form.pose() && placed.equals(place) && this.from.equals(from)) return;
             var geometry = form.geometry().clone();
             var normals = place.normal(new Matrix3f());
             var at = new Vector3f();
@@ -96,16 +120,17 @@ public record MeshSurfaceData(VFXInput mesh, VFXSpace space) implements VFXData 
                 geometry[i + 4] = at.y;
                 geometry[i + 5] = at.z;
             }
-            MeshSurfaces.pose(commands, own, mesh, geometry);
+            MeshSurfaces.pose(commands, own, mesh, geometry, from);
             posedBy = form;
             revision = form.pose();
             placed.set(place);
+            this.from.set(from);
             pose = null;
         }
 
         private void update(IModelSource source, CommandList commands) {
             var mesh = source.getMesh();
-            var whole = MeshSurfaces.of(mesh.topology(), source.hasAtlasUV(), commands);
+            var whole = MeshSurfaces.of(mesh.topology(), source.hasAtlasUV(), across, commands);
             var moving = source.asDynamic();
             // its pose may be on the GPU alone, and then in the very form it is needed in
             boolean there = moving != null && moving.glBuffer() != 0 && !moving.glPackedNormals();
@@ -133,7 +158,7 @@ public record MeshSurfaceData(VFXInput mesh, VFXSpace space) implements VFXData 
                     pose = null;
                 }
             } else if (pose != mesh) {
-                MeshSurfaces.pose(commands, own, mesh, mesh.geometry());
+                MeshSurfaces.pose(commands, own, mesh, mesh.geometry(), new Vector3f());
                 pose = mesh;
                 posedBy = null;
             }
@@ -148,7 +173,7 @@ public record MeshSurfaceData(VFXInput mesh, VFXSpace space) implements VFXData 
     }
 
     public String name() {
-        return "mesh" + Integer.toUnsignedString(mesh.hashCode(), 36) + (space == VFXSpace.WORLD ? "w" : "");
+        return "mesh" + Integer.toUnsignedString(mesh.hashCode(), 36) + (space == VFXSpace.WORLD ? "w" : "") + (across > 1 ? "x" + across : "");
     }
 
     @Override
@@ -170,7 +195,7 @@ public record MeshSurfaceData(VFXInput mesh, VFXSpace space) implements VFXData 
                     uint pd_@nameGeometryAt, pd_@nameAttributesAt, pd_@nameTrianglesAt, pd_@nameEdgesAt, pd_@nameListAt, pd_@nameTilesAt, pd_@nameTexelsAt;
                     float pd_@nameArea, pd_@nameEdgeLength;
                     uint pd_@nameUnused;
-                    vec4 pd_@nameLow, pd_@nameHigh;
+                    vec4 pd_@nameLow, pd_@nameHigh, pd_@nameFrom;
                     uint pd_@name[];
                 };
                 uvec2 pd_@nameRange(int part, uint kind) {
@@ -285,25 +310,49 @@ public record MeshSurfaceData(VFXInput mesh, VFXSpace space) implements VFXData 
                 PD_Surface pd_@nameTexel(vec3 numbers, int part) {
                     uvec2 range = pd_@nameRange(part, 3u);
                     if (range.x >= range.y) return PD_NO_SURFACE;
-                    uint picked = pd_@name[pd_@nameTexelsAt + min(range.x + uint(numbers.x * float(range.y - range.x)), range.y - 1u)];
+                    uint listed = min(range.x + uint(numbers.x * float(range.y - range.x)), range.y - 1u);
+                    uint picked = pd_@name[pd_@nameTexelsAt + listed];
+                    @size
                     uint at = pd_@nameTrianglesAt + (picked >> 14u) * 4u;
                     uvec3 corners = uvec3(pd_@name[at], pd_@name[at + 1u], pd_@name[at + 2u]);
                     uint tile = pd_@nameTilesAt + (pd_@nameTile(corners.x) - 1u) * 6u;
                     vec2 uv = uintBitsToFloat(uvec2(pd_@name[tile + 2u], pd_@name[tile + 3u]))
-                            + (vec2(picked & 127u, picked >> 7u & 127u) + 0.5) / uintBitsToFloat(uvec2(pd_@name[tile + 4u], pd_@name[tile + 5u]));
+                            + (vec2(picked & 127u, picked >> 7u & 127u) + vec2(size) * 0.5) / uintBitsToFloat(uvec2(pd_@name[tile + 4u], pd_@name[tile + 5u]));
                     vec2 from = pd_@nameUv(corners.x), u = pd_@nameUv(corners.y) - from, v = pd_@nameUv(corners.z) - from, way = uv - from;
                     float whole = u.x * v.y - v.x * u.y;
                     float b = (way.x * v.y - v.x * way.y) / whole, c = (u.x * way.y - way.x * u.y) / whole;
                     vec4 texel;
                     PD_Surface surface = pd_@nameBlend(corners, vec3(1.0 - b - c, b, c), texel);
                     surface.there = texel.a > 0.1;
+                    @together
                     return surface;
                 }
-                """.replace("@binding", "" + slots.storage()).replace("@name", name());
+                """.replace("@size", across > 1 ? SIZE : "const ivec2 size = ivec2(1);").replace("@together", across > 1 ? TOGETHER : "")
+                .replace("@binding", "" + slots.storage()).replace("@name", name());
     }
 
+    private static final String SIZE = """
+            uint wide = pd_@name[pd_@nameTexelsAt + pd_@nameRange(-1, 3u).y + listed];
+                    ivec2 size = ivec2(wide & 0xFFu, wide >> 8u);""";
+    private static final String TOGETHER = """
+            surface.texel *= vec2(size);
+                    ivec2 first = ivec2(picked & 127u, picked >> 7u & 127u);
+                    int across = int(pd_@name[tile + 1u] & 0xFFFFu);
+                    vec4 all = vec4(0.0);
+                    for (int i = 0; i < size.x * size.y; i++) {
+                        ivec2 one = first + ivec2(i % size.x, i / size.x);
+                        vec4 color = unpackUnorm4x8(pd_@name[pd_@name[tile] + uint(one.y * across + one.x)]);
+                        if (color.a > 0.1) all += vec4(color.rgb, 1.0);
+                    }
+                    surface.there = all.a * 2.0 >= float(size.x * size.y);
+                    surface.color = vec4(0.0);
+                    for (int i = 0; i < 3; i++) {
+                        surface.color += vec3(1.0 - b - c, b, c)[i] * unpackUnorm4x8(pd_@name[pd_@nameAttributesAt + corners[i] * 4u + 2u]);
+                    }
+                    surface.color *= vec4(all.rgb / max(all.a, 1.0), 1.0);""";
+
     private Held held(VFXDataContext context) {
-        return context.system().extra(this, Held::new);
+        return context.system().extra(this, () -> new Held(across));
     }
 
     @Override
@@ -317,20 +366,20 @@ public record MeshSurfaceData(VFXInput mesh, VFXSpace space) implements VFXData 
             held(context).update(source, commands);
             return;
         }
+        // the numbers of a far away place in the world are too coarse
+        var from = space == VFXSpace.WORLD ? new Vector3f().set(context.origin()) : new Vector3f();
         var form = entity.find(context.level(), context.host().owner(), context.place(), context.instance().clock());
         if (form != null) {
-            held(context).update(form, place(context, form.place()), commands);
+            held(context).update(form, place(context, form.place()), from, commands);
         } else {
-            var place = space == VFXSpace.LOCAL ? new Matrix4f()
-                    : new Matrix4f().translation(new Vector3f().set(context.origin())).mul(context.localToWorld());
-            held(context).update(entity.figure(), place, commands);
+            held(context).update(entity.figure(), space == VFXSpace.LOCAL ? new Matrix4f() : context.localToWorld(), from, commands);
         }
     }
 
-    /** From an entity's own frame, which is that of the world but for where it is, to the {@link #space}. */
+    /** From an entity's own frame, which is that of the world but for where it is, to the {@link #space}, there counted from the effect. */
     private Matrix4f place(VFXDataContext context, Vector3d entity) {
-        if (space == VFXSpace.WORLD) return new Matrix4f().translation(new Vector3f().set(entity));
         var fromOrigin = new Matrix4f().translation(new Vector3f().set(entity.sub(context.origin(), new Vector3d())));
+        if (space == VFXSpace.WORLD) return fromOrigin;
         // an effect scaled down to nothing has no inside to be put in
         return context.localToWorld().determinant() == 0 ? fromOrigin : context.localToWorld().invert(new Matrix4f()).mul(fromOrigin);
     }

@@ -81,21 +81,21 @@ void pd_sweepCell(vec3 from, vec3 way, vec3 lo, vec3 hi, ivec3 cell, inout PD_Hi
     pd_sweepBox(from, way, lo, hi, inside ? pd_closedSides(cell) : 0u, hit);
 }
 
-// The ball is taken for a cube of the same width. Which of the two it hit is in met.
-PD_Hit pd_sweepBlocks(vec3 from, vec3 to, float radius, int what, out int met) {
+// A box that far either way. Which of the two it hit is in met.
+PD_Hit pd_sweepBlocks(vec3 from, vec3 to, vec3 radius, int what, out int met) {
     PD_Hit hit = PD_MISS;
     met = 0;
     vec3 way = to - from;
     from += pd_blocksOffset;
     float far = dot(abs(from) + abs(way), vec3(1.0));
     if (pv_isNaN(far) || far > 1e9) return hit;
-    radius = clamp(radius, 0.0, 1.0);
+    radius = clamp(radius, vec3(0.0), vec3(1.0));
     // only the stretch within the window can hit anything, however long the way is
     float begin = 0.0;
     float end = 1.0;
     for (int a = 0; a < 3; a++) {
-        float low = -radius - from[a];
-        float high = pd_blocksWide + radius - from[a];
+        float low = -radius[a] - from[a];
+        float high = pd_blocksWide + radius[a] - from[a];
         if (way[a] == 0.0) {
             if (low > 0.0 || high < 0.0) return hit;
             continue;
@@ -136,6 +136,16 @@ PD_Hit pd_sweepBlocks(vec3 from, vec3 to, float radius, int what, out int met) {
     }
     if (hit.time <= 1.0) hit.time = begin + hit.time * (end - begin);
     return hit;
+}
+
+PD_Hit pd_sweepBlocks(vec3 from, vec3 to, vec3 radius, int what) {
+    int met;
+    return pd_sweepBlocks(from, to, radius, what, met);
+}
+
+// a ball is taken for a cube of the same width
+PD_Hit pd_sweepBlocks(vec3 from, vec3 to, float radius, int what, out int met) {
+    return pd_sweepBlocks(from, to, vec3(radius), what, met);
 }
 
 PD_Hit pd_sweepBlocks(vec3 from, vec3 to, float radius, int what) {

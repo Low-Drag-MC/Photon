@@ -203,6 +203,7 @@ public final class VFXBounds implements VFXScheduler.FrameWork, AutoCloseable {
     }
 
     private static float reach(Measured draw) {
+        if (draw.output().pieces()) return VFXOutputPart.HALF_DIAGONAL + draw.renderer().getModelPivot().length();
         if (draw.output().shape() != CompiledVFX.Shape.MESH) return VFXOutputPart.HALF_DIAGONAL;
         var model = draw.renderer().getModelSource();
         var several = model.asMultiMesh();

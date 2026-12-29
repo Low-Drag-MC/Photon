@@ -96,7 +96,7 @@ public final class VFXOutputDraw implements IParticle, Measured, AutoCloseable {
 
     /** Has as many parts as there are meshes by now. */
     private void share() {
-        var several = output.shape() == CompiledVFX.Shape.MESH ? renderer.getModelSource().asMultiMesh() : null;
+        var several = output.shape() == CompiledVFX.Shape.MESH && !output.pieces() ? renderer.getModelSource().asMultiMesh() : null;
         var shares = several == null ? List.of(MeshShare.ALL)
                 : output.meshSizes() != null ? MeshShare.bySize(several.meshCount(), output.meshSizes()) : MeshShare.of(several);
         while (parts.size() > shares.size()) parts.removeLast().close();

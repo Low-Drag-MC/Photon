@@ -225,7 +225,8 @@ uniform int PhotonUvAnimMask;
 #ifdef PHOTON_CPU_DATA
 #define PHOTON_RECORD_INDEX (gl_VertexID / max(PhotonVertsPerParticle, 1))
 #elif defined(PARTICLE_MODEL_INSTANCE)
-#define PHOTON_RECORD_INDEX (gl_InstanceID + PhotonInstanceBase)
+// a draw that is for one instance alone has the number of that where the light has bits to spare
+#define PHOTON_RECORD_INDEX (gl_InstanceID + PhotonInstanceBase + ((iLight >> 8) & 0xFF) + ((iLight >> 16) & 0xFF00))
 #elif defined(SURFACE_INSTANCE)
 // the other way round for a sheet that faces the other way, or its front would count as its back
 #define PHOTON_CORNER ivec2(iCell.z < 0 ? aPos.yx : aPos)
@@ -421,7 +422,7 @@ ParticleData getParticleData() {
     }
     data.UV = photonModelUv0;
     // vanilla UV2 order is (block, sky); java packs sky<<20 | block<<4
-    data.LightUV = ivec2(iLight & 0xFFFF, (iLight >> 16) & 0xFFFF);
+    data.LightUV = ivec2(iLight & 0xFF, (iLight >> 16) & 0xFF);
     // object space: the mesh's own centered model-space vertex + normal
     data.ObjectPosition = photonPos;
     data.Color = vec4(iColor.rgb * aUV.z, iColor.a);

@@ -9,6 +9,8 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialContext;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.MeshPieces;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMesh;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.GpuParticleRenderer;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.ParticleInstanceSource;
 import com.lowdragmc.photon.client.gpu.CommandList;
@@ -23,6 +25,7 @@ import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.RibbonGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.SurfaceGlsl;
+import com.lowdragmc.photon.client.vfx.data.mesh.PieceTable;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
@@ -42,6 +45,8 @@ import org.joml.Vector3f;
 /** All an output draws, or what it draws with one of its meshes: the geometry, and the kernels and buffers for its instances. */
 final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     private static final int DRAW_ARGUMENT_BYTES = 20;
+    /** As many numbers as the light of an instance has room for. */
+    private static final int MOST_PIECES = 1 << 16;
     /** What the PHOTON_VAT variant of particle.glsl fetches for its phase. */
     private static final long ANIMATION_CHANNELS = PhotonGpuChannels.maskOf(PhotonGpuChannels.Kind.TILE_MODEL,
             List.of("addition_gpu_data.random", "addition_gpu_data.t"));
@@ -183,10 +188,17 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
 
     void draw(ShaderInstance shader) {
         if (buffers.geometry == null || buffers.arguments == null) return;
-        Runnable drawing = () -> buffers.geometry.draw(shader, GlDevice.idOf(buffers.arguments), 0);
+        Runnable drawing = () -> {
+            if (output.pieces()) buffers.geometry.draw(shader, GlDevice.idOf(buffers.arguments), draws());
+            else buffers.geometry.draw(shader, GlDevice.idOf(buffers.arguments), 0L);
+        };
         var meter = draw.state().meter();
         if (meter == null) drawing.run();
         else meter.draw(device(), drawing);
+    }
+
+    private int draws() {
+        return output.pieces() ? Math.min(system.system().capacity(), MOST_PIECES) : 1;
     }
 
     private OutputGlsl.Pick pick() {
@@ -269,6 +281,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         if (variant.custom() && customRecords != null) {
             dispatch.storage(CUSTOM_RECORDS, customRecords.all(), GpuAccess.WRITE);
         }
+        if (output.pieces()) dispatch.storage(PIECES, PieceTable.of(source.pieces(), commands).all(), GpuAccess.READ);
         if (output.surface() != null && texels != null) dispatch.storage(SurfaceGlsl.TEXELS, texels.all(), GpuAccess.WRITE);
         if (variant.ordered() && buffers.order != null) {
             dispatch.storage(ORDER, buffers.order.all(), GpuAccess.READ);
@@ -324,6 +337,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
 
     private boolean settleVariant() {
         boolean mesh = isMesh();
+        source.settle(instance);
         var kind = OutputGlsl.kind(output);
         var animation = mesh ? source.modelSource().vertexAnimation() : null;
         long channels = 0;
@@ -388,8 +402,12 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
 
     private void writeArguments(CommandList commands) {
         if (buffers.arguments == null) {
-            buffers.arguments = device().createBuffer("vfx draw arguments", DRAW_ARGUMENT_BYTES);
+            buffers.arguments = device().createBuffer("vfx draw arguments", (long) DRAW_ARGUMENT_BYTES * draws());
             uploadedIndexCount = -1;
+        }
+        if (output.pieces()) {
+            commands.fill(buffers.arguments.all(), 0);
+            return;
         }
         int indexCount = Objects.requireNonNull(buffers.geometry).indexCount();
         if (indexCount == uploadedIndexCount) return;
@@ -483,6 +501,22 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         return blend != BlendMode.Preset.ADDITIVE && blend != BlendMode.Preset.MULTIPLY && blend != BlendMode.Preset.OPAQUE;
     }
 
+    private record PieceSource(MeshPieces pieces, boolean hasAtlasUV) implements IModelSource {
+        @Override
+        public PhotonMesh getMesh() {
+            return pieces.mesh();
+        }
+
+        @Override
+        public void invalidate() {
+        }
+
+        @Override
+        public IModelSource copy() {
+            return this;
+        }
+    }
+
     /** Apart from the draw: the geometry keeps it, and must not keep a forgotten draw alive. */
     private static final class Source implements ParticleInstanceSource {
         private final CompiledVFX.Output output;
@@ -491,6 +525,9 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         private final int mesh;
         private int dataTexels;
         private int customTexels;
+        /** The pieces of the mesh as the effect took it; each particle shows one of them. */
+        @Nullable
+        private PieceSource pieces;
 
         private Source(CompiledVFX.Output output, VFXOutputSetting.Runtime renderer, int capacity, int mesh) {
             this.output = output;
@@ -504,8 +541,20 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
             return output.shape() == CompiledVFX.Shape.MESH;
         }
 
+        private void settle(VFXInstance instance) {
+            if (!output.pieces()) return;
+            var taken = instance.taken(renderer.getModelSource());
+            var now = new PieceSource(MeshPieces.of(taken.getMesh()), taken.hasAtlasUV());
+            if (!now.equals(pieces)) pieces = now;
+        }
+
+        private MeshPieces pieces() {
+            return pieces == null ? MeshPieces.of(PhotonMesh.EMPTY) : pieces.pieces;
+        }
+
         @Override
         public IModelSource modelSource() {
+            if (pieces != null) return pieces;
             var model = renderer.getModelSource();
             var several = model.asMultiMesh();
             return several == null ? model : several.meshAt(mesh);

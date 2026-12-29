@@ -19,6 +19,7 @@ import java.util.List;
 public class MeshInfoNode extends VFXOperator {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
+        context.addOption(MeshSurfaceData.ACROSS, TypeHandles.INT).withDefaultValue(1).build();
         spaceOption(context, SPACE);
     }
 
@@ -34,14 +35,14 @@ public class MeshInfoNode extends VFXOperator {
 
     @Override
     protected void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        var mesh = new MeshSurfaceData(vfx.object("mesh"), space(SPACE));
+        var mesh = new MeshSurfaceData(vfx.object("mesh"), space(SPACE), option(MeshSurfaceData.ACROSS, Integer.class, 1));
         vfx.use(mesh);
         var part = ctx.temp(GlslType.INT, ctx.input("part").code());
         ctx.output("texels", new ShaderExpr(mesh.count(MeshSurfaceData.TEXEL, part.code()), GlslType.INT));
         ctx.output("faces", new ShaderExpr(mesh.count(MeshSurfaceData.SURFACE, part.code()), GlslType.INT));
         ctx.output("vertices", new ShaderExpr(mesh.count(MeshSurfaceData.VERTEX, part.code()), GlslType.INT));
         ctx.output("area", new ShaderExpr(mesh.area(), GlslType.FLOAT));
-        ctx.output("center", new ShaderExpr("((" + mesh.corner(false) + " + " + mesh.corner(true) + ") * 0.5)", GlslType.VEC3));
+        ctx.output("center", new ShaderExpr("((" + mesh.corner(false) + " + " + mesh.corner(true) + ") * 0.5 + " + mesh.from() + ")", GlslType.VEC3));
         ctx.output("size", new ShaderExpr("(" + mesh.corner(true) + " - " + mesh.corner(false) + ")", GlslType.VEC3));
     }
 }

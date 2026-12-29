@@ -1,0 +1,214 @@
+package com.lowdragmc.photon.client.gameobject.emitter.data.model;
+
+import com.google.common.collect.MapMaker;
+import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigNumber;
+import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
+import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
+import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorSelectorConfigurator;
+import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
+import com.lowdragmc.photon.PhotonRegistries;
+import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
+import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshDataConfigurator;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.api.distmarker.OnlyIn;
+import org.jetbrains.annotations.NotNull;
+
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** Another model, cut into {@link MeshFracture pieces}: as many parts as there are pieces. */
+@OnlyIn(Dist.CLIENT)
+@LDLRegisterClient(name = "broken", registry = "photon:model_source")
+public final class BrokenModelSource implements IModelSource {
+    /** What the new faces are textured with. */
+    public enum Inside {
+        /** With what is on the old one next to it. */
+        Outside,
+        Block,
+        /** The texture of the material, once a block. */
+        Whole_Texture
+    }
+
+    private IModelSource source = new JsonModelSource();
+    @Configurable(name = "BrokenModelSource.pieces", tips = "photon.model_source.broken.pieces.tips")
+    @ConfigNumber(range = {1, 2000}, wheel = 1)
+    private int pieces = 40;
+    @Configurable(name = "BrokenModelSource.seed", tips = "photon.model_source.broken.seed.tips")
+    private int seed;
+    @Configurable(name = "BrokenModelSource.uneven", tips = "photon.model_source.broken.uneven.tips")
+    @ConfigNumber(range = {0, 1}, wheel = 0.05)
+    private float uneven = 0.6f;
+    @Configurable(name = "BrokenModelSource.inside", tips = "photon.model_source.broken.inside.tips")
+    private Inside inside = Inside.Outside;
+    @Configurable(name = "BrokenModelSource.block", tips = "photon.model_source.broken.block.tips")
+    private BlockState block = Blocks.STONE.defaultBlockState();
+    @Configurable(name = "BrokenModelSource.repeat", tips = "photon.model_source.broken.repeat.tips")
+    @ConfigNumber(range = {0.05, 16}, wheel = 0.25)
+    private float repeat = 1;
+    @Configurable(name = "BrokenModelSource.brightness", tips = "photon.model_source.broken.brightness.tips")
+    @ConfigNumber(range = {0, 1}, wheel = 0.05)
+    private float brightness = 0.75f;
+
+    private record Cut(MeshFracture.Settings settings, Inside inside, BlockState block) {
+    }
+
+    // by identity: a mesh that was loaded again is another one
+    private static final Map<PhotonMesh, Map<Cut, PhotonMesh>> KNOWN = new MapMaker().weakKeys().makeMap();
+
+    public BrokenModelSource() {
+    }
+
+    public BrokenModelSource(IModelSource source, int pieces) {
+        this.source = source;
+        this.pieces = pieces;
+    }
+
+    public BrokenModelSource setSeed(int seed) {
+        this.seed = seed;
+        return this;
+    }
+
+    /** 0 for pieces of about the same size, 1 for what luck brings. */
+    public BrokenModelSource setUneven(float uneven) {
+        this.uneven = uneven;
+        return this;
+    }
+
+    public BrokenModelSource setInside(Inside inside, float brightness) {
+        this.inside = inside;
+        this.brightness = brightness;
+        return this;
+    }
+
+    public BrokenModelSource setInside(BlockState block, float brightness) {
+        this.block = block;
+        return setInside(Inside.Block, brightness);
+    }
+
+    public IModelSource source() {
+        return source;
+    }
+
+    private BrokenModelSource of(IModelSource other) {
+        var broken = new BrokenModelSource(other, pieces).setSeed(seed).setUneven(uneven).setInside(inside, brightness);
+        broken.block = block;
+        broken.repeat = repeat;
+        return broken;
+    }
+
+    @Override
+    public PhotonMesh getMesh() {
+        var whole = source.getMesh();
+        if (whole.isEmpty()) return whole;
+        var cut = new Cut(new MeshFracture.Settings(pieces, seed, uneven, brightness, repeat), inside, block);
+        return KNOWN.computeIfAbsent(whole, any -> new ConcurrentHashMap<>()).computeIfAbsent(cut, any -> MeshFracture.cut(whole, cut.settings, insides(whole)));
+    }
+
+    private MeshFracture.Insides insides(PhotonMesh whole) {
+        return switch (inside) {
+            case Whole_Texture -> (x, y, z) -> null;
+            case Block -> {
+                var bounds = bounds(Minecraft.getInstance().getBlockRenderer().getBlockModelShaper().getParticleIcon(block));
+                yield source.hasAtlasUV() ? (x, y, z) -> bounds : (x, y, z) -> null;
+            }
+            case Outside -> source.hasAtlasUV() ? new Nearest(whole) : (x, y, z) -> null;
+        };
+    }
+
+    private static float[] bounds(TextureAtlasSprite sprite) {
+        return new float[]{sprite.getU0(), sprite.getV0(), sprite.getU1(), sprite.getV1()};
+    }
+
+    /** The sprite of the face whose middle is nearest. */
+    private record Nearest(PhotonMesh mesh) implements MeshFracture.Insides {
+        @Override
+        public float[] sprite(double x, double y, double z) {
+            var bounds = mesh.spriteBounds();
+            if (bounds.length == 0) return null;
+            var g = mesh.geometry();
+            double least = Double.MAX_VALUE;
+            int nearest = 0;
+            for (int i = 0; i < mesh.indices().length; i += 3) {
+                int a = PhotonMesh.geometryOffset(mesh.indices()[i]), b = PhotonMesh.geometryOffset(mesh.indices()[i + 1]), c = PhotonMesh.geometryOffset(mesh.indices()[i + 2]);
+                double dx = (g[a] + g[b] + g[c]) / 3 - x, dy = (g[a + 1] + g[b + 1] + g[c + 1]) / 3 - y, dz = (g[a + 2] + g[b + 2] + g[c + 2]) / 3 - z;
+                double away = dx * dx + dy * dy + dz * dz;
+                if (away >= least) continue;
+                least = away;
+                nearest = mesh.indices()[i];
+            }
+            int at = PhotonMesh.spriteOffset(nearest);
+            return new float[]{bounds[at], bounds[at + 1], bounds[at + 2], bounds[at + 3]};
+        }
+    }
+
+    @Override
+    public IModelSource taken(Moment moment) {
+        var taken = source.taken(moment);
+        return taken == source ? this : of(taken);
+    }
+
+    @Override
+    public void shown(Moment moment) {
+        source.shown(moment);
+    }
+
+    @Override
+    public boolean hasAtlasUV() {
+        return source.hasAtlasUV();
+    }
+
+    @Override
+    public void invalidate() {
+        source.invalidate();
+    }
+
+    @Override
+    public IModelSource copy() {
+        return of(source.copy());
+    }
+
+    @Override
+    public void buildConfigurator(ConfiguratorGroup father) {
+        father.addConfigurator(new ConfiguratorSelectorConfigurator<>("photon.model_source", () -> source.name(),
+                name -> source = PhotonRegistries.MODEL_SOURCES.get(name).value().get(), "json_model", true,
+                PhotonRegistries.MODEL_SOURCES.keys().stream().filter(name -> !name.equals("broken") && !name.equals("multi_mesh")).toList(),
+                name -> "photon.model_source." + name, (name, group) -> source.buildConfigurator(group)));
+        father.addConfigurator(new MeshDataConfigurator("MultiMesh.mesh", () -> new MeshData(source), mesh -> source = mesh.getSource(), new MeshData(), true)
+                .setFilter(mesh -> !(mesh.getSource() instanceof BrokenModelSource) && mesh.getSource().asMultiMesh() == null));
+        IModelSource.super.buildConfigurator(father);
+    }
+
+    @Override
+    public Tag serializeAdditionalNBT(HolderLookup.@NotNull Provider provider) {
+        var tag = new CompoundTag();
+        tag.put("source", source.serializeWrapper());
+        return tag;
+    }
+
+    @Override
+    public void deserializeAdditionalNBT(Tag tag, HolderLookup.@NotNull Provider provider) {
+        source = tag instanceof CompoundTag compound && compound.contains("source", Tag.TAG_COMPOUND)
+                ? IModelSource.deserializeWrapper(compound.getCompound("source")) : new JsonModelSource();
+        // one of its own kind could go on forever
+        if (source instanceof BrokenModelSource) source = new JsonModelSource();
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof BrokenModelSource other && pieces == other.pieces && seed == other.seed && uneven == other.uneven && inside == other.inside
+                && block == other.block && repeat == other.repeat && brightness == other.brightness && source.equals(other.source);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(source, pieces, seed, uneven, inside, block, repeat, brightness);
+    }
+}

@@ -78,7 +78,7 @@ public class StayOnBlock extends VFXBlock {
         ctx.line("}");
         var before = vfx.read(VFXAttributes.PREVIOUS_POSITION);
         var position = vfx.write(VFXAttributes.POSITION);
-        ctx.line(position + " = place.there ? " + vfx.toSimulation(spot.position(), Meaning.POSITION, space()) + " : " + before + ";");
+        ctx.line(position + " = place.there ? " + spot.simulated(this, vfx, Meaning.POSITION) + " : " + before + ";");
         // a surface is posed once a frame, a frame may have several steps: what it does in one of them says little
         var moved = ctx.temp(GlslType.VEC3, "(" + position + " - " + before + ") / max(" + vfx.deltaTime() + ", 1e-5)");
         var was = vfx.readStart(VFXAttributes.VELOCITY);

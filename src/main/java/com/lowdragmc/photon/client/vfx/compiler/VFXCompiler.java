@@ -661,6 +661,10 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             line("pv_loops = " + context.loops(ctx) + ";");
             line("pv_cycle = max(pv_delay + max(pv_duration, 0.0) + " + context.delayAfter(ctx) + ", 1e-5);");
         });
+        line("if (pv_duration < 0.0) {");
+        line("pv_past = pv_loopsBefore * PV_LONG;");
+        line("pv_loopsBefore = 0.0;");
+        line("}");
         line("pv_loopsLeft = pv_loops >= 0 ? max(float(pv_loops) - pv_loopsBefore, 0.0) : 1e9;");
         line("pv_lastMoment = 0.0;");
         line("pv_endless = false;");
@@ -673,12 +677,14 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             line("pv_burstCount = pv_before" + slot + ".y + ceil((pv_burstCount - pv_before" + slot + ".y) * pv_detail - 1e-3);");
         }
         line("pv_allDone = pv_allDone && pv_done();");
-        // counted apart: the time of a spawner that never ends would run out of digits
-        line("if (pv_duration >= 0.0) {");
+        // counted apart: seconds alone would run out of digits
+        line("if (pv_duration < 0.0) {");
+        line("pv_loopsBefore = pv_past / PV_LONG;");
+        line("pv_cycle = PV_LONG;");
+        line("}");
         line("float pv_over = floor(pv_t1 / pv_cycle);");
         line("pv_t1 -= pv_over * pv_cycle;");
         line("pv_slots[" + (slot + 1) + "] = pv_loopsBefore + pv_over;");
-        line("}");
         line("pv_slots[" + slot + "] = pv_t1 > 0.0 ? pv_t1 : 0.0;");
     }
 
@@ -725,6 +731,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     }
 
     private CompiledVFX.ParticleSystem finish(Draft draft, AttributeLayout layout) {
+        space = draft.space();
         var chain = draft.chain;
         int capacity = chain.initialize().context().capacity();
         var queue = draft.queue < 0 ? null : queues.get(draft.queue);
@@ -787,7 +794,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                 OutputGlsl.prologue(glsl.loads()) + ParticleKernels.keepStart(emission), OutputGlsl.EXPANSION);
         return new CompiledVFX.Output(step.model().getUid(), context.name(), context.shape(), kernel, Set.copyOf(all), context.lighting(),
                 context.sort(), context.culls(), places, context.range(), sheet.x, sheet.y,
-                context instanceof MeshOutputContext meshes ? meshes.sizes() : null, ribbon, context.shape() == CompiledVFX.Shape.SURFACE ? draft.grid() : null, light, smoke, liquid, emission.feeds, context.look());
+                context instanceof MeshOutputContext meshes ? meshes.sizes() : null, context instanceof MeshOutputContext meshes && meshes.showsPieces(), ribbon, context.shape() == CompiledVFX.Shape.SURFACE ? draft.grid() : null, light, smoke, liquid, emission.feeds, context.look());
     }
 
     private CompiledVFX.Kernel kernel(Emission emission, int groupSize, String declarations, String prologue, String epilogue) {
@@ -905,9 +912,15 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     }
 
     @Override
+    public boolean isBornWith(VFXAttribute attribute) {
+        var stored = attribute.stored();
+        return stage.written.contains(stored) || writtenBefore.contains(stored);
+    }
+
+    @Override
     public boolean isWritten(VFXAttribute attribute) {
         var stored = attribute.stored();
-        if (stage.written.contains(stored) || writtenBefore.contains(stored)) return true;
+        if (isBornWith(stored)) return true;
         if (stage.stage != VFXStage.UPDATE) return false;
         if (writtenLater.getOrDefault(systemIndex, Set.of()).contains(stored)) return true;
         draft.missed.add(stored);

@@ -42,6 +42,7 @@ public class MaterialResource extends Resource<IMaterial> {
 
         addBuiltinShaderMaterial(provider, "circle");
         addBuiltinShaderMaterial(provider, "water");
+        addBuiltinShaderMaterial(provider, "black_hole");
         addBuiltinTextureMaterial(provider, "kila_tail");
         addBuiltinTextureMaterial(provider, "laser");
         addBuiltinTextureMaterial(provider, "smoke");

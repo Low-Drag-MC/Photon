@@ -57,8 +57,7 @@ public class PositionMeshBlock extends VFXBlock {
             ctx.line("}");
         }
         ctx.line("if (place.there) {");
-        Composition.write(ctx, vfx, VFXAttributes.POSITION, composition(), "(" + vfx.toSimulation(spot.position(),
-                Composition.meaning(Meaning.POSITION, composition()), space()) + ")");
+        Composition.write(ctx, vfx, VFXAttributes.POSITION, composition(), "(" + spot.simulated(this, vfx, Composition.meaning(Meaning.POSITION, composition())) + ")");
         spot.face(this, ctx, vfx);
         if (option(LIE, Boolean.class, false)) spot.lie(this, ctx, vfx);
         if (option(COLOR, Boolean.class, false)) ctx.line(vfx.write(VFXAttributes.COLOR) + " = place.color;");

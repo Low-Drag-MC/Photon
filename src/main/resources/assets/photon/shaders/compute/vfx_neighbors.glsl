@@ -26,6 +26,8 @@ layout(std140, binding = 0) uniform Settings {
     int velocityAt;
     int sizeAt;
     int massAt;
+    int scaleAt;
+    int releasedAt;
 };
 
 #ifdef CROWD_CLEAR
@@ -71,6 +73,12 @@ void main() {
     vec3 velocity = read(from, velocityAt);
     float size = sizeAt < 0 ? 0.1 : uintBitsToFloat(attributes[from + sizeAt]);
     float mass = massAt < 0 ? 1.0 : uintBitsToFloat(attributes[from + massAt]);
+    if (scaleAt >= 0) {
+        vec3 scale = read(from, scaleAt);
+        size *= pow(abs(scale.x * scale.y * scale.z), 1.0 / 3.0);
+    }
+    // what is held where it is does not give way
+    if (releasedAt >= 0 && uintBitsToFloat(attributes[from + releasedAt]) < 0.0) mass = 6e4;
     uint radius = floatBitsToUint(max(size * 0.5, 0.0));
     if (radius > largest) atomicMax(largest, radius);
 

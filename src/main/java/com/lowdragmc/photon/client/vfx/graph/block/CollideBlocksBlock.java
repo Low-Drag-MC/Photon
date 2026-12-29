@@ -22,7 +22,7 @@ public class CollideBlocksBlock extends VFXBlock {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         choice(context, WITH, List.of(BLOCKS, FLUIDS, BOTH));
-        Contact.options(this, context);
+        Contact.boxOptions(this, context);
     }
 
     @Override

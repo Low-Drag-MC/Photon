@@ -19,14 +19,15 @@ import java.util.Objects;
  * when the stage began; it only works while particles are updated.
  *
  * @param radius how far is looked, if that is known; the grid then fits from the start. Two radii are two grids.
+ * @param boxes  whether each is as large as a ball with the room its box has, rather than one of its size
  */
-public record NeighborData(float radius) implements VFXData {
+public record NeighborData(float radius, boolean boxes) implements VFXData {
     private static final int HEADER = 16;
     private static final int RECORD = 32;
     private static final int MOST_BUCKETS = 1 << 20;
     private static final Std140Layout SETTINGS = new Std140Layout().add("shift", GlslType.VEC3).add("firstCell", GlslType.FLOAT)
             .add("tableSize", GlslType.INT).add("capacity", GlslType.INT).add("stride", GlslType.INT).add("positionAt", GlslType.INT)
-            .add("velocityAt", GlslType.INT).add("sizeAt", GlslType.INT).add("massAt", GlslType.INT);
+            .add("velocityAt", GlslType.INT).add("sizeAt", GlslType.INT).add("massAt", GlslType.INT).add("scaleAt", GlslType.INT).add("releasedAt", GlslType.INT);
 
     private static final class Grid implements AutoCloseable {
         private final int buckets;
@@ -45,7 +46,12 @@ public record NeighborData(float radius) implements VFXData {
     }
 
     public String name() {
-        return "crowd" + Integer.toUnsignedString(Float.hashCode(radius), 36);
+        return (boxes ? "bulk" : "crowd") + Integer.toUnsignedString(Float.hashCode(radius), 36);
+    }
+
+    /** Half of how large the others take a particle for. */
+    public String reach(String size, String scale) {
+        return "0.5 * " + size + (boxes ? " * pow(abs(" + scale + ".x * " + scale + ".y * " + scale + ".z), 1.0 / 3.0)" : "");
     }
 
     @Override
@@ -173,6 +179,8 @@ public record NeighborData(float radius) implements VFXData {
             SETTINGS.putInts(buffer, base, "velocityAt", offset(layout, VFXAttributes.VELOCITY));
             SETTINGS.putInts(buffer, base, "sizeAt", offset(layout, VFXAttributes.SIZE));
             SETTINGS.putInts(buffer, base, "massAt", offset(layout, VFXAttributes.MASS));
+            SETTINGS.putInts(buffer, base, "scaleAt", boxes ? offset(layout, VFXAttributes.SCALE) : -1);
+            SETTINGS.putInts(buffer, base, "releasedAt", offset(layout, VFXAttributes.SINCE_RELEASE));
         });
         if (round == 0) {
             commands.kernel(FixedKernels.get("vfx_neighbors", "CROWD_CLEAR")).storage(0, grid.buffer.all(), GpuAccess.READ_WRITE).uniform(0, settings)

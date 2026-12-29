@@ -86,6 +86,11 @@ public final class GpuParticleRenderer {
         backend.drawIndirect(shader, arguments, offset);
     }
 
+    /** That many draws, each with its own five uints, all of them given to the driver at once. */
+    public void draw(ShaderInstance shader, int arguments, int count) {
+        backend.drawIndirect(shader, arguments, count);
+    }
+
     public void dispose() {
         backend.dispose();
     }

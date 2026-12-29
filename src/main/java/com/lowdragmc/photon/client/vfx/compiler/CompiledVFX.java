@@ -173,17 +173,18 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
      * @param range     null for all
      * @param meshSizes the share of the picture's height a particle takes up at least with each of several meshes; null
      *                  for the meshes to go by weight or index
+     * @param pieces    whether each particle is one piece of the mesh, see {@code MeshPieces}
      * @param surface   the grid whose cells it joins to a sheet
      * @param feeds     the system whose smoke it is one more source of, or -1
      * @param look      how it is drawn, unless the playing object says otherwise
      */
     public record Output(UUID id, String name, Shape shape, Kernel kernel, Set<VFXAttribute> written, String lighting,
-                         String sort, boolean culls, boolean places, @Nullable Range range, int columns, int rows, @Nullable Vector4f meshSizes, @Nullable Ribbon ribbon, @Nullable GridShape surface,
+                         String sort, boolean culls, boolean places, @Nullable Range range, int columns, int rows, @Nullable Vector4f meshSizes, boolean pieces, @Nullable Ribbon ribbon, @Nullable GridShape surface,
                          @Nullable LightGlsl.Settings light, @Nullable SmokeSettings smoke, @Nullable LiquidLook liquid, int feeds, OutputLook look) {
         private boolean isLike(Output other) {
             return id.equals(other.id) && name.equals(other.name) && shape == other.shape && kernel.isLike(other.kernel) && written.equals(other.written)
                     && lighting.equals(other.lighting) && sort.equals(other.sort) && culls == other.culls && places == other.places && Objects.equals(range, other.range)
-                    && columns == other.columns && rows == other.rows && Objects.equals(meshSizes, other.meshSizes) && Objects.equals(ribbon, other.ribbon)
+                    && columns == other.columns && rows == other.rows && Objects.equals(meshSizes, other.meshSizes) && pieces == other.pieces && Objects.equals(ribbon, other.ribbon)
                     && Objects.equals(surface, other.surface) && Objects.equals(light, other.light) && feeds == other.feeds && look.equals(other.look)
                     && (smoke == null) == (other.smoke == null) && (smoke == null || smoke.box().equals(other.smoke.box()))
                     && (liquid == null) == (other.liquid == null) && (liquid == null || liquid.isLike(other.liquid));

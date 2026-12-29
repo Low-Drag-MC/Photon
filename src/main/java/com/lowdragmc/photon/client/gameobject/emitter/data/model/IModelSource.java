@@ -14,7 +14,11 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix4f;
+import org.joml.Vector3d;
 
 import java.io.File;
 import java.util.function.Supplier;
@@ -104,6 +108,35 @@ public interface IModelSource extends IConfigurable, IPersistedSerializable, ILD
     @Nullable
     default EntityModelSource asEntityModel() {
         return null;
+    }
+
+    /**
+     * When and by whom a model is asked for.
+     *
+     * @param origin       the world position that {@code localToWorld} counts from
+     * @param localToWorld from the object that is to show it
+     * @param seconds      since that began
+     */
+    record Moment(@Nullable Level level, @Nullable Entity owner, Vector3d origin, Matrix4f localToWorld, double seconds) {
+        public Vector3d place() {
+            return new Vector3d(origin).add(localToWorld.m30(), localToWorld.m31(), localToWorld.m32());
+        }
+
+        /** From the world, counted from {@code from}, into the object. */
+        public Matrix4f toLocal(Vector3d from) {
+            var fromOrigin = new Matrix4f().translation((float) (from.x - origin.x), (float) (from.y - origin.y), (float) (from.z - origin.z));
+            // an object scaled down to nothing has no inside to be put in
+            return localToWorld.determinant() == 0 ? fromOrigin : localToWorld.invert(new Matrix4f()).mul(fromOrigin);
+        }
+    }
+
+    /** This as it looks right then, for whoever has to keep it; itself when it looks the same to all at any time. */
+    default IModelSource taken(Moment moment) {
+        return this;
+    }
+
+    /** Of what was {@link #taken}: called in every frame that shows it. */
+    default void shown(Moment moment) {
     }
 
     /** Report the work the first draw would otherwise wait for. Called on the render thread. */

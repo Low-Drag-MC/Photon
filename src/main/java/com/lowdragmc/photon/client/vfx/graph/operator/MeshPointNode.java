@@ -22,8 +22,13 @@ public class MeshPointNode extends VFXOperator {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         choice(context, PLACE, MeshSurfaceData.PLACES);
+        if (isTexel()) context.addOption(MeshSurfaceData.ACROSS, TypeHandles.INT).withDefaultValue(1).build();
         perOption(context);
         spaceOption(context, SPACE);
+    }
+
+    private boolean isTexel() {
+        return MeshSurfaceData.TEXEL.equals(option(PLACE, String.class, MeshSurfaceData.SURFACE));
     }
 
     @Override
@@ -43,7 +48,8 @@ public class MeshPointNode extends VFXOperator {
 
     @Override
     protected void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        var mesh = new MeshSurfaceData(vfx.object("mesh"), space(SPACE));
+        var mesh = new MeshSurfaceData(vfx.object("mesh"), space(SPACE),
+                isTexel() ? option(MeshSurfaceData.ACROSS, Integer.class, 1) : 1);
         vfx.use(mesh);
         var placement = Placement.read(ctx);
         var place = option(PLACE, String.class, MeshSurfaceData.SURFACE);
@@ -60,7 +66,7 @@ public class MeshPointNode extends VFXOperator {
         var found = ctx.temp(GlslType.BOOL, "false");
         ctx.line("{");
         ctx.line("PD_Surface place = " + mesh.pick(place, numbers, part.code()) + ";");
-        ctx.line(position + " = " + placement.outside("place.position") + ";");
+        ctx.line(position + " = " + placement.outside("place.position") + " + " + mesh.from() + ";");
         ctx.line(normal + " = " + placement.outsideNormal("place.normal") + ";");
         ctx.line(uv + " = place.uv;");
         ctx.line(color + " = place.color;");

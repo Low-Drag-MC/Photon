@@ -17,13 +17,24 @@ public final class Contact {
     private static final String NONE = "Nothing";
     private static final String SIZE = "Size";
     public static final String INPUT = "Input";
+    /** That of the turned piece itself, so that it lies as it looks. */
+    public static final String BOX = "Box";
     private static final String KILL = "kill";
 
     private Contact() {
     }
 
     static void options(VFXBlock block, IOptionDefinitionContext context) {
-        block.choice(context, RADIUS, List.of(SIZE, THIN, NONE, INPUT));
+        options(block, context, List.of(SIZE, THIN, NONE, INPUT));
+    }
+
+    /** For a {@link Sweep} that takes a radius for each of the world's axes. */
+    static void boxOptions(VFXBlock block, IOptionDefinitionContext context) {
+        options(block, context, List.of(SIZE, THIN, BOX, NONE, INPUT));
+    }
+
+    private static void options(VFXBlock block, IOptionDefinitionContext context, List<String> radii) {
+        block.choice(context, RADIUS, radii);
         block.flag(context, KILL, false);
     }
 
@@ -47,7 +58,9 @@ public final class Contact {
 
     /** @param sweep finds what is in the way, a {@code PD_Hit} in world axes */
     static void sweep(VFXBlock block, ShaderCompileContext ctx, VFXScope vfx, Sweep sweep) {
-        var radius = ctx.temp(GlslType.FLOAT, radius(block, ctx, vfx) + " * " + vfx.worldLength());
+        var radius = BOX.equals(block.option(RADIUS, String.class, SIZE)) ? ctx.temp(GlslType.VEC3, "pd_boxReach(" + axes(vfx) + ", 0.5 * "
+                + vfx.read(VFXAttributes.SIZE) + " * abs(" + vfx.read(VFXAttributes.SCALE) + "))")
+                : ctx.temp(GlslType.FLOAT, radius(block, ctx, vfx) + " * " + vfx.worldLength());
         var from = ctx.temp(GlslType.VEC3, vfx.simulationToWorld(vfx.readStart(VFXAttributes.POSITION), Meaning.POSITION).code());
         var rest = ctx.temp(GlslType.FLOAT, vfx.deltaTime().code());
         ctx.line("for (int bounce = 0; bounce <= " + BOUNCES + " && p_alive; bounce++) {");
@@ -71,6 +84,18 @@ public final class Contact {
                 "pv_direction(" + normal + ")",
                 vfx.worldToSimulation(new ShaderExpr("hit.velocity", GlslType.VEC3), Meaning.DIRECTION));
         ctx.line("}");
+    }
+
+    /** Of the particle's box, in the world and as long as it is there. */
+    private static String axes(VFXScope vfx) {
+        var turn = vfx.isWritten(VFXAttributes.ANGLE) ? "pv_multiply(" + vfx.read(VFXAttributes.ORIENTATION) + ", pv_euler(" + vfx.read(VFXAttributes.ANGLE) + "))"
+                : vfx.read(VFXAttributes.ORIENTATION).code();
+        var axes = new String[3];
+        for (int i = 0; i < 3; i++) {
+            axes[i] = vfx.simulationToWorld(new ShaderExpr("pv_rotate(" + turn + ", vec3(" + (i == 0 ? "1.0, 0.0, 0.0" : i == 1 ? "0.0, 1.0, 0.0" : "0.0, 0.0, 1.0")
+                    + "))", GlslType.VEC3), Meaning.DIRECTION).code();
+        }
+        return "mat3(" + String.join(", ", axes) + ")";
     }
 
     interface Sweep {
