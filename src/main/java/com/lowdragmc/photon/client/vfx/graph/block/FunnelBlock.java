@@ -46,7 +46,8 @@ public class FunnelBlock extends AbstractForceBlock {
         var at = ctx.temp(GlslType.VEC3, "pv_rotate(pv_conjugate(" + turn + "), " + vfx.fromSimulation(vfx.read(VFXAttributes.POSITION), Meaning.POSITION, space())
                 + " - " + ctx.input("center") + ")");
         var bend = ctx.temp(GlslType.FLOAT, "clamp(" + at + ".y / " + height + ", 0.0, 1.0)");
-        var time = vfx.system(SystemValue.TIME);
+        // several of them do not sway as one
+        var time = ctx.temp(GlslType.FLOAT, vfx.system(SystemValue.TIME) + " + dot(" + ctx.input("center") + ", vec3(1.7, 0.0, 2.3))");
         ctx.line(at + ".xz -= " + ctx.input("sway") + " * " + bend + " * vec2(sin(" + bend + " * 3.1 - " + time + " * 1.7), cos(" + bend + " * 2.6 - " + time + " * 1.3));");
         var wind = ctx.temp(GlslType.VEC4, "pv_funnel(" + at + ", " + height + ", " + ctx.input("radius") + ", " + ctx.input("topRadius") + ", " + ctx.input("around")
                 + ", " + ctx.input("rise") + ", " + ctx.input("pull") + ")");
