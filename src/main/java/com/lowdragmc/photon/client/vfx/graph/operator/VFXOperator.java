@@ -14,6 +14,7 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.compiler.VFXStage;
 import com.lowdragmc.photon.client.vfx.graph.Choices;
+import com.lowdragmc.photon.client.vfx.graph.Per;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import java.util.List;
@@ -51,6 +52,11 @@ public abstract class VFXOperator extends ShaderNode {
 
     protected final void choice(IOptionDefinitionContext context, String id, List<String> values) {
         choices.add(context, id, values);
+    }
+
+    /** For who draws random numbers or counts: whether each particle gets a value, or each strip. */
+    protected final void perOption(IOptionDefinitionContext context) {
+        choices.add(context, Per.OPTION, List.of(Per.PARTICLE, Per.STRIP));
     }
 
     protected final void spaceOption(IOptionDefinitionContext context, String id) {

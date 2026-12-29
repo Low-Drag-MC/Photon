@@ -169,6 +169,12 @@ public final class VFXSystemBuilder {
         return this;
     }
 
+    /** Each birth brings a whole strip of {@code points} particles. */
+    public VFXSystemBuilder strips(int most, int points) {
+        initialize.option(InitializeContext.ARRANGED, InitializeContext.STRIPS).option(InitializeContext.MOST_STRIPS, most).option(InitializeContext.PER_STRIP, points);
+        return this;
+    }
+
     /** Its particles are the cells of a box about the object, {@code size} blocks large. Nothing spawns them. */
     public VFXSystemBuilder grid(int x, int y, int z, Vector3f size) {
         initialize.option(InitializeContext.ARRANGED, InitializeContext.GRID).option(InitializeContext.CELLS_X, x).option(InitializeContext.CELLS_Y, y)

@@ -44,9 +44,12 @@ final class ParticleKernels {
     /** Null when its particles come and go. */
     @Nullable
     private final GridShape grid;
+    /** How many particles a birth brings, 0 for one that is not a strip. */
+    private final int perStrip;
 
-    ParticleKernels(VFXSpace space, @Nullable GridShape grid, AttributeLayout layout, @Nullable Queue queue, boolean followed) {
+    ParticleKernels(VFXSpace space, @Nullable GridShape grid, int perStrip, AttributeLayout layout, @Nullable Queue queue, boolean followed) {
         this.grid = grid;
+        this.perStrip = perStrip;
         this.space = space;
         this.layout = layout;
         this.queue = queue;
@@ -137,6 +140,7 @@ final class ParticleKernels {
                     float pv_due = pv_phase + pv_births;
                     uint pv_free = pv_dead;
                     uint pv_room = pv_limit == 0u ? pv_free : min(pv_free, pv_limit - 1u - min(pv_before, pv_limit - 1u));
+                """ + (perStrip == 0 ? "" : "    pv_room /= " + perStrip + "u;\n") + """
                     pv_bursts = min(uint(pv_burstCount), pv_room);
                     uint pv_new = pv_bursts + min(uint(pv_due), pv_room - pv_bursts);
                     pv_slots[0] = fract(pv_due);
@@ -146,6 +150,7 @@ final class ParticleKernels {
                     uint pv_called = 0u;
                 """ + (queue == null ? "" : QueueGlsl.empty(queue)) + """
                     pv_new += min(pv_called, pv_room - pv_new);
+                """ + (perStrip == 0 ? "" : "    pv_new *= " + perStrip + "u;\n") + """
                     pv_dead = pv_free - pv_new;
                     pv_firstId = pv_nextId;
                     pv_nextId += pv_new;
@@ -169,17 +174,20 @@ final class ParticleKernels {
                     uint pv_n = gl_GlobalInvocationID.x;
                     if (pv_n >= pv_initGroups.w) return;
                     uint pv_slot = pv_lists[pv_dead + pv_n];
-                """ + at() + """
-                    float pv_share = pv_n < pv_bursts ? 1.0
-                            : clamp(1.0 - (float(pv_n - pv_bursts) + 1.0 - pv_birthPhase) * pv_birthSpacing, 0.0, 1.0);
+                    uint pv_birth = pv_n""" + (perStrip == 0 ? "" : " / " + perStrip + "u") + ";\n" + at() + """
+                    float pv_share = pv_birth < pv_bursts ? 1.0
+                            : clamp(1.0 - (float(pv_birth - pv_bursts) + 1.0 - pv_birthPhase) * pv_birthSpacing, 0.0, 1.0);
                 """ + (queue == null ? "" : QueueGlsl.take(queue)) + """
                     pv_dt = pv_share * pv_stepTime;
                     pv_object = pv_previousLocalToWorld * pv_share + pv_localToWorld * (1.0 - pv_share);
                 """ + "    " + VFXAttributes.PARTICLE_ID.variable() + " = int(pv_firstId + pv_n);\n"
+                // strips are born whole, so every one of them begins with a multiple
+                + (perStrip == 0 ? "" : "    " + VFXAttributes.STRIP_INDEX.variable() + " = int((pv_firstId + pv_n) / " + perStrip + "u);\n    "
+                + VFXAttributes.STRIP_POSITION.variable() + " = float(pv_n % " + perStrip + "u);\n")
                 // born where the object is; zero would be the middle of the world
                 + (space == VFXSpace.WORLD ? "    " + VFXAttributes.POSITION.variable() + " = pv_object[3].xyz;\n" : "")
                 + (space == VFXSpace.WORLD && emission.readFromSource.contains(VFXAttributes.POSITION)
-                ? "    if (pv_n < pv_spawned) " + VFXAttributes.POSITION.variable(QueueGlsl.SOURCE) + " = pv_object[3].xyz;\n" : "")
+                ? "    if (pv_birth < pv_spawned) " + VFXAttributes.POSITION.variable(QueueGlsl.SOURCE) + " = pv_object[3].xyz;\n" : "")
                 + seed() + keepStart(emission);
     }
 

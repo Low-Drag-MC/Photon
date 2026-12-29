@@ -4,10 +4,14 @@ import static org.lwjgl.opengl.GL15C.*;
 import static org.lwjgl.opengl.GL31C.*;
 
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.lowdragmc.photon.client.gpu.gl.GlDevice;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.compiler.KernelInterface;
+import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.runtime.VFXHost;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
@@ -54,9 +58,23 @@ final class VfxSim implements AutoCloseable {
     }
 
     VfxSim(Consumer<VFXGraph> build, int seed) {
+        this(build, seed, false);
+    }
+
+    /** Keeps every attribute its blocks name, also those nothing reads. */
+    static VfxSim keeping(Consumer<VFXGraph> build) {
+        return new VfxSim(build, 12345, true);
+    }
+
+    private VfxSim(Consumer<VFXGraph> build, int seed, boolean keep) {
         var graph = new VFXGraph(false);
         build.accept(graph);
-        program = VFXProgram.build(graph);
+        var kept = new HashSet<VFXAttribute>();
+        for (var model : graph.graphModel.getNodeModels()) {
+            if (!keep || !(model instanceof ContextNodeModel context)) continue;
+            for (var block : context.getBlocks()) if (block.getNodeOptionById(AttributeOption.ATTRIBUTE) != null) kept.add(AttributeOption.of(block).stored());
+        }
+        program = VFXProgram.build(VFXCompiler.compile(graph, kept));
         if (!program.problems().isEmpty()) {
             throw new IllegalStateException("The graph does not build: " + program.problems());
         }

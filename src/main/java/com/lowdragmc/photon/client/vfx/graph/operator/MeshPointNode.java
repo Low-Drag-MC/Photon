@@ -22,6 +22,7 @@ public class MeshPointNode extends VFXOperator {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         choice(context, PLACE, MeshSurfaceData.PLACES);
+        perOption(context);
         spaceOption(context, SPACE);
     }
 

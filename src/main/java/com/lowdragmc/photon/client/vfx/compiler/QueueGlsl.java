@@ -145,8 +145,8 @@ final class QueueGlsl {
     static String take(Queue queue) {
         var layout = queue.layout();
         var sb = new StringBuilder("""
-                    if (pv_n >= pv_spawned) {
-                        uint pv_from = %du + pv_queue[%du + pv_n - pv_spawned] * %du;
+                    if (pv_birth >= pv_spawned) {
+                        uint pv_from = %du + pv_queue[%du + pv_birth - pv_spawned] * %du;
                         uint pv_mark = pv_queue[pv_from];
                         pv_share = float(pv_mark & 255u) / %d.0;
                         pv_from += 1u;

@@ -30,6 +30,7 @@ public class PositionSceneBlock extends VFXBlock {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         choice(context, WHERE, List.of(RANDOM, GRID, CUSTOM));
+        if (RANDOM.equals(option(WHERE, String.class, RANDOM))) perOption(context);
         flag(context, COLOR, false);
     }
 

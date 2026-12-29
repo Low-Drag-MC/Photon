@@ -23,6 +23,7 @@ import com.lowdragmc.photon.client.vfx.graph.SystemReference;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.AddToGridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.CarriedBySmokeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
@@ -100,6 +101,8 @@ public class VfxNodesScenario implements UIScenario {
                 system.burst(1).start(SetAttributeBlock.Velocity.class, new org.joml.Vector3f(1));
                 if (type == CarriedBySmokeBlock.class) new VfxGraphs(graph, SmokeOutputContext.class).burst(1);
                 if (GridBlock.class.isAssignableFrom(type)) arrange(system);
+                // where a particle is on its strip is known at birth only if it is born as one
+                if (type == AttributeOverLifeBlock.class) VFXGraph.setOption(system.initialize, InitializeContext.ARRANGED, InitializeContext.STRIPS);
                 var block = graph.addBlock(place.apply(system), type);
                 if (type == AddToGridBlock.class) {
                     var grid = new VfxGraphs(graph);

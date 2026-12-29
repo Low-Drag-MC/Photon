@@ -24,10 +24,13 @@ public class InitializeContext extends VFXContext {
     public static final String NAME = "name";
     public static final String CAPACITY = "capacity";
     public static final String SPACE = "space";
-    /** Whether its particles come and go, or are the cells of a {@link GridShape}. */
+    /** Whether its particles come one by one, a whole strip at a time, or are the cells of a {@link GridShape}. */
     public static final String ARRANGED = "arranged";
     public static final String LOOSE = "Loose";
+    public static final String STRIPS = "Strips";
     public static final String GRID = "Grid";
+    public static final String MOST_STRIPS = "strips";
+    public static final String PER_STRIP = "perStrip";
     public static final String CELLS_X = "cellsX";
     public static final String CELLS_Y = "cellsY";
     public static final String CELLS_Z = "cellsZ";
@@ -42,7 +45,7 @@ public class InitializeContext extends VFXContext {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         context.addOption(NAME, TypeHandles.STRING).withDefaultValue("").build();
-        choices.add(context, ARRANGED, List.of(LOOSE, GRID));
+        choices.add(context, ARRANGED, List.of(LOOSE, STRIPS, GRID));
         if (isGrid()) {
             context.addOption(CELLS_X, TypeHandles.INT).withDefaultValue(64).build();
             context.addOption(CELLS_Y, TypeHandles.INT).withDefaultValue(1).build();
@@ -50,6 +53,9 @@ public class InitializeContext extends VFXContext {
             context.addOption(GRID_SIZE, RenderTypeGraphTypes.VEC3).withDefaultValue(new Vector3f(4, 1, 4)).build();
             context.addOption(CELLS_MOVE, TypeHandles.BOOL).withDefaultValue(false).build();
             context.addOption(LASTS, TypeHandles.FLOAT).withDefaultValue(0f).build();
+        } else if (isStrips()) {
+            context.addOption(MOST_STRIPS, TypeHandles.INT).withDefaultValue(16).build();
+            context.addOption(PER_STRIP, TypeHandles.INT).withDefaultValue(32).build();
         } else {
             context.addOption(CAPACITY, TypeHandles.INT).withDefaultValue(1024).build();
         }
@@ -86,6 +92,15 @@ public class InitializeContext extends VFXContext {
         return GRID.equals(option(ARRANGED, String.class, LOOSE));
     }
 
+    private boolean isStrips() {
+        return STRIPS.equals(option(ARRANGED, String.class, LOOSE));
+    }
+
+    /** How many particles a birth brings, the points of one strip. 0 when they come one by one. */
+    public int perStrip() {
+        return isStrips() ? Mth.clamp(option(PER_STRIP, Integer.class, 32), 1, MAX_CAPACITY) : 0;
+    }
+
     /** Null when its particles come and go. */
     @Nullable
     public GridShape grid() {
@@ -101,6 +116,7 @@ public class InitializeContext extends VFXContext {
     public int capacity() {
         var grid = grid();
         if (grid != null) return grid.cells();
+        if (isStrips()) return Mth.clamp(option(MOST_STRIPS, Integer.class, 16), 1, MAX_CAPACITY / perStrip()) * perStrip();
         return Mth.clamp(option(CAPACITY, Integer.class, 1024), 1, MAX_CAPACITY);
     }
 

@@ -468,6 +468,7 @@ public final class VFXScheduler {
             STEP.putInts(buffer, base, "pv_stepIndex", step.index());
             STEP.putInts(buffer, base, "pv_spawning", step.spawning() ? 1 : 0);
             STEP.put(buffer, base, "pv_detail", step.detail());
+            STEP.put(buffer, base, "pv_stopped", step.stopped());
         }
 
         private static void put(ByteBuffer buffer, int base, String name, Matrix4f matrix) {

@@ -6,6 +6,7 @@ import com.lowdragmc.photon.client.vfx.data.SmokeData;
 import com.lowdragmc.photon.client.vfx.data.StripData;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.VFXInput;
+import com.lowdragmc.photon.client.vfx.graph.Per;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.grid.GridShape;
 import org.jetbrains.annotations.Nullable;
@@ -68,8 +69,20 @@ public interface VFXScope {
     /** Seconds this particle goes through in this step: less than the whole of it for one just born. */
     ShaderExpr deltaTime();
 
-    /** 0..1, the same through the life of a particle; {@code index} tells several of one node apart. */
+    /**
+     * 0..1, the same through the life of a particle; {@code index} tells several of one node apart. For a node with the
+     * option {@link Per} it is the same for a whole strip when that says so.
+     */
     ShaderExpr random(int index);
+
+    /** What the particle is counted by, or its strip for a node that goes by those. */
+    ShaderExpr number();
+
+    /** What the random numbers of the particle's strip start from, a uint. */
+    String stripKey();
+
+    /** A uint of the asking node's own, for random numbers that start from something else than the particle. */
+    String salt(int index);
 
     /** 0..1, another one every step. */
     ShaderExpr randomEachStep(int index);
@@ -120,6 +133,9 @@ public interface VFXScope {
     ShaderExpr iteration();
 
     int iterations();
+
+    /** How many particles are born together as a strip, 0 when they come one by one. */
+    int perStrip();
 
     /** Who is next to whom on the ribbons of this system. Not while particles are born. */
     StripData strips();

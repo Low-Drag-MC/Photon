@@ -34,6 +34,7 @@ public abstract class SetAttributeBlock extends VFXBlock {
     public void onDefineOptions(IOptionDefinitionContext context) {
         choice(context, Composition.OPTION, Composition.ALL);
         choice(context, RANDOM, RANDOMS);
+        if (!OFF.equals(randomness())) perOption(context);
         if (attribute().meaning() != VFXAttribute.Meaning.PLAIN) spaceOption(context);
     }
 
@@ -81,7 +82,7 @@ public abstract class SetAttributeBlock extends VFXBlock {
                 "(" + given + ")");
     }
 
-    private static Object defaultOf(VFXAttribute attribute) {
+    static Object defaultOf(VFXAttribute attribute) {
         if (attribute == VFXAttributes.COLOR) return new HDRColor(new Vector4f(1f), 1f);
         if (attribute == VFXAttributes.ORIENTATION) return new Vector4f(0f, 0f, 0f, 1f);
         float all = attribute == VFXAttributes.SCALE || attribute == VFXAttributes.ALPHA

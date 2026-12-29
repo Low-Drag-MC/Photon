@@ -25,6 +25,7 @@ public class FlipbookBlock extends VFXBlock {
     public void onDefineOptions(IOptionDefinitionContext context) {
         choice(context, BY, List.of(LIFE, TIME));
         flag(context, RANDOM_START, false);
+        if (option(RANDOM_START, Boolean.class, false)) perOption(context);
     }
 
     private boolean overLife() {

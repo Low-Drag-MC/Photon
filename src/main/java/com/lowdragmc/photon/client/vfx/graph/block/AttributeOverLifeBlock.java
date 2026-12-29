@@ -10,8 +10,10 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDe
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
+import com.lowdragmc.photon.client.vfx.compiler.SystemValue;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.Choices;
+import com.lowdragmc.photon.client.vfx.graph.StripPlace;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
@@ -27,6 +29,9 @@ public class AttributeOverLifeBlock extends VFXBlock {
     public static final String AGE = "Age";
     public static final String SPEED = "Speed";
     public static final String RANDOM = "Random";
+    public static final String EFFECT_TIME = "Effect Time";
+    public static final String ALONG_STRIP = "Along Strip";
+    public static final String REPEAT = "repeat";
     public static final String SPEEDS = "speeds";
     private static final String CUSTOM = "Custom";
     private static final String CURVE = "curve";
@@ -39,7 +44,12 @@ public class AttributeOverLifeBlock extends VFXBlock {
         Choices.option(context, ATTRIBUTE, ATTRIBUTES, name -> "vfx.attribute." + name);
         choice(context, Composition.OPTION, List.of(Composition.MULTIPLY, Composition.OVERWRITE, Composition.ADD,
                 Composition.BLEND));
-        choice(context, BY, List.of(AGE, SPEED, RANDOM, CUSTOM));
+        choice(context, BY, List.of(AGE, EFFECT_TIME, ALONG_STRIP, SPEED, RANDOM, CUSTOM));
+        switch (option(BY, String.class, AGE)) {
+            case RANDOM -> perOption(context);
+            case EFFECT_TIME -> flag(context, REPEAT, false);
+            default -> { }
+        }
     }
 
     private VFXAttribute attribute() {
@@ -58,6 +68,7 @@ public class AttributeOverLifeBlock extends VFXBlock {
         }
         switch (option(BY, String.class, AGE)) {
             case CUSTOM -> context.addInputPort("sample", TypeHandles.FLOAT).withDefaultValue(0f);
+            case EFFECT_TIME -> number(context, "duration", 1f);
             case SPEED -> context.addInputPort(SPEEDS, RenderTypeGraphTypes.VEC2).withDefaultValue(new Vector2f(0, 10));
             default -> {
             }
@@ -76,6 +87,11 @@ public class AttributeOverLifeBlock extends VFXBlock {
                         + speeds + ".x, 1e-6), 0.0, 1.0)";
             }
             case RANDOM -> vfx.random(0).code();
+            case ALONG_STRIP -> StripPlace.of(ctx, vfx).along().code();
+            case EFFECT_TIME -> {
+                var share = vfx.system(SystemValue.TIME) + " / max(" + ctx.input("duration") + ", 1e-6)";
+                yield option(REPEAT, Boolean.class, false) ? "fract(" + share + ")" : "clamp(" + share + ", 0.0, 1.0)";
+            }
             default -> "clamp(" + vfx.read(VFXAttributes.AGE) + " / max(" + vfx.read(VFXAttributes.LIFETIME) + ", 1e-6), 0.0, 1.0)";
         });
         String value;

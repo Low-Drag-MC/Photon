@@ -15,6 +15,7 @@ public class EffectTimeNode extends VFXOperator {
         context.addOutputPort("time", TypeHandles.FLOAT);
         context.addOutputPort("delta", TypeHandles.FLOAT);
         context.addOutputPort("step", TypeHandles.INT);
+        context.addOutputPort("stopped", TypeHandles.FLOAT);
     }
 
     @Override
@@ -22,5 +23,6 @@ public class EffectTimeNode extends VFXOperator {
         ctx.output("time", vfx.system(SystemValue.TIME));
         ctx.output("delta", vfx.deltaTime());
         ctx.output("step", vfx.system(SystemValue.STEP_INDEX));
+        ctx.output("stopped", vfx.system(SystemValue.STOPPED));
     }
 }

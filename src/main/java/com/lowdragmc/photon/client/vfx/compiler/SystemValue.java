@@ -9,6 +9,8 @@ public enum SystemValue {
     /** The length of the whole step; a particle just born goes through less of it. */
     STEP_TIME("pv_stepTime", GlslType.FLOAT),
     STEP_INDEX("pv_stepIndex", GlslType.INT),
+    /** Seconds since the effect was told to stop, 0 before that. */
+    STOPPED("pv_stopped", GlslType.FLOAT),
     SEED("pv_systemSeed", GlslType.INT),
     /** The share of its births the effect gets: 1 up close, less from afar. */
     DETAIL("pv_detail", GlslType.FLOAT),

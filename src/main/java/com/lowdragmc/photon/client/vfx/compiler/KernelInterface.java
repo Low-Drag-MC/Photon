@@ -74,7 +74,9 @@ public final class KernelInterface {
             .add("pv_detail", GlslType.FLOAT)
             // which iteration of how many, for a stage that asks
             .add("pv_iteration", GlslType.INT)
-            .add("pv_iterations", GlslType.INT);
+            .add("pv_iterations", GlslType.INT)
+            // seconds since the effect was told to stop, 0 before that
+            .add("pv_stopped", GlslType.FLOAT);
 
     /** One output seen from one camera. Everything is in world axes from the camera on unless it says otherwise. */
     public static final Std140Layout VIEW = new Std140Layout()
@@ -113,6 +115,13 @@ public final class KernelInterface {
             bool pv_newborn = false;
             float pv_random(uint salt) {
                 return pv_unit(pv_hash(pv_seed ^ salt));
+            }
+            float pv_randomOf(uint key, uint salt) {
+                return pv_unit(pv_hash(key ^ salt));
+            }
+            // counts up that often a second, for each key at moments of its own
+            uint pv_ticks(uint key, float rate) {
+                return uint(int(floor(pv_time * rate + pv_randomOf(key, 0x71C4u))));
             }
             """;
 
@@ -232,5 +241,10 @@ public final class KernelInterface {
     /** The systems of an effect share its seed, but not their random numbers. */
     static String systemSeed(int system) {
         return "#define PV_SEED (uint(pv_systemSeed) ^ " + Integer.toUnsignedString(system * 0x9E3779B9) + "u)\n";
+    }
+
+    /** What the random numbers start from that all particles of a strip have in common. */
+    static String stripKey(String strip) {
+        return "pv_hash(uint(" + strip + ") ^ pv_hash(PV_SEED ^ 0x57121Bu))";
     }
 }

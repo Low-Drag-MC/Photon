@@ -175,9 +175,10 @@ public final class VFXInstance implements AutoCloseable {
      * @param values what the variables were set to for it
      * @param silent whether nobody is told what the particles report in it
      * @param detail the share of its births it gets
+     * @param stopped seconds since the effect was told to stop
      */
     record Step(float duration, float time, VFXPose pose, VFXPose previous, Vector3f shift, Vector3f velocity,
-                boolean spawning, int index, Map<String, Object> values, boolean silent, float detail) {
+                boolean spawning, int index, Map<String, Object> values, boolean silent, float detail, float stopped) {
     }
 
     private final VFXProgram program;
@@ -207,6 +208,8 @@ public final class VFXInstance implements AutoCloseable {
     private float detail = 1;
     private double distance;
     private int stoppedAfter = -1;
+    /** When it was told to stop, by the {@link #clock}. */
+    private double stoppedAt = Double.NaN;
     /** The step in which what code sent last is born. */
     private int busyUntil;
     /** The number of the reset a readback has to belong to. */
@@ -291,6 +294,7 @@ public final class VFXInstance implements AutoCloseable {
         pose = null;
         latest = null;
         stoppedAfter = -1;
+        stoppedAt = Double.NaN;
         busyUntil = 0;
         nextLook = 0;
         broken = false;
@@ -342,6 +346,8 @@ public final class VFXInstance implements AutoCloseable {
         if (this.pose == null) this.pose = pose;
         double total = time - clock;
         if (total <= 1e-7) return;
+        if (spawning) stoppedAt = Double.NaN;
+        else if (Double.isNaN(stoppedAt)) stoppedAt = clock;
         if (playback != null) {
             show(time, pose, spawning);
             return;
@@ -384,7 +390,7 @@ public final class VFXInstance implements AutoCloseable {
             var velocity = after.localToWorld().getTranslation(new Vector3f())
                     .sub(before.localToWorld().getTranslation(new Vector3f())).div((float) duration);
             steps.add(new Step((float) duration, (float) (start + duration * i), after, before,
-                    i == 1 ? shift : new Vector3f(), velocity, spawning, stepCount++, values(), silent, detail));
+                    i == 1 ? shift : new Vector3f(), velocity, spawning, stepCount++, values(), silent, detail, stopped(start + duration * i)));
             before = after;
         }
         this.pose = before;
@@ -392,11 +398,15 @@ public final class VFXInstance implements AutoCloseable {
         VFXScheduler.enqueue(this);
     }
 
+    private float stopped(double time) {
+        return Double.isNaN(stoppedAt) ? 0 : (float) Math.max(time - stoppedAt, 0);
+    }
+
     private void show(double time, VFXPose pose, boolean spawning) {
         var duration = (float) (time - clock);
         var before = this.pose.from(pose.origin());
         var velocity = pose.localToWorld().getTranslation(new Vector3f()).sub(before.localToWorld().getTranslation(new Vector3f())).div(duration);
-        latest = new Step(duration, (float) time, pose, before, new Vector3f(), velocity, spawning, stepCount++, values(), silent, detail);
+        latest = new Step(duration, (float) time, pose, before, new Vector3f(), velocity, spawning, stepCount++, values(), silent, detail, stopped(time));
         this.pose = pose;
         clock = time;
         playback.moveTo(time, pose, spawning, silent);

@@ -28,6 +28,7 @@ public class SpeedBlock extends VFXBlock {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         choice(context, MODE, List.of(DIRECTION, VECTOR, RANDOM, AWAY, AROUND));
+        perOption(context);
         choice(context, Composition.OPTION, Composition.ALL);
         spaceOption(context);
     }

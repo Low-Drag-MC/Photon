@@ -134,7 +134,9 @@ final class CardElement extends NodeElement {
         if (group != null) return places();
         if (!(VFXContext.of(getModel()) instanceof InitializeContext initialize)) return Component.empty();
         var grid = initialize.grid();
-        return Component.literal((grid == null ? initialize.capacity() : grid.x() + "×" + grid.y() + "×" + grid.z()) + " · ").append(Component.translatable(VFXSpace.label(initialize.space().id())));
+        int points = initialize.perStrip();
+        var most = grid != null ? grid.x() + "×" + grid.y() + "×" + grid.z() : points > 0 ? initialize.capacity() / points + "×" + points : "" + initialize.capacity();
+        return Component.literal(most + " · ").append(Component.translatable(VFXSpace.label(initialize.space().id())));
     }
 
     /** Where the group can be used, unless that is anywhere. */

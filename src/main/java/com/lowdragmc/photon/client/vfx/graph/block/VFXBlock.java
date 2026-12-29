@@ -13,6 +13,7 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.Choices;
+import com.lowdragmc.photon.client.vfx.graph.Per;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
@@ -52,6 +53,11 @@ public abstract class VFXBlock extends ShaderBlockNode {
 
     protected final void choice(IOptionDefinitionContext context, String id, List<String> values) {
         choices.add(context, id, values);
+    }
+
+    /** For who draws random numbers or counts: whether each particle gets a value, or each strip. */
+    protected final void perOption(IOptionDefinitionContext context) {
+        choices.add(context, Per.OPTION, List.of(Per.PARTICLE, Per.STRIP));
     }
 
     protected final void flag(IOptionDefinitionContext context, String id, boolean value) {

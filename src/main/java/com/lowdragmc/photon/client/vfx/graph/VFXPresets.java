@@ -28,7 +28,6 @@ import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillInBlocksBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.LimitSpeedBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.OrientBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionMeshBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.ScreenSizeBlock;

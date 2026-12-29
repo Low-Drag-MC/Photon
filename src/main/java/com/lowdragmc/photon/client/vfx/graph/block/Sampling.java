@@ -6,7 +6,6 @@ import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
-import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import java.util.List;
 import org.jetbrains.annotations.Nullable;
@@ -22,6 +21,7 @@ public final class Sampling {
 
     static void option(VFXBlock block, IOptionDefinitionContext context) {
         block.choice(context, OPTION, List.of(RANDOM, EVEN, SEQUENCE));
+        block.perOption(context);
     }
 
     private static String of(VFXBlock block) {
@@ -40,11 +40,11 @@ public final class Sampling {
     /** The middle of the share of each, so that rounding does not make it that of another. */
     public static ShaderExpr inTurn(ShaderCompileContext ctx, VFXScope vfx, String whole) {
         var count = ctx.temp(GlslType.INT, "max(" + whole + ", 1)");
-        return ctx.temp(GlslType.VEC3, "vec3((float(uint(" + vfx.read(VFXAttributes.PARTICLE_ID) + ") % uint(" + count + ")) + 0.5) / float("
+        return ctx.temp(GlslType.VEC3, "vec3((float(uint(" + vfx.number() + ") % uint(" + count + ")) + 0.5) / float("
                 + count + "), 0.5, 1.0)");
     }
 
-    /** Three numbers in 0..1 for the particle, the first of which decides most. */
+    /** Three numbers in 0..1 for the particle or its strip, the first of which decides most. */
     static ShaderExpr numbers(VFXBlock block, ShaderCompileContext ctx, VFXScope vfx) {
         return numbers(block, ctx, vfx, null);
     }
@@ -53,10 +53,10 @@ public final class Sampling {
     static ShaderExpr numbers(VFXBlock block, ShaderCompileContext ctx, VFXScope vfx, @Nullable String whole) {
         if (whole != null && SEQUENCE.equals(of(block))) return inTurn(ctx, vfx, whole);
         return ctx.temp(GlslType.VEC3, switch (of(block)) {
-            case EVEN -> "pv_even(uint(" + vfx.read(VFXAttributes.PARTICLE_ID) + "))";
+            case EVEN -> "pv_even(uint(" + vfx.number() + "))";
             case SEQUENCE -> {
                 var count = ctx.temp(GlslType.INT, "max(" + ctx.input("count") + ", 1)");
-                yield "vec3(float(uint(" + vfx.read(VFXAttributes.PARTICLE_ID) + ") % uint(" + count + ")) / float(" + count + "), 0.5, 1.0)";
+                yield "vec3(float(uint(" + vfx.number() + ") % uint(" + count + ")) / float(" + count + "), 0.5, 1.0)";
             }
             default -> "vec3(" + vfx.random(0) + ", " + vfx.random(1) + ", " + vfx.random(2) + ")";
         });

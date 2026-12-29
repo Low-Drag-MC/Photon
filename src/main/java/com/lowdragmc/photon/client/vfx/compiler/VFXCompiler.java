@@ -28,6 +28,7 @@ import com.lowdragmc.photon.client.vfx.data.StripData;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.VFXInput;
 import com.lowdragmc.photon.client.vfx.data.world.LightData;
+import com.lowdragmc.photon.client.vfx.graph.Per;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraphModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
@@ -109,6 +110,10 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
 
         VFXSpace space() {
             return chain.initialize().context().space();
+        }
+
+        int perStrip() {
+            return chain.initialize().context().perStrip();
         }
 
         boolean reads(VFXAttribute attribute) {
@@ -258,6 +263,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         var initialize = draft.initialize = begin(VFXStage.INITIALIZE, prefix + "initialize");
         initialize.written.add(VFXAttributes.PARTICLE_ID);
         if (grid != null) initialize.written.add(VFXAttributes.POSITION);
+        if (draft.perStrip() > 0) initialize.written.addAll(List.of(VFXAttributes.STRIP_INDEX, VFXAttributes.STRIP_POSITION));
         if (grid != null && space == VFXSpace.WORLD) initialize.data.add(new CellsBefore());
         inKernel(initialize.kernel, () -> emitBlocks(chain.initialize(), block -> true));
         writtenBefore.addAll(initialize.written);
@@ -317,7 +323,8 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             }
             draft.queue = queues.size();
             queueOf.put(draft.chain.initialize().model(), draft.queue);
-            queues.add(new CompiledVFX.Queue(draft.chain.initialize().context().capacity(), draft.space(),
+            // one call is one birth, however many particles that brings
+            queues.add(new CompiledVFX.Queue(draft.chain.initialize().context().capacity() / Math.max(draft.perStrip(), 1), draft.space(),
                     new AttributeLayout(draft.initialize.readFromSource)));
         }
         var outputEvents = new ArrayList<CompiledVFX.OutputEvent>();
@@ -615,7 +622,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         int capacity = chain.initialize().context().capacity();
         var queue = draft.queue < 0 ? null : queues.get(draft.queue);
         var grid = draft.grid();
-        var glsl = new ParticleKernels(draft.space(), grid, layout, queue, draft.followed);
+        var glsl = new ParticleKernels(draft.space(), grid, draft.perStrip(), layout, queue, draft.followed);
         var system = capacity(capacity) + systemSeed(draft.index) + STEP.declare("PV_Step", STEP_BINDING) + STATE_DECLARATION + MATH
                 + (grid == null ? "" : GridGlsl.own(grid, draft.space()));
         var calls = queue == null ? "" : QueueGlsl.declare();
@@ -818,22 +825,43 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
 
     @Override
     public ShaderExpr random(int index) {
+        if (isPerStrip()) return new ShaderExpr("pv_randomOf(" + stripKey() + ", " + salt(index) + ")", GlslType.FLOAT);
         if (stage.stage != VFXStage.SPAWN) stage.read.add(VFXAttributes.PARTICLE_ID);
-        return new ShaderExpr("pv_random(" + salt(index) + "u)", GlslType.FLOAT);
+        return new ShaderExpr("pv_random(" + salt(index) + ")", GlslType.FLOAT);
     }
 
     @Override
     public ShaderExpr randomEachStep(int index) {
         if (stage.stage != VFXStage.SPAWN) stage.read.add(VFXAttributes.PARTICLE_ID);
-        return new ShaderExpr("pv_random(pv_hash(" + salt(index) + "u ^ uint(pv_stepIndex)))", GlslType.FLOAT);
+        return new ShaderExpr("pv_random(pv_hash(" + salt(index) + " ^ uint(pv_stepIndex)))", GlslType.FLOAT);
     }
 
-    private String salt(int index) {
+    @Override
+    public ShaderExpr number() {
+        return read(isPerStrip() ? VFXAttributes.STRIP_INDEX : VFXAttributes.PARTICLE_ID);
+    }
+
+    @Override
+    public String stripKey() {
+        return KernelInterface.stripKey(read(VFXAttributes.STRIP_INDEX).code());
+    }
+
+    private boolean isPerStrip() {
+        return Per.STRIP.equals(VFXContext.optionOf(compilingNode(), Per.OPTION, String.class, Per.PARTICLE));
+    }
+
+    @Override
+    public int perStrip() {
+        return draft.perStrip();
+    }
+
+    @Override
+    public String salt(int index) {
         var node = compilingNode();
         int hash = node == null ? 0 : node.getUid().hashCode();
         for (var use : uses) hash = hash * 31 + use.block.getUid().hashCode();
         hash = hash * 31 + index * 0x9E3779B9;
-        return Integer.toUnsignedString(hash);
+        return Integer.toUnsignedString(hash) + "u";
     }
 
     @Override
