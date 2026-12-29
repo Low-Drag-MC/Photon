@@ -7078,7 +7078,7 @@
   "photon.configuration.camera_shake": "镜头震动",
   "photon.configuration.camera_shake.tooltip": "特效要求的镜头震动按多大比例执行：1 为全部，0 为不震动。",
   "kg.node.vfx_update.option.shrinks.tooltip": "特效结束后，粒子陆续缩小消失。关闭后，它们保持原样直到停留时间结束，适合自己绘制消失过程的粒子。",
-  "kg.node.vfx_output_ribbon.option.facing.tooltip.Least Twist": "第一个粒子按“轴向”朝向，之后随路径尽量少转。适合会绕圈、爬升的身体或布带，用固定的轴会在途中翻面。",
+  "kg.node.vfx_output_ribbon.option.facing.tooltip.Least Twist": "第一个粒子按“轴”朝向，之后随路径尽量少转。适合会绕圈、爬升的身体或布带，用固定的轴会在途中翻面。",
   "kg.node.vfx_output_event.desc.2": "节点自己的“事件反应”属于图本身，谁播放这个特效都会生效；发射器上设置的反应会另外叠加。",
   "kg.node.vfx_output_event.option.reactions.tooltip": "收到触发时自动做的事：播放声音、另一个特效、震动镜头或后处理效果。",
 

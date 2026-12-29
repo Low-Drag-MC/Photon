@@ -66,7 +66,13 @@ public class VfxTargetsScenario implements UIScenario {
         s.step("what it costs", ctx -> VfxCost.listen());
         s.step("shader pack " + pack, ctx -> LightTestConfig.selectShaderPack(pack.isEmpty() ? null : pack)).ticks(pack.isEmpty() ? 0 : 100);
         var wanted = List.of(System.getProperty(WANTED, "").split(","));
-        var scenes = new LinkedHashMap<String, Consumer<ScenarioBuilder>>();
+        var scenes = new LinkedHashMap<String, Consumer<ScenarioBuilder>>() {
+            @Override
+            public Consumer<ScenarioBuilder> put(String name, Consumer<ScenarioBuilder> scene) {
+                if (containsKey(name)) throw new IllegalArgumentException("Two scenes are called " + name);
+                return super.put(name, scene);
+            }
+        };
         scenes.put("stones", VfxTargetsScenario::stones);
         scenes.put("lightning", VfxTargetsScenario::lightning);
         scenes.put("missiles", VfxTargetsScenario::missiles);

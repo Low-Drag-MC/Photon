@@ -44,11 +44,11 @@ final class VfxMagicTargets {
     static void put(Map<String, Consumer<ScenarioBuilder>> scenes) {
         scenes.put("swords", VfxMagicTargets::swords);
         scenes.put("shield", VfxMagicTargets::shield);
-        scenes.put("storm", VfxMagicTargets::storm);
+        scenes.put("water_storm", VfxMagicTargets::storm);
         scenes.put("void", VfxMagicTargets::dark);
         scenes.put("slash", VfxMagicTargets::slash);
         scenes.put("great", VfxMagicTargets::great);
-        scenes.put("portal", VfxMagicTargets::portal);
+        scenes.put("spark_portal", VfxMagicTargets::portal);
         scenes.put("serpent", VfxMagicTargets::serpent);
         scenes.put("ward", VfxMagicTargets::ward);
         scenes.put("impact", VfxMagicTargets::impact);
@@ -510,7 +510,7 @@ final class VfxMagicTargets {
         s.timeoutMs(30_000).waitUntil("the client has what is far away, too", ctx -> !ctx.level().getBlockState(ORIGIN.get().offset(3, 0, 41)).isAir()
                 && !ctx.level().getBlockState(ORIGIN.get().offset(-20, 0, 34)).isAir());
         builds(s, "spark_portal");
-        film(s, "portal", t -> {
+        film(s, "spark_portal", t -> {
             t.step("play it", ctx -> {
                 VfxTest.glError();
                 VfxCost.begin();
@@ -518,15 +518,15 @@ final class VfxMagicTargets {
                 VfxTest.rate(0.0001f);
             }).ticks(30).step("go", ctx -> VfxTest.rate(1));
             act(t, time -> VfxTest.playing().getRuntime().setVariable("radius", moves(time, 1.3f, 1.6f, 0.5f, 1.9f, 3.4f, 0.4f, 1, 4.4f, 0.6f, 2)));
-            for (var moment : new float[]{0.25f, 0.5f, 0.8f, 1.4f, 1.9f, 2.2f, 2.8f}) shot(t, "portal", moment);
+            for (var moment : new float[]{0.25f, 0.5f, 0.8f, 1.4f, 1.9f, 2.2f, 2.8f}) shot(t, "spark_portal", moment);
             closely(t, "portal_a", 24, 0.12f);
-            for (var moment : new float[]{3.3f, 3.6f, 3.9f, 4.3f, 4.7f, 5, 6}) shot(t, "portal", moment);
+            for (var moment : new float[]{3.3f, 3.6f, 3.9f, 4.3f, 4.7f, 5, 6}) shot(t, "spark_portal", moment);
             t.step("other colours", ctx -> {
                 VfxTest.playing().getRuntime().setVariable("hot", new HDRColor(0.75f, 1, 0.35f, 1, 0.9f));
                 VfxTest.playing().getRuntime().setVariable("cool", new HDRColor(0.1f, 0.9f, 0.45f, 1, 1.4f));
                 VfxTest.playing().getRuntime().setVariable("glow", new HDRColor(0.1f, 0.85f, 0.4f, 1, 0.6f));
             });
-            shot(t, "portal", 8);
+            shot(t, "spark_portal", 8);
             t.step("end it", ctx -> VfxTest.leave());
             for (int i = 0; i < 4; i++) t.ticks(4).screenshot("portal_ends_" + i);
             ends(t, "spark_portal");
@@ -592,26 +592,26 @@ final class VfxMagicTargets {
             }
         }, new Vec3(0, 2.4, 5.2), new Vec3(0, 2.3, -3));
         builds(s, "water_storm");
-        film(s, "storm", t -> {
+        film(s, "water_storm", t -> {
             play(t, "water_storm");
-            for (var moment : new float[]{0.15f, 0.3f, 0.45f}) shot(t, "storm", moment);
+            for (var moment : new float[]{0.15f, 0.3f, 0.45f}) shot(t, "water_storm", moment);
             for (int i = 1; i <= 5; i++) {
                 until(t, 0.4f + i * 0.1f);
                 lift(t, 2.4 * Mth.smoothstep(i / 5.0));
-                if (i == 3) shot(t, "storm", 0.8f);
+                if (i == 3) shot(t, "water_storm", 0.8f);
             }
-            for (var moment : new float[]{1.2f, 1.4f, 1.65f, 1.75f, 1.9f}) shot(t, "storm", moment);
+            for (var moment : new float[]{1.2f, 1.4f, 1.65f, 1.75f, 1.9f}) shot(t, "water_storm", moment);
             for (int i = 1; i <= 3; i++) {
                 until(t, 1.95f + i * 0.1f);
                 lift(t, 2.4 * (1 - i * i / 9.0));
             }
-            shot(t, "storm", 2.4f);
+            shot(t, "water_storm", 2.4f);
             watch(t, new Vec3(0, 6.6, 11.5), new Vec3(0, 1.9, 0));
-            for (var moment : new float[]{3.1f, 3.3f, 3.7f, 4.4f, 5.2f}) shot(t, "storm", moment);
+            for (var moment : new float[]{3.1f, 3.3f, 3.7f, 4.4f, 5.2f}) shot(t, "water_storm", moment);
             closely(t, "storm_a", 24, 0.3f);
-            for (var moment : new float[]{6f, 6.5f, 7f, 7.5f, 7.8f}) shot(t, "storm", moment);
+            for (var moment : new float[]{6f, 6.5f, 7f, 7.5f, 7.8f}) shot(t, "water_storm", moment);
             closely(t, "storm_b", 24, 0.15f);
-            for (var moment : new float[]{7.95f, 8.05f, 8.2f, 8.5f, 9f, 9.8f}) shot(t, "storm", moment);
+            for (var moment : new float[]{7.95f, 8.05f, 8.2f, 8.5f, 9f, 9.8f}) shot(t, "water_storm", moment);
             ends(t, "water_storm");
         });
     }
