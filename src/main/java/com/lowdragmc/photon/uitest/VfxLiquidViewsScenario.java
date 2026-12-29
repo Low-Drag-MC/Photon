@@ -123,7 +123,7 @@ public class VfxLiquidViewsScenario implements UIScenario {
         return pool(graph, material, 49152, 2);
     }
 
-    private static VfxGraphs pool(VFXGraph graph, String material, int count, float height) {
+    static VfxGraphs pool(VFXGraph graph, String material, int count, float height) {
         var system = new VfxGraphs(graph, LiquidOutputContext.class).capacity(count).burst(count).space(VFXSpace.WORLD.id())
                 .start(SetAttributeBlock.Lifetime.class, 1000f)
                 .startBetween(SetAttributeBlock.Position.class, new Vector3f(-3, 0, -2), new Vector3f(count > 200_000 ? 1 : -1.5f, height, 2));

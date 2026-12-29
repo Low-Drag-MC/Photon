@@ -25,6 +25,7 @@ import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.LiquidBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
@@ -115,6 +116,7 @@ public class VfxCacheScenario implements UIScenario {
                 .step("events", VfxCacheScenario::events)
                 .step("what cannot be recorded", VfxCacheScenario::problems)
                 .step("smoke goes along", VfxCacheScenario::smoke)
+                .step("water", VfxCacheScenario::water)
                 .step("skipped to in the editor", VfxCacheScenario::skipped)
                 .step("no mistakes", ctx -> ctx.check("in OpenGL", VfxTest.glError() == 0, 0, VfxTest.glError()));
 
@@ -134,6 +136,21 @@ public class VfxCacheScenario implements UIScenario {
                 .step("without the file", ctx -> forget())
                 .ticks(10)
                 .step("it is simulated", ctx -> ctx.check("no cache", VfxTest.playing().instance().cache() == null && VfxTest.playing().instance().alive() > 0))
+                .step("water", ctx -> {
+                    VfxTest.stop();
+                    write(record(ctx, emitter(VfxTest.path("cache_water")), new Settings(0, 30, RATE, true)));
+                    var emitter = cached();
+                    emitter.getConfig().setGraph(VfxTest.path("cache_water"));
+                    VfxTest.play(ctx, ahead(ctx), emitter);
+                })
+                .ticks(20)
+                .step("it is drawn", ctx -> ctx.check("from the cache", VfxTest.playing().instance().cache() != null && VfxTest.playing().instance().alive() > 4000))
+                .screenshot("water")
+                .step("the first again", ctx -> {
+                    VfxTest.stop();
+                    forget();
+                    VfxTest.play(ctx, ahead(ctx), cached());
+                })
                 .step("a file that is none", ctx -> {
                     write("not at all".getBytes());
                     CacheLibrary.INSTANCE.refresh(FILE);
@@ -358,6 +375,20 @@ public class VfxCacheScenario implements UIScenario {
                 Objects.requireNonNull(GpuDevice.get()).finishReadbacks();
                 ctx.check("then all is over", player.instance.isOver());
             }
+        }
+    }
+
+    /** The drops are the liquid, so it is recorded as any particles are. */
+    private static void water(TestContext ctx) {
+        var graph = VfxTest.graph("cache_water", g ->
+                VFXGraph.setOption(VfxLiquidViewsScenario.pool(g, LiquidBlock.LIQUID, 8192, 1).update.getBlocks().getLast(), LiquidBlock.OUTSIDE, LiquidBlock.STAY));
+        var cache = record(ctx, emitter(graph), new Settings(0, 30, RATE, false));
+        try (var player = new Player(graph, cache)) {
+            var first = player.at(0.05);
+            var later = player.at(0.9);
+            double fallen = VfxSim.mean(first, p -> p.get("position", 1)) - VfxSim.mean(later, p -> p.get("position", 1));
+            ctx.check("all of it", later.size() == 8192, 8192, later.size());
+            ctx.check("it falls apart", fallen > 0.15, "> 0.15", fallen);
         }
     }
 
