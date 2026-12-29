@@ -13,6 +13,9 @@ public interface ComputePipeline extends AutoCloseable {
      */
     void require() throws ComputeCompileException;
 
+    /** Whether {@link #require} would come back at once. */
+    boolean isReady();
+
     @Override
     void close();
 }

@@ -27,6 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -38,6 +39,8 @@ import java.util.function.Supplier;
 public final class FXPreloader {
     private static final long FRAME_BUDGET_NANOS = 4_000_000L;
     private static final Deque<Runnable> RENDER_JOBS = new ConcurrentLinkedDeque<>();
+    /** Jobs that were not ready yet, for the next frame. */
+    private static final List<Runnable> WAITING = new ArrayList<>();
     private static final Set<ResourceLocation> KEPT = ConcurrentHashMap.newKeySet();
     private static volatile boolean reloaded = false;
 
@@ -117,7 +120,9 @@ public final class FXPreloader {
 
     /** Called at the start of every frame: runs queued render-thread work within the budget, at least one job. */
     public static void onFrameStart() {
-        if (RENDER_JOBS.isEmpty() || Minecraft.getInstance().getOverlay() instanceof LoadingOverlay) return;
+        if (RENDER_JOBS.isEmpty() && WAITING.isEmpty() || Minecraft.getInstance().getOverlay() instanceof LoadingOverlay) return;
+        RENDER_JOBS.addAll(WAITING);
+        WAITING.clear();
         var deadline = System.nanoTime() + FRAME_BUDGET_NANOS;
         Runnable job;
         while ((job = RENDER_JOBS.poll()) != null) {
@@ -128,7 +133,7 @@ public final class FXPreloader {
 
     /** How many render-thread jobs are still queued. */
     public static int pendingJobs() {
-        return RENDER_JOBS.size();
+        return RENDER_JOBS.size() + WAITING.size();
     }
 
     private static void walk(FX fx, Sink sink) {
@@ -178,6 +183,8 @@ public final class FXPreloader {
 
         void render(Runnable job);
 
+        void render(BooleanSupplier ready, Runnable job);
+
         void work(Runnable job);
 
         void fx(ResourceLocation fxLocation);
@@ -192,6 +199,11 @@ public final class FXPreloader {
         @Override
         public void onRenderThread(Runnable job) {
             sink.render(job);
+        }
+
+        @Override
+        public void whenReady(BooleanSupplier ready, Runnable job) {
+            sink.render(ready, job);
         }
 
         @Override
@@ -226,6 +238,11 @@ public final class FXPreloader {
             } catch (Throwable e) {
                 Photon.LOGGER.warn("Failed to preload an fx resource", e);
             }
+        }
+
+        @Override
+        public void render(BooleanSupplier ready, Runnable job) {
+            render(job);
         }
 
         @Override
@@ -272,13 +289,24 @@ public final class FXPreloader {
 
         @Override
         public void render(Runnable job) {
+            render(() -> true, job);
+        }
+
+        @Override
+        public void render(BooleanSupplier ready, Runnable job) {
             pending.incrementAndGet();
-            RENDER_JOBS.add(() -> {
-                try {
-                    if (!stale()) job.run();
-                } catch (Throwable e) {
-                    Photon.LOGGER.warn("Failed to preload an fx resource", e);
-                } finally {
+            RENDER_JOBS.add(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (!stale() && !ready.getAsBoolean()) {
+                            WAITING.add(this);
+                            return;
+                        }
+                        if (!stale()) job.run();
+                    } catch (Throwable e) {
+                        Photon.LOGGER.warn("Failed to preload an fx resource", e);
+                    }
                     release();
                 }
             });

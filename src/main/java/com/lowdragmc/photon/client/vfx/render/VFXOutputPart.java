@@ -112,11 +112,8 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
 
     void preload() {
         settleVariant();
-        system.output(output, variant);
-        if (output.ribbon() != null) {
-            system.ribbonOrder(output.ribbon());
-            system.segments(output, variant);
-        } else if (variant.ordered()) orderKernel();
+        system.prepareOutput(output, variant);
+        if (output.ribbon() == null && variant.ordered()) system.prepareOrder(sort(), output.culls(), pick());
     }
 
     boolean isReady() {
@@ -201,7 +198,8 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         var ribbon = output.ribbon();
         var kernel = ribbon != null ? system.ribbonOrder(ribbon) : orderKernel();
         if (kernel == null) {
-            if (ribbon != null || !share.isAll()) ready = false;
+            if (ribbon != null || !share.isAll() || !system.isBuilt()) ready = false;
+            if (!system.isBuilt()) return null;
             variant = new OutputGlsl.Variant(variant.channels(), variant.custom(), false);
             return null;
         }

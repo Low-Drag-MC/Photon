@@ -5,6 +5,7 @@ import com.lowdragmc.photon.client.FXSceneOptions;
 import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.fx.FXRuntime;
+import com.lowdragmc.photon.client.vfx.runtime.VFXProgram;
 import com.lowdragmc.photon.gui.editor.FXProjectEffectExecutor;
 import com.mojang.blaze3d.vertex.PoseStack;
 import java.util.function.Predicate;
@@ -23,6 +24,7 @@ public final class Rehearsal extends PhotonParticleManager implements AutoClosea
 
     private final TrackedDummyWorld world = new TrackedDummyWorld();
     private final FXRuntime runtime;
+    private boolean closed;
     /** What it is drawn at, instead of the moment of the game. */
     private float partialTick;
 
@@ -39,6 +41,7 @@ public final class Rehearsal extends PhotonParticleManager implements AutoClosea
                 return false;
             }
         });
+        VFXProgram.setWaiting(true);
         play();
         world.setParticleManager(this);
         setLevel(world);
@@ -84,6 +87,9 @@ public final class Rehearsal extends PhotonParticleManager implements AutoClosea
 
     @Override
     public void close() {
+        if (closed) return;
+        closed = true;
+        VFXProgram.setWaiting(false);
         runtime.destroy(true);
         clear();
     }

@@ -54,6 +54,11 @@ public final class GlDevice implements GpuDevice {
         else if (caps.GL_ARB_parallel_shader_compile) ARBParallelShaderCompile.glMaxShaderCompilerThreadsARB(ALL_THREADS);
     }
 
+    static boolean tellsWhenBuilt() {
+        var caps = GL.getCapabilities();
+        return caps.GL_KHR_parallel_shader_compile || caps.GL_ARB_parallel_shader_compile;
+    }
+
     @Nullable
     public static GlDevice get() {
         if (!probed) probe();

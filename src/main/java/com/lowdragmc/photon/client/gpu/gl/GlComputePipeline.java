@@ -8,6 +8,7 @@ import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.gpu.ComputePipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.opengl.KHRParallelShaderCompile;
 
 final class GlComputePipeline implements ComputePipeline {
     private final String label;
@@ -40,6 +41,11 @@ final class GlComputePipeline implements ComputePipeline {
         shader = 0;
         glsl = null;
         GlDevice.label(GL_PROGRAM, program, label);
+    }
+
+    @Override
+    public boolean isReady() {
+        return glsl == null || !GlDevice.tellsWhenBuilt() || glGetProgrami(program, KHRParallelShaderCompile.GL_COMPLETION_STATUS_KHR) != GL_FALSE;
     }
 
     @Override

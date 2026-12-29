@@ -142,6 +142,11 @@ public final class VFXBounds implements VFXScheduler.FrameWork, AutoCloseable {
         double clock = instance.clock();
         var extents = new ArrayList<Extent>();
         var all = List.copyOf(draws.get());
+        for (var draw : all) draw.system().bounds(draw.output());
+        if (!all.stream().allMatch(draw -> draw.system().isBuilt())) {
+            waiting = false;
+            return;
+        }
         int[] missing = {0};
         for (var draw : all) {
             var kernel = draw.system().bounds(draw.output());

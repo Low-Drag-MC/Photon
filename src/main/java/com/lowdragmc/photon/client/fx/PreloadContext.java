@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.fx;
 
 import com.lowdragmc.photon.client.gameobject.IFXObject;
+import java.util.function.BooleanSupplier;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -18,6 +19,14 @@ public interface PreloadContext {
 
     /** GL work such as compiling a program variant. Always runs on the render thread, one job per frame slice when asynchronous. */
     void onRenderThread(Runnable job);
+
+    /**
+     * Render-thread work that has to wait for something the driver does by itself, such as shaders it compiles on
+     * threads of its own. A synchronous preload does not wait: {@code job} has to manage.
+     */
+    default void whenReady(BooleanSupplier ready, Runnable job) {
+        onRenderThread(job);
+    }
 
     /** CPU work that needs no GL, such as decoding an image; on a worker thread when asynchronous. */
     default void offThread(Runnable job) {

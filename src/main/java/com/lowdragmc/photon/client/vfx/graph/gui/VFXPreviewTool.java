@@ -43,6 +43,8 @@ import org.joml.Vector3f;
 /** Plays the graph as it is being edited, on a small platform of its own, over and over. */
 public class VFXPreviewTool extends UIElement implements IGraphTool {
     private static final int RANGE = 3;
+    /** Ticks someone waits without wondering why. */
+    private static final int NOTICED = 4;
     /** Ticks between the end of an effect and its next start. */
     private static final int PAUSE = 20;
     /** Ticks a frame goes through at most on the way to another moment: the picture is to come along. */
@@ -88,13 +90,19 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
     @Getter
     private final PreviewBar bar = new PreviewBar(this);
     private VFXConfig config = new VFXConfig();
+    @Getter
     @Nullable
     private VFXPrograms.Entry shown;
+    /** Ticks what is shown is not the latest any more. */
+    private int behind;
     @Nullable
     private FXRuntime runtime;
     /** Ticks since it began, and how many of them one tick of the game is. */
     private float age, rate = 1;
     private int over;
+    /** The second it ended at the last time; zero while it is not known to end. */
+    @Getter
+    private float end;
     /** The second it is on its way to; not a number while it plays or stands. */
     private float sought = Float.NaN;
 
@@ -186,6 +194,11 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
     }
 
     public void play() {
+    /** Whether there is something newer than what plays, on its way. */
+    void setBuilding(boolean building) {
+        behind = building ? behind + 1 : 0;
+    }
+
         playAnew(0);
     }
 
@@ -352,6 +365,7 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         super.screenTick();
         settle();
         if (runtime == null) return;
+        if (behind > NOTICED && runtime == null) count.setText("photon.vfx.preview.building");
         boolean ended = repeat > 0 ? age / 20 >= repeat : !runtime.isAlive() && ++over > PAUSE;
         if (ended && particles.isPlaying()) play();
         var instance = instance();
@@ -359,7 +373,8 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         instance.setMeasured(true);
         var text = Component.translatable("photon.vfx.preview.particles", instance.alive());
         double millis = instance.systems().stream().mapToDouble(system -> Math.max(cost(system), 0)).sum();
-        count.setText(millis > 0 ? text.append(" · ").append(milliseconds(millis)) : text);
+        if (millis > 0) text.append(" · ").append(milliseconds(millis));
+        count.setText(behind > NOTICED ? text.append(" · ").append(Component.translatable("photon.vfx.preview.building")) : text);
     }
 
     /** What plays of the emitter with the Initialize {@code id}, null while there is nothing. */

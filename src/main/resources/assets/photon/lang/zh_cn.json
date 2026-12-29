@@ -5323,5 +5323,10 @@
   "vfx_foam.keywords": "白沫, 浪花, 泡沫, Foam, whitecap, bubbles, surf, shore",
   "vfx_water_look.keywords": "水材质, 折射, 焦散, 水面着色, Water Look, water material, refraction, caustics, depth color, ocean shader",
   "vfx_wet_ground.keywords": "湿地, 水渍, 潮湿, 干燥, Wet Ground, puddle, wetness, damp, shore, dry",
-  "vfx_float.keywords": "浮力, 漂浮, 漂流, 随波, Float, buoyancy, drift, boat, leaves, swim"
+  "vfx_float.keywords": "浮力, 漂浮, 漂流, 随波, Float, buoyancy, drift, boat, leaves, swim",
+
+  "photon.vfx.preview.building": "正在编译…",
+  "photon.vfx.editor.source.parts": "分别设置各分量",
+  "photon.vfx.editor.paste_where": "请先选中要粘贴到的发射器或阶段",
+  "photon.vfx.editor.paste_left": "这里没有合适的阶段，未粘贴：%s"
 }

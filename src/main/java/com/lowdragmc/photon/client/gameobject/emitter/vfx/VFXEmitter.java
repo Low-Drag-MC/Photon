@@ -219,18 +219,25 @@ public class VFXEmitter extends Emitter {
     public void preload(PreloadContext context) {
         context.onRenderThread(() -> {
             config.getCache().preload();
-            if (!resolve()) return;
-            for (var draw : draws) {
-                draw.pass().preload(context, false, false);
-                context.onRenderThread(draw::preload);
-            }
-            for (var light : lights) context.onRenderThread(light::preload);
-            for (var smoke : smokes) context.onRenderThread(smoke::preload);
-            for (var system : entry.program().systems()) for (var output : system.system().outputs()) {
-                if (output.feeds() >= 0) context.onRenderThread(() -> SmokeGrid.preload(system, output));
-            }
+            var played = program();
+            if (played != null) context.whenReady(played.program()::isReady, () -> preloadOutputs(context));
         });
         for (var reaction : config.getReactions()) reaction.getAction().preload(context);
+    }
+
+    private void preloadOutputs(PreloadContext context) {
+        if (!resolve()) return;
+        var program = entry.program();
+        for (var draw : draws) {
+            draw.pass().preload(context, false, false);
+            context.onRenderThread(draw::preload);
+        }
+        for (var light : lights) context.onRenderThread(light::preload);
+        for (var smoke : smokes) context.onRenderThread(smoke::preload);
+        for (var system : program.systems()) for (var output : system.system().outputs()) {
+            if (output.feeds() >= 0) context.onRenderThread(() -> SmokeGrid.preload(system, output));
+        }
+        context.onRenderThread(() -> context.whenReady(program::isReady, program::require));
     }
 
     // ---- the effect behind it ----------------------------------------------------------------
@@ -289,15 +296,31 @@ public class VFXEmitter extends Emitter {
         return ahead < -1e-4 ? Float.NaN : (float) Mth.clamp(1 - ahead / tickTotalDt, 0, 1);
     }
 
+    @Nullable
+    private VFXPrograms.Entry played() {
+        return entry != null ? entry : program();
+    }
+
+    /** Whether what it is to play is still being built. */
+    private boolean isWaiting() {
+        if (instance != null || rehearsed != null) return false;
+        var current = program();
+        return current != null && !current.program().isReady();
+    }
+
     /** Brings {@link #instance} in line with the graph as it is saved now. */
     private boolean resolve() {
         var current = rehearsed != null ? rehearsed : program();
+        // it goes on with what it has until the new one is there
+        if (instance != null && current != null && current != entry && !current.program().isReady()) current = entry;
         var cache = rehearsed != null ? null : config.getCache().load();
         if (current != entry || instance == null || cache != instance.cache()) {
             boolean replaced = entry != null && (current != entry || instance != null);
+            var waited = replaced ? List.<Moment>of() : List.copyOf(moments);
             release();
             entry = current;
             if (current == null || current.program().systems().isEmpty()) return false;
+            moments.addAll(waited);
             instance = new VFXInstance(current.program(), cache);
             if (rehearsed != null) instance.neverSpare();
             PLAYING.add(this);
@@ -343,6 +366,7 @@ public class VFXEmitter extends Emitter {
         }
         // opaque first, they hide what is behind them
         draws.sort((a, b) -> Boolean.compare(a.renderer().drawsTranslucent(), b.renderer().drawsTranslucent()));
+        draws.forEach(VFXOutputDraw::preload);
     }
 
     private final class Host implements VFXHost {
@@ -460,7 +484,13 @@ public class VFXEmitter extends Emitter {
         }
         super.update(dt);
         // a removed one that has nothing left has let go of its buffers already
-        if (removed && instance == null || !resolve()) {
+        boolean over = removed && instance == null && moments.isEmpty();
+        if (!over && isWaiting()) {
+            // to be made up for once it can play
+            if (moments.size() < LONGEST_WAIT) moments.add(new Moment(time(ageF), pose(), isSpawning(), runtime.set()));
+            return;
+        }
+        if (over || !resolve()) {
             remove();
             return;
         }
@@ -577,7 +607,8 @@ public class VFXEmitter extends Emitter {
      */
     @Override
     public void onTimelineSignal(String channel, String name, CompoundTag data) {
-        if (removed || !isActive() || entry == null && !resolve() || !entry.program().compiled().hears(name)) return;
+        var played = played();
+        if (removed || !isActive() || played == null || !played.program().compiled().hears(name)) return;
         var values = new HashMap<String, Object>();
         Vector3d position = null;
         for (var key : data.getAllKeys()) {
@@ -618,6 +649,7 @@ public class VFXEmitter extends Emitter {
     @Override
     public int getParticleAmount() {
         // the count is a few frames old, so it may say none of an effect that just began
+        if (instance == null) return moments.isEmpty() ? 0 : 1;
         return !hasBegun() || isDone() ? 0 : Math.max(1, instance.alive());
     }
 
@@ -647,7 +679,8 @@ public class VFXEmitter extends Emitter {
         super.remove(force);
         releaseSpawned(force);
         // particles without an end of their own would keep it for ever
-        if (force || entry != null && !entry.program().compiled().particlesDie()) release();
+        var played = entry == null && moments.isEmpty() ? null : played();
+        if (force || played != null && !played.program().compiled().particlesDie()) release();
     }
 
     // ---- drawing -----------------------------------------------------------------------------

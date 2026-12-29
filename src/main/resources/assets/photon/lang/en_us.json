@@ -5323,5 +5323,10 @@
   "vfx_foam.keywords": "whitecap, bubbles, surf, shore",
   "vfx_water_look.keywords": "water material, refraction, caustics, depth color, ocean shader",
   "vfx_wet_ground.keywords": "puddle, wetness, damp, shore, dry",
-  "vfx_float.keywords": "buoyancy, drift, boat, leaves, swim"
+  "vfx_float.keywords": "buoyancy, drift, boat, leaves, swim",
+
+  "photon.vfx.preview.building": "Compiling…",
+  "photon.vfx.editor.source.parts": "Each Number by Itself",
+  "photon.vfx.editor.paste_where": "Select an emitter or a section for the copied modules first",
+  "photon.vfx.editor.paste_left": "Left out, there is no section for it here: %s"
 }

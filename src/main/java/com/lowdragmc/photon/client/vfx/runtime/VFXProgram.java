@@ -5,6 +5,7 @@ import com.lowdragmc.kilagraph.rendertype.compiler.StageError;
 import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.AutoCloseCleaner;
+import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.gpu.ComputePipeline;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
@@ -18,6 +19,7 @@ import com.lowdragmc.photon.client.vfx.compiler.Problem;
 import com.lowdragmc.photon.client.vfx.compiler.RibbonGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.smoke.SmokeGrid;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -31,6 +33,9 @@ import org.jetbrains.annotations.Nullable;
 /**
  * A graph built for the GPU, shared by everything that plays it. The kernels of a step are built at once, those of an
  * output when a set of materials first needs them. They go when the last user forgets the program.
+ *
+ * <p>Building goes on beside the game: {@link #isReady} says when it is done, and whoever asks for more than that
+ * before waits for it.
  */
 public final class VFXProgram {
 
@@ -54,10 +59,6 @@ public final class VFXProgram {
             var kernel = SHARED.computeIfAbsent(glsl, source -> new Shared(device.startPipeline(name, source)));
             if (sources.add(glsl)) kernel.users++;
             return kernel.pipeline;
-        }
-
-        void require() throws ComputeCompileException {
-            for (var source : sources) SHARED.get(source).pipeline.require();
         }
 
         /** So that a kernel that did not build is tried again when someone asks for the same. */
@@ -104,15 +105,35 @@ public final class VFXProgram {
         final List<ComputePipeline> passes = new ArrayList<>();
         private final Map<Object, Later> drawing = new HashMap<>();
 
+        /** What {@code before} had for its outputs, begun with before anyone asks for it. */
+        private void prepareLike(SystemProgram before) {
+            var outputs = before.system.outputs();
+            for (var key : before.drawing.keySet()) {
+                if (key instanceof Order) {
+                    order((Order) key);
+                } else if (key instanceof Part(var of, var variant)) {
+                    for (int i = 0; i < outputs.size() && i < system.outputs().size(); i++) {
+                        var then = outputs.get(i);
+                        var now = system.outputs().get(i);
+                        if (then.shape() != now.shape()) continue;
+                        if (then == of && variant == null) boundsOf(now);
+                        else if (then == of) outputOf(now, variant);
+                        else if (then.ribbon() == of && now.ribbon() != null && variant == null) ribbonOrderOf(now.ribbon());
+                        else if (then.ribbon() == of && now.ribbon() != null) segmentsOf(now, variant);
+                    }
+                }
+            }
+        }
+
         private SystemProgram(CompiledVFX.ParticleSystem system) throws ComputeCompileException {
             this.system = system;
             int words = KernelInterface.STATE_HEADER / 4 + system.slots();
-            reset = start("reset", ShaderSource.kernel(Photon.id("vfx_reset"), "PV_CAPACITY " + system.capacity() + "u",
+            reset = need("reset", ShaderSource.kernel(Photon.id("vfx_reset"), "PV_CAPACITY " + system.capacity() + "u",
                     "PV_WORDS " + words + "u"));
-            spawn = start(system.spawn());
-            initialize = start(system.initialize());
+            spawn = need(system.spawn());
+            initialize = need(system.initialize());
             for (var pass : system.passes()) {
-                passes.add(start(pass.kernel()));
+                passes.add(need(pass.kernel()));
             }
         }
 
@@ -120,20 +141,50 @@ public final class VFXProgram {
             return system;
         }
 
-        /** Null when it does not build. */
+        /** Whether nothing it was asked for is still being built. */
+        public boolean isBuilt() {
+            return waits() || drawing.values().stream().allMatch(Later::isReady);
+        }
+
+        /** Null when it does not build, or as long as it has not. */
         @Nullable
         public ComputePipeline output(CompiledVFX.Output output, OutputGlsl.Variant variant) {
-            return drawing.computeIfAbsent(new Part(output, variant), key -> new Later(output.kernel().name(),
-                    OutputGlsl.program(output, variant))).get();
+            return outputOf(output, variant).getIfReady();
+        }
+
+        /** Waits for it. Null when it does not build. */
+        @Nullable
+        public ComputePipeline requireOutput(CompiledVFX.Output output, OutputGlsl.Variant variant) {
+            return outputOf(output, variant).get();
+        }
+
+        /** Has it built beforehand. */
+        public void prepareOutput(CompiledVFX.Output output, OutputGlsl.Variant variant) {
+            outputOf(output, variant);
+            if (output.ribbon() == null) return;
+            ribbonOrderOf(output.ribbon());
+            segmentsOf(output, variant);
+        }
+
+        public void prepareOrder(String sort, boolean culls, OutputGlsl.Pick pick) {
+            order(new Order(sort, culls, pick));
+        }
+
+        private Later outputOf(CompiledVFX.Output output, OutputGlsl.Variant variant) {
+            return drawing.computeIfAbsent(new Part(output, variant), key -> new Later(output.kernel().name(), OutputGlsl.program(output, variant)));
         }
 
         @Nullable
         public ComputePipeline bounds(CompiledVFX.Output output) {
-            return drawing.computeIfAbsent(new Part(output, null), key -> new Later("bounds", OutputGlsl.boundsProgram(output))).get();
+            return boundsOf(output).getIfReady();
+        }
+
+        private Later boundsOf(CompiledVFX.Output output) {
+            return drawing.computeIfAbsent(new Part(output, null), key -> new Later("bounds", OutputGlsl.boundsProgram(output)));
         }
 
         /**
-         * One of someone else's, built when first asked for.
+         * One of someone else's, built when first asked for. Waits for it.
          *
          * @param key what it is known by next time
          */
@@ -161,22 +212,34 @@ public final class VFXProgram {
 
         @Nullable
         public ComputePipeline order(String sort, boolean culls, OutputGlsl.Pick pick) {
-            record Key(String sort, boolean culls, OutputGlsl.Pick pick) {
-            }
-            return drawing.computeIfAbsent(new Key(sort, culls, pick), key -> new Later("order " + sort,
-                    OutputGlsl.orderProgram(system, sort, culls, pick))).get();
+            return order(new Order(sort, culls, pick)).getIfReady();
+        }
+
+        private Later order(Order order) {
+            return drawing.computeIfAbsent(order, key -> new Later("order " + order.sort, OutputGlsl.orderProgram(system, order.sort, order.culls, order.pick)));
         }
 
         @Nullable
         public ComputePipeline ribbonOrder(CompiledVFX.Ribbon ribbon) {
-            return drawing.computeIfAbsent(new Part(ribbon, null), key -> new Later("ribbon order", RibbonGlsl.orderProgram(system, ribbon))).get();
+            return ribbonOrderOf(ribbon).getIfReady();
+        }
+
+        private Later ribbonOrderOf(CompiledVFX.Ribbon ribbon) {
+            return drawing.computeIfAbsent(new Part(ribbon, null), key -> new Later("ribbon order", RibbonGlsl.orderProgram(system, ribbon)));
         }
 
         @Nullable
         public ComputePipeline segments(CompiledVFX.Output output, OutputGlsl.Variant variant) {
-            return drawing.computeIfAbsent(new Part(Objects.requireNonNull(output.ribbon()), variant), key -> new Later("ribbon segments",
-                    RibbonGlsl.segmentProgram(compiled.systems().indexOf(system), output, variant))).get();
+            return segmentsOf(output, variant).getIfReady();
         }
+
+        private Later segmentsOf(CompiledVFX.Output output, OutputGlsl.Variant variant) {
+            return drawing.computeIfAbsent(new Part(Objects.requireNonNull(output.ribbon()), variant), key -> new Later("ribbon segments",
+                    RibbonGlsl.segmentProgram(compiled.systems().indexOf(system), output, variant)));
+        }
+    }
+
+    private record Order(String sort, boolean culls, OutputGlsl.Pick pick) {
     }
 
     private final CompiledVFX compiled;
@@ -184,6 +247,9 @@ public final class VFXProgram {
     /** By queue. */
     private final Map<Integer, ComputePipeline> senders = new HashMap<>();
     private final Kernels kernels = new Kernels();
+    /** Those of a step, without which nothing can play. */
+    private final List<ComputePipeline> needed = new ArrayList<>();
+    private boolean built = true;
     private final List<Problem> problems = new ArrayList<>();
 
     private VFXProgram(CompiledVFX compiled) {
@@ -203,8 +269,50 @@ public final class VFXProgram {
         }
         var unsupported = GpuDevice.unsupportedReason();
         if (unsupported != null) program.problems.add(new Problem(Component.literal(unsupported), null));
-        if (program.problems.isEmpty()) program.buildSystems();
+        if (program.problems.isEmpty()) program.begin();
         return program;
+    }
+
+    // ---- waiting -----------------------------------------------------------------------------
+
+    /** Tests want to see what they play from its first tick on. */
+    private static int waiting = Boolean.getBoolean("photon.vfx.wait") ? 1 : 0;
+    private static boolean held;
+
+    /** Has everything built when it is asked for, for what must not miss anything. Render thread only. */
+    public static void setWaiting(boolean on) {
+        waiting += on ? 1 : -1;
+    }
+
+    private static boolean waits() {
+        return waiting > 0 || PhotonParticleManager.isFastSimulation();
+    }
+
+    /** For tests: whether the driver takes for ever. */
+    public static void hold(boolean on) {
+        held = on;
+    }
+
+    private static boolean isDone(ComputePipeline pipeline) {
+        return !held && pipeline.isReady();
+    }
+
+    /** Whether nothing it was asked for so far is still being built. */
+    public boolean isReady() {
+        return waits() || needed.stream().allMatch(VFXProgram::isDone) && systems.stream().allMatch(SystemProgram::isBuilt);
+    }
+
+    /** Waits for all it was asked for so far. */
+    public void require() {
+        for (var system : systems()) List.copyOf(system.drawing.values()).forEach(Later::get);
+    }
+
+    /** Begins with what {@code before} was drawn with, too: this one will most likely be drawn the same way. */
+    public void prepareLike(VFXProgram before) {
+        if (built) return;
+        for (var system : systems) {
+            for (var other : before.systems) if (other.system.id().equals(system.system.id())) system.prepareLike(other);
+        }
     }
 
     static VFXProgram failed(String problem) {
@@ -214,7 +322,8 @@ public final class VFXProgram {
         return program;
     }
 
-    private void buildSystems() {
+    private void begin() {
+        built = false;
         try {
             for (var system : compiled.systems()) {
                 systems.add(new SystemProgram(system));
@@ -222,21 +331,44 @@ public final class VFXProgram {
             for (var event : compiled.inputEvents()) {
                 if (senders.containsKey(event.queue())) continue;
                 var queue = compiled.queues().get(event.queue());
-                senders.put(event.queue(), start("event", ShaderSource.kernel(Photon.id("vfx_event"),
+                senders.put(event.queue(), need("event", ShaderSource.kernel(Photon.id("vfx_event"),
                         "PV_QUEUE_CAPACITY " + queue.capacity() + "u", "PV_RECORD " + queue.recordWords() + "u")));
             }
-            kernels.require();
+            for (var system : systems) for (var output : system.system.outputs()) SmokeGrid.prepare(system, output);
         } catch (ComputeCompileException e) {
-            Photon.LOGGER.error("A VFX graph does not build", e);
-            problems.add(compiled.problem(e));
-            systems.clear();
-            senders.clear();
-            kernels.close();
+            fail(e);
         }
     }
 
-    private ComputePipeline start(CompiledVFX.Kernel kernel) throws ComputeCompileException {
-        return start(kernel.name(), ShaderSource.resolve(kernel.name(), kernel.glsl()));
+    private void finish() {
+        if (built) return;
+        built = true;
+        try {
+            for (var pipeline : needed) pipeline.require();
+        } catch (ComputeCompileException e) {
+            fail(e);
+        }
+        needed.clear();
+    }
+
+    private void fail(ComputeCompileException e) {
+        Photon.LOGGER.error("A VFX graph does not build", e);
+        problems.add(compiled.problem(e));
+        built = true;
+        systems.clear();
+        senders.clear();
+        needed.clear();
+        kernels.close();
+    }
+
+    private ComputePipeline need(CompiledVFX.Kernel kernel) throws ComputeCompileException {
+        return need(kernel.name(), ShaderSource.resolve(kernel.name(), kernel.glsl()));
+    }
+
+    private ComputePipeline need(String name, String glsl) {
+        var pipeline = start(name, glsl);
+        needed.add(pipeline);
+        return pipeline;
     }
 
     private ComputePipeline start(String name, String glsl) {
@@ -268,6 +400,15 @@ public final class VFXProgram {
             }
         }
 
+        boolean isReady() {
+            return built || pipeline == null || isDone(pipeline);
+        }
+
+        @Nullable
+        ComputePipeline getIfReady() {
+            return waits() || isReady() ? get() : null;
+        }
+
         @Nullable
         ComputePipeline get() {
             if (built || pipeline == null) return pipeline;
@@ -293,6 +434,7 @@ public final class VFXProgram {
     }
 
     public List<SystemProgram> systems() {
+        finish();
         return systems;
     }
 
@@ -300,8 +442,9 @@ public final class VFXProgram {
         return senders.get(queue);
     }
 
-    /** For the user to read; empty when all is well. */
+    /** For the user to read; empty when all is well, or as long as it is not known. */
     public List<Problem> problems() {
+        if (isReady()) finish();
         return problems;
     }
 }

@@ -171,6 +171,9 @@ public class VFXGraphView extends KGGraphView {
     @Nullable
     private CompoundTag played;
 
+    /** The next one to play, as long as it is being built. */
+    @Nullable
+    private VFXPrograms.Entry underWay;
     public VFXGraphView() {
         historyStack = new HistoryStack() {
             @Override
@@ -268,6 +271,8 @@ public class VFXGraphView extends KGGraphView {
         if (graph instanceof VFXGraph loaded) {
             new Inheritance(loaded).sync();
             new GroupEdits(loaded).sync();
+        underWay = null;
+        previewTool.setBuilding(false);
         }
         super.loadGraph(graph);
         // a shader function opened from here has nothing to play
@@ -1545,7 +1550,21 @@ public class VFXGraphView extends KGGraphView {
         var tag = VFXGraphModel.withoutPlaces(next.graphModel.serializeNBT(Platform.getFrozenRegistry()));
         if (tag.equals(played)) return;
         played = tag;
-        var entry = VFXPrograms.build(next);
+        building = -1;
+        underWay = VFXPrograms.build(next);
+        if (previewTool.getShown() != null) underWay.program().prepareLike(previewTool.getShown().program());
+        play();
+    }
+
+    /** What is there plays on until the new one is built. */
+    private void play() {
+        if (underWay == null) return;
+        boolean ready = underWay.program().isReady();
+        previewTool.setBuilding(!ready);
+        var graph = vfx();
+        if (!ready || graph == null) return;
+        var entry = underWay;
+        underWay = null;
         // a node's mistake is on the canvas already; what the driver has to say only comes out here
         boolean works = entry.program().problems().isEmpty();
         graph.setBuildProblems(works || !entry.program().compiled().errors().isEmpty() ? List.of() : entry.program().problems());
@@ -1568,3 +1587,4 @@ public class VFXGraphView extends KGGraphView {
         return new VFXConfig();
     }
 }
+        play();

@@ -155,6 +155,12 @@ public final class SmokeGrid implements AutoCloseable {
         return kernels == null ? null : new SmokeGrid(device, output, program.system().space(), kernels, detail);
     }
 
+    /** Has what {@link #preload} waits for begun with. */
+    public static void prepare(VFXProgram.SystemProgram program, CompiledVFX.Output output) {
+        if (output.smoke() != null) SmokeKernels.prepare(program, output);
+        else if (output.feeds() >= 0) SmokeKernels.prepareSplat(program, output);
+    }
+
     /** @param output of a smoke, or one that feeds another's */
     public static void preload(VFXProgram.SystemProgram program, CompiledVFX.Output output) {
         SmokeKernels.splat(program, output);

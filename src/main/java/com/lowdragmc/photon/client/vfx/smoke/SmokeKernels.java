@@ -24,18 +24,30 @@ record SmokeKernels(ComputePipeline plan, ComputePipeline sources, ComputePipeli
     /** Has the particles of an output say what they give. Null when it does not build. */
     @Nullable
     static ComputePipeline splat(VFXProgram.SystemProgram program, CompiledVFX.Output output) {
-        return program.output(output, VARIANT);
+        return program.requireOutput(output, VARIANT);
+    }
+
+    static void prepareSplat(VFXProgram.SystemProgram program, CompiledVFX.Output output) {
+        program.prepareOutput(output, VARIANT);
+    }
+
+    static void prepare(VFXProgram.SystemProgram program, CompiledVFX.Output output) {
+        prepareSplat(program, output);
+        each(obstacles(output), (name, head) -> {
+            program.prepare(key(name, head), "smoke " + name, source(name, head));
+            return null;
+        });
+    }
+
+    private static SmokeGlsl.Obstacles obstacles(CompiledVFX.Output output) {
+        return SmokeGlsl.Obstacles.of(Objects.requireNonNull(output.smoke()).box());
     }
 
     /** Null when the driver refuses one of them; the program has the problem then. */
     @Nullable
     static SmokeKernels build(VFXProgram.SystemProgram program, CompiledVFX.Output output) {
-        var obstacles = SmokeGlsl.Obstacles.of(Objects.requireNonNull(output.smoke()).box());
-        each(obstacles, (name, head) -> {
-            program.prepare(key(name, head), "smoke " + name, source(name, head));
-            return null;
-        });
-        var all = each(obstacles, (name, head) -> program.kernel(key(name, head), "smoke " + name, source(name, head)));
+        prepare(program, output);
+        var all = each(obstacles(output), (name, head) -> program.kernel(key(name, head), "smoke " + name, source(name, head)));
         return all.each().allMatch(Objects::nonNull) ? all : null;
     }
 

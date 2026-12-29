@@ -59,7 +59,7 @@ public final class VFXOutputLights implements VFXScheduler.FrameWork, AutoClosea
     }
 
     public void preload() {
-        system.output(output, VARIANT);
+        system.prepareOutput(output, VARIANT);
     }
 
     public void request() {
