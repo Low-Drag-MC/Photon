@@ -40,7 +40,10 @@ public class NoiseNode extends VFXOperator {
         vfx.include("photon:vfx/noise.glsl");
         var frequency = ctx.temp(GlslType.FLOAT, ctx.input("frequency").code());
         var slope = ctx.temp(GlslType.VEC3, "vec3(0.0)");
-        ctx.output("value", ctx.temp(GlslType.FLOAT, "pv_octaves(" + Math.max(0, KINDS.indexOf(option(KIND, String.class, ""))) + ", "
+        var kind = option(KIND, String.class, "");
+        boolean cracks = kind.equals(CRACKS);
+        if (cracks) vfx.include("photon:vfx/cracks.glsl");
+        ctx.output("value", ctx.temp(GlslType.FLOAT, (cracks ? "pv_crackOctaves(" : "pv_octaves(" + Math.max(0, KINDS.indexOf(kind)) + ", ")
                 + own(ctx, vfx, "position", VFXSpace.LOCAL) + " * " + frequency + ", " + ctx.input("octaves") + ", " + ctx.input("lacunarity") + ", "
                 + ctx.input("roughness") + ", " + slope + ")"));
         ctx.output("slope", new ShaderExpr("(" + slope + " * " + frequency + ")", GlslType.VEC3));

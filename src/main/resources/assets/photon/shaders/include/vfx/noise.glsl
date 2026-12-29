@@ -66,35 +66,7 @@ float pv_cellNoise(vec3 p, out vec3 slope) {
     return l;
 }
 
-// How far it is to the border between two of those cells: 0 on it, up to about 0.7 inside.
-float pv_crackNoise(vec3 p, out vec3 slope) {
-    vec3 i = floor(p);
-    vec3 f = p - i;
-    ivec3 c = ivec3(i);
-    vec3 there[27];
-    vec3 own = vec3(8.0);
-    for (int n = 0; n < 27; n++) {
-        ivec3 o = ivec3(n % 3, (n / 3) % 3, n / 9) - 1;
-        uvec3 h = pv_hash3(uvec3(c + o));
-        there[n] = vec3(o) + vec3(pv_unit(h.x), pv_unit(h.y), pv_unit(h.z)) - f;
-        if (dot(there[n], there[n]) < dot(own, own)) own = there[n];
-    }
-    float near = 8.0;
-    slope = vec3(0.0);
-    for (int n = 0; n < 27; n++) {
-        vec3 across = there[n] - own;
-        float wide = length(across);
-        if (wide < 1e-5) continue;
-        float d = dot(0.5 * (own + there[n]), across / wide);
-        if (d < near) {
-            near = d;
-            slope = -across / wide;
-        }
-    }
-    return near;
-}
-
-// Octaves of one of them: 0 gradient, 1 value, 2 cells, 3 cracks. The sum keeps the range of one.
+// Octaves of one of them: 0 gradient, 1 value, 2 cells. The sum keeps the range of one.
 float pv_octaves(int kind, vec3 p, int octaves, float lacunarity, float roughness, out vec3 slope) {
     float sum = 0.0, weight = 1.0, all = 0.0, frequency = 1.0;
     slope = vec3(0.0);
@@ -102,7 +74,7 @@ float pv_octaves(int kind, vec3 p, int octaves, float lacunarity, float roughnes
     for (int n = 0; n < clamp(octaves, 1, 8); n++) {
         vec3 s;
         vec3 at = p * frequency + vec3(n) * vec3(17.13, 41.71, 29.37);
-        float v = kind == 0 ? pv_noise(at, s) : kind == 1 ? pv_valueNoise(at, s) : kind == 2 ? pv_cellNoise(at, s) : pv_crackNoise(at, s);
+        float v = kind == 0 ? pv_noise(at, s) : kind == 1 ? pv_valueNoise(at, s) : pv_cellNoise(at, s);
         sum += v * weight;
         slope += s * weight * frequency;
         all += weight;
