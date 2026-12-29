@@ -27,6 +27,7 @@ import net.minecraft.nbt.CompoundTag;
 import javax.annotation.Nullable;
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.util.function.Supplier;
+import org.joml.Vector2i;
 
 /**
  * @author KilaBash
@@ -112,6 +113,12 @@ public interface IMaterial extends IConfigurable, IPersistedSerializable, ILDLRe
     /** {@code PhotonGpuChannels} bits of the additional-data channels this material reads; passes upload them. */
     default long getUsedChannelMask() {
         return 0L;
+    }
+
+    /** Columns and rows of the sheet of pictures it plays by itself, or null when it has none. */
+    @Nullable
+    default Vector2i sheet() {
+        return null;
     }
 
     /** Whether this material reads user custom data; passes then upload the {@code PhotonCustomData} buffer. */

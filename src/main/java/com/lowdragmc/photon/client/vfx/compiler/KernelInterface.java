@@ -104,7 +104,11 @@ public final class KernelInterface {
             .add("pv_meshTo", GlslType.FLOAT)
             .add("pv_meshSeed", GlslType.INT)
             // what the size of a particle is told by, whichever of the meshes it has
-            .add("pv_firstReach", GlslType.FLOAT);
+            .add("pv_firstReach", GlslType.FLOAT)
+            // columns and rows of the sheet of pictures, and whether it is the material that cuts it
+            .add("pv_columns", GlslType.INT)
+            .add("pv_rows", GlslType.INT)
+            .add("pv_wholeSheet", GlslType.INT);
 
     static final String COMMON = "photon:vfx/common.glsl";
 

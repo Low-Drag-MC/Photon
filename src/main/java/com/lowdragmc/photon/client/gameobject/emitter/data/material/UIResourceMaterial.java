@@ -12,6 +12,7 @@ import net.minecraft.client.renderer.ShaderInstance;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.Objects;
+import org.joml.Vector2i;
 
 /**
  * A <b>live reference</b> to a material in the resource library. Resolution happens on every access
@@ -76,6 +77,12 @@ public final class UIResourceMaterial implements IMaterial {
     @Override
     public long getUsedChannelMask() {
         return getInternalMaterial().getUsedChannelMask();
+    }
+
+    @Override
+    @Nullable
+    public Vector2i sheet() {
+        return getInternalMaterial().sheet();
     }
 
     @Override

@@ -13,6 +13,7 @@ import com.lowdragmc.photon.client.vfx.graph.SystemReference;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
+import com.lowdragmc.photon.client.vfx.graph.block.FlipbookBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillShapeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
@@ -31,7 +32,8 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 @LDLRegisterClient(name = "vfx_advice", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxAdviceScenario implements UIScenario {
-    private static final String ROOM = "vfx.warn.no_room", OUTPUT = "vfx.warn.no_output", BIRTHS = "vfx.warn.no_births", TARGET = "vfx.warn.no_target";
+    private static final String ROOM = "vfx.warn.no_room", OUTPUT = "vfx.warn.no_output", BIRTHS = "vfx.warn.no_births", TARGET = "vfx.warn.no_target",
+            FRAMES = "vfx.warn.no_frames";
 
     @Override
     public void configure(ScenarioOptions options) {
@@ -103,6 +105,16 @@ public class VfxAdviceScenario implements UIScenario {
                 var system = emitter(graph);
                 system.spawn(SpawnBurstBlock.class);
                 system.update(TriggerBlock.class).model().setState(ModelState.DISABLED);
+            });
+            says(ctx, "a flipbook without a sheet", List.of(FRAMES), graph -> {
+                var system = emitter(graph);
+                system.spawn(SpawnBurstBlock.class);
+                system.update(FlipbookBlock.class);
+            });
+            says(ctx, "one with a sheet", List.of(), graph -> {
+                var system = emitter(graph);
+                system.spawn(SpawnBurstBlock.class);
+                system.update(FlipbookBlock.class).option(FlipbookBlock.COLUMNS, 4);
             });
         });
         s.step("nothing about a new graph", ctx -> says(ctx, "a new graph", List.of(), new VFXGraph()));

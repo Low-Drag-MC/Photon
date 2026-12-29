@@ -171,8 +171,7 @@ public final class OutputGlsl {
         }
         sb.append("    int pv_light = ").append(light(output)).append(";\n");
         if (!mesh || (variant.channels & UV_CHANNELS) != 0) {
-            sb.append("    vec2 pv_cells = vec2(").append(output.columns()).append(".0, ").append(output.rows())
-                    .append(".0);\n    vec4 pv_uv = pv_frame(p_texIndex, pv_cells);\n");
+            sb.append("    vec2 pv_cells = vec2(pv_columns, pv_rows);\n    vec4 pv_uv = pv_frame(p_texIndex, pv_cells);\n");
         }
 
         if (output.surface() != null) {
@@ -193,7 +192,7 @@ public final class OutputGlsl {
         words.vector("pv_rotation", 4);
         words.vector("p_color", 4);
         // v runs down a texture and up a quad
-        if (!mesh) words.vector("pv_uv.xwzy", 4);
+        if (!mesh) words.vector("(pv_wholeSheet == 1 ? vec4(0.0, 1.0, 1.0, 0.0) : pv_uv.xwzy)", 4);
         words.word("uint(pv_light)");
         sb.append(words);
 

@@ -11,6 +11,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector2i;
 
 /** The emitted statements of a stage and what they turned out to need. The code around them comes later. */
 final class Emission {
@@ -42,6 +44,9 @@ final class Emission {
     final List<Trigger> triggers = new ArrayList<>();
     /** The system whose gas it feeds from outside, or -1. */
     int feeds = -1;
+    /** Columns and rows of the sheet of pictures one of its modules plays. */
+    @Nullable
+    Vector2i sheet;
     /** Filled in once the queues are known. */
     final List<Call> calls = new ArrayList<>();
 

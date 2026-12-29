@@ -1,9 +1,12 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.material;
 
 import com.lowdragmc.photon.Photon;
+import lombok.AccessLevel;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.Setter;
+import lombok.ToString;
 import lombok.experimental.Accessors;
 
 import java.util.Set;
@@ -54,6 +57,25 @@ public class MaterialContext {
     private boolean tangent;
     private boolean vat;
     private boolean isRenderingPreview;
+    /**
+     * The particles say which picture of the material's own sheet ({@link IMaterial#sheet}) they show, through the
+     * channels {@code uv_frame} and {@code uv_blend}. No matter to the program.
+     */
+    @EqualsAndHashCode.Exclude
+    private boolean framed;
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private MaterialContext framedTwin;
+
+    public MaterialContext framed() {
+        if (framed) return this;
+        if (framedTwin == null) {
+            framedTwin = new MaterialContext().setShaderDefine(shaderDefine).setTangent(tangent).setVat(vat).setFramed(true);
+        }
+        return framedTwin;
+    }
 
     /** Every {@code #define} this draw needs, for the shader builders. */
     public Set<String> getShaderDefines() {

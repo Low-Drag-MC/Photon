@@ -70,6 +70,7 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector2i;
 import org.joml.Vector3f;
 
 import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
@@ -706,7 +707,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         // whether a particle can be seen is looked at before the output's own blocks run
         boolean culls = context.culls() && Collections.disjoint(emission.written,
                 List.of(VFXAttributes.POSITION, VFXAttributes.SIZE, VFXAttributes.SCALE, VFXAttributes.PIVOT));
-        var quad = context instanceof QuadOutputContext sheet ? sheet : null;
+        var sheet = sheet(draft, emission, context instanceof QuadOutputContext quad ? quad : null);
         var ribbon = context instanceof RibbonOutputContext band ? new CompiledVFX.Ribbon(band.connect(), band.texture(), band.section()) : null;
         var light = context instanceof LightOutputContext lights ? lights.settings() : null;
         var smoke = context instanceof SmokeOutputContext gas ? gas.settings() : null;
@@ -719,7 +720,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                         + OutputGlsl.DECLARATIONS,
                 OutputGlsl.prologue(glsl.loads()) + ParticleKernels.keepStart(emission), OutputGlsl.EXPANSION);
         return new CompiledVFX.Output(step.model().getUid(), context.name(), context.shape(), kernel, Set.copyOf(all), context.lighting(),
-                context.sort(), culls, context.range(), quad == null ? 1 : quad.columns(), quad == null ? 1 : quad.rows(),
+                context.sort(), culls, context.range(), sheet.x, sheet.y,
                 context instanceof MeshOutputContext meshes ? meshes.sizes() : null, ribbon, context.shape() == CompiledVFX.Shape.SURFACE ? draft.grid() : null, light, smoke, emission.feeds, context.look());
     }
 
@@ -1104,6 +1105,27 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     public ShaderExpr iteration() {
         stage.counts = true;
         return new ShaderExpr("pv_iteration", GlslType.INT);
+    }
+
+    @Override
+    @Nullable
+    public ShaderExpr sheet(int columns, int rows) {
+        if (columns * rows > 1) stage.sheet = new Vector2i(columns, rows);
+        // a material may have one of its own
+        if (stage.stage == VFXStage.OUTPUT) return new ShaderExpr("float(max(pv_columns * pv_rows, 1))", GlslType.FLOAT);
+        int pictures = draft.chain.outputs().stream().map(Step::context).filter(QuadOutputContext.class::isInstance)
+                .map(QuadOutputContext.class::cast).mapToInt(quad -> quad.columns() * quad.rows()).max().orElse(1);
+        if (columns * rows > 1) pictures = columns * rows;
+        return pictures > 1 ? new ShaderExpr(pictures + ".0", GlslType.FLOAT) : null;
+    }
+
+    /** What a module says near where it plays goes before what the output says. */
+    private static Vector2i sheet(Draft draft, Emission emission, @Nullable QuadOutputContext quad) {
+        if (emission.sheet != null) return emission.sheet;
+        for (var update : draft.updates.reversed()) {
+            if (update.sheet != null) return update.sheet;
+        }
+        return quad == null ? new Vector2i(1) : new Vector2i(quad.columns(), quad.rows());
     }
 
     @Override

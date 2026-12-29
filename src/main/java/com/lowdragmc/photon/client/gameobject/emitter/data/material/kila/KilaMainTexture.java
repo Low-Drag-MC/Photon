@@ -113,7 +113,7 @@ public class KilaMainTexture extends KilaModule {
     public void apply(ShaderInstance shader, MaterialContext context, float[] scratch) {
         texture.uploadUv(shader, "KilaMain");
         shader.safeGetUniform("KilaMainOpts").set(texture.flags(), texture.colorMode.ordinal(),
-                frameSource == FrameSource.DRIVER ? 1 : 0, texture.cellWrap());
+                context.isFramed() ? 2 : frameSource == FrameSource.DRIVER ? 1 : 0, texture.cellWrap());
         if (flipbook) {
             shader.safeGetUniform("KilaFlipbook").set((float) Math.max(columns, 1), (float) Math.max(rows, 1), fps, startFrame);
             if (randomised()) shader.safeGetUniform("KilaFlipbookOpts").set(randomRow ? 1 : 0, randomStart ? 1 : 0, 0, 0);

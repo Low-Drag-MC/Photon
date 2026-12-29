@@ -40,6 +40,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Vector2f;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import org.joml.Vector2i;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 
@@ -564,6 +565,12 @@ public class KilaMaterial extends ShaderInstanceMaterial {
     public long getUsedChannelMask() {
         scanDrivers();
         return scanMask;
+    }
+
+    @Override
+    @Nullable
+    public Vector2i sheet() {
+        return main.isEnable() && main.flipbook ? new Vector2i(Math.max(main.columns, 1), Math.max(main.rows, 1)) : null;
     }
 
     @Override

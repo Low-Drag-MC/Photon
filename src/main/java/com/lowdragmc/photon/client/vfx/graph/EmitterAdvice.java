@@ -11,6 +11,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.AddToGridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.CustomBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.FlipbookBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillInBlocksBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillShapeBlock;
@@ -20,7 +21,9 @@ import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
+import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupBlock;
 import java.util.ArrayList;
@@ -68,6 +71,11 @@ final class EmitterAdvice {
         for (var section : sections) {
             for (var block : blocks(section)) {
                 acts |= VFXGraph.nodeOf(block) instanceof AddToGridBlock;
+                // only an output knows the sheet of a material
+                if (VFXGraph.nodeOf(block) instanceof FlipbookBlock flipbook && !flipbook.countsFrames() && VFXContext.of(section) instanceof UpdateContext
+                        && sections.stream().map(VFXContext::of).noneMatch(context -> context instanceof QuadOutputContext quad && quad.columns() * quad.rows() > 1)) {
+                    logger.warning(Component.translatable("vfx.warn.no_frames"), block);
+                }
                 if (!TriggerBlock.is(block)) continue;
                 acts = true;
                 var event = ((NodeModel) block).getOutputsById().get(TriggerBlock.EVENT);

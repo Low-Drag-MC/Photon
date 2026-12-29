@@ -144,6 +144,13 @@ public interface VFXScope {
     @Nullable
     GridTarget target(String system);
 
+    /**
+     * How many pictures the sheet of the particles has: that many columns and rows of them, or for 0 what the output or
+     * its material says. Null when that is not known where it is asked.
+     */
+    @Nullable
+    ShaderExpr sheet(int columns, int rows);
+
     /** Which of the iterations of its stage this is, from 0 on. */
     ShaderExpr iteration();
 

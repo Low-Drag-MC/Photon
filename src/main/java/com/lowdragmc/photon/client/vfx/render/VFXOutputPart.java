@@ -6,6 +6,8 @@ import com.lowdragmc.photon.client.AutoCloseCleaner;
 import com.lowdragmc.photon.client.gameobject.emitter.data.MaterialSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialContext;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.GpuParticleRenderer;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.ParticleInstanceSource;
@@ -34,6 +36,7 @@ import net.minecraft.client.renderer.ShaderInstance;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
+import org.joml.Vector2i;
 import org.joml.Vector3f;
 
 /** All an output draws, or what it draws with one of its meshes: the geometry, and the kernels and buffers for its instances. */
@@ -42,6 +45,8 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     /** What the PHOTON_VAT variant of particle.glsl fetches for its phase. */
     private static final long ANIMATION_CHANNELS = PhotonGpuChannels.maskOf(PhotonGpuChannels.Kind.TILE_MODEL,
             List.of("addition_gpu_data.random", "addition_gpu_data.t"));
+    private static final long FRAME_CHANNELS = PhotonGpuChannels.maskOf(PhotonGpuChannels.Kind.TILE,
+            List.of("addition_gpu_data.uv_frame", "addition_gpu_data.uv_blend"));
 
     /** The GL side, apart so that it can outlive a forgotten draw by one cleaning. */
     private static final class Buffers implements AutoCloseable {
@@ -96,6 +101,11 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     private OutputGlsl.Variant variant = new OutputGlsl.Variant(0, false, false);
     @Nullable
     private CommandList.UniformRange view;
+
+    /** Columns and rows of the sheet of pictures. */
+    private final Vector2i sheet = new Vector2i(1);
+    /** Whether the particles tell the material which picture of its own sheet to show. */
+    private boolean framed;
 
     private record Look(@Nullable IModelSource model, boolean shade, boolean blockUV) {
     }
@@ -161,6 +171,10 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     @Nullable
     GpuBuffer arguments() {
         return ready ? buffers.arguments : null;
+    }
+
+    MaterialContext context(MaterialContext context, IMaterial material) {
+        return framed && material.sheet() != null ? context.framed() : context;
     }
 
     boolean usesVertexAnimation() {
@@ -311,14 +325,22 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         long channels = 0;
         boolean custom = animation != null && animation.usesCustomPhase();
         boolean meshAttributes = false;
+        Vector2i own = null;
         for (var setting : renderer.getMaterials()) {
             var material = setting.getMaterial();
+            if (own == null) own = material.sheet();
             channels |= material.getUsedChannelMask();
             custom |= material.usesCustomData();
             meshAttributes |= material.usesMeshAttributes();
         }
         if (animation != null) channels |= ANIMATION_CHANNELS;
-        channels &= PhotonGpuChannels.supportedMask(kind);
+        long supported = PhotonGpuChannels.supportedMask(kind);
+        framed = own != null && output.written().contains(VFXAttributes.TEX_INDEX) && (supported & FRAME_CHANNELS) == FRAME_CHANNELS;
+        if (framed) channels |= FRAME_CHANNELS;
+        if (own == null) sheet.set(output.columns(), output.rows());
+        else if (framed) sheet.set(own);
+        else sheet.set(1);
+        channels &= supported;
         variant = new OutputGlsl.Variant(channels, custom,
                 output.ribbon() != null || output.culls() || output.range() != null || !share.isAll() || !sort().equals(OutputContext.SORT_OFF));
         source.dataTexels = OutputGlsl.recordTexels(output, channels);
@@ -344,7 +366,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         int capacity = system.system().capacity();
         int points = output.ribbon() != null ? RibbonGlsl.segmentPoints(output.ribbon()) : output.surface() != null ? 1 : 0;
         var ids = buffers.geometry.prepare(capacity, points, mesh && renderer.isTangent(), meshAttributes,
-                output.columns() * output.rows() > 1 ? 1 : 0);
+                !framed && sheet.x * sheet.y > 1 ? 1 : 0);
         if (ids == null) return false;
         if (!ids.equals(wrappedIds) || instances == null) {
             var gl = (GlDevice) device();
@@ -398,6 +420,9 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         VIEW.put(buffer, base, "pv_objectAge", frame.age());
         VIEW.put(buffer, base, "pv_objectPosition", (float) (origin.x + at.x), (float) (origin.y + at.y), (float) (origin.z + at.z));
         put(buffer, base, "pv_objectRotation", frame.rotation());
+        VIEW.putInts(buffer, base, "pv_columns", sheet.x);
+        VIEW.putInts(buffer, base, "pv_rows", sheet.y);
+        VIEW.putInts(buffer, base, "pv_wholeSheet", framed ? 1 : 0);
         VIEW.putInts(buffer, base, "pv_meshes", share.count());
         VIEW.putInts(buffer, base, "pv_mesh", share.index());
         VIEW.put(buffer, base, "pv_meshFrom", share.from());

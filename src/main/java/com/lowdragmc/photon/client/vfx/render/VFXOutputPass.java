@@ -102,6 +102,7 @@ public final class VFXOutputPass extends PhotonFXRenderPass {
                 var context = shape == CompiledVFX.Shape.MESH
                         ? modelContext(renderRuntime.isTangent(), part.usesVertexAnimation()) : instancedContext();
                 var material = materialSetting.getMaterial();
+                context = part.context(context, material);
                 var shader = material.begin(context);
                 RenderSystem.setShader(() -> shader);
                 part.draw(shader);

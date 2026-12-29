@@ -669,7 +669,7 @@ bool kila_flows(int bit) {
 uniform vec4 KilaMainST;
 uniform vec4 KilaMainAnim;
 uniform vec4 KilaMainPolar;
-// x = uv flags, y = colour mode, z = 1 when the flipbook frame is driven, w = in-cell wrap (0 repeat, 1 clamp, 2 mirror)
+// x = uv flags, y = colour mode, z = 1 when the flipbook frame is driven, 2 when the particle says which, w = in-cell wrap (0 repeat, 1 clamp, 2 mirror)
 uniform ivec4 KilaMainOpts;
 #ifdef KILA_FLIPBOOK
 // x = columns, y = rows, z = frames per second, w = start frame
@@ -707,16 +707,17 @@ vec4 kila_main_sample(vec2 uv, out vec4 side) {
     vec2 grid = max(floor(KilaFlipbook.xy), vec2(1.0));
     float span = grid.x * grid.y;
     float first = 0.0;
+    bool told = KilaMainOpts.z == 2;
 #ifdef KILA_FLIPBOOK_RANDOM
-    if (KilaFlipbookOpts.x == 1) {
+    if (KilaFlipbookOpts.x == 1 && !told) {
         span = grid.x;
         first = floor(fract(KILA_FLIPBOOK_SEED) * grid.y) * grid.x;
     }
 #endif
     bool once = KilaMainOpts.z == 1;
-    float frame = once ? clamp(KILA_MAIN_FRAME, 0.0, 1.0) * span : kila_time() * KilaFlipbook.z + KilaFlipbook.w;
+    float frame = told ? KILA_MAIN_FRAME : once ? clamp(KILA_MAIN_FRAME, 0.0, 1.0) * span : kila_time() * KilaFlipbook.z + KilaFlipbook.w;
 #ifdef KILA_FLIPBOOK_RANDOM
-    if (KilaFlipbookOpts.y == 1) {
+    if (KilaFlipbookOpts.y == 1 && !told) {
         frame += floor(fract(KILA_FLIPBOOK_SEED * 13.7) * span);
         once = false;
     }

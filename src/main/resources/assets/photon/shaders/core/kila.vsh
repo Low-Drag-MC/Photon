@@ -167,6 +167,11 @@ vec4 kila_drive(vec4 base, vec4 scale, ivec4 src, ParticleData data) {
             kila_source(src.z, data), kila_source(src.w, data));
 }
 
+#ifdef KILA_FLIPBOOK
+uniform ivec4 KilaMainOpts;
+uniform vec4 KilaFlipbook;
+#endif
+
 void main() {
     ParticleData data = getParticleData();
 
@@ -175,6 +180,12 @@ void main() {
 #endif
 #ifdef KILA_P1
     kilaP1 = kila_drive(KilaBase1, KilaScale1, KilaSrc1, data);
+#ifdef KILA_FLIPBOOK
+    if (KilaMainOpts.z == 2) {
+        vec2 kilaCell = floor(photon_data_uv_frame().xy * KilaFlipbook.xy + 0.5);
+        kilaP1.x = kilaCell.x + kilaCell.y * KilaFlipbook.x + photon_data_uv_blend();
+    }
+#endif
 #endif
 #ifdef KILA_P2
     kilaP2 = kila_drive(KilaBase2, KilaScale2, KilaSrc2, data);
