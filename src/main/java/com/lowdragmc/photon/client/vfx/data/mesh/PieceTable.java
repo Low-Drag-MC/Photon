@@ -2,7 +2,6 @@ package com.lowdragmc.photon.client.vfx.data.mesh;
 
 import static com.lowdragmc.photon.client.vfx.compiler.PieceGlsl.*;
 
-import com.google.common.collect.MapMaker;
 import com.lowdragmc.photon.client.AutoCloseCleaner;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.MeshPieces;
 import com.lowdragmc.photon.client.gpu.CommandList;
@@ -10,13 +9,11 @@ import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.Map;
 import java.util.Objects;
 import org.joml.Vector3f;
 
 /** The pieces of meshes for kernels, each mesh once. What is where says {@code PieceGlsl}. */
 public final class PieceTable {
-    private static final Map<MeshPieces, GpuBuffer> BUFFERS = new MapMaker().weakKeys().makeMap();
     /** Around holes that open later it is farther from piece to piece. */
     private static final int DETOUR = 6;
 
@@ -24,14 +21,13 @@ public final class PieceTable {
     }
 
     public static GpuBuffer of(MeshPieces pieces, CommandList commands) {
-        var known = BUFFERS.get(pieces);
-        if (known != null) return known;
-        var words = describe(pieces);
-        var buffer = Objects.requireNonNull(GpuDevice.get()).createBuffer("vfx pieces", words.capacity());
-        commands.upload(buffer.all(), words);
-        BUFFERS.put(pieces, buffer);
-        AutoCloseCleaner.registerRenderThread(pieces, buffer);
-        return buffer;
+        return pieces.mesh().keep(PieceTable.class, () -> {
+            var words = describe(pieces);
+            var buffer = Objects.requireNonNull(GpuDevice.get()).createBuffer("vfx pieces", words.capacity());
+            commands.upload(buffer.all(), words);
+            AutoCloseCleaner.registerRenderThread(pieces.mesh(), buffer);
+            return buffer;
+        });
     }
 
     private static ByteBuffer describe(MeshPieces mesh) {

@@ -1,6 +1,5 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.model;
 
-import com.google.common.collect.MapMaker;
 import it.unimi.dsi.fastutil.ints.Int2IntMap;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -8,7 +7,6 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -30,8 +28,6 @@ public final class MeshPieces {
                         boolean top) {
     }
 
-    // by identity: a mesh that was loaded again is another one
-    private static final Map<PhotonMesh, MeshPieces> KNOWN = new MapMaker().weakKeys().makeMap();
     /** Nothing is flatter: what has no size cannot be scaled to one. */
     private static final float THINNEST = 1e-3f;
     private static final float WELD = 1e-3f;
@@ -47,7 +43,7 @@ public final class MeshPieces {
     }
 
     public static MeshPieces of(PhotonMesh mesh) {
-        return KNOWN.computeIfAbsent(mesh, MeshPieces::take);
+        return mesh.keep(MeshPieces.class, () -> take(mesh));
     }
 
     public PhotonMesh mesh() {

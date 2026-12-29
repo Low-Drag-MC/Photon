@@ -22,6 +22,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.entity.player.PlayerModelPart;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
@@ -120,6 +121,11 @@ public final class EntityForm {
 
     private static void failed(EntityType<?> type, Exception e) {
         if (FAILED.add(type)) Photon.LOGGER.error("The model of {} cannot be taken", EntityType.getKey(type), e);
+    }
+
+    /** The map would keep their meshes until somebody asks for another one. */
+    public static void levelUnloaded(Level level) {
+        FORMS.keySet().removeIf(entity -> entity.level() == level);
     }
 
     /** Textures and models may be others now. */

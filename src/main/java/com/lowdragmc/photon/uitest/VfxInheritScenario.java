@@ -33,6 +33,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VortexBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
@@ -44,6 +45,7 @@ import com.lowdragmc.photon.client.vfx.graph.inherit.EmitterLink;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance.Parent;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
+import com.lowdragmc.photon.client.vfx.render.OutputLook;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
@@ -52,6 +54,7 @@ import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
@@ -712,7 +715,10 @@ public class VfxInheritScenario implements UIScenario {
             case 5 -> {
                 var types = section.getSupportBlockClasses().stream().filter(type -> type != GroupBlock.class).toList();
                 if (types.isEmpty()) return;
+                var look = look(section);
                 changed.parts.add(edits.add(section, types.get(random.nextInt(types.size())), random.nextInt(blocks.size() + 1)).getUid());
+                // some bring one along
+                if (!Objects.equals(look, look(section))) changed.parts.add(section.getUid());
             }
             case 6 -> {
                 if (module == null) return;
@@ -736,6 +742,10 @@ public class VfxInheritScenario implements UIScenario {
                 }
             }
         }
+    }
+
+    private static OutputLook look(ContextNodeModel section) {
+        return VFXContext.of(section) instanceof OutputContext output ? output.look() : null;
     }
 
     private static void number(Random random, NodeModel part) {

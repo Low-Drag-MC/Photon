@@ -193,7 +193,7 @@ public final class GlDevice implements GpuDevice {
     }
 
     /** Has debuggers show what is ours by name. */
-    static void label(int type, int id, String label) {
+    public static void label(int type, int id, String label) {
         var caps = GL.getCapabilities();
         if (caps.OpenGL43 || caps.GL_KHR_debug) glObjectLabel(type, id, "photon " + label);
     }

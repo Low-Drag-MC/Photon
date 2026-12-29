@@ -12,7 +12,9 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.joml.Vector3f;
 
 import javax.annotation.Nullable;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 
 /**
@@ -84,6 +86,8 @@ public final class PhotonMesh {
     @Nullable
     private volatile Vector3f boundsSize;
     private volatile float reach = -1f;
+    @Nullable
+    private Map<Object, Object> kept;
 
     private PhotonMesh(float[] geometry, float[] attributes, float[] spriteBounds, int[] indices,
                        boolean[] quadPaired, @Nullable float[] suppliedTangents,
@@ -117,6 +121,20 @@ public final class PhotonMesh {
         this.submeshIndexEnds = topology.submeshIndexEnds;
         this.topology = topology.topology;
         this.geometryRevision = revision;
+    }
+
+    /**
+     * What was made of this very mesh and is gone with it. A static map with weak keys would hold on to it until somebody
+     * uses that map again.
+     *
+     * @param what says all there is to know about how to make it, compared by {@code equals}
+     */
+    @SuppressWarnings("unchecked")
+    public synchronized <T> T keep(Object what, Supplier<T> make) {
+        if (kept == null) kept = new HashMap<>();
+        var known = (T) kept.get(what);
+        if (known == null) kept.put(what, known = make.get());
+        return known;
     }
 
     static boolean hasSprite(float[] spriteBounds, int vertex) {

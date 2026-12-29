@@ -1,6 +1,5 @@
 package com.lowdragmc.photon.client.vfx.data.mesh;
 
-import com.google.common.collect.MapMaker;
 import com.lowdragmc.photon.client.AutoCloseCleaner;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMesh;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.TextureLayer;
@@ -14,9 +13,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.BitSet;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.function.IntFunction;
 import net.minecraft.client.renderer.texture.TextureAtlas;
@@ -37,8 +34,8 @@ final class MeshSurfaces {
 
     private static final List<TextureLayer> BLOCKS = List.of(new TextureLayer(TextureAtlas.LOCATION_BLOCKS, -1));
 
-    // by identity: a mesh that was loaded again is another one
-    private static final Map<PhotonMesh, Map<Integer, GpuBuffer>> BUFFERS = new MapMaker().weakKeys().makeMap();
+    private record Surface(boolean blocks, int across) {
+    }
 
     private MeshSurfaces() {
     }
@@ -78,12 +75,11 @@ final class MeshSurfaces {
      * @param blocks whether it is textured with blocks and items
      */
     static GpuBuffer of(PhotonMesh topology, boolean blocks, int across, CommandList commands) {
-        var known = BUFFERS.computeIfAbsent(topology, mesh -> new HashMap<>());
-        if (known.containsKey(across)) return known.get(across);
-        var buffer = create(topology, part -> blocks ? BLOCKS : List.of(), across, commands);
-        known.put(across, buffer);
-        AutoCloseCleaner.registerRenderThread(topology, buffer);
-        return buffer;
+        return topology.keep(new Surface(blocks, across), () -> {
+            var buffer = create(topology, part -> blocks ? BLOCKS : List.of(), across, commands);
+            AutoCloseCleaner.registerRenderThread(topology, buffer);
+            return buffer;
+        });
     }
 
     /** @param textures of each part, the lowest first */

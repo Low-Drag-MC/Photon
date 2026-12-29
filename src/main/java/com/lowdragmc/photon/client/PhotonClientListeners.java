@@ -2,15 +2,19 @@ package com.lowdragmc.photon.client;
 
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.collision.BlockFilter;
+import com.lowdragmc.photon.client.collision.CollisionWorld;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
-import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.compat.iris.IrisOverlay;
+import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.fx.FXPreloader;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityForm;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMeshCache;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.OpaqueDepthCapture;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.StackedDistortion;
-import com.lowdragmc.photon.client.collision.BlockFilter;
-import com.lowdragmc.photon.client.collision.CollisionWorld;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
+import com.lowdragmc.photon.client.gameobject.particle.renderer.CameraMotion;
 import com.lowdragmc.photon.client.light.DynamicLightManager;
 import com.lowdragmc.photon.client.light.DynamicLightRenderer;
 import com.lowdragmc.photon.client.light.PhotonLights;
@@ -18,7 +22,10 @@ import com.lowdragmc.photon.client.light.VoxelWorld;
 import com.lowdragmc.photon.client.light.dev.LightCommands;
 import com.lowdragmc.photon.client.postfx.PhotonPostFX;
 import com.lowdragmc.photon.client.postfx.runtime.PostFXCamera;
+import com.lowdragmc.photon.client.vfx.data.world.SectionCache;
+import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.world.level.Level;
@@ -26,11 +33,6 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMeshCache;
-import com.lowdragmc.photon.client.gameobject.particle.renderer.CameraMotion;
-import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
-import com.lowdragmc.photon.client.vfx.data.world.SectionCache;
-import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
@@ -39,8 +41,6 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
-
-import java.util.List;
 
 @EventBusSubscriber(modid = Photon.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME)
 public class PhotonClientListeners {
@@ -103,6 +103,7 @@ public class PhotonClientListeners {
             PhotonLights.onLevelUnload(level);
             CollisionWorld.levelUnloaded(level);
             SectionCache.levelUnloaded(level);
+            EntityForm.levelUnloaded(level);
             StackedDistortion.release();
             RenderPassPipeline.releasePackLayer();
         }

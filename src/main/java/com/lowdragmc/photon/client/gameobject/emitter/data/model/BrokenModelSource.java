@@ -1,6 +1,5 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.model;
 
-import com.google.common.collect.MapMaker;
 import com.lowdragmc.lowdraglib2.configurator.annotation.ConfigNumber;
 import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
@@ -20,9 +19,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
 
 /** Another model, cut into {@link MeshFracture pieces}: as many parts as there are pieces. */
 @OnlyIn(Dist.CLIENT)
@@ -59,9 +56,6 @@ public final class BrokenModelSource implements IModelSource {
 
     private record Cut(MeshFracture.Settings settings, Inside inside, BlockState block) {
     }
-
-    // by identity: a mesh that was loaded again is another one
-    private static final Map<PhotonMesh, Map<Cut, PhotonMesh>> KNOWN = new MapMaker().weakKeys().makeMap();
 
     public BrokenModelSource() {
     }
@@ -114,7 +108,7 @@ public final class BrokenModelSource implements IModelSource {
         var whole = source.getMesh();
         if (whole.isEmpty()) return whole;
         var cut = new Cut(new MeshFracture.Settings(pieces, seed, uneven, brightness, repeat), inside, block);
-        return KNOWN.computeIfAbsent(whole, any -> new ConcurrentHashMap<>()).computeIfAbsent(cut, any -> MeshFracture.cut(whole, cut.settings, insides(whole)));
+        return whole.keep(cut, () -> MeshFracture.cut(whole, cut.settings, insides(whole)));
     }
 
     private MeshFracture.Insides insides(PhotonMesh whole) {

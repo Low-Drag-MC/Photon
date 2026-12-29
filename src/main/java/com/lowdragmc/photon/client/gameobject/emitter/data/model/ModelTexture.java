@@ -1,24 +1,22 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.model;
 
-import com.google.common.collect.MapMaker;
 import com.lowdragmc.photon.client.AutoCloseCleaner;
 import com.lowdragmc.photon.client.PhotonShaders;
+import com.lowdragmc.photon.client.gpu.gl.GlDevice;
 import com.lowdragmc.photon.client.postfx.runtime.SceneBlit;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2i;
-
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 
 import static org.lwjgl.opengl.GL33C.*;
 
@@ -84,9 +82,6 @@ public final class ModelTexture {
         }
     }
 
-    // by identity
-    private static final Map<PhotonMesh, Textured> KNOWN = new MapMaker().weakKeys().makeMap();
-
     /** The texture is this one as it is. */
     @Nullable
     private final ResourceLocation only;
@@ -104,7 +99,8 @@ public final class ModelTexture {
 
     /** @param layers what is on each submesh, the lowest first; no two of its faces share a corner */
     static Textured of(PhotonMesh mesh, List<List<TextureLayer>> layers) {
-        return KNOWN.computeIfAbsent(mesh.topology(), topology -> texture(topology, layers));
+        var topology = mesh.topology();
+        return topology.keep(ModelTexture.class, () -> texture(topology, layers));
     }
 
     private static Textured texture(PhotonMesh mesh, List<List<TextureLayer>> layers) {
@@ -226,6 +222,7 @@ public final class ModelTexture {
         int x = GlStateManager.Viewport.x(), y = GlStateManager.Viewport.y(), wide = GlStateManager.Viewport.width(), high = GlStateManager.Viewport.height();
         handle.id = GlStateManager._genTexture();
         GlStateManager._bindTexture(handle.id);
+        GlDevice.label(GL_TEXTURE, handle.id, "model texture");
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0L);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
