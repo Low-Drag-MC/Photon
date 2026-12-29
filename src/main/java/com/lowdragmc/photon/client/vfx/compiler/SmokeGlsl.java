@@ -67,6 +67,8 @@ public final class SmokeGlsl {
             // steps of whole numbers for one unit
             #define PS_RATE_UNIT 1024.0
             #define PS_PULL_UNIT 64.0
+            // beyond this one has more than enough, and more would make it less than nothing
+            #define PS_FULL 0x40000000
             """.formatted(SPLAT_WORDS, LARGE_WORDS, MOST_LARGE);
 
     private SmokeGlsl() {
@@ -137,7 +139,9 @@ public final class SmokeGlsl {
                                 int at = ((z * ps_half.y + y) * ps_half.x + x) * PS_SPLAT_WORDS;
                                 for (int i = 0; i < PS_SPLAT_WORDS; i++) {
                                     int whole = int(round(ps_give[i] * ps_much * (i < 5 ? PS_RATE_UNIT : PS_PULL_UNIT)));
-                                    if (whole != 0) atomicAdd(ps_splats[at + i], whole);
+                                    if (whole == 0) continue;
+                                    int before = atomicAdd(ps_splats[at + i], whole);
+                                    if (abs(before) > PS_FULL && (before > 0) == (whole > 0)) atomicAdd(ps_splats[at + i], -whole);
                                 }
                             }
                         }

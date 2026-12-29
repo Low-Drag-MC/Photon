@@ -43,7 +43,8 @@ import org.joml.Vector3f;
         environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxLooksScenario implements UIScenario {
     /** Read for their brightness all over, so they do not fade out. */
-    private static final Set<String> MASKS = Set.of("mask_round", "mask_box", "mask_up");
+    /** They go on to the edges of their pictures, and are meant to. */
+    private static final Set<String> FILLED = Set.of("mask_round", "mask_box", "mask_up", "ice", "pane", "brush_taper", "brush_tip", "brush_spike", "brush_band", "brush_ring", "brush_fire");
     private static final ResourceLocation SHEET = Photon.id("uitest_sheet");
     private static final int[] COLORS = {0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF, 0xFFFFFF, 0xFF8000};
 
@@ -118,9 +119,11 @@ public class VfxLooksScenario implements UIScenario {
         }
         var wrong = new ArrayList<String>();
         int count = 0;
-        for (var names : MaterialLibrary.textures().values()) {
-            for (var name : names) {
+        for (var group : MaterialLibrary.textures().entrySet()) {
+            for (var name : group.getValue()) {
                 count++;
+                // those of a mesh are as large and as full as it needs
+                if (group.getKey().equals("model")) continue;
                 var problem = problem(name, sheets.getOrDefault(MaterialLibrary.texture(name).getPath(), new Vector2i(1)));
                 if (problem != null) wrong.add(name + ": " + problem);
             }
@@ -145,7 +148,7 @@ public class VfxLooksScenario implements UIScenario {
                 if (across > 1 || down > 1) return "a seam of " + across + ", " + down;
                 return trail && !clear(image, 0, 0, width, height, false) ? "an edge along the sides" : null;
             }
-            if (MASKS.contains(name)) return null;
+            if (FILLED.contains(name)) return null;
             int empty = 0;
             for (int i = 0; i < sheet.x * sheet.y; i++) {
                 int x = i % sheet.x * (width / sheet.x), y = i / sheet.x * (height / sheet.y);

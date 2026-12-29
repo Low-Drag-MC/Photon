@@ -135,7 +135,7 @@ public class VfxLangScenario implements UIScenario {
     /** A context that takes the block. */
     private static Class<? extends VFXContext> home(Class<? extends Node> block) {
         var fits = block.getAnnotation(UseWithContext.class);
-        for (var context : List.of(UpdateContext.class, SimulationStageContext.class, InitializeContext.class, SpawnContext.class, QuadOutputContext.class, SurfaceOutputContext.class)) {
+        for (var context : List.of(UpdateContext.class, SimulationStageContext.class, InitializeContext.class, SpawnContext.class, QuadOutputContext.class, SurfaceOutputContext.class, MeshOutputContext.class)) {
             if (fits == null) return context;
             for (var type : fits.value()) if (type.isAssignableFrom(context)) return context;
         }

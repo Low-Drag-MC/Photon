@@ -89,7 +89,7 @@ public final class CacheLibrary implements ResourceManagerReloadListener {
         if (resource == null) return null;
         try (var in = resource.open()) {
             return new Loaded(CacheFile.read(in));
-        } catch (IOException e) {
+        } catch (IOException | OutOfMemoryError e) {
             Photon.LOGGER.error("The simulation cache {} cannot be read", file, e);
             return null;
         }

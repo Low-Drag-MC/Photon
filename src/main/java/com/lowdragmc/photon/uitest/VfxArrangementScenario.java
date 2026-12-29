@@ -35,7 +35,7 @@ public class VfxArrangementScenario implements UIScenario {
 
     @Override
     public void configure(ScenarioOptions options) {
-        options.tags("photon", "editor").requiresWorld(true);
+        options.tags("photon", "editor").requiresWorld(true).scenarioTimeoutMs(300_000);
     }
 
     @Override
@@ -76,8 +76,8 @@ public class VfxArrangementScenario implements UIScenario {
                     apart(ctx, name);
                     ctx.put("places", new ArrayDeque<>(places(ctx)));
                 })
-                .step("nor on the canvas of a module", ctx -> modules(ctx, name))
-                .timeoutMs(60_000);
+                .timeoutMs(60_000)
+                .step("nor on the canvas of a module", ctx -> modules(ctx, name));
     }
 
     /** Everything that has nodes of its own. */

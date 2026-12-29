@@ -56,16 +56,19 @@ public class FollowPathBlock extends AbstractForceBlock {
         ctx.line("vec3 a = " + items + "[i].xyz, way = " + items + "[(i + 1) % count].xyz - a;");
         ctx.line("float t = clamp(dot(" + at + " - a, way) / max(dot(way, way), 1e-8), 0.0, 1.0);");
         ctx.line("vec3 off = " + at + " - a - way * t;");
-        ctx.line("if (dot(off, off) < near) { near = dot(off, off); piece = i; part = t; }");
+        ctx.line("if (dot(way, way) > 1e-10 && dot(off, off) < near) { near = dot(off, off); piece = i; part = t; }");
         ctx.line("}");
         // outside a corner both are as near: whoever got there goes by the one that follows, or it would go straight on
-        ctx.line("if (part > 0.9999 && " + (closed ? "true" : "piece < pieces - 1") + ") { piece = (piece + 1) % count; part = 0.0; }");
+        ctx.line("for (int i = 0; i < pieces && part > 0.9999" + (closed ? "" : " && piece < pieces - 1") + "; i++) {");
+        ctx.line("piece = (piece + 1) % count;");
+        ctx.line("part = distance(" + items + "[piece].xyz, " + items + "[(piece + 1) % count].xyz) > 1e-5 ? 0.0 : 1.0;");
+        ctx.line("}");
         ctx.line("vec3 p[4], way;");
         ctx.line("for (int i = 0; i < 4; i++) p[i] = " + items + "[" + (closed ? "(piece + i - 1 + count) % count" : "clamp(piece + i - 1, 0, count - 1)") + "].xyz;");
         if (rounded) {
             ctx.line("vec3 on = pv_through(p[0], p[1], p[2], p[3], part, way);");
             // the bend is not where the straight line was
-            ctx.line("part = clamp(part + dot(" + at + " - on, way) / (3.0 * dot(way, way)), 0.0, 1.0);");
+            ctx.line("part = clamp(part + dot(" + at + " - on, way) / (3.0 * max(dot(way, way), 1e-10)), 0.0, 1.0);");
             ctx.line("on = pv_through(p[0], p[1], p[2], p[3], part, way);");
         } else {
             ctx.line("vec3 on = pv_straight(p[1], p[2], part, way);");

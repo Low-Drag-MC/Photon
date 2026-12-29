@@ -40,7 +40,7 @@ public final class VolumeCache implements ResourceManagerReloadListener {
         return volumes.computeIfAbsent(key, any -> CompletableFuture.supplyAsync(() -> {
             try {
                 return make.call();
-            } catch (Exception e) {
+            } catch (Exception | OutOfMemoryError e) {
                 Photon.LOGGER.warn("No volume from {}", key, e);
                 return null;
             }

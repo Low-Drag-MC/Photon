@@ -25,6 +25,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.EffectReaction;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.EventReaction;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.IVFXReaction;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.SignalReaction;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.SoundReaction;
 import com.lowdragmc.photon.client.light.DynamicLight;
@@ -295,6 +296,11 @@ public class VfxEmittersScenario implements UIScenario {
                             && back.getFirst().getAction() instanceof SignalReaction other && other.getChannel().equals("uitest")
                             && back.get(1).getAction() instanceof EffectReaction again && again.isScaled() && Objects.equals(again.getEffect(), spark));
                     ctx.check("saved again it is the same", tag.equals(loaded.serializeWrapper()), tag, loaded.serializeWrapper());
+                    var foreign = new CompoundTag();
+                    foreign.putString("type", "of_another_mod");
+                    foreign.putInt("strength", 3);
+                    var unknown = IVFXReaction.load(foreign);
+                    ctx.check("one nobody knows is kept", foreign.equals(unknown.save()) && !(unknown instanceof SoundReaction), foreign, unknown.save());
 
                     var heard = new ArrayList<CompoundTag>();
                     PhotonSignals.Listener listener = (executor, channel, name, data, time) -> {

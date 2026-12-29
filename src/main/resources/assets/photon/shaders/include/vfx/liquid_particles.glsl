@@ -33,6 +33,13 @@ vec3 ps_placeOf(int particle) {
     return (ps_read3(particle + PS_AT_POSITION) + ps_shift - ps_corner) / ps_cell;
 }
 
+// How much of its mass counts. More than a crowd in one place would be more than whole numbers can add up to, and of
+// one just born nobody has counted yet how many are with it.
+float ps_weight(int particle) {
+    float density = ps_read(particle + PS_AT_DENSITY);
+    return min(1.0, PS_CROWD / max(density > 0.0 ? density : float(ps_alive) * ps_mass, 1e-6));
+}
+
 // its velocity, with this turn's share of what the forces of the graph do to it in a step
 vec3 ps_pushed(int particle) {
     return ps_limited((ps_read3(particle + PS_AT_VELOCITY) + ps_read3(particle + PS_AT_PUSH) / float(ps_turns)) * ps_rate);

@@ -38,6 +38,7 @@ import com.lowdragmc.photon.client.vfx.graph.operator.DirectionNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.EffectTimeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.EnvelopeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.OnStripNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RaycastWorldNode;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import com.lowdragmc.photon.client.vfx.shape.VFXShape;
@@ -732,6 +733,20 @@ public class VfxStripShapesScenario implements UIScenario {
         try (var strong = stalks(BendBlock.FIRST_POINT, new Vector3f(500, 0, 0), 0.05, node -> node.input("mostAngle", 60f))) {
             strong.run(2);
             near(ctx, "never farther than it may", Math.cos(Math.toRadians(60)), vector(strip(strong.particles(), 0).getLast(), "custom_direction").y, 1e-2);
+        }
+        for (var stands : List.of(BendBlock.FIRST_POINT, BendBlock.BIRTHPLACE)) {
+            try (var sim = sim(1, system -> {
+                var place = system.graph().node(OnStripNode.class);
+                var lives = system.graph().node(MultiplyNode.class).input("a", 1000f);
+                system.graph().connect(place.model(), "along", lives.model(), "b");
+                system.graph().connect(lives.model(), "out", system.start(SetAttributeBlock.Lifetime.class).model(), "value");
+                system.update(BendBlock.class).option(BendBlock.STANDS, stands).input("wind", new Vector3f(2, 0, 0)).input("length", 2f).input("flutter", 0f);
+            }).step(0.05)) {
+                var before = place(strip(sim.run(3).particles(), 0).getLast());
+                var points = strip(sim.run(3).particles(), 0);
+                ctx.check(stands + ": the first is gone", points.getFirst().get("particleId") == 1, 1, points.getFirst().get("particleId"));
+                near(ctx, stands + ": the others stand where they did", before, place(points.getLast()), 0.1);
+            }
         }
         // told where to stand as the object sees it, they come along with it
         try (var sim = sim(1, system -> {

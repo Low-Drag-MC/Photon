@@ -151,6 +151,8 @@ public final class VFXScheduler {
             // it must not take the frame along
             Photon.LOGGER.error("Running GPU effects failed", e);
             work.forEach(FrameWork::failed);
+            // what was to be cleared this time is not
+            for (var instance : instances) if (instance.wasReset) instance.resetPending = true;
         }
     }
 
@@ -205,6 +207,7 @@ public final class VFXScheduler {
         for (var instance : instances) {
             guarded(instance, () -> {
                 instance.allocate(device);
+                instance.wasReset = instance.resetPending;
                 if (instance.resetPending) reset(commands, instance);
             });
         }

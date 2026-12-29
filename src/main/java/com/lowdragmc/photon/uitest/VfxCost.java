@@ -53,6 +53,9 @@ final class VfxCost {
         var busy = BUSY.subList(Math.min(SETTLE, BUSY.size()), BUSY.size());
         double before = middle(idle), during = busy.stream().mapToDouble(d -> d).average().orElse(0);
         Photon.LOGGER.info("VFX COST {}: {} ms a frame over {} frames, {} without, median {}", what, "%.3f".formatted(during), busy.size(), "%.3f".formatted(before), "%.3f".formatted(middle(busy)));
+        var tenths = new ArrayList<String>();
+        for (int i = 0; i < 10; i++) tenths.add("%.2f".formatted(middle(busy.subList(busy.size() * i / 10, busy.size() * (i + 1) / 10))));
+        Photon.LOGGER.info("VFX COST {}: from tenth to tenth {}", what, tenths);
         IDLE.clear();
         BUSY.clear();
     }

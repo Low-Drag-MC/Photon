@@ -20,12 +20,14 @@ void main() {
     mat3 change = mat3(ps_read3(self + PS_AT_CHANGE_X), ps_read3(self + PS_AT_CHANGE_Y), ps_read3(self + PS_AT_CHANGE_Z)) * ps_turnTime;
     mat3 spread = change + ps_stress(self, change);
 
+    float mass = ps_mass * ps_weight(self);
+
     ivec3 first;
     vec3 shares[3];
     ps_shares(at, first, shares);
     for (int z = 0; z < 3; z++) for (int y = 0; y < 3; y++) for (int x = 0; x < 3; x++) {
         ivec3 cell = first + ivec3(x, y, z);
-        float share = shares[x].x * shares[y].y * shares[z].z * ps_mass;
+        float share = shares[x].x * shares[y].y * shares[z].z * mass;
         ivec4 given = ivec4(round(vec4(velocity + spread * (vec3(cell) + 0.5 - at), 1.0) * share * vec4(vec3(PS_FINE), PS_UNIT)));
 #ifdef PS_PAIRS
         int node = ps_nodeAt(cell) * 2;

@@ -101,7 +101,7 @@ public class VfxEntityModelsScenario implements UIScenario {
         return entity;
     }
 
-    private static VFXHost host(Level level, @Nullable Entity owner) {
+    static VFXHost host(Level level, @Nullable Entity owner) {
         return new VFXHost() {
             @Override
             public Level level() {

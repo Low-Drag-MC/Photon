@@ -900,11 +900,11 @@ public class VfxMotionScenario implements UIScenario {
                 if (which.equals(ShowBlock.CONDITION)) graph.connect(graph.node(ChanceNode.class).input("chance", 0.3f).model(), "yes", show.model(), "condition");
             });
             ctx.put("effect", VfxTest.play(ctx, BlockPos.containing(ctx.requirePlayer().getEyePosition()), VfxTest.emitter(VfxTest.path("shown"))));
-        }).timeoutMs(10_000).waitUntil("they are drawn", ctx -> VfxTest.drawn(ctx.get("effect"), count)).frames(2).step("only those", ctx -> {
+        }).timeoutMs(10_000).waitUntil("they are drawn", ctx -> VfxTest.drawn(ctx.get("effect")) > 0).frames(2).step("only those", ctx -> {
             var draw = VfxTest.playing(ctx.<BlockEffectExecutor>get("effect")).draws().getFirst();
             var data = VfxSim.read(draw.instances(0));
-            int seen = 0;
-            for (int i = 0; i < count; i++) if (data.getFloat(i * OutputGlsl.QUAD_WORDS * 4 + 12) > 0) seen++;
+            int seen = 0, drawn = VfxTest.drawn(ctx.get("effect"));
+            for (int i = 0; i < drawn; i++) if (data.getFloat(i * OutputGlsl.QUAD_WORDS * 4 + 12) > 0) seen++;
             double expected = which.equals(ShowBlock.RELEASED) ? 0.7 : 0.3;
             near(ctx, which, expected, seen / (double) count, 0.05);
             VfxTest.stop();

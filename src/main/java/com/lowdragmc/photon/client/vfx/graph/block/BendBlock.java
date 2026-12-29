@@ -77,8 +77,13 @@ public class BendBlock extends VFXBlock {
             ctx.line("if (" + vfx.isNewborn() + ") " + vfx.write(ROOT) + " = " + root + ";");
             ctx.line(root + " = " + vfx.read(ROOT) + ";");
         } else {
-            var first = ctx.temp(GlslType.INT, strip.place() + " == 0 ? -1 : " + vfx.own().living(vfx.strips().link(new ShaderExpr("int(pv_slot)", GlslType.INT), Link.FIRST)));
-            ctx.line("if (" + first + " >= 0) " + root + " = " + vfx.own().read(VFXAttributes.POSITION, first) + ";");
+            // kept for when that one is gone: the next of those born together is not where the strip stands
+            var first = ctx.temp(GlslType.INT, vfx.own().living(vfx.strips().link(new ShaderExpr("int(pv_slot)", GlslType.INT), Link.FIRST)).code());
+            ctx.line("if (" + strip.place() + " == 0) " + vfx.write(ROOT) + " = " + root + ";");
+            var isFirst = vfx.perStrip() == 0 ? "" : " && uint(" + vfx.own().read(VFXAttributes.PARTICLE_ID, first) + ") % " + vfx.perStrip() + "u == 0u";
+            ctx.line("else if (" + first + " >= 0" + isFirst + ") " + vfx.write(ROOT) + " = " + vfx.own().read(VFXAttributes.POSITION, first) + ";");
+            ctx.line("else if (" + vfx.isNewborn() + ") " + vfx.write(ROOT) + " = " + root + ";");
+            ctx.line(root + " = " + vfx.read(ROOT) + ";");
         }
         var length = ctx.temp(GlslType.FLOAT, "max(" + ctx.input("length") + scale(vfx) + ", 0.0)");
         var up = ctx.temp(GlslType.VEC3, "pv_direction(" + vfx.toSimulation(ctx.input("up"), Meaning.DIRECTION, space()) + ")");

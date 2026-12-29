@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.vfx.smoke;
 
 import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
 
+import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.CommandList.UniformRange;
 import com.lowdragmc.photon.client.gpu.ComputePipeline;
@@ -108,6 +109,8 @@ public final class SmokeGrid implements AutoCloseable {
     /** The one of other cells whose content it takes over with its first step. */
     @Nullable
     private SmokeGrid before;
+    /** The detail there was no memory for. */
+    private float refused = -1;
 
     /** @param detail the share of the cells its settings ask for along each edge */
     private SmokeGrid(GpuDevice device, VFXProgram.SystemProgram program, CompiledVFX.Output output, SmokeKernels kernels, float detail) {
@@ -162,8 +165,15 @@ public final class SmokeGrid implements AutoCloseable {
      */
     public SmokeGrid resized(GpuDevice device, float detail) {
         float wanted = cell(settings().box(), detail);
-        if (before != null || Math.abs(wanted / box.cell - 1) < 0.05f) return this;
-        var next = new SmokeGrid(device, program, output, kernels, detail);
+        if (before != null || detail == refused || Math.abs(wanted / box.cell - 1) < 0.05f) return this;
+        SmokeGrid next;
+        try {
+            next = new SmokeGrid(device, program, output, kernels, detail);
+        } catch (RuntimeException e) {
+            Photon.LOGGER.warn("Smoke stays as detailed as it is", e);
+            refused = detail;
+            return this;
+        }
         next.sources.addAll(sources);
         next.clock = clock;
         next.waiting = waiting;

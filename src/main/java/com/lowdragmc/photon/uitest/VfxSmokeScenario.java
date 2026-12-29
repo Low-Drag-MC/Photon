@@ -60,6 +60,7 @@ public class VfxSmokeScenario implements UIScenario {
     @Override
     public void define(ScenarioBuilder s) {
         s.step("nothing is lost in a closed box", VfxSmokeScenario::conserves)
+                .step("very many in one place", VfxSmokeScenario::crowds)
                 .step("hot gas rises", VfxSmokeScenario::rises)
                 .step("as much comes in as goes out", VfxSmokeScenario::isFreeOfDivergence)
                 .step("it stays where it is in the world", VfxSmokeScenario::staysBehind)
@@ -224,6 +225,16 @@ public class VfxSmokeScenario implements UIScenario {
             double expected = 2 * Math.pow(0.6, 3) * 32 * Math.PI / 105 / volume(grid);
             ctx.check("about as much while it is pulled along", Math.abs(before / expected - 1) < 0.1, expected, before);
             ctx.check("it goes with the particle", new Cells(grid.smoke()).center(3).x > 27, "> 27", new Cells(grid.smoke()).center(3).x);
+        }
+    }
+
+    private static void crowds(TestContext ctx) {
+        try (var sim = sim(system -> {
+            VFXGraph.setInput(system.capacity(100_000).burst(99_999).output, "smokeRate", 200f);
+            VFXGraph.setInput(system.output, "heatRate", 0f);
+        })) {
+            var smoke = new Cells(grid(sim.run(0.1)).smoke());
+            ctx.check("far too much of it is still a lot", smoke.allFinite() && smoke.max(3) > 100, "> 100", smoke.max(3));
         }
     }
 

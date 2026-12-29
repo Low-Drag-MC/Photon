@@ -78,6 +78,7 @@ void main() {
             fuller += flow.w * off;
             density += flow.w;
         }
+        if (density > PS_CROWDED) density /= ps_weight(self);
         change *= 4.0;
         // where many are in one place they would drive each other apart ever faster without getting anywhere
         change *= min(1.0, 1.0 / max(length(vec3(length(change[0]), length(change[1]), length(change[2]))), 1e-6));

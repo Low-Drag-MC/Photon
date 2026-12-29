@@ -74,6 +74,7 @@ public class VfxEdgesScenario implements UIScenario {
                 .step("lifetimes that are no numbers", VfxEdgesScenario::lifetimes)
                 .step("loops shorter than a step", VfxEdgesScenario::shortLoops)
                 .step("the number of the loop", VfxEdgesScenario::loopNumber)
+                .step("a spawner that runs for days", VfxEdgesScenario::days)
                 .step("shapes with inputs out of bounds", VfxEdgesScenario::shapes)
                 .step("noise with inputs out of bounds", VfxEdgesScenario::noise)
                 .step("an output wired twice", VfxEdgesScenario::twice)
@@ -270,6 +271,21 @@ public class VfxEdgesScenario implements UIScenario {
         })) {
             int alive = sim.run(1).particles().size();
             ctx.check("four times in each", Math.abs(alive - 200) <= 2, 200, alive);
+        }
+    }
+
+    private static void days(TestContext ctx) {
+        try (var sim = new VfxSim(graph -> {
+            var system = new VfxGraphs(graph).capacity(4096).rate(100).start(SetAttributeBlock.Lifetime.class, 0.01f);
+            var beats = graph.addBlock(system.spawn, SpawnPeriodicBlock.class);
+            VFXGraph.setInput(beats, "count", 1000f);
+            VFXGraph.setInput(beats, "period", 0.7f);
+        })) {
+            sim.step(1000).run(200_000);
+            int before = sim.state(0, KernelInterface.NEXT_ID);
+            sim.step(1 / 333.0).run(7);
+            int births = sim.state(0, KernelInterface.NEXT_ID) - before;
+            ctx.check("as many as at first", Math.abs(births - 10_700) < 3, 10_700, births);
         }
     }
 

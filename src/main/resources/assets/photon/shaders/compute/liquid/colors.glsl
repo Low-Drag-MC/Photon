@@ -22,6 +22,7 @@ void main() {
     vec3 at = ps_placeOf(self);
     if (!ps_isWithin(at)) return;
     vec3 color = clamp(ps_read3(self + PS_AT_COLOR), vec3(0.0), vec3(64.0));
+    float mass = ps_mass * ps_weight(self);
     ivec3 first;
     vec3 shares[3];
     ps_shares(at, first, shares);
@@ -32,7 +33,7 @@ void main() {
 #ifdef PS_TAKES
         sum += vec4(ps_given[node], ps_given[node + 1], ps_given[node + 2], ps_given[node + 3]) * share;
 #else
-        ivec4 given = ivec4(round(vec4(color, 1.0) * (share * ps_mass * PS_UNIT)));
+        ivec4 given = ivec4(round(vec4(color, 1.0) * (share * mass * PS_UNIT)));
 #ifdef PS_PAIRS
         // none of them is ever below zero
         atomicAdd(ps_given[node / 2], (int64_t(given.y) << 32) + int64_t(given.x));

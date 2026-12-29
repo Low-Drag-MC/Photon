@@ -51,6 +51,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.WavesBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.WetGroundBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
+import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
@@ -133,7 +134,7 @@ public class VfxNodesScenario implements UIScenario {
             };
             settings(ctx, cases, type.getSimpleName() + " in " + context.getSimpleName(), (graph, set, wired) -> {
                 boolean onSurface = context == SurfaceOutputContext.class;
-                var system = new VfxGraphs(graph, onSurface ? SurfaceOutputContext.class : QuadOutputContext.class);
+                var system = new VfxGraphs(graph, onSurface ? SurfaceOutputContext.class : context == MeshOutputContext.class ? MeshOutputContext.class : QuadOutputContext.class);
                 // forces and collisions only do all they do to a particle that moves
                 system.burst(1).start(SetAttributeBlock.Velocity.class, new org.joml.Vector3f(1));
                 if (type == CarriedBySmokeBlock.class) new VfxGraphs(graph, SmokeOutputContext.class).burst(1);

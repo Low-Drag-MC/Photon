@@ -35,6 +35,8 @@ public interface IVFXReaction extends IConfigurable, IPersistedSerializable, ILD
     }
 
     static IVFXReaction load(CompoundTag tag) {
+        if (tag.isEmpty()) return new SoundReaction();
+        if (!PhotonRegistries.VFX_REACTIONS.containKey(tag.getString("type"))) return new UnknownReaction(tag.copy());
         return CODEC.parse(NbtOps.INSTANCE, tag).result().orElseGet(SoundReaction::new);
     }
 }

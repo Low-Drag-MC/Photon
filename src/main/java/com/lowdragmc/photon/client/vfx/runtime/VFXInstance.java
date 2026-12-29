@@ -6,6 +6,7 @@ import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.AutoCloseCleaner;
 import com.lowdragmc.photon.client.gpu.CommandList;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.gpu.GpuSlice;
@@ -42,9 +43,10 @@ public final class VFXInstance implements AutoCloseable {
 
     public static final class SystemState implements AutoCloseable {
         private final VFXProgram.SystemProgram program;
-        final GpuBuffer attributes;
-        final GpuBuffer lists;
-        final GpuBuffer state;
+        // what one of them fails to get the others give back
+        GpuBuffer attributes;
+        GpuBuffer lists;
+        GpuBuffer state;
         // as of the last readback
         private int alive;
         private boolean finished;
@@ -66,10 +68,10 @@ public final class VFXInstance implements AutoCloseable {
             this.program = program;
             var system = program.system();
             long capacity = system.capacity();
-            attributes = device.createBuffer("vfx attributes", capacity * Math.max(1, system.layout().stride()) * 4);
-            lists = device.createBuffer("vfx lists", capacity * 3 * 4);
-            state = device.createBuffer("vfx state", KernelInterface.STATE_HEADER + system.slots() * 4L);
             try {
+                attributes = device.createBuffer("vfx attributes", capacity * Math.max(1, system.layout().stride()) * 4);
+                lists = device.createBuffer("vfx lists", capacity * 3 * 4);
+                state = device.createBuffer("vfx state", KernelInterface.STATE_HEADER + system.slots() * 4L);
                 for (var output : system.outputs()) {
                     var smoke = output.smoke() == null ? null : SmokeGrid.create(device, program, output, smokeDetail);
                     if (smoke == null) continue;
@@ -188,9 +190,7 @@ public final class VFXInstance implements AutoCloseable {
 
         @Override
         public void close() {
-            attributes.close();
-            lists.close();
-            state.close();
+            for (var buffer : new GpuBuffer[]{attributes, lists, state}) if (buffer != null) buffer.close();
             smokes.forEach(SmokeGrid::close);
             for (var extra : extras.values()) {
                 try {
@@ -218,12 +218,15 @@ public final class VFXInstance implements AutoCloseable {
     private final VFXPlayback playback;
     private final Map<String, Object> values = new HashMap<>();
     private Map<String, Object> taken = Map.of();
+    private final Map<IModelSource, IModelSource> models = new HashMap<>();
     final ArrayDeque<Step> steps = new ArrayDeque<>();
     final Map<String, List<Consumer<VFXEvent>>> listeners = new HashMap<>();
     private final Systems systems;
     private VFXHost host = VFXHost.NOWHERE;
     private int seed;
     boolean resetPending = true;
+    /** With the latest list of commands. */
+    boolean wasReset;
     /** Seconds since the last reset that steps are queued for. */
     private double clock;
     /** How far it was told to go to begin with: up to there nothing is skipped. */
@@ -332,9 +335,24 @@ public final class VFXInstance implements AutoCloseable {
         nextLook = 0;
         broken = false;
         generation++;
+        models.clear();
         systems.events.clear();
         systems.all.forEach(SystemState::forget);
         if (playback != null) playback.reset();
+    }
+
+    /** What a model that does not always look the same is for this effect: what it was when that first asked for it. */
+    public IModelSource taken(IModelSource source) {
+        var pose = latestPose();
+        if (pose == null) return source;
+        var moment = new IModelSource.Moment(host.level(), host.owner(), pose.origin(), pose.localToWorld(), clock);
+        var now = models.get(source);
+        if (now == null) {
+            now = source.taken(moment);
+            if (now != source) models.put(source.copy(), now);
+        }
+        now.shown(moment);
+        return now;
     }
 
     public double clock() {

@@ -165,7 +165,7 @@ public class VfxOutputsScenario implements UIScenario {
                 VFXGraph.setOption(stretch, StretchBlock.ALONG_VELOCITY, alongVelocity);
             });
             ctx.put("effect", VfxTest.play(ctx, BlockPos.containing(ctx.requirePlayer().getEyePosition()), VfxTest.emitter(VfxTest.path("stretched" + alongVelocity))));
-        }).timeoutMs(10_000).waitUntil("it is drawn", ctx -> VfxTest.drawn(ctx.get("effect"), 1)).frames(2)
+        }).timeoutMs(10_000).waitUntil("it is drawn", ctx -> VfxTest.drawn(ctx.get("effect")) == 1).frames(2)
                 .step("longer" + (alongVelocity ? " along the way" : " upwards"), ctx -> {
                     var data = VfxSim.read(emitter(ctx).draws().getFirst().instances(0)).asFloatBuffer();
                     float longer = data.get(4) / data.get(3), turned = new Quaternionf(data.get(8), data.get(9), data.get(10), data.get(11))

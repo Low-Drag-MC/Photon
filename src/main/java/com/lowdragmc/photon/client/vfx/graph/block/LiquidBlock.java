@@ -133,6 +133,7 @@ public class LiquidBlock extends VFXBlock {
     @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
         var settings = settings();
+        boolean placed = vfx.isBornWith(VFXAttributes.POSITION);
         vfx.use(new LiquidData(settings));
         for (var attribute : LiquidGlsl.attributes(settings.material())) {
             vfx.read(attribute);
@@ -145,9 +146,11 @@ public class LiquidBlock extends VFXBlock {
         }
         var density = vfx.read(VFXAttributes.DENSITY);
         vfx.write(VFXAttributes.DENSITY);
-        // none could make room for the others if they were all in one place
+        // None could make room for the others if they were all in one place. Without a shape of their own those born together
+        // take the room they need.
         ctx.line("if (" + vfx.isNewborn() + ") " + vfx.write(VFXAttributes.POSITION) + " += (vec3(" + vfx.random(0) + ", " + vfx.random(1) + ", "
-                + vfx.random(2) + ") - 0.5) * " + LiquidGrid.spacing(vfx.space(), settings) + ";");
+                + vfx.random(2) + ") - 0.5) * " + LiquidGrid.spacing(vfx.space(), settings)
+                + (placed ? "" : " * pow(float(max(pv_initGroups.w, 1u)), 1.0 / 3.0)") + ";");
         ctx.line(vfx.write(LiquidGlsl.TRAIT) + " = " + ctx.input(trait()) + ";");
         if (settings.outside() == Outside.ENDS) {
             ctx.line("if (" + density + " < -1.0) {");

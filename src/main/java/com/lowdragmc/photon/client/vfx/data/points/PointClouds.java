@@ -2,7 +2,6 @@ package com.lowdragmc.photon.client.vfx.data.points;
 
 import com.lowdragmc.photon.Photon;
 import java.io.FileNotFoundException;
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -47,7 +46,7 @@ public final class PointClouds implements ResourceManagerReloadListener {
         } catch (FileNotFoundException e) {
             Photon.LOGGER.warn("No points: there is no {}", key.file);
             return new Loaded(PointCloud.EMPTY, Component.translatable("photon.points.refused.missing", key.file.toString()));
-        } catch (IOException e) {
+        } catch (Exception | OutOfMemoryError e) {
             Photon.LOGGER.warn("No points from {}", key.file, e);
             return new Loaded(PointCloud.EMPTY, Component.translatable("photon.points.refused.unreadable", key.file.toString()));
         }

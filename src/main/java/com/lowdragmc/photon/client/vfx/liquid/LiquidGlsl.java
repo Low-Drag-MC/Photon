@@ -95,6 +95,9 @@ public final class LiquidGlsl {
         defines.add("PS_FINE 8388608.0");
         defines.add("PS_FASTEST " + FASTEST);
         defines.add("PS_DENSEST 2.0");
+        // cells full of it in one: so much a node can take, and so much is none that merely flows
+        defines.add("PS_CROWD 16.0");
+        defines.add("PS_CROWDED 4.0");
         defines.add("PS_GONE " + GONE);
         for (var outside : LiquidSettings.Outside.values()) defines.add("PS_" + outside + " " + outside.ordinal());
         for (var material : LiquidSettings.Material.values()) defines.add("PS_" + material + " " + material.ordinal());

@@ -251,7 +251,7 @@ public class VfxLiquidScenario implements UIScenario {
 
     private static void bursts(TestContext ctx) {
         var middle = new Vector3f(0, 1.5f, 0);
-        for (int count : new int[]{1000, 50_000}) {
+        for (int count : new int[]{1000, 50_000, 200_000}) {
             try (var sim = VfxSim.keeping(graph -> tank(graph, count, middle, middle)).step(STEP)) {
                 sim.run(0.25);
                 var early = sim.particles();
@@ -263,6 +263,17 @@ public class VfxLiquidScenario implements UIScenario {
                 ctx.check("all there", late.size() == count, count, late.size());
                 ctx.check("they have calmed down", mean(late, VfxLiquidScenario::kinetic) < 0.3, "< 0.3", mean(late, VfxLiquidScenario::kinetic));
             }
+        }
+        // told nothing of where, they are a drop as large as so many need
+        try (var sim = VfxSim.keeping(graph -> {
+            var system = new VfxGraphs(graph).capacity(30_000).burst(30_000).start(SetAttributeBlock.Lifetime.class, 1000f);
+            VFXGraph.setOption(system.each(LiquidBlock.class), LiquidBlock.BOX_CENTER, new Vector3f());
+        }).step(STEP)) {
+            var drop = sim.run(0.5).particles();
+            ctx.log("a drop: " + look(drop));
+            double side = 6 / 48.0 * Math.cbrt(30_000 / 8.0);
+            near(ctx, "about as large as it has to be", side, max(drop, p -> p.get("position")) - min(drop, p -> p.get("position")), side * 0.3);
+            ctx.check("in peace", mean(drop, VfxLiquidScenario::kinetic) < 0.05, "< 0.05", mean(drop, VfxLiquidScenario::kinetic));
         }
     }
 

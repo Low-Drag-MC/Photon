@@ -197,6 +197,16 @@ public class VfxSwarmsScenario implements UIScenario {
         try (var sim = carried(true, VfxSim.STEP, corner, false, 0).at(new Matrix4f().rotateY((float) Math.PI / 2), new Vector3d())) {
             near(ctx, "where the object has it", -4, mean(sim.run(1.6).particles(), p -> p.get("velocity", 2)), 0.02);
         }
+        var doubled = new ListValue(List.of(new Vector4f(0, 0, 0, 1), new Vector4f(0, 0, 0, 1), new Vector4f(5, 0, 0, 1), new Vector4f(5, 0, 0, 1), new Vector4f(20, 0, 0, 1), new Vector4f(20, 0, 0, 1)));
+        for (var round : new boolean[]{false, true}) {
+            try (var sim = sim(400, true, system -> {
+                system.start(PositionShapeBlock.class).option(ShapePorts.OPTION, VFXShapes.BOX.id()).input("size", new Vector3f(1));
+                system.update(FollowPathBlock.class).option(PathBlock.ROUNDED, round).input("list", doubled).input("speed", 4f);
+            })) {
+                var particles = sim.run(3).particles();
+                near(ctx, "on past places that are there twice", 4, min(particles, p -> p.get("velocity", 0)), 1);
+            }
+        }
         try (var sim = carried(true, VfxSim.STEP, ListValue.EMPTY, false, 0)) {
             near(ctx, "no way, no current", 0, max(sim.run(0.5).particles(), VfxSwarmsScenario::speed), 1e-6);
         }

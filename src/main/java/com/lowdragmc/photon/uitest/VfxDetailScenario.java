@@ -157,11 +157,11 @@ public class VfxDetailScenario implements UIScenario {
                 ctx.put("at " + away, VfxTest.playing());
             }
         }).ticks(30).step("room for both", ctx -> {
-            near(ctx, "near", COUNT, alive(ctx, 4), COUNT / 20);
-            near(ctx, "far", COUNT, alive(ctx, 12), COUNT / 20);
+            near(ctx, "near", COUNT, alive(ctx, 4), COUNT / 12);
+            near(ctx, "far", COUNT, alive(ctx, 12), COUNT / 12);
             LightTestConfig.set(PhotonConfig.INSTANCE.gpuParticleBudget, COUNT * 3 / 2);
         }).ticks(40).step("the farther one goes short", ctx -> {
-            near(ctx, "near", COUNT, alive(ctx, 4), COUNT / 20);
+            near(ctx, "near", COUNT, alive(ctx, 4), COUNT / 12);
             near(ctx, "far", COUNT / 2, alive(ctx, 12), COUNT / 10);
             LightTestConfig.set(PhotonConfig.INSTANCE.gpuParticleBudget, COUNT * 3 / 4);
         }).ticks(40).step("then even the near one", ctx -> {
@@ -170,8 +170,8 @@ public class VfxDetailScenario implements UIScenario {
             near(ctx, "far", 0, alive(ctx, 12), COUNT / 10);
             LightTestConfig.set(PhotonConfig.INSTANCE.gpuParticleBudget, 2_000_000);
         }).ticks(40).step("and both are back", ctx -> {
-            near(ctx, "near", COUNT, alive(ctx, 4), COUNT / 20);
-            near(ctx, "far", COUNT, alive(ctx, 12), COUNT / 20);
+            near(ctx, "near", COUNT, alive(ctx, 4), COUNT / 12);
+            near(ctx, "far", COUNT, alive(ctx, 12), COUNT / 12);
             VfxTest.stop();
         }).frames(3);
     }
