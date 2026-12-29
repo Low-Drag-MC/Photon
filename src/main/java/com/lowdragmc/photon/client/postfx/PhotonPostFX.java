@@ -1,7 +1,9 @@
 package com.lowdragmc.photon.client.postfx;
 
+import com.lowdragmc.lowdraglib2.client.shader.HDRTarget;
 import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
+import com.lowdragmc.lowdraglib2.gui.ui.rendering.UISurface;
 import com.lowdragmc.photon.PhotonConfig;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
@@ -10,12 +12,12 @@ import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassP
 import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
 import com.lowdragmc.photon.client.postfx.runtime.PostFXTargetPool;
 import com.lowdragmc.photon.client.postfx.runtime.SceneBlit;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import java.util.Map;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
-
-import java.util.Map;
-import com.lowdragmc.lowdraglib2.gui.ui.rendering.UISurface;
+import org.lwjgl.opengl.GL11;
 
 /**
  * The public entry point for Photon's custom post-processing effects. Effects are per-frame
@@ -31,6 +33,9 @@ public final class PhotonPostFX {
 
     @Nullable
     private static TestEffect testEffect;
+    @Nullable
+    private static HDRTarget enlargedDepth;
+    private static int enlargedDepthIdle;
 
     private PhotonPostFX() {}
 
@@ -148,7 +153,7 @@ public final class PhotonPostFX {
         var mainTarget = UISurface.currentTarget();
         var chain = PostFXTargetPool.acquire(mainTarget.width, mainTarget.height);
         chain.copyColorFrom(mainTarget);
-        var output = stack.consumeAndExecute(chain, false, mainTarget.getDepthTextureId());
+        var output = stack.consumeAndExecute(chain, false, sceneDepth(mainTarget));
         if (output != chain) {
             SceneBlit.writeBack(output, mainTarget);
         }
@@ -156,6 +161,17 @@ public final class PhotonPostFX {
         // copyColorFrom / the chain leave other framebuffers bound — everything after this stage
         // (weather, first-person hand, HUD) must land in the main target again
         mainTarget.bindWrite(true);
+    }
+
+    /** As large as the screen, also under a shader pack that draws its world into a corner and enlarges only its colours. */
+    private static int sceneDepth(RenderTarget mainTarget) {
+        float scale = IrisCompat.gbufferRenderScale();
+        if (scale == 1) return mainTarget.getDepthTextureId();
+        enlargedDepthIdle = 0;
+        enlargedDepth = RenderPassPipeline.resize(enlargedDepth, mainTarget.width, mainTarget.height, true);
+        enlargedDepth.bindWrite(true);
+        SceneBlit.fillDepth(mainTarget.getDepthTextureId(), scale, GL11.GL_ALWAYS);
+        return enlargedDepth.getDepthTextureId();
     }
 
     /**
@@ -167,6 +183,10 @@ public final class PhotonPostFX {
         PostEffectStack.GLOBAL.onFrameEnd();
         PostEffectStack.EDITOR_SCENE.onFrameEnd();
         PostFXTargetPool.endFrame();
+        if (enlargedDepth != null && ++enlargedDepthIdle > 120) {
+            enlargedDepth.destroyBuffers();
+            enlargedDepth = null;
+        }
         // mask textures are per-frame — a no-particle frame must not reuse last frame's mask
         RenderPassPipeline.clearFrameMask();
         if (testEffect != null) {

@@ -391,14 +391,14 @@ public class VfxMagicScenario implements UIScenario {
         s.step(what, ctx -> always = () -> {
             PostEffectStack.GLOBAL.submit(PhotonPostFX.parsePath("show_mask"), Map.of(), 1);
             masks.run();
-        }).ticks(6).step(what + ": look", check::accept).step("enough", ctx -> always = null);
+        }).ticks(6).frames(6).step(what + ": look", check::accept).step("enough", ctx -> always = null);
     }
 
     private static void pictures(ScenarioBuilder s, String what, Map<String, Object> params, Consumer<TestContext> check) {
         s.step(what, ctx -> always = () -> {
             PostEffectStack.GLOBAL.submit(PhotonPostFX.parsePath("impact_frames"), params, 1);
             mask(false);
-        }).ticks(6).step(what + ": look", check::accept).step("enough", ctx -> always = null);
+        }).ticks(6).frames(6).step(what + ": look", check::accept).step("enough", ctx -> always = null);
     }
 
     /** Whatever packs a developer has put into the folder; there may be none. */
@@ -406,7 +406,7 @@ public class VfxMagicScenario implements UIScenario {
         var folder = Minecraft.getInstance().gameDirectory.toPath().resolve("shaderpacks");
         if (!Files.isDirectory(folder)) return List.of();
         try (var files = Files.list(folder)) {
-            return files.map(file -> file.getFileName().toString()).filter(name -> name.endsWith(".zip")).sorted().toList();
+            return files.map(file -> file.getFileName().toString()).filter(name -> name.endsWith(".zip") && name.startsWith(System.getProperty("photon.vfx.pack", ""))).sorted().toList();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -422,6 +422,7 @@ public class VfxMagicScenario implements UIScenario {
                 .step("wait a little", ctx -> until = System.currentTimeMillis() + 10_000).timeoutMs(30_000).waitUntil(pack + " has begun", ctx -> System.currentTimeMillis() > until);
         shows(s, pack + ", an empty mask", () -> mask(false), ctx -> near(ctx, "all black", 1, count(ctx, VfxMagicScenario::isBlack), 1e-6));
         shows(s, pack + ", the one in sight", () -> mask(false, left()), VfxMagicScenario::one);
+        s.screenshot(pack);
         shows(s, pack + ", the one behind a wall", () -> mask(false, right()), ctx -> near(ctx, "nothing of it", 1, count(ctx, VfxMagicScenario::isBlack), 1e-6));
         pictures(s, pack + ", white", Map.of("Picture", 2f), ctx -> near(ctx, "nothing over it", 1, count(ctx, VfxMagicScenario::isWhite), 1e-6));
         s.step("no post effects under packs", ctx -> LightTestConfig.set(PhotonConfig.INSTANCE.enableCustomEffectsWithShaderPack, false));
