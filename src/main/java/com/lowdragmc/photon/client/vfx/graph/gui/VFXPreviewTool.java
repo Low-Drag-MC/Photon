@@ -167,6 +167,11 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         }
 
         @Override
+        protected boolean isOfScene() {
+            return false;
+        }
+
+        @Override
         public VFXEmitter shallowCopy() {
             return new Subject(config);
         }

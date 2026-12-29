@@ -264,11 +264,16 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
         }
     }
 
+    /** Whether it is an object somebody has put there, rather than a look at its graph. */
+    protected boolean isOfScene() {
+        return true;
+    }
+
     /** One of those that play with {@code config} right now. The preview of a graph may do so as well, and is another effect. */
     @Nullable
     static VFXInstance playing(VFXConfig config) {
         for (var emitter : PLAYING) {
-            if (emitter.getClass() == VFXEmitter.class && emitter.config == config && emitter.hasBegun()) return emitter.instance;
+            if (emitter.isOfScene() && emitter.config == config && emitter.hasBegun()) return emitter.instance;
         }
         return null;
     }
