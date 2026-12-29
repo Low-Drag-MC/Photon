@@ -9,6 +9,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMater
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
+import com.lowdragmc.photon.client.vfx.graph.EmitterTiming.Value;
 import com.lowdragmc.photon.client.vfx.graph.block.AddToGridBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.ApproachBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;

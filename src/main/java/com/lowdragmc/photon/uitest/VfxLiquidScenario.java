@@ -160,7 +160,7 @@ public class VfxLiquidScenario implements UIScenario {
         }
     }
 
-    private static NodeModel liquid(VfxGraphs system) {
+    static NodeModel liquid(VfxGraphs system) {
         return system.update.getBlocks().getLast();
     }
 

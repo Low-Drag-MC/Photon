@@ -85,6 +85,7 @@ public class VfxTargetsScenario implements UIScenario {
         scenes.put("rotor", VfxTargetsScenario::rotor);
         scenes.put("hammer", VfxTargetsScenario::hammer);
         VfxSwarmTargets.put(scenes);
+        VfxBlastsTargets.put(scenes);
         scenes.put("jet", VfxTargetsScenario::jet);
         scenes.put("force_field", VfxTargetsScenario::forceField);
         scenes.put("floodgate", VfxTargetsScenario::floodgate);

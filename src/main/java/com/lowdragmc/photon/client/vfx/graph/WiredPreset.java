@@ -39,6 +39,7 @@ import com.lowdragmc.photon.client.vfx.data.ListValue;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.operator.CountNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.EffectTimeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
 import java.util.ArrayList;
@@ -49,6 +50,7 @@ import org.joml.Vector3f;
 
 /** For graphs without a line of code: numbers are worked out by the nodes for it. What one takes is an {@link Out} or a constant. */
 abstract class WiredPreset extends PresetBuilder {
+    private static final List<String> COMPARISONS = List.of("less", "lessEqual", "greater", "greaterEqual", "equal", "notEqual");
     /** What comes out of a node. */
     record Out(VFXSystemBuilder.Node node, String port) {
     }
@@ -182,8 +184,10 @@ abstract class WiredPreset extends PresetBuilder {
         return out(give(graph.node(SplitNode.class), "in", vector), which);
     }
 
-    /** @param how less, greater, equal, … */
+    /** @param how one of {@link #COMPARISONS} */
     protected final Out compare(Object a, String how, Object b) {
+        // an unknown one would quietly be "equal"
+        if (!COMPARISONS.contains(how)) throw new IllegalArgumentException("No comparison '" + how + "', only " + COMPARISONS);
         return out(give(give(graph.node(CompareNode.class).option("op", how), "a", a), "b", b), "out");
     }
 
@@ -266,6 +270,12 @@ abstract class WiredPreset extends PresetBuilder {
         var lines = new ArrayList<ExplicitCubicBezierCurve2>();
         for (int i = 2; i < points.length; i += 2) lines.add(line(points[i - 2], points[i - 1], points[i], points[i + 1]));
         return new CurveValue(lines, 0, 1);
+    }
+
+    /** Has its particles be gone so many seconds after the effect was told to end. 1 until then, on its way to 0 while they leave. */
+    protected final Out leaving(VFXSystemBuilder system, float seconds) {
+        system.leaves(seconds);
+        return minus(1f, rise(0f, seconds, out(graph.node(EffectTimeNode.class), "stopped")));
     }
 
     /** Has an attribute be so many times of what it is. */

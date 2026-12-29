@@ -57,6 +57,14 @@ import java.util.function.Supplier;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Vector3f;
 
+import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.circle;
+import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.down;
+import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.fade;
+import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.gradient;
+import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.overLife;
+import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.puffs;
+import static com.lowdragmc.photon.client.vfx.graph.PresetBuilder.texture;
+
 /** The graphs Photon brings along, built in code so that they follow changes to the nodes. */
 public final class VFXPresets {
     /** The page of the library everybody sees first. */
@@ -78,7 +86,10 @@ public final class VFXPresets {
         var fire = group("fire");
         fire.put("fire", VFXPresets::fire);
         fire.put("explosion", VFXPresets::explosion);
+        fire.put("meteor_impact", MeteorPreset::build);
+        fire.put("cartoon_blasts", BlastsPreset::build);
         fire.put("smoke", VFXPresets::smoke);
+        fire.put("tactical_smoke", TacticalSmokePreset::build);
         fire.put("burning_gas", VFXPresets::burningGas);
         fire.put("missile_swarm", MissileSwarmPreset::build);
         fire.put("fire_ribbons", FireRibbonsPreset::build);
@@ -94,6 +105,7 @@ public final class VFXPresets {
         nature.put("rain", VFXPresets::rain);
         nature.put("snow", VFXPresets::snow);
         nature.put("wind_field", WindPreset::build);
+        nature.put("sandstorm", SandstormPreset::build);
         nature.put("fish_school", FishPreset::build);
         nature.put("silverfish_horde", HordePreset::build);
         nature.put("swimming_cells", CellsPreset::build);
@@ -112,6 +124,8 @@ public final class VFXPresets {
         magic.put("guardian", GuardianPreset::build);
         magic.put("hammer_strike", HammerPreset::build);
         magic.put("chain_lightning", LightningPreset::chain);
+        magic.put("smoke_portal", PortalPreset::build);
+        magic.put("reactive_smoke", ReactiveSmokePreset::build);
         magic.put("haunted_shelf", BooksPreset::build);
         magic.put("breaking_statue", BreakingStatuePreset::build);
         magic.put("frost_prison", FrostPrisonPreset::build);
@@ -119,6 +133,7 @@ public final class VFXPresets {
         magic.put("incinerator_beam", IncineratorPreset::build);
         var tech = group("tech");
         tech.put("lidar", LidarPreset::build);
+        tech.put("laser_smoke", LaserPreset::build);
         tech.put("hologram_map", HologramPreset::build);
         tech.put("scan_morph", PointsPreset::build);
         tech.put("strand_curtain", RopesPreset::curtain);

@@ -4,15 +4,21 @@ import com.lowdragmc.photon.Photon;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.lwjgl.opengl.GL33C;
 
-/** With {@code -Dphoton.vfx.cost=true}: what the GPU needs for a frame while an effect plays, next to what it needed just before. */
+/**
+ * With {@code -Dphoton.vfx.cost=true}: what the GPU needs for a frame while an effect plays, next to what it needed just
+ * before. With {@code =parts} also what each emitter needs for its steps and to be drawn, which slows all of it down a little.
+ */
 final class VfxCost {
-    private static final boolean ON = Boolean.getBoolean("photon.vfx.cost");
+    private static final boolean PARTS = System.getProperty("photon.vfx.cost", "").equals("parts");
+    private static final boolean ON = PARTS || Boolean.getBoolean("photon.vfx.cost");
     private static final int BEFORE = 40, SETTLE = 20;
 
     private record Frame(int begin, int end, boolean playing) {
@@ -20,6 +26,8 @@ final class VfxCost {
 
     private static final Deque<Frame> WAITING = new ArrayDeque<>();
     private static final List<Double> IDLE = new ArrayList<>(), BUSY = new ArrayList<>();
+    /** Of each emitter: what its steps took, and what it took to draw it. */
+    private static final Map<String, List<double[]>> EACH = new LinkedHashMap<>();
     private static boolean listening, playing;
     private static int begin;
 
@@ -36,6 +44,7 @@ final class VfxCost {
             if (begin == 0) return;
             WAITING.add(new Frame(begin, stamp(), playing));
             while (WAITING.size() > 8) take();
+            if (PARTS && playing) look();
         });
     }
 
@@ -56,8 +65,32 @@ final class VfxCost {
         var tenths = new ArrayList<String>();
         for (int i = 0; i < 10; i++) tenths.add("%.2f".formatted(middle(busy.subList(busy.size() * i / 10, busy.size() * (i + 1) / 10))));
         Photon.LOGGER.info("VFX COST {}: from tenth to tenth {}", what, tenths);
+        EACH.forEach((name, times) -> Photon.LOGGER.info("VFX COST   {}: steps median {} most {}, drawing median {} most {}", name, "%.3f".formatted(middle(times, 0)),
+                "%.3f".formatted(most(times, 0)), "%.3f".formatted(middle(times, 1)), "%.3f".formatted(most(times, 1))));
+        EACH.clear();
         IDLE.clear();
         BUSY.clear();
+    }
+
+    private static void look() {
+        var emitter = VfxTest.playing();
+        var instance = emitter == null ? null : emitter.instance();
+        if (instance == null) return;
+        instance.setMeasured(true);
+        int count = 0;
+        for (var system : instance.systems()) {
+            var name = "emitter " + count++;
+            if (system.meter() != null) EACH.computeIfAbsent(name, key -> new ArrayList<>())
+                    .add(new double[]{Math.max(system.meter().simulation(), 0), Math.max(system.meter().drawing(), 0)});
+        }
+    }
+
+    private static double middle(List<double[]> times, int part) {
+        return middle(times.stream().map(time -> time[part]).toList());
+    }
+
+    private static double most(List<double[]> times, int part) {
+        return times.stream().mapToDouble(time -> time[part]).max().orElse(0);
     }
 
     private static double middle(List<Double> times) {
