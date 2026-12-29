@@ -37,6 +37,8 @@ public class InitializeContext extends VFXContext {
     public static final String GRID_SIZE = "gridSize";
     public static final String CELLS_MOVE = "cellsMove";
     public static final String LASTS = "lasts";
+    /** Where the emitter itself is, as the object sees it: what its modules call local counts from there. */
+    public static final String PLACE = "place", TURN = "rotation";
     /** The emitter of the library this one follows, see {@code Inheritance}. */
     public static final String PARENT = "parent";
     /** What the 65535 work groups of one dispatch reach, rounded. */
@@ -67,6 +69,9 @@ public class InitializeContext extends VFXContext {
     public void onDefinePorts(IPortDefinitionContext context) {
         flowIn(context);
         flowOut(context);
+        if (isGrid()) return;
+        context.addInputPort(PLACE, RenderTypeGraphTypes.VEC3).withDefaultValue(new Vector3f());
+        context.addInputPort(TURN, RenderTypeGraphTypes.VEC3).withDefaultValue(new Vector3f());
     }
 
     @Override

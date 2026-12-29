@@ -65,7 +65,7 @@ public class PinBlock extends VFXBlock {
             ctx.line(vfx.write(BEGAN) + " = " + (vfx.space() == VFXSpace.LOCAL ? position.code()
                     : "(inverse(pv_previousLocalToWorld * share + pv_localToWorld * (1.0 - share)) * vec4(" + position + ", 1.0)).xyz") + ";");
             ctx.line("}");
-            place = vfx.toSimulation(vfx.read(BEGAN), Meaning.POSITION, VFXSpace.LOCAL);
+            place = vfx.objectToSimulation(vfx.read(BEGAN), Meaning.POSITION);
         } else {
             place = vfx.toSimulation(ctx.input("place"), Meaning.POSITION, space());
         }

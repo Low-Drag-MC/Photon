@@ -48,7 +48,7 @@ public final class GridTarget implements VFXData {
     }
 
     private ShaderExpr there(ShaderExpr value, Meaning meaning) {
-        return space == VFXSpace.LOCAL ? scope.fromSimulation(value, meaning, VFXSpace.LOCAL) : scope.simulationToWorld(value, meaning);
+        return space == VFXSpace.LOCAL ? scope.simulationToObject(value, meaning) : scope.simulationToWorld(value, meaning);
     }
 
     /**

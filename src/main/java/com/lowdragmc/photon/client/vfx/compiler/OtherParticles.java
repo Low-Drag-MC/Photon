@@ -148,7 +148,7 @@ public class OtherParticles implements VFXData {
 
     /** A value of theirs for whoever reads it. */
     ShaderExpr given(ShaderExpr value, Meaning meaning) {
-        return space == VFXSpace.LOCAL ? scope.toSimulation(value, meaning, VFXSpace.LOCAL) : scope.worldToSimulation(value, meaning);
+        return space == VFXSpace.LOCAL ? scope.objectToSimulation(value, meaning) : scope.worldToSimulation(value, meaning);
     }
 
     @Override

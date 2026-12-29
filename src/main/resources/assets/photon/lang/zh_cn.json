@@ -5620,5 +5620,8 @@
   "vfx_pin.keywords": "Pin",
   "vfx_raycast_world.keywords": "Raycast World",
   "vfx_direction.keywords": "Directions",
-  "vfx_count.keywords": "Count in Groups"
+  "vfx_count.keywords": "Count in Groups",
+
+  "kg.node.vfx_initialize.in.place": "这个发射器相对物体的位置。它的模块里所说的\"局部\"都从这里算起。",
+  "kg.node.vfx_initialize.in.rotation": "这个发射器的朝向，单位为度。它的模块会跟着一起转。"
 }

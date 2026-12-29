@@ -68,6 +68,7 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
 
 import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
 
@@ -137,6 +138,8 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     private int systemIndex;
     private Draft draft;
     private VFXSpace space = VFXSpace.LOCAL;
+    /** Whether the emitter is anywhere else than its object. */
+    private boolean placed;
     private Emission stage;
     private int iterations = 1;
     private final Set<VFXAttribute> writtenBefore = new LinkedHashSet<>();
@@ -193,6 +196,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     }
 
     private List<StageError> check(Group group, VFXContext section) {
+        placed = false;
         draft = new Draft(new Chain(new Step<>(null, new InitializeContext()), List.of(), List.of(), false, List.of(), List.of()), 0);
         var kernel = begin(section.stage(), "group").kernel;
         inKernel(kernel, () -> emitBlocks(VFXStructure.blocks(group.model()), section, block -> true));
@@ -249,6 +253,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         particlesDie = false;
         var prefix = "system" + index + ".";
         var grid = draft.grid();
+        placed = grid == null && isPlaced(chain.initialize().model());
 
         int slots = BIRTH_SLOT + 1;
         var spawn = draft.spawn = begin(VFXStage.SPAWN, prefix + "spawn");
@@ -265,7 +270,10 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         if (grid != null) initialize.written.add(VFXAttributes.POSITION);
         if (draft.perStrip() > 0) initialize.written.addAll(List.of(VFXAttributes.STRIP_INDEX, VFXAttributes.STRIP_POSITION));
         if (grid != null && space == VFXSpace.WORLD) initialize.data.add(new CellsBefore());
-        inKernel(initialize.kernel, () -> emitBlocks(chain.initialize(), block -> true));
+        inKernel(initialize.kernel, () -> {
+            settlePlace();
+            emitBlocks(chain.initialize(), block -> true);
+        });
         writtenBefore.addAll(initialize.written);
 
         boolean ends = chain.updates().stream().flatMap(step -> step.blocks().stream()).anyMatch(block -> hasLast(block, new HashSet<>()));
@@ -277,6 +285,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             iterations = step.context().iterations();
             boolean guarded = last && draft.mourned;
             inKernel(update.kernel, () -> {
+                settlePlace();
                 if (guarded) line("if (p_alive) {");
                 emitBlocks(step, block -> !block.isLast());
                 emitUpdateOptions(step.context());
@@ -294,6 +303,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         for (var output : chain.outputs()) {
             var emission = begin(VFXStage.OUTPUT, prefix + "output" + draft.outputs.size());
             inKernel(emission.kernel, () -> {
+                settlePlace();
                 emitBlocks(output, block -> true);
                 if (output.context().shape() == CompiledVFX.Shape.SURFACE && (grid == null || !grid.isSheet())) {
                     reportError(output.model(), Component.translatable("vfx.error.no_sheet"));
@@ -754,6 +764,9 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
             return new ShaderExpr(attribute.initial(), attribute.type());
         }
         stage.readFromSource.add(attribute.stored());
+        // what nothing set off comes from where the emitter is
+        if (placed && attribute == VFXAttributes.POSITION) return new ShaderExpr("(pv_birth < pv_spawned ? "
+                + objectToSimulation(new ShaderExpr("pv_ownPlace", GlslType.VEC3), Meaning.POSITION) + " : " + attribute.variable(QueueGlsl.SOURCE) + ")", GlslType.VEC3);
         return new ShaderExpr(attribute.variable(QueueGlsl.SOURCE), attribute.type());
     }
 
@@ -876,9 +889,13 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
 
     @Override
     public ShaderExpr toSimulation(ShaderExpr value, Meaning meaning, VFXSpace from) {
-        if (meaning == Meaning.PLAIN || from == space && from == VFXSpace.LOCAL) return value;
+        if (meaning == Meaning.PLAIN) return value;
         return switch (from) {
-            case LOCAL -> transformed(true, value, meaning);
+            case LOCAL -> objectToSimulation(!hasPlace() ? value : new ShaderExpr(switch (meaning) {
+                case POSITION -> "(pv_rotate(pv_ownTurn, " + value + ") + pv_ownPlace)";
+                case ROTATION -> "pv_multiply(pv_ownTurn, " + value + ")";
+                default -> "pv_rotate(pv_ownTurn, " + value + ")";
+            }, value.type()), meaning);
             case WORLD -> worldToSimulation(meaning != Meaning.POSITION ? value
                     : new ShaderExpr("(" + value.code() + " - pv_worldOrigin)", GlslType.VEC3), meaning);
         };
@@ -886,15 +903,57 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
 
     @Override
     public ShaderExpr fromSimulation(ShaderExpr value, Meaning meaning, VFXSpace to) {
-        if (meaning == Meaning.PLAIN || to == space && to == VFXSpace.LOCAL) return value;
+        if (meaning == Meaning.PLAIN) return value;
         return switch (to) {
-            case LOCAL -> transformed(false, value, meaning);
+            case LOCAL -> {
+                var object = simulationToObject(value, meaning);
+                yield !hasPlace() ? object : new ShaderExpr(switch (meaning) {
+                    case POSITION -> "pv_rotate(pv_conjugate(pv_ownTurn), " + object + " - pv_ownPlace)";
+                    case ROTATION -> "pv_multiply(pv_conjugate(pv_ownTurn), " + object + ")";
+                    default -> "pv_rotate(pv_conjugate(pv_ownTurn), " + object + ")";
+                }, value.type());
+            }
             case WORLD -> {
                 var world = simulationToWorld(value, meaning);
                 yield meaning != Meaning.POSITION ? world
                         : new ShaderExpr("(" + world.code() + " + pv_worldOrigin)", GlslType.VEC3);
             }
         };
+    }
+
+    @Override
+    public ShaderExpr objectToSimulation(ShaderExpr value, Meaning meaning) {
+        return space == VFXSpace.LOCAL ? value : transformed(true, value, meaning);
+    }
+
+    @Override
+    public ShaderExpr simulationToObject(ShaderExpr value, Meaning meaning) {
+        return space == VFXSpace.LOCAL ? value : transformed(false, value, meaning);
+    }
+
+    /** A spawner has no particle, and what the place is given may need one. */
+    private boolean hasPlace() {
+        return placed && stage.stage != VFXStage.SPAWN;
+    }
+
+    /** Has the kernel know where the emitter is before anything else happens in it. */
+    private void settlePlace() {
+        if (!hasPlace()) return;
+        compileNode(draft.chain.initialize().model(), ctx -> {
+            line("vec3 pv_ownPlace = " + ctx.input(InitializeContext.PLACE) + ";");
+            line("vec4 pv_ownTurn = pv_euler(" + ctx.input(InitializeContext.TURN) + ");");
+        });
+        if (stage.stage != VFXStage.INITIALIZE) return;
+        line(write(VFXAttributes.POSITION) + " = " + objectToSimulation(new ShaderExpr("pv_ownPlace", GlslType.VEC3), Meaning.POSITION) + ";");
+        // a mesh stands as the emitter does; what faces the camera is not to stop doing so
+        if (space == VFXSpace.LOCAL && draft.chain.outputs().stream().allMatch(output -> output.context().shape() == CompiledVFX.Shape.MESH)) {
+            line(write(VFXAttributes.ORIENTATION) + " = pv_ownTurn;");
+        }
+    }
+
+    private static boolean isPlaced(NodeModel initialize) {
+        return Stream.of(InitializeContext.PLACE, InitializeContext.TURN).map(initialize.getInputsById()::get).anyMatch(port -> port != null
+                && (port.isConnected() || port.getEmbeddedValue() != null && port.getEmbeddedValue().getValue() instanceof Vector3f at && at.lengthSquared() > 0));
     }
 
     @Override

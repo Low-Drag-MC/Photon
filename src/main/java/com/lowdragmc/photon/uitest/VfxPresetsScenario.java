@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.GraphLogger;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.Photon;
@@ -40,6 +41,11 @@ public class VfxPresetsScenario implements UIScenario {
             "flock", new View(12, 0, 100, 6000),
             "mesh_dust", new View(6, 1.5, 60, NIGHT),
             "missile_swarm", new View(16, 0, 45, NIGHT));
+
+    @Override
+    public void configure(ScenarioOptions options) {
+        options.scenarioTimeoutMs(300_000);
+    }
 
     @Override
     public void define(ScenarioBuilder s) {

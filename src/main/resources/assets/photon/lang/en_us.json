@@ -5620,5 +5620,8 @@
   "vfx_pin.keywords": "Pin",
   "vfx_raycast_world.keywords": "Raycast World",
   "vfx_direction.keywords": "Directions",
-  "vfx_count.keywords": "Count in Groups"
+  "vfx_count.keywords": "Count in Groups",
+
+  "kg.node.vfx_initialize.in.place": "Where this emitter stands, seen from the object. What its modules call Local counts from here.",
+  "kg.node.vfx_initialize.in.rotation": "How this emitter is turned, in degrees. Its modules turn along."
 }

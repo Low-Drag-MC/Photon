@@ -182,6 +182,13 @@ public final class VFXSystemBuilder {
     }
 
     /** Leaves its particles behind when the object moves. */
+    /** Away from the object: what the modules call local counts from here. */
+    public VFXSystemBuilder at(Vector3f place, Vector3f turned) {
+        VFXGraph.setInput(initialize.model(), InitializeContext.PLACE, place);
+        VFXGraph.setInput(initialize.model(), InitializeContext.TURN, turned);
+        return this;
+    }
+
     public VFXSystemBuilder world() {
         initialize.option(InitializeContext.SPACE, VFXSpace.WORLD.id());
         return this;

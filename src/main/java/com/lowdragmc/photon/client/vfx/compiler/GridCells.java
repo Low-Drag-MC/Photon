@@ -52,7 +52,7 @@ public final class GridCells {
 
     /** What a place of the reading system is in the space the grid keeps its own in. {@link #given} is the way back. */
     public ShaderExpr place(VFXScope scope, ShaderExpr place) {
-        return particles.space == VFXSpace.LOCAL ? scope.fromSimulation(place, Meaning.POSITION, VFXSpace.LOCAL) : scope.simulationToWorld(place, Meaning.POSITION);
+        return particles.space == VFXSpace.LOCAL ? scope.simulationToObject(place, Meaning.POSITION) : scope.simulationToWorld(place, Meaning.POSITION);
     }
 
     public ShaderExpr given(ShaderExpr value, Meaning meaning) {

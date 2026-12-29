@@ -93,9 +93,15 @@ public interface VFXScope {
     /** 0..1, another one every step. */
     ShaderExpr randomEachStep(int index);
 
+    /** What is {@link VFXSpace#LOCAL} counts from the emitter's own place, see {@code InitializeContext.PLACE}. */
     ShaderExpr toSimulation(ShaderExpr value, VFXAttribute.Meaning meaning, VFXSpace from);
 
     ShaderExpr fromSimulation(ShaderExpr value, VFXAttribute.Meaning meaning, VFXSpace to);
+
+    /** Counted from the object itself, wherever on it the emitter is. */
+    ShaderExpr objectToSimulation(ShaderExpr value, VFXAttribute.Meaning meaning);
+
+    ShaderExpr simulationToObject(ShaderExpr value, VFXAttribute.Meaning meaning);
 
     /**
      * Brings a value along the world's axes, a position counted from the effect's origin, into simulation space. What

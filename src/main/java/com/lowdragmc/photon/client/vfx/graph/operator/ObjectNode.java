@@ -31,8 +31,8 @@ public class ObjectNode extends VFXOperator {
     @Override
     protected void emit(ShaderCompileContext ctx, VFXScope vfx) {
         var space = VFXSpace.of(option(SPACE, String.class, VFXSpace.WORLD.id()));
-        ctx.output("position", vfx.fromSimulation(vfx.toSimulation(new ShaderExpr("vec3(0.0)", GlslType.VEC3), Meaning.POSITION,
-                VFXSpace.LOCAL), Meaning.POSITION, space));
+        ctx.output("position", vfx.fromSimulation(vfx.objectToSimulation(new ShaderExpr("vec3(0.0)", GlslType.VEC3), Meaning.POSITION),
+                Meaning.POSITION, space));
         ctx.output("velocity", vfx.fromSimulation(vfx.worldToSimulation(vfx.system(SystemValue.OBJECT_VELOCITY),
                 Meaning.DIRECTION), Meaning.DIRECTION, space));
         axis(ctx, vfx, space, "right", "vec3(1.0, 0.0, 0.0)");
@@ -41,7 +41,7 @@ public class ObjectNode extends VFXOperator {
     }
 
     private static void axis(ShaderCompileContext ctx, VFXScope vfx, VFXSpace space, String port, String axis) {
-        ctx.output(port, new ShaderExpr("pv_direction(" + vfx.fromSimulation(vfx.toSimulation(new ShaderExpr(axis, GlslType.VEC3),
-                Meaning.DIRECTION, VFXSpace.LOCAL), Meaning.DIRECTION, space) + ")", GlslType.VEC3));
+        ctx.output(port, new ShaderExpr("pv_direction(" + vfx.fromSimulation(vfx.objectToSimulation(new ShaderExpr(axis, GlslType.VEC3),
+                Meaning.DIRECTION), Meaning.DIRECTION, space) + ")", GlslType.VEC3));
     }
 }

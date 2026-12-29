@@ -109,7 +109,12 @@ final class ValueText {
         if (VFXContext.of(section) instanceof InitializeContext initialize) {
             var space = Component.translatable(VFXSpace.label(initialize.space().id()));
             int points = initialize.perStrip();
-            return new Summary(points == 0 ? space : Component.translatable("photon.vfx.editor.strips", initialize.capacity() / points, points).append(" · ").append(space), false);
+            var text = points == 0 ? space : Component.translatable("photon.vfx.editor.strips", initialize.capacity() / points, points).append(" · ").append(space);
+            var place = section.getInputsById().get(InitializeContext.PLACE);
+            if (place == null) return new Summary(text, false);
+            if (place.isConnected()) return new Summary(text.append(" · ƒ"), false);
+            boolean there = value(place).getString().equals("0");
+            return new Summary(there ? text : text.append(" · ").append(value(place)), false);
         }
         var choice = choice(section);
         return choice == null ? Summary.NONE : new Summary(choice, false);
