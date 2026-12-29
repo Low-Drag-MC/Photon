@@ -4371,7 +4371,7 @@
   "kg.node.vfx_rope.option.hold.tooltip.Both Ends": "The first and the last.",
   "kg.node.vfx_rope.option.hold.tooltip.Nothing": "None: all of it moves freely.",
   "kg.node.vfx_other_particle.desc.2": "With the name of its own emitter it sees the others as they were when the section began.",
-  "vfx_strip_particle": "Ribbon Particle",
+  "vfx_strip_particle": "Particle on Strip",
   "kg.node.vfx_strip_particle.tooltip": "Reads another particle of the same ribbon: the one before, the one after, or one of the ends.",
   "kg.node.vfx_strip_particle.desc.1": "Particles with the same Strip Index are one ribbon, in the order of their Strip Position, or of their birth when nothing sets it.",
   "kg.node.vfx_strip_particle.option.attribute.tooltip": "Which attribute. Custom makes one of your own under a name.",
