@@ -21,12 +21,10 @@ import com.lowdragmc.photon.client.vfx.liquid.LiquidGrid;
 import com.lowdragmc.photon.client.vfx.liquid.LiquidLook;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Vector3f;
 
 /**
  * Shows particles as one surface: that of the liquid, or of the sand, that they are the drops and grains of. How large
