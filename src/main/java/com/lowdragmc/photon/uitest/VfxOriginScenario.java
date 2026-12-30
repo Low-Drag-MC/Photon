@@ -70,7 +70,8 @@ public class VfxOriginScenario implements UIScenario {
         var emitters = new ArrayList<double[][]>();
         for (int i = 0; i < sim.instance.systems().size(); i++) {
             boolean world = sim.program.systems().get(i).system().space() == VFXSpace.WORLD;
-            var particles = sim.particles(i).stream().map(particle -> new Vector3f(particle.get("position", 0), particle.get("position", 1), particle.get("position", 2)))
+            // one that is always in the middle has no position to keep
+            var particles = sim.particles(i).stream().filter(particle -> particle.values().containsKey("position")).map(particle -> new Vector3f(particle.get("position", 0), particle.get("position", 1), particle.get("position", 2)))
                     .map(place -> world ? place.sub(counted).rotateY(-turned) : place).toList();
             var places = new double[3][];
             for (int axis = 0; axis < 3; axis++) {

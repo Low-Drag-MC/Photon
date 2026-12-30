@@ -98,7 +98,8 @@ public class VfxPresetsScenario implements UIScenario {
             var middle = system.space() == VFXSpace.LOCAL ? new Vector3f()
                     : emitter.instance().latestPose().localToWorld().getTranslation(new Vector3f());
             var particles = VfxSim.particles(emitter.instance(), i);
-            if (particles.isEmpty()) continue;
+            // one that is always in the middle has no position to keep
+            if (particles.isEmpty() || !particles.getFirst().values().containsKey("position")) continue;
             double away = VfxSim.max(particles,
                     p -> middle.distance(p.get("position", 0), p.get("position", 1), p.get("position", 2)));
             // the scanner's points are as far away as its rays reach, the cave is long, and swords come out of the sky

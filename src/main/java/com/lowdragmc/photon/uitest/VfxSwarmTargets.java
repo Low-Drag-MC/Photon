@@ -73,13 +73,13 @@ final class VfxSwarmTargets {
                 boolean pillar = Math.abs(x + 3) <= 1 && Math.abs(z - 2) <= 1 || Math.abs(x - 4) <= 1 && Math.abs(z + 3) <= 0 || Math.abs(x + 1) <= 0 && Math.abs(z + 6) <= 1;
                 if (pillar) for (int y = 0; y < 7; y++) set(level, ORIGIN.get().offset(x, y, z), Blocks.SMOOTH_QUARTZ.defaultBlockState());
             }
-        }, new Vec3(0, 7.5, 13), new Vec3(0, 1, 0));
+        }, new Vec3(0.5, 7, 9.5), new Vec3(0, 1.2, 0));
         s.server("day", sc -> sc.level().setDayTime(5000)).ticks(5);
         builds(s, "colliding_balls");
         film(s, "balls", t -> {
             play(t, "colliding_balls");
             shots(t, "balls", 2, 4, 6, 8, 10, 12, 14);
-            t.server("look closely", sc -> look(sc.player(), at(2, 3.5, 6), at(0, 0.8, 0)));
+            t.server("look closely", sc -> look(sc.player(), at(1.2, 3, 5.6), at(0, 0.8, 0)));
             shots(t, "balls", 15, 16, 18);
             t.step("stop", ctx -> VfxTest.stop());
         });
@@ -429,11 +429,7 @@ final class VfxSwarmTargets {
                 VfxTest.play(ctx, ORIGIN.get().offset(0, 6, 22), VfxTest.emitter(VFXPresets.path("swimming_cells")));
             });
             shots(t, "cells", 1, 2, 4, 6, 8, 10);
-            for (int i = 0; i <= 80; i++) {
-                double way = i / 80.0;
-                t.server("on through it", sc -> look(sc.player(), at(-1 + 2.6 * way, 6.8 - way, 12 - 15 * way), at(0.5 - way, 6.4, -8 - 12 * way))).ticks(1);
-                if (i % 5 == 0) t.screenshot("cells_on_%02d".formatted(i));
-            }
+            glides(t, "cells_on", 4, 16, way -> stare(at(-1 + 2.6 * way, 6.8 - way, 12 - 15 * way), at(0.5 - way, 6.4, -8 - 12 * way)));
             for (int i = 0; i < 12; i++) t.ticks(3).screenshot("cells_there_%02d".formatted(i));
             t.server("somebody is there", sc -> {
                 look(sc.player(), at(-1, 6.8, 12), at(0.5, 6.4, -8));
@@ -473,21 +469,13 @@ final class VfxSwarmTargets {
             play(t, "scan_morph");
             shots(t, "scans", 1.5f, 2.9f);
             for (int i = 0; i < 18; i++) shots(t, "scans", 3.1f + i * 0.2f);
-            for (int i = 0; i <= 40; i++) {
-                double turn = i / 40.0 * 0.8;
-                t.server("round it", sc -> look(sc.player(), at(Math.sin(turn) * 6.2, 3.7, Math.cos(turn) * 6.2), at(0, 1.7, 0))).ticks(1);
-                if (i % 10 == 0) t.screenshot("scans_round_%02d".formatted(i));
-            }
+            glides(t, "scans_round", 2, 4, way -> stare(at(Math.sin(way * 0.8) * 6.2, 3.7, Math.cos(way * 0.8) * 6.2), at(0, 1.7, 0)));
             for (int i = 0; i < 18; i++) shots(t, "scans", 9.3f + i * 0.2f);
             t.server("close to it", sc -> look(sc.player(), at(1.5, 1.6, 4.2), at(0, 0.7, 0)));
             shots(t, "scans", 13.5f, 14.5f);
             t.server("stand back", sc -> look(sc.player(), at(0, 4, 8), at(0, 1, 0)));
             shots(t, "scans", 25.5f);
-            for (int i = 0; i <= 24; i++) {
-                float way = i / 24f;
-                t.step("carry it", ctx -> VfxTest.playing().transform().localPosition(new Vector3f((float) Math.sin(way * Math.PI * 2) * 3.5f, (float) Math.sin(way * Math.PI) * 1.5f, 0))).ticks(1);
-                if (i % 3 == 0) t.screenshot("scans_carried_%02d".formatted(i));
-            }
+            glides(t, "scans_carried", 1.2f, 8, way -> VfxTest.playing().transform().localPosition(new Vector3f((float) Math.sin(way * Math.PI * 2) * 3.5f, (float) Math.sin(way * Math.PI) * 1.5f, 0)));
             for (int i = 0; i < 3; i++) t.ticks(4).screenshot("scans_put_down_" + i);
             t.step("no more", ctx -> VfxTest.playing().remove(false));
             for (int i = 0; i < 6; i++) t.ticks(2).screenshot("scans_end_" + i);
@@ -522,11 +510,7 @@ final class VfxSwarmTargets {
         film(s, "ribbons", t -> {
             play(t, "fire_ribbons");
             for (int i = 0; i < 48; i++) shots(t, "ribbons", 0.1f + i * 0.1f);
-            for (int i = 0; i <= 30; i++) {
-                float way = i / 30f;
-                t.step("carry it", ctx -> VfxTest.playing().transform().localPosition(new Vector3f((float) Math.sin(way * Math.PI * 2) * 2, 0, 0))).ticks(1);
-                if (i % 3 == 0) t.screenshot("ribbons_carried_%02d".formatted(i));
-            }
+            glides(t, "ribbons_carried", 1.5f, 10, way -> VfxTest.playing().transform().localPosition(new Vector3f((float) Math.sin(way * Math.PI * 2) * 2, 0, 0)));
             t.step("no more", ctx -> VfxTest.playing().remove(false));
             for (int i = 0; i < 8; i++) t.ticks(2).screenshot("ribbons_end_" + i);
             t.step("stop", ctx -> VfxTest.stop());

@@ -28,7 +28,7 @@ import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.LightBlock;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
@@ -108,7 +108,7 @@ final class VfxMagicTargets {
         set(level, ORIGIN.get().offset(x, y, z), Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, brightness));
     }
 
-    private static ArmorStand figure(ServerLevel level, String name, double x, double y, double z, float turn, Item head, Item chest, Item legs, Item feet) {
+    static ArmorStand figure(ServerLevel level, String name, double x, double y, double z, float turn, Item head, Item chest, Item legs, Item feet) {
         var stand = new ArmorStand(EntityType.ARMOR_STAND, level);
         var at = at(x, y, z);
         stand.moveTo(at.x, at.y, at.z, turn, 0);
@@ -142,7 +142,7 @@ final class VfxMagicTargets {
             acting = how;
             if (listens) return;
             listens = true;
-            NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> {
+            NeoForge.EVENT_BUS.addListener((RenderFrameEvent.Pre event) -> {
                 if (acting != null && VfxTest.playing().instance() != null) acting.at((float) VfxTest.playing().instance().clock());
             });
         });
@@ -156,6 +156,7 @@ final class VfxMagicTargets {
     private static void put(ArmorStand stand, double x, double y, double z) {
         var at = at(x, y, z);
         stand.setPos(at.x, at.y, at.z);
+        stand.setOldPosAndRot();
     }
 
     /** From {@code first} on, one after the other: when, how long it takes, and to what. */
@@ -544,7 +545,7 @@ final class VfxMagicTargets {
             level.setDayTime(18000);
             for (int x = -LONG; x <= LONG; x++) for (int z = -LONG; z <= LONG; z++) block(level, x, -1, z, Math.floorMod(x + z, 2) == 0 ? Blocks.POLISHED_BLACKSTONE : Blocks.POLISHED_DEEPSLATE);
             figure(level, "caster", 1.2, 1.4, -1.2, -10, Items.CHAINMAIL_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS).setRightArmPose(new Rotations(-75, -30, 0));
-        }, new Vec3(-10.4, 5.3, 2.2), new Vec3(0, 3.6, 2.2));
+        }, new Vec3(-10, 5.2, 2.6), new Vec3(0, 3.5, 2.6));
         builds(s, "spirit_serpent");
         film(s, "serpent", t -> {
             play(t, "spirit_serpent");
@@ -563,8 +564,9 @@ final class VfxMagicTargets {
         build(s, "dark tiles at night", level -> {
             level.setDayTime(18000);
             for (int x = -LONG; x <= LONG; x++) for (int z = -LONG; z <= LONG; z++) block(level, x, -1, z, Math.floorMod(x + z, 2) == 0 ? Blocks.POLISHED_BLACKSTONE : Blocks.POLISHED_DEEPSLATE);
+            for (int x = -8; x <= 8; x += 4) for (int z = -8; z <= 8; z += 4) lamp(level, x, 4, z, 7);
             figure(level, "caster", 0, 0, 0, 20, Items.CHAINMAIL_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS);
-        }, new Vec3(0, 3.9, 7.4), new Vec3(0, 1.7, 0));
+        }, new Vec3(0, 4, 6.6), new Vec3(0, 1.5, 0));
         builds(s, "ward_orb");
         film(s, "ward", t -> {
             play(t, "ward_orb");

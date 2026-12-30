@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.IntStream;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Rotations;
 import net.minecraft.server.level.ServerLevel;
@@ -141,6 +142,32 @@ public class VfxTargetsScenario implements UIScenario {
                 (float) Math.toDegrees(Math.atan2(-way.x, way.z)), (float) -Math.toDegrees(Math.atan2(way.y, Math.hypot(way.x, way.z))));
     }
 
+    /** The same at once and for every frame, for a camera that goes along with something. */
+    static void stare(Vec3 from, Vec3 at) {
+        var player = Minecraft.getInstance().player;
+        var way = at.subtract(from);
+        player.setPos(from.x, from.y - player.getEyeHeight(), from.z);
+        player.setYRot((float) Math.toDegrees(Math.atan2(-way.x, way.z)));
+        player.setXRot((float) -Math.toDegrees(Math.atan2(way.y, Math.hypot(way.x, way.z))));
+        player.setOldPosAndRot();
+        player.setDeltaMovement(Vec3.ZERO);
+    }
+
+    /** Calls {@code how} with 0 to 1 for so many seconds of the effect, every frame: what is moved once a tick jerks in a video. */
+    static void glides(ScenarioBuilder s, String name, float seconds, int pictures, Consumer<Float> how) {
+        var began = new double[1];
+        s.step(name + " begins", ctx -> began[0] = VfxTest.playing().instance().clock());
+        for (int i = 1; i <= pictures; i++) {
+            float until = i / (float) pictures;
+            s.waitUntil(name + " " + i, ctx -> {
+                float way = Math.min((float) (VfxTest.playing().instance().clock() - began[0]) / seconds, 1);
+                how.accept(way);
+                return way >= until;
+            });
+            if (!filming) s.screenshot(name + "_%02d".formatted(i));
+        }
+    }
+
     static Vec3 at(double x, double y, double z) {
         return Vec3.atBottomCenterOf(ORIGIN.get()).add(x, y, z);
     }
@@ -180,7 +207,7 @@ public class VfxTargetsScenario implements UIScenario {
             }
             set(level, ORIGIN.get().above(), Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 11));
             stand(level, EntityType.VILLAGER, 0.3, 0.2, 200);
-        }, new Vec3(0, 1.7, 11), new Vec3(0, 3.6, 0));
+        }, new Vec3(0, 1.6, 7.4), new Vec3(0, 3.1, 0));
         builds(s, "missile_swarm");
         film(s, "missiles", t -> {
             t.step("play the missiles", ctx -> {
@@ -439,17 +466,21 @@ public class VfxTargetsScenario implements UIScenario {
 
     private static void hammer(ScenarioBuilder s) {
         build(s, "a plain at night", level -> {
+            level.setDayTime(13900);
+            for (int x = -LONG; x <= LONG; x += 4) for (int z = -LONG; z <= LONG; z += 4) {
+                set(level, ORIGIN.get().offset(x, 3, z), Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 6));
+            }
             for (int x = -LONG; x <= LONG; x++) for (int z = -LONG; z <= LONG; z++) {
                 set(level, ORIGIN.get().offset(x, -1, z), (x * 13 + z * 7 + x * z & 7) < 2 ? Blocks.TUFF.defaultBlockState() : Blocks.DEEPSLATE.defaultBlockState());
             }
-            for (int x = -5; x <= -4; x++) for (int z = -6; z <= 2; z++) set(level, ORIGIN.get().offset(x, 0, z), Blocks.DEEPSLATE.defaultBlockState());
-        }, new Vec3(0, 6.2, 10.5), new Vec3(0, 0.8, 0));
+        }, new Vec3(0, 1.8, 13.5), new Vec3(0, 11, 0));
         builds(s, "hammer_strike");
         film(s, "hammer", t -> {
             t.step("play it", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VFXPresets.path("hammer_strike"))));
-            for (var moment : new float[]{0.08f, 0.2f, 0.45f, 0.9f, 1.6f, 2.3f, 3.2f, 4.5f, 6f}) {
-                t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
-                        .screenshot("hammer_%04.2f".formatted(moment));
+            for (var moment : new float[]{0.5f, 1.1f, 1.4f, 1.76f, 1.85f, 2.1f, 2.6f, 3.4f, 3.8f, 4.6f, 5.4f, 7f}) {
+                t.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment);
+                if (!filming) t.screenshot("hammer_%04.2f".formatted(moment));
+                if (moment == 1.4f) t.server("from above", sc -> look(sc.player(), at(0, 6, 13.5), at(0, 2.6, 0)));
             }
             t.hold(2000);
             t.step("stop", ctx -> VfxTest.stop());
@@ -639,11 +670,8 @@ public class VfxTargetsScenario implements UIScenario {
                 t.server("go through it", sc -> walk(sc.level(), x, 0.9)).ticks(1);
                 if (i % 5 == 0) t.screenshot("sand_close_%02d".formatted(i));
             }
-            for (int i = 0; i < 36; i++) {
-                float z = -5 + i * 0.3f;
-                t.step("roll", ctx -> playing.get().getRuntime().objects.values().stream().filter(one -> "ball".equals(one.getName())).forEach(one -> one.transform().localPosition(new Vector3f(1.6f, 0.05f, z)))).ticks(1);
-                if (i % 9 == 8) t.screenshot("sand_roll_%02d".formatted(i));
-            }
+            glides(t, "sand_roll", 1.8f, 4, way -> playing.get().getRuntime().objects.values().stream().filter(one -> "ball".equals(one.getName()))
+                    .forEach(one -> one.transform().localPosition(new Vector3f(1.6f, 0.05f, -5 + way * 10.5f))));
             t.server("from close by", sc -> look(sc.player(), at(-0.6, 1.7, 2.9), at(-1.6, 0.4, -0.4))).ticks(12).screenshot("sand_near");
             t.hold(1500);
             t.step("stop", ctx -> VfxTest.stop()).ticks(10).screenshot("sand_stops");
@@ -697,7 +725,7 @@ public class VfxTargetsScenario implements UIScenario {
             for (int x = -12; x <= 12; x += 3) for (int z = -12; z <= 12; z += 3) {
                 set(level, ORIGIN.get().offset(x, 1, z), Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, 15));
             }
-        }, new Vec3(0, 11, 0.05), new Vec3(0, 0, 0));
+        }, new Vec3(0, 7.2, 0.05), new Vec3(0, 0, 0));
         builds(s, "stone_patterns");
         film(s, "stones", t -> {
             t.step("play them", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VFXPresets.path("stone_patterns"))));
@@ -707,7 +735,7 @@ public class VfxTargetsScenario implements UIScenario {
                         .screenshot("stones_%04.1f".formatted(moment));
                 if (moment == 8.8f) {
                     t.server("look closely", sc -> look(sc.player(), at(2.2, 1.75, 2.2), at(0.9, 0, 0.5))).ticks(6).screenshot("stones_close").hold(1500);
-                    t.server("look down again", sc -> look(sc.player(), at(0, 11, 0.05), at(0, 0, 0)));
+                    t.server("look down again", sc -> look(sc.player(), at(0, 7.2, 0.05), at(0, 0, 0)));
                 }
             }
             t.step("stop", ctx -> VfxTest.stop());
@@ -717,20 +745,24 @@ public class VfxTargetsScenario implements UIScenario {
     // ---- 35 ----------------------------------------------------------------------------------
 
     private static void lightning(ScenarioBuilder s) {
-        stage(s, EntityType.WANDERING_TRADER, 2, new Vec3(-3.5, 5.5, 7.5), new Vec3(1, 0.4, 0));
-        s.server("more of them", sc -> {
-            stand(sc.level(), EntityType.VILLAGER, 3.4, 2.6, 130);
-            stand(sc.level(), EntityType.HORSE, 6.4, -2.4, 60);
-            stand(sc.level(), EntityType.VILLAGER, 1.8, -4.6, -30);
-        });
+        build(s, "a wide floor", level -> {
+            for (int x = -LONG; x <= LONG; x++) for (int z = -LONG; z <= LONG; z++) set(level, ORIGIN.get().offset(x, -1, z), Blocks.POLISHED_DEEPSLATE.defaultBlockState());
+            var caster = VfxMagicTargets.figure(level, "caster", -5.1, 0, -2.6, -80, Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS);
+            caster.setRightArmPose(new Rotations(-90, 10, 0));
+            caster.setLeftArmPose(new Rotations(-75, -20, 0));
+            stand(level, EntityType.WANDERING_TRADER, -0.4, -3, 100);
+            stand(level, EntityType.VILLAGER, -1.8, 1.2, 160);
+            stand(level, EntityType.VILLAGER, 3.6, 0.7, 90);
+        }, new Vec3(-0.6, 5.4, 4.6), new Vec3(-0.75, 0.2, -1));
         builds(s, "chain_lightning");
         film(s, "lightning", t -> {
-            t.step("cast it", ctx -> VfxTest.play(ctx, ORIGIN.get().offset(-4, 1, 1), VfxTest.emitter(VFXPresets.path("chain_lightning"))));
+            t.step("cast it", ctx -> VfxTest.play(ctx, ORIGIN.get().offset(-4, 1, -3), VfxTest.emitter(VFXPresets.path("chain_lightning"))));
             for (var moment : new float[]{0.16f, 0.3f, 0.6f, 1f, 1.35f, 1.8f}) {
-                t.waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
-                        .screenshot("lightning_%04.2f".formatted(moment));
+                t.waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment);
+                if (!filming) t.screenshot("lightning_%04.2f".formatted(moment));
             }
-            t.server("look closely", sc -> look(sc.player(), at(4.2, 2, 6.2), at(2.8, 0.9, 2))).waitUntil("the next one", ctx -> VfxTest.playing().instance().clock() >= 3.2f)
+            t.waitUntil("dark", ctx -> VfxTest.playing().instance().clock() >= 2.4f)
+                    .server("look closely", sc -> look(sc.player(), at(2.6, 2.4, 5.4), at(0.4, 0.9, 0.4))).waitUntil("the next one", ctx -> VfxTest.playing().instance().clock() >= 3.2f)
                     .screenshot("lightning_close");
             t.hold(1500);
             t.step("stop", ctx -> VfxTest.stop());
@@ -792,7 +824,7 @@ public class VfxTargetsScenario implements UIScenario {
     }
 
     private static void gommage(ScenarioBuilder s) {
-        stage(s, EntityType.VILLAGER, 15, new Vec3(-0.9, 1.5, 2.7), new Vec3(0.7, 1.45, 0));
+        stage(s, EntityType.VILLAGER, 15, new Vec3(-0.6, 1.5, 2.1), new Vec3(0.55, 1.5, 0));
         builds(s, "gommage");
         film(s, "gommage", t -> {
             t.screenshot("gommage_before");
@@ -839,7 +871,7 @@ public class VfxTargetsScenario implements UIScenario {
     }
 
     private static void afterimage(ScenarioBuilder s) {
-        stage(s, EntityType.HORSE, 11, new Vec3(0, 2.2, 5.6), new Vec3(0, 0.9, 0));
+        stage(s, EntityType.HORSE, 13, new Vec3(0, 2, 4.4), new Vec3(0, 0.9, -0.4));
         builds(s, "afterimage");
         film(s, "afterimage", t -> {
             playOn(t, "afterimage");

@@ -68,8 +68,8 @@ final class VfxBlastsTargets {
 
     private static void shots(ScenarioBuilder s, String name, float... moments) {
         for (var moment : moments) {
-            s.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment)
-                    .screenshot(name + "_%05.2f".formatted(moment));
+            s.timeoutMs(20_000).waitUntil(moment + " s into it", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().clock() >= moment);
+            if (!VfxTargetsScenario.filming) s.screenshot(name + "_%05.2f".formatted(moment));
         }
     }
 
@@ -102,14 +102,14 @@ final class VfxBlastsTargets {
 
     private static void blasts(ScenarioBuilder s) {
         build(s, "a wide floor at dusk", level -> {
-            level.setDayTime(12300);
+            level.setDayTime(9500);
             for (int x = -LONG; x <= LONG; x++) for (int z = -LONG; z <= LONG; z++) set(level, ORIGIN.get().offset(x, -1, z), Blocks.LIGHT_BLUE_TERRACOTTA.defaultBlockState());
-            stand(level, EntityType.VILLAGER, -0.5, 4.6, 160);
-        }, new Vec3(0, 5, 9.5), new Vec3(0, 0.9, 0));
+            stand(level, EntityType.VILLAGER, -0.5, 6, 160);
+        }, new Vec3(0, 7.6, 9.6), new Vec3(0, 1.4, 0));
         builds(s, "cartoon_blasts");
         film(s, "blasts", t -> {
             play(t, "cartoon_blasts");
-            shots(t, "blasts", 0.4f, 0.5f, 0.75f, 0.9f, 1.2f, 1.6f, 1.9f, 2.4f, 3f, 3.3f, 3.6f, 4.6f, 6f, 6.6f, 7.2f, 8f);
+            shots(t, "blasts", 0.35f, 0.6f, 0.78f, 0.86f, 1f, 1.5f, 1.9f, 2.4f, 3f, 3.3f, 3.6f, 4.6f, 6f, 6.6f, 7.2f, 8f);
             t.step("stop", ctx -> VfxTest.stop());
         });
     }
