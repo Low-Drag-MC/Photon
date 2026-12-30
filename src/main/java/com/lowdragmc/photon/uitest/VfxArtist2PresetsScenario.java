@@ -15,6 +15,7 @@ public class VfxArtist2PresetsScenario implements UIScenario {
             menu "File" -> New > FX Project
             await item "root"
             wait 6
+            click tab "Resources"
             click tip "VFX Graph"
             await search
             click "Fire, Smoke"

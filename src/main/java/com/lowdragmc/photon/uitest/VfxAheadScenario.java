@@ -5,6 +5,7 @@ import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.Photon;
@@ -54,6 +55,12 @@ public class VfxAheadScenario implements UIScenario {
 
     private static final List<Begun> BEGUN = new ArrayList<>();
     private static String fragment = "";
+
+    /** The driver is slow while others use it. */
+    @Override
+    public void configure(ScenarioOptions options) {
+        options.defaultTimeoutMs(30_000);
+    }
 
     @Override
     public void define(ScenarioBuilder s) {

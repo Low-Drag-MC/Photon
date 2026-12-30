@@ -161,7 +161,6 @@ public class KilaScreenEncodingScenario implements UIScenario {
             m.screenDistortion.vectorOnly = true;
         }), false);
         round(s, "st_chroma", () -> haze(UNIFORM, m -> m.screenDistortion.chromatic = 0.5f), false);
-        s.step("the fringe attachment is made", ctx -> FACTS.put("fringe", StackedDistortion.fringeTexture()));
 
         // what stands in front stays out of the push and out of the fringe
         s.server("build a pillar in front", sc -> {
@@ -401,6 +400,8 @@ public class KilaScreenEncodingScenario implements UIScenario {
             values.add(new float[]{push[0], push[1], push[2], fringed[0], fringed[1]});
         }
         READ.put(tag, values);
+        // an idle one is soon released
+        FACTS.put("fringe of " + tag, StackedDistortion.fringeTexture());
     }
 
     @SuppressWarnings("unchecked")
@@ -508,8 +509,8 @@ public class KilaScreenEncodingScenario implements UIScenario {
         ctx.check("still and bending only, it leaves the frame as it was", clear <= area / 1000, "<= " + area / 1000 + " px",
                 clear + " px");
 
-        ctx.check("a fringed haze makes the fringe attachment", (int) FACTS.getOrDefault("fringe", 0) != 0, "!= 0",
-                FACTS.get("fringe"));
+        ctx.check("a fringed haze makes the fringe attachment", (int) FACTS.getOrDefault("fringe of st_chroma", 0) != 0, "!= 0",
+                FACTS.get("fringe of st_chroma"));
         List<String> wrongFringe = new ArrayList<>();
         for (var v : values(ctx, "st_chroma")) {
             if (Math.abs(v[3] - v[0] * 0.5f) > 1e-3f * s + 1e-5f || Math.abs(v[4] - v[1] * 0.5f) > 1e-3f * s + 1e-5f) {

@@ -158,8 +158,9 @@ final class VfxArtist2 {
         });
     }
 
+    /** At 60 a second: a faster client would click before the next tick has shown what the last click did. */
     private void frames(int count) {
-        parts.add((ctx, frame) -> frame >= count);
+        parts.add((ctx, frame) -> frame >= count && waited(count / 60.0));
     }
 
     private void begin(String line) {
@@ -265,6 +266,13 @@ final class VfxArtist2 {
         reach(target);
         once(ctx -> move(ctx, at(ctx, target)));
         frames(2);
+        // what has just been unfolded still moves
+        parts.add((ctx, frame) -> {
+            var at = at(ctx, target);
+            boolean still = Math.abs(at[0] - ctx.input().cursorX()) + Math.abs(at[1] - ctx.input().cursorY()) < 1;
+            move(ctx, at);
+            return still || waited(2);
+        });
         press(button, times);
         frames(4);
     }
