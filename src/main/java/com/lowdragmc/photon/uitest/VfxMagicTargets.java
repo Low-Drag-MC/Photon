@@ -479,12 +479,12 @@ final class VfxMagicTargets {
     private static void slash(ScenarioBuilder s) {
         build(s, "a dark floor under one lamp", level -> {
             level.setDayTime(18000);
-            floor(level, Blocks.SMOOTH_STONE, Blocks.SMOOTH_STONE, 9, 0);
+            floor(level, Blocks.POLISHED_DEEPSLATE, Blocks.POLISHED_DEEPSLATE, 9, 0);
             for (int x = -LONG; x <= LONG; x++) for (int z = -LONG; z <= LONG; z++) {
                 block(level, x, HIGH, z, Blocks.BLACK_CONCRETE);
                 if (Math.max(Math.abs(x), Math.abs(z)) == LONG) for (int y = 0; y < HIGH; y++) block(level, x, y, z, Blocks.BLACK_CONCRETE);
             }
-            for (int[] lamp : new int[][]{{-4, -1}, {-1, 2}, {3, 3}, {-4, 4}}) lamp(level, lamp[0], 1, lamp[1], 9);
+            for (int[] lamp : new int[][]{{-4, -1}, {-1, 2}, {3, 3}, {-4, 4}}) lamp(level, lamp[0], 1, lamp[1], 13);
             figure(level, "caster", 0, 0, 0, 0, Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS)
                     .setItemSlot(EquipmentSlot.MAINHAND, Items.IRON_SWORD.getDefaultInstance());
             for (int i = 0; i < 4; i++) {
