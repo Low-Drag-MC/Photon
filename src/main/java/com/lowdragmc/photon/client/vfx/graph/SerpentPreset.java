@@ -40,7 +40,7 @@ import org.joml.Vector4f;
 final class SerpentPreset extends SpellPreset {
     private static final String THICK = "thickness", GLOW = "glow", EYES = "eyes", BREATH = "breath", WAY = "way", STRIKE = "strike";
     /** Seconds: how long it takes to come, when it first draws back to strike, how often it does, and how long it takes to leave. */
-    private static final float COMES = 2.9f, FIRST = 5.2f, EVERY = 7.5f, LEAVES = 1.4f;
+    private static final float COMES = 2.4f, FIRST = 5.2f, EVERY = 7.5f, LEAVES = 1.4f;
     private static final int POINTS = 256;
     /** Blocks. */
     private static final float BODY = 33;
@@ -198,13 +198,13 @@ final class SerpentPreset extends SpellPreset {
         material.shading.height.noise = KilaTexture.Noise.TEXTURE;
         material.shading.height.tiling(along, around);
         material.shading.bumpStrength = 0.5f;
-        material.shading.ambient = 0.3f;
+        material.shading.ambient = 0.2f;
         material.shading.lightDirection = new Vector3f(0.1f, 1, 0.2f);
         material.shading.lightColor = new HDRColor(0.86f, 0.9f, 1, 1, bright);
         material.fresnel.setEnable(true);
         material.fresnel.mode = KilaFresnel.Mode.RIM;
-        material.fresnel.color = new HDRColor(0.6f, 0.56f, 1, 1, 1.35f);
-        material.fresnel.power = 2.8f;
+        material.fresnel.color = new HDRColor(0.62f, 0.58f, 1, 1, 2.4f);
+        material.fresnel.power = 2.6f;
         material.doubleSided = false;
         return material;
     }
@@ -217,31 +217,32 @@ final class SerpentPreset extends SpellPreset {
         lies(body.updater(), share);
 
         var thick = times(times(sum(0.88f, times(smoothstep(0f, 0.3f, at), 0.12f)), sum(0.03f, times(smoothstep(0f, 0.42f, minus(1f, at)), 0.97f))), smoothstep(0f, 0.05f, share)).called("How thick it is there");
-        for (int i = 0; i < 3; i++) {
-            var material = i == 0 ? scaly(20, 4, 1.05f) : i == 1 ? picture("trail_streaks") : picture("trail_soft");
+        for (int i = 0; i < 4; i++) {
+            var material = i == 0 ? scaly(20, 4, 1.35f) : picture(i == 1 ? "trail_streaks" : i == 2 ? "trail_soft" : "mist_strands");
             if (i == 0) dissolves(material, "noise_wisps", 12, 1);
-            if (i == 1) {
+            if (i % 2 == 1) {
                 material.main.texture.wrap(KilaTexture.Wrap.REPEAT, KilaTexture.Wrap.REPEAT);
-                material.main.texture.tiling(5, 3).scroll(-1.4f, 0);
+                if (i == 1) material.main.texture.tiling(5, 3).scroll(-1.4f, 0);
+                else material.main.texture.tiling(5, 2).scroll(0.22f, 0.05f);
                 material.fresnel.setEnable(true);
                 material.fresnel.mode = KilaFresnel.Mode.FADE_EDGES;
                 material.fresnel.power = 0.6f;
             }
             var blend = i == 0 ? SOLID : GLOWS;
             var output = body.output(RibbonOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_FULL).material(drawn(material, blend), blend)
-                    .called(i == 0 ? "scales" : i == 1 ? "rushing light" : "halo");
-            if (i < 2) {
+                    .called(i == 0 ? "scales" : i == 1 ? "rushing light" : i == 2 ? "halo" : "mist on it");
+            if (i != 2) {
                 output.option(RibbonOutputContext.SECTION, RibbonOutputContext.TUBE).option(RibbonOutputContext.SIDES, 28).option(RibbonOutputContext.FACING, RibbonOutputContext.LEAST_TWIST);
                 put(output, "axis", back(headAt()));
             }
-            large(output, times(thick, number(THICK, 0.85f, i == 0 ? 2 : i == 1 ? 2.16f : 3.6f)));
+            large(output, times(thick, number(THICK, 0.85f, i == 0 ? 2 : i == 1 ? 2.16f : i == 2 ? 4.6f : 2.5f)));
             if (i == 0) {
                 data(output, lerp(-0.05f, 1.15f, smoothstep(minus(1f, at), 1f, sum(times(gone(), 1.6f), -0.6f))), 0.12f);
                 burns(output, GLOW, LAVENDER);
-                brighten(output, sum(0.92f, times(rushes(), 0.2f)));
+                brighten(output, sum(0.8f, times(rushes(), 0.1f)));
             } else {
                 tint(output, GLOW, LAVENDER);
-                change(output, "alpha", Composition.MULTIPLY, times(minus(1f, gone()), i == 1 ? sum(0.05f, times(rushes(), 0.55f)) : sum(0.09f, times(rushes(), 0.2f))));
+                change(output, "alpha", Composition.MULTIPLY, times(minus(1f, gone()), i == 1 ? sum(0.03f, times(rushes(), 0.4f)) : i == 2 ? sum(0.055f, times(rushes(), 0.05f)) : sum(0.03f, times(minus(1f, smoothstep(0f, 0.3f, at)), 0.12f))));
             }
         }
     }
@@ -279,10 +280,10 @@ final class SerpentPreset extends SpellPreset {
             } else tint(output, EYES, RED);
         }
         var eyes = quad(head, "light:orb", GLOWS).called("glow of the eyes");
-        large(eyes, times(flickers(1.7f, 2.1f, 14), minus(1f, gone())));
+        large(eyes, times(flickers(2.4f, 3f, 14), minus(1f, gone())));
         change(eyes, SetAttributeBlock.Position.class, Composition.ADD, sum(times(get("direction"), 1.65f), times(back(headAt()), 0.5f)));
         tint(eyes, EYES, RED);
-        change(eyes, "alpha", Composition.MULTIPLY, 0.45f);
+        change(eyes, "alpha", Composition.MULTIPLY, 0.7f);
 
         var light = light(head, 9f, times(minus(1f, gone()), 9f));
         change(light, SetAttributeBlock.Position.class, Composition.ADD, times(get("direction"), 1.5f));
@@ -316,22 +317,22 @@ final class SerpentPreset extends SpellPreset {
     /** Rises from its head and its neck as long as it is there. */
     private void haze() {
         var haze = graph.system().named("haze").capacity(256).world();
-        haze.spawn(SpawnRateBlock.class).input("rate", 90);
+        haze.spawn(SpawnRateBlock.class).input("rate", 110);
         lies(haze.starter(), minus(headAt(), times(random(0f, 1f), random(0f, 0.09f))));
         flies(haze, sum(times(get("direction"), random(-2.4f, -0.8f)), random(new Vector3f(-0.3f, 0.5f, -0.3f), new Vector3f(0.3f, 1.8f, 0.3f))));
         change(haze.starter(), SetAttributeBlock.Position.class, Composition.ADD, sum(times(get("direction"), random(0f, 1.2f)), random(new Vector3f(-0.6f, -0.5f, -0.6f), new Vector3f(0.6f, 0.8f, 0.6f))));
         haze.update(TurbulenceBlock.class).input("strength", 1.4f).input("frequency", 0.35f);
-        lives(haze, 0.7f, 1.6f);
-        haze.start(SetAttributeBlock.Size.class).onTheWay(0.8f, 1.7f);
-        var smoke = dissolves(oneOf(picture("smoke_puff"), 2, 2), "noise_wisps", 0.7f, 0.35f);
+        lives(haze, 0.8f, 1.9f);
+        haze.start(SetAttributeBlock.Size.class).onTheWay(1.1f, 2.4f);
+        var smoke = dissolves(oneOf(picture("smoke_puff"), 2, 2), "mist_strands", 0.6f, 0.5f);
         smoke.dissolve.softness = 0.3f;
         var output = quad(haze, smoke, GLOWS).called("wisp");
         faces(output, OrientBlock.VELOCITY);
         scaled(output, vec3(0.8f, 1.9f, 1f));
         waxes(output, "size", 0, 0.5f, 1, 1.5f);
         tint(output, GLOW, LAVENDER);
-        waxes(output, "alpha", 0, 0, 0.25f, 0.24f, 1, 0);
-        cools(output, 0xFFB0A0FF, 0xFF7050E0, 0xFF5020A0);
+        waxes(output, "alpha", 0, 0, 0.3f, 0.11f, 1, 0);
+        cools(output, 0xFFD8D0FF, 0xFF9080F0, 0xFF6030B0);
         data(output, lerp(0.15f, 0.9f, lived()), 0f);
     }
 
@@ -340,11 +341,17 @@ final class SerpentPreset extends SpellPreset {
         ground.spawn(SpawnBurstBlock.class).input("count", 1);
         stands(ground, new Vector3f(0, GROUND, 0));
         var there = times(smoothstep(COMES * 0.45f, COMES, effectTime()), minus(1f, gone())).called("Is there");
-        for (int i = 0; i < 2; i++) {
-            var output = painted(ground, i == 0 ? picture("glow_soft") : whirling(), GLOWS, 0.9f, i == 0 ? 19f : 10.5f).called(i == 0 ? "glow" : "whirling light");
+        String[] called = {"glow", "whirling light", "foam", "swirl"};
+        float[] sizes = {30, 14, 15.5f, 17}, bright = {0.11f, 0.13f, 0.3f, 0.11f};
+        for (int i = 0; i < called.length; i++) {
+            var material = i == 0 ? picture("glow_soft") : i == 1 ? whirling("caustics", 1.1f, 2, "mask_round") : i == 2 ? whirling("foam_flow", 4, 1, "brush_ring") : picture("swirl");
+            var output = painted(ground, material, GLOWS, 0.9f, sizes[i]).called(called[i]);
+            if (i == 3) change(output, "angle", Composition.OVERWRITE, vec3(0f, sum(times(effectTime(), 40), times(headAt(), 900)), 0f));
             tint(output, GLOW, LAVENDER);
-            change(output, "alpha", Composition.MULTIPLY, times(there, i == 0 ? 0.2f : 0.28f));
+            change(output, "alpha", Composition.MULTIPLY, times(there, bright[i]));
         }
+        splashes();
+        mist();
         var light = light(ground, 13f, times(there, flickers(9, 11, 9)));
         change(light, SetAttributeBlock.Position.class, Composition.ADD, new Vector3f(0, 1.2f, 0));
         tint(light, GLOW, LAVENDER);
@@ -382,14 +389,48 @@ final class SerpentPreset extends SpellPreset {
         tint(twinkles(motes, 0.05f, 0.16f), GLOW, LAVENDER);
     }
 
-    private static KilaMaterial whirling() {
-        var material = picture("caustics");
+    private static KilaMaterial whirling(String picture, float across, float around, String mask) {
+        var material = picture(picture);
         material.main.texture.wrap(KilaTexture.Wrap.REPEAT, KilaTexture.Wrap.REPEAT);
         material.main.texture.polar = true;
-        material.main.texture.tiling(1.1f, 2).scroll(-0.1f, 0.12f);
+        material.main.texture.tiling(across, around).scroll(-0.1f, 0.12f);
         material.mask1.setEnable(true);
-        material.mask1.texture.texture = MaterialLibrary.texture("mask_round");
+        material.mask1.texture.texture = MaterialLibrary.texture(mask);
         return material;
+    }
+
+    private VFXSystemBuilder around(String name, int capacity, float perSecond, float near, float far, float up) {
+        var system = graph.system().named(name).capacity(capacity).world();
+        system.spawner().input(SpawnContext.DELAY_BEFORE, COMES * 0.6f);
+        system.spawn(SpawnRateBlock.class).input("rate", perSecond);
+        var angle = random(0f, Mth.TWO_PI);
+        stands(system, sum(times(vec3(cosine(angle), 0f, sine(angle)), random(near, far)), new Vector3f(0, GROUND + up, 0)));
+        return system;
+    }
+
+    /** What it lies in laps against it. */
+    private void splashes() {
+        var splashes = around("splashes", 64, 26, 5.4f, 6.4f, 0.25f);
+        lives(splashes, 0.35f, 0.8f);
+        splashes.start(SetAttributeBlock.Size.class).onTheWay(0.6f, 1.3f);
+        var material = dissolves(oneOf(picture("splash_tongues"), 4, 1), "noise_wisps", 0.8f, 0.5f);
+        var output = quad(splashes, material, GLOWS).called("splash");
+        scaled(output, vec3(1.5f, 1f, 1f));
+        waxes(output, "size", 0, 0.3f, 0.4f, 1, 1, 0.9f);
+        tint(output, GLOW, LAVENDER);
+        waxes(output, "alpha", 0, 0.4f, 0.5f, 0.35f, 1, 0);
+        data(output, times(lived(), 0.6f), 0f);
+    }
+
+    private void mist() {
+        var mist = around("mist on the ground", 128, 34, 3.5f, 9, 0.35f);
+        flies(mist, random(new Vector3f(-0.4f, 0, -0.4f), new Vector3f(0.4f, 0.25f, 0.4f)));
+        lives(mist, 1.6f, 3.2f);
+        mist.start(SetAttributeBlock.Size.class).onTheWay(2.2f, 4.6f);
+        turned(mist, new Vector3f(0, 0, -180), new Vector3f(0, 0, 180));
+        var output = quad(mist, soft(oneOf(picture("smoke_puff"), 2, 2), 1.2f), GLOWS).called("mist");
+        tint(output, GLOW, LAVENDER);
+        waxes(output, "alpha", 0, 0, 0.35f, 0.05f, 1, 0);
     }
 
     // ---- when it strikes ---------------------------------------------------------------------
