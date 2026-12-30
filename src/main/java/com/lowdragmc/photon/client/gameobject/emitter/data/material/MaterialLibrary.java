@@ -35,15 +35,15 @@ public final class MaterialLibrary {
 
     static {
         TEXTURES.put("light", List.of("glow_soft", "glow_core", "spark_hard", "spark_streak", "ember", "flare_star", "flare_anamorphic", "flare_burst",
-                "bokeh", "light_shaft", "rays"));
+                "bokeh", "light_shaft", "rays", "beams"));
         TEXTURES.put("fire", List.of("flame", "fire", "explosion", "smoke", "smoke_puff", "dust_puff", "flame_strands", "flame_tongues"));
-        TEXTURES.put("ground", List.of("shock_ring", "dust_ring", "scorch", "cracks", "cracks_web", "cracks_molten", "crater"));
+        TEXTURES.put("ground", List.of("shock_ring", "dust_ring", "scorch", "cracks", "cracks_web", "cracks_molten", "crater", "cracks_burst"));
         TEXTURES.put("water", List.of("drop", "splash", "bubble", "ripples", "caustics", "foam", "water_jets", "wave", "foam_flow", "water_strands", "splash_tongues",
                 "water_whirl", "water_shreds", "foam_burst", "spray_jets", "spray_puff"));
         TEXTURES.put("nature", List.of("snowflakes", "leaves", "petals", "feather", "shards", "debris"));
         TEXTURES.put("magic", List.of("circle_arcane", "circle_celestial", "circle_seal", "circle_brushed", "runes", "slash", "swirl", "glitch", "ink_splash", "ink_spill"));
         TEXTURES.put("trail", List.of("trail_soft", "trail_streaks", "trail_electric", "trail_torn", "trail_blade", "beam_core"));
-        TEXTURES.put("surface", List.of("noise_value", "noise_cells", "noise_cracks", "noise_wisps", "mist_strands", "torn_sheets", "noise_ends", "tendril", "strokes", "scales", "hexagons", "scanlines", "mask_round", "mask_box", "mask_up", "ice", "frost", "pane", "pane_edge", "puff_folds"));
+        TEXTURES.put("surface", List.of("noise_value", "noise_cells", "noise_cracks", "noise_wisps", "mist_strands", "torn_sheets", "noise_ends", "tendril", "strokes", "scales", "hexagons", "scanlines", "mask_round", "mask_box", "mask_up", "ice", "frost", "pane", "pane_edge", "prism_ball", "puff_folds"));
         TEXTURES.put("model", List.of("own", "fish", "cell", "page", "book_cover", "book_pages"));
         TEXTURES.put("brush", List.of("brush", "brush_taper", "brush_tip", "brush_spike", "brush_band", "brush_ring", "brush_fire"));
 

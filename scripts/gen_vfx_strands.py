@@ -5,10 +5,11 @@
 import sys
 
 import numpy as np
+from PIL import Image, ImageDraw
 from scipy import ndimage
 from scipy.interpolate import PchipInterpolator
 
-from gen_vfx_textures import TAU, blur, canvas, clamp, down, fbm, mix, norm, pattern, ridged, rng, shape, smooth, voronoi, wrapped
+from gen_vfx_textures import TAU, blur, canvas, clamp, colour, down, fade_edges, fbm, mix, norm, pattern, ridged, rng, shape, smooth, voronoi, wrapped
 
 MAKES = {}
 
@@ -326,6 +327,95 @@ def flame_tongues():
 def splash_tongues():
     tongues("splash_tongues", "splash_tongues", 4, 256, 512, 60, 0.9, lambda up: 0.24 + 0.34 * smooth(0, 0.3, up) * (1 - smooth(0.35, 1.0, up) * 0.75),
             (0.7, 2.1), (4, 2), 1.15)
+
+
+@makes
+def cracks_burst():
+    """What a blow leaves in glass: needles of all lengths out of one point, splinters at their sides, and scratches around it."""
+    r = rng("cracks_burst")
+    n, s = 512, 3
+    m = n * s
+    fine, soft = (Image.new("F", (m, m)) for _ in range(2))
+    pens = ImageDraw.Draw(fine), ImageDraw.Draw(soft)
+    at = lambda reach, turn: (m / 2 * (1 + reach * np.cos(turn)), m / 2 * (1 + reach * np.sin(turn)))
+
+    def line(points, bright, wide, pen=0):
+        pens[pen].line([at(*p) for p in points], fill=float(bright), width=max(1, int(round(wide * s))), joint="curve")
+
+    for i in range(230):
+        turn = r.uniform(0, TAU)
+        begins, ends = r.uniform(0, 0.12), min(0.94, 0.1 + r.exponential(0.2))
+        steps = int(3 + ends * 14)
+        reach = np.linspace(begins, ends, steps)
+        turns = turn + np.cumsum(r.normal(0, 0.012, steps))
+        bright = r.uniform(0.25, 1) ** 1.4
+        for j in range(steps - 1):
+            left = 1 - j / (steps - 1)
+            line([(reach[j], turns[j]), (reach[j + 1], turns[j + 1])], bright * (0.25 + 0.75 * left), 0.6 + 2.2 * left * bright)
+            if r.random() < 0.3 * left:
+                side = r.choice((-1, 1)) * r.uniform(0.05, 0.16)
+                line([(reach[j], turns[j]), (reach[j] + r.uniform(0.03, 0.09), turns[j] + side)], bright * 0.6, 0.8)
+        if i % 6 == 0:
+            line([(begins, turn), (ends * 0.7, turns[-1])], bright, 9 + 14 * r.random(), 1)
+    # scratches that go around, broken off where needles cross
+    for _ in range(60):
+        reach, turn, long = r.uniform(0.15, 0.85), r.uniform(0, TAU), r.uniform(0.05, 0.4)
+        turns = np.linspace(turn, turn + long, 10)
+        line(list(zip(reach + 0.05 * np.sin(turns * 7), turns)), r.uniform(0.1, 0.4), 0.8)
+    fine, soft = np.asarray(fine, np.float64), blur(np.asarray(soft, np.float64), 7 * s)
+    x, y = canvas(n, s)
+    away = np.hypot(x, y)
+    heart = np.exp(-(away / 0.03) ** 2) + 0.2 * np.exp(-(away / 0.1) ** 2)
+    shape("cracks_burst", down(clamp(fine + soft * 0.55 + heart) * smooth(1.0, 0.75, away), s))
+
+
+@makes
+def prism_ball():
+    """What a ball of thin glass shows, looked up by where its surface faces: a rim in all colours, and torn sheens of violet and teal."""
+    r = rng("prism_ball")
+    n, s = 256, 2
+    x, y = canvas(n, s)
+    away, turn = np.hypot(x, y), np.arctan2(y, x)
+    inside = np.minimum(away, 1)
+    flow = curled(x.shape, (3, 3), 3, r)
+    # brushed along the rim
+    sheen = spread_out(drawn_out(norm(fbm(x.shape, (8, 8), 4, r, 0.6)), -y + 0.3 * flow[0], x + 0.3 * flow[1], 110))
+    sheen = np.where(away < 1.2, sheen, 0)
+    hue = lambda t: np.stack([0.5 + 0.5 * np.cos(TAU * (t - k)) for k in (0.0, 0.36, 0.64)], -1)
+    # as thin as it is there it shows one colour after the other
+    film = hue(0.62 + 0.9 * (1 - inside) * 4 + 0.16 * np.sin(turn * 2 + 1))
+    rim = 0.6 * np.exp(-((1 - inside) / 0.018) ** 2)[..., None] * mix(film, np.array((0.72, 0.84, 1.0)), 0.6)
+    wide = (inside ** 7)[..., None] * np.array((0.12, 0.17, 0.29))
+    violet, teal, blue = np.array((0.44, 0.36, 0.62)), np.array((0.22, 0.46, 0.46)), np.array((0.28, 0.37, 0.56))
+    above, right = smooth(-0.1, 0.7, y), smooth(-0.1, 0.65, x)
+    band = smooth(0.12, 0.6, inside) * smooth(1.0, 0.88, inside)
+    torn = smooth(0.36, 0.68, sheen)
+    patches = (torn * band * above)[..., None] * mix(violet, teal, right[..., None]) * 0.75
+    patches += (torn * band * (1 - above))[..., None] * blue * 0.3
+    streaks = smooth(0.74, 0.95, sheen) * band * (0.3 + 0.7 * above)
+    image = rim + wide + patches + streaks[..., None] * np.array((0.55, 0.62, 0.8)) * 0.6
+    image = np.stack([down(clamp(image[..., k]), s) for k in range(3)], -1)
+    colour("prism_ball", image, np.ones(image.shape[:2]), 0)
+
+
+@makes
+def beams():
+    """Four beams out of one point at the bottom: each a bundle of threads that spreads and fades."""
+    w, h, s = 128, 512, 2
+    r = rng("beams")
+    cells = []
+    for i in range(4):
+        x, y = canvas(w, s, h)
+        up = (y + 1) / 2
+        image = np.zeros(x.shape)
+        for k in range(7):
+            lean, thin = r.normal(0, 0.24), r.uniform(0.05, 0.22)
+            half = 0.012 + thin * up
+            image += np.exp(-((x - lean * up) / half) ** 2) * r.uniform(0.3, 1) * smooth(r.uniform(0.55, 1.0), 0.05, up) * (0.045 / half) ** 0.35
+        image += np.exp(-(x / (0.02 + 0.4 * up)) ** 2) * (1 - up) ** 1.5 * 0.45
+        image = clamp(image * 0.6) * smooth(0.98, 0.7, up) * smooth(0, 0.01, up)
+        cells.append(fade_edges(down(image * smooth(1, 0.8, np.abs(x)), s)))
+    shape("beams", np.concatenate(cells, 1))
 
 
 def main():
