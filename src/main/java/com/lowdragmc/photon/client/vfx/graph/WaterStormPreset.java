@@ -257,7 +257,7 @@ final class WaterStormPreset extends WaterPreset {
         var lake = burst("still water", 1, 1, WHIRLS + 0.05f);
         lives(lake, ENDS - WHIRLS);
         stands(lake, ground(0));
-        var still = shades(picture("mask_round"), 0xFF213F4B, 0xFF213F4B);
+        var still = shades(picture("mask_round"), 0xFF11252E, 0xFF11252E);
         still.main.texture.colorMode = KilaTexture.ColorMode.LUMINANCE_AS_ALPHA;
         still.alphaSharpen = 1.4f;
         still.layer.setEnable(true);
@@ -266,7 +266,8 @@ final class WaterStormPreset extends WaterPreset {
         still.layer.texture.texture = MaterialLibrary.texture("noise_value");
         still.layer.texture.tiling(2, 2).scroll(0.03f, 0.02f);
         var water = shaded(painted(lake, still, COVERS, 1.2f, radius(3.2f)), 1);
-        change(water, "alpha", Composition.MULTIPLY, times(comesAndGoes(0.15f, 1f), 0.85f));
+        change(water, "alpha", Composition.MULTIPLY, times(times(comesAndGoes(0.15f, 0.1f), minus(1f, smoothstep(THROWS + 0.45f, THROWS + 1, effectTime()))),
+                sum(lerp(0.55f, 0.85f, spread()), times(smoothstep(THROWS, THROWS + 0.06f, effectTime()), 0.4f))));
         var veins = shades(picture("foam_flow"), TEAL, PALE, PALE);
         veins.main.texture.wrap(KilaTexture.Wrap.REPEAT, KilaTexture.Wrap.REPEAT);
         veins.main.texture.polar = true;
@@ -280,8 +281,8 @@ final class WaterStormPreset extends WaterPreset {
         veins.mask2.setEnable(true);
         veins.mask2.texture.texture = MaterialLibrary.texture("mask_round");
         veins.mask2.power = 0.25f;
-        var foam = shaded(painted(whirl, veins, COVERS, 1.2f, times(radius(2.1f), spread())), 0.8f).called("veins of foam");
-        change(foam, "alpha", Composition.MULTIPLY, times(comesAndGoes(0.6f, 0.1f), 0.5f));
+        var foam = shaded(painted(whirl, veins, COVERS, 1.2f, times(radius(2.1f), lerp(0.4f, 1f, spread()))), 0.8f).called("veins of foam");
+        change(foam, "alpha", Composition.MULTIPLY, times(comesAndGoes(0.6f, 0.1f), lerp(1.3f, 0.5f, spread())));
 
         // it comes around once and is there
         var comes = lerp(1.05f, -0.4f, smoothstep(0f, 0.75f, get("age")));
@@ -421,7 +422,7 @@ final class WaterStormPreset extends WaterPreset {
         stands(column, ground(0));
         var thin = lerp(1f, 0.1f, smoothstep(GATHERS - 0.5f, THROWS - 0.35f, effectTime()));
         var wide = sum(times(thin, easedOut(smoothstep(0f, 0.12f, get("age")))), times(smoothstep(THROWS - 0.03f, THROWS + 0.04f, effectTime()), 0.95f)).called("How wide");
-        var gone = minus(1f, smoothstep(THROWS + 0.12f, THROWS + 0.55f, effectTime()));
+        var gone = minus(1f, smoothstep(THROWS + 0.2f, THROWS + 0.5f, effectTime()));
         for (int i = 0; i < 2; i++) {
             var material = soft(picture("trail_soft"), 1);
             material.main.texture.rotation = 90;
@@ -442,7 +443,7 @@ final class WaterStormPreset extends WaterPreset {
             brighten(shaft, times(gone, lerp(1.2f, i == 0 ? 0.7f : 0.3f, thin)));
         }
         var pool = foamy(painted(column, lit(), GLOWS, 1.2f, times(radius(1), sum(1f, times(during(THROWS, 0.03f, THROWS + 0.12f, 0.4f), 1.1f))))).called("pool of light");
-        var struck = sum(times(during(WHIRLS, 0.04f, WHIRLS + 0.15f, 0.5f), 0.6f), sum(times(thin, 0.28f), times(during(THROWS, 0.02f, THROWS + 0.08f, 0.35f), 2.6f))).called("How bright");
+        var struck = sum(times(during(WHIRLS, 0.04f, WHIRLS + 0.15f, 0.5f), 0.6f), sum(lerp(0.42f, 0.3f, thin), times(during(THROWS, 0.02f, THROWS + 0.08f, 0.35f), 2.6f))).called("How bright");
         scaled(pool, vec3(1f, over(2.4f, get("size")), 1f));
         brighten(pool, times(struck, gone));
 
@@ -522,7 +523,7 @@ final class WaterStormPreset extends WaterPreset {
             glassy.main.texture.offset.set(0.02f, i * 0.3f);
             glassy.dissolve.direction = KilaDissolve.Direction.U;
             glassy.dissolve.directionWeight = 0.5f;
-            glassy.dissolve.softness = 0.35f;
+            glassy.dissolve.softness = 0.8f;
             glassy.vertexOffset.setEnable(true);
             glassy.vertexOffset.strength.value = 0.9f;
             glassy.vertexOffset.bidirectional = true;
@@ -558,7 +559,7 @@ final class WaterStormPreset extends WaterPreset {
         turned(sheet, new Vector3f(), new Vector3f(0, 360, 0));
         var runs = times(radius(3.1f), lerp(0.3f, 1f, easedOut(smoothstep(0f, 0.3f, get("age")))));
         for (int i = 0; i < 2; i++) {
-            var material = i == 0 ? dissolves(shades(picture("foam_burst"), 0xFF3F7484, 0xFF528B9D, 0xFF6DA7B9, PALE, CREST), "foam_flow", 3.5f, 3.5f)
+            var material = i == 0 ? dissolves(shades(picture("foam_burst"), 0xFF35788B, 0xFF4B93A8, 0xFF6CAEC1, PALE, CREST), "foam_flow", 3.5f, 3.5f)
                     : dissolves(shades(picture("foam_flow"), DARK, TEAL, PALE, CREST), "noise_value", 2.6f, 2.6f);
             material.main.texture.wrap(i == 0 ? KilaTexture.Wrap.CLIP : KilaTexture.Wrap.REPEAT, KilaTexture.Wrap.REPEAT);
             material.main.texture.polar = i == 0;
@@ -572,8 +573,9 @@ final class WaterStormPreset extends WaterPreset {
             material.dissolve.directionWeight = 0.72f;
             material.dissolve.softness = i == 0 ? 0.5f : 0.22f;
             var output = shaded(painted(sheet, material, COVERS, 1.2f, i == 0 ? runs : times(runs, 0.86f)), 0.95f).called(i == 0 ? "water" : "lace");
-            data(output, i == 0 ? lerp(-0.1f, 1.02f, smoothstep(0.25f, 0.85f, lived())) : lerp(0.25f, 1.02f, smoothstep(0.3f, 1f, lived())), 0f);
-            change(output, "alpha", Composition.MULTIPLY, i == 0 ? 0.9f : smoothstep(0.1f, 0.35f, lived()));
+            data(output, i == 0 ? lerp(-0.2f, 1.02f, smoothstep(0.32f, 0.74f, lived())) : lerp(0.2f, 1.02f, smoothstep(0.35f, 1f, lived())), 0f);
+            change(output, "alpha", Composition.MULTIPLY, i == 0 ? 0.95f : smoothstep(0.34f, 0.52f, lived()));
+            if (i == 0) brighten(output, lerp(1.05f, 0.7f, smoothstep(0.25f, 0.45f, lived())));
         }
 
         var drops = burst("drops of it", 2048, 1200, THROWS);
