@@ -37,6 +37,8 @@ import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupInputNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.VFXOperator;
 import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import java.util.ArrayList;
 import java.util.List;
@@ -86,10 +88,22 @@ public class VFXGraph extends Graph {
     @Override
     public List<Class<? extends Node>> getSupportNodes() {
         var nodes = new ArrayList<Class<? extends Node>>(NODE_REGISTRY.getNodeClasses());
-        for (var node : ShaderFunctionGraph.NODE_REGISTRY.getNodeClasses()) {
-            if (RUNS_IN_KERNELS.computeIfAbsent(node, VFXGraph::runsInKernels)) nodes.add(node);
-        }
+        nodes.addAll(maths());
         return nodes;
+    }
+
+    /** Those that only work something out, wherever they are. */
+    static List<Class<? extends Node>> operators() {
+        var nodes = new ArrayList<Class<? extends Node>>();
+        for (var node : NODE_REGISTRY.getNodeClasses()) {
+            if (VFXOperator.class.isAssignableFrom(node) && node != GroupInputNode.class) nodes.add(node);
+        }
+        nodes.addAll(maths());
+        return nodes;
+    }
+
+    private static List<Class<? extends Node>> maths() {
+        return ShaderFunctionGraph.NODE_REGISTRY.getNodeClasses().stream().filter(node -> RUNS_IN_KERNELS.computeIfAbsent(node, VFXGraph::runsInKernels)).toList();
     }
 
     private static boolean runsInKernels(Class<?> node) {
@@ -130,7 +144,7 @@ public class VFXGraph extends Graph {
 
     @Override
     public boolean acceptsSubgraphGraph(Graph other) {
-        return other instanceof ShaderFunctionGraph;
+        return VFXFunctionGraph.isFunction(other);
     }
 
     /** What the driver refused of the kernels last built from it, which compiling alone cannot tell. */

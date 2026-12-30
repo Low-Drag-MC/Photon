@@ -13,6 +13,7 @@ import com.lowdragmc.photon.gui.editor.resource.MaterialResource;
 import com.lowdragmc.photon.gui.editor.resource.MeshResource;
 import com.lowdragmc.photon.gui.editor.resource.PhotonShaderFunctionGraphResource;
 import com.lowdragmc.photon.gui.editor.resource.ShaderGraphResource;
+import com.lowdragmc.photon.gui.editor.resource.VFXFunctionGraphResource;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.util.LinkedHashSet;
 import net.minecraft.client.Minecraft;
@@ -348,7 +349,8 @@ public final class FXPackExporter {
         var path = IResourcePath.parse(subgraphNode.getString("externalPathString"));
         if (path == null) return;
         // mirror ShaderGraphRuntime.RESOLVER: function-graph library first, then shader graphs
-        var rewritten = packLibraryResource(PhotonShaderFunctionGraphResource.INSTANCE.getResourceInstance(), path);
+        boolean ofParticles = VFXFunctionGraphResource.INSTANCE.getResourceInstance().getResource(path) != null;
+        var rewritten = packLibraryResource((ofParticles ? VFXFunctionGraphResource.INSTANCE : PhotonShaderFunctionGraphResource.INSTANCE).getResourceInstance(), path);
         if (rewritten == null) {
             rewritten = packLibraryResource(ShaderGraphResource.INSTANCE.getResourceInstance(), path);
         }

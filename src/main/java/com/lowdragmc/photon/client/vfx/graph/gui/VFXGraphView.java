@@ -1698,13 +1698,20 @@ public class VFXGraphView extends KGGraphView {
 
     @Override
     protected TreeBuilder.Menu createMenu(float x, float y) {
-        if (vfx() == null || isReadOnly()) return super.createMenu(x, y);
+        if (isReadOnly() || getGraph() == null) return super.createMenu(x, y);
+        if (vfx() == null) {
+            var menu = super.createMenu(x, y);
+            menu.crossLine();
+            FunctionMenu.addTo(menu, this, selected(GraphElementModel.class), getContentViewContainer().worldToLocalLayoutOffset(new Vector2f(x, y)));
+            return menu;
+        }
         var at = getContentViewContainer().worldToLocalLayoutOffset(new Vector2f(x, y));
         if (place != null) {
             var menu = super.createMenu(x, y).remove("graph.auto_layout").remove(ContextualMenuHelpers.CREATE_STICKY_NOTE_ITEM.getName())
                     .remove(ContextualMenuHelpers.CREATE_PLACEMAT_ITEM.getName())
                     .remove("graph.commands.covert_wires_to_portals");
             menu.crossLine();
+            FunctionMenu.addTo(menu, this, selected(GraphElementModel.class), at);
             return menu.leaf("photon.vfx.editor.arrange", this::arrange).leaf("photon.vfx.editor.back", this::close);
         }
         var menu = TreeBuilder.Menu.start();

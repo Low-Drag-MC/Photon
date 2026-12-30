@@ -202,7 +202,7 @@ public class VfxNodesScenario implements UIScenario {
     }
 
     private static void values(TestContext ctx, List<Runnable> cases, Class<? extends Node> type) {
-        settings(ctx, cases, type.getSimpleName(), (graph, set, wired) -> {
+        Setup setup = (graph, set, wired) -> {
             var system = new VfxGraphs(graph).burst(1);
             if (GridNode.class.isAssignableFrom(type) || type == CellNode.class) arrange(system);
             var node = graph.addNode(type, -300, 0);
@@ -253,7 +253,13 @@ public class VfxNodesScenario implements UIScenario {
             var sink = graph.addBlock(source ? system.initialize : system.update, CustomBlock.class);
             VFXGraph.setOption(sink, CustomBlock.SPEC, VFXSystemBuilder.spec(inputs.toString(), outputs.toString(), body.toString()));
             for (int i = 0; i < ports.size(); i++) graph.connect(node, ports.get(i).getUniqueName(), sink, "in" + i);
-        });
+        };
+        settings(ctx, cases, type.getSimpleName(), setup);
+        if (VFXOperator.class.isAssignableFrom(type)) cases.add(() -> check(ctx, type.getSimpleName() + ", in a function", graph -> {
+            var made = new ArrayList<NodeModel>();
+            setup.build(graph, made::add, true);
+            if (graph.graphModel.extractSelectionToLocalSubgraph(made, Platform.getFrozenRegistry()) == null) throw new IllegalStateException("It does not become a function");
+        }));
     }
 
     private static void arrange(VfxGraphs system) {
@@ -262,16 +268,16 @@ public class VfxNodesScenario implements UIScenario {
 
     /** Has something else work out each thing it takes, in lines of its own that come before those that use it. */
     private static void wire(VFXGraph graph, NodeModel node) {
+        var shared = VFXGraph.nodeOf(node) instanceof VFXBlock block ? block.shared() : List.<String>of();
         for (var port : node.getInputsByDisplayOrder()) {
+            // nothing can be computed for what all particles share
+            if (shared.contains(port.getUniqueName())) continue;
             var glsl = GlslType.of(port.getDataTypeHandle());
             if (glsl == GlslType.FLOAT) graph.connect(graph.addNode(EnvelopeNode.class, -600, 0), "value", node, port.getUniqueName());
             if (glsl == GlslType.VEC3) graph.connect(graph.addNode(HueNode.class, -600, 0), "out", node, port.getUniqueName());
         }
     }
-        var shared = VFXGraph.nodeOf(node) instanceof VFXBlock block ? block.shared() : List.<String>of();
 
-            // nothing can be computed for what all particles share
-            if (shared.contains(port.getUniqueName())) continue;
     /** What it takes is not what it comes with. */
     private static void vary(NodeModel node) {
         for (var port : node.getInputsByDisplayOrder()) {

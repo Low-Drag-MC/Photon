@@ -5,7 +5,6 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImpl;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
-import com.lowdragmc.photon.client.shadergraph.PhotonShaderFunctionGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import java.util.HashMap;
 import java.util.Map;
@@ -120,6 +119,6 @@ public class VFXGraphModel extends ShaderGraphModelBase {
 
     @Override
     public CustomGraphModelImpl createLocalSubgraphInstance() {
-        return createLocalSubgraphInstance(PhotonShaderFunctionGraph.class);
+        return createLocalSubgraphInstance(VFXFunctionGraph.class);
     }
 }

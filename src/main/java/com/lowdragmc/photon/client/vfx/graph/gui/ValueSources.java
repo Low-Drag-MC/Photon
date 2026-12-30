@@ -10,12 +10,14 @@ import com.lowdragmc.kilagraph.rendertype.nodes.input.basic.Vec2Node;
 import com.lowdragmc.kilagraph.rendertype.nodes.input.basic.Vec3Node;
 import com.lowdragmc.kilagraph.rendertype.nodes.input.basic.Vec4Node;
 import com.lowdragmc.kilagraph.rendertype.nodes.logic.CompareNode;
+import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
 import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.Node;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResource;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.GraphNodeCreationData;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.NodeItemLibraryData;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.itemlibrary.NodeModelLibraryItem;
@@ -35,9 +37,9 @@ import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
 import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
-import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupInputNode;
@@ -50,6 +52,8 @@ import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RepeatNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RhythmNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.SpawnStateNode;
+import com.lowdragmc.photon.gui.editor.resource.VFXFunctionGraphResource;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -139,6 +143,7 @@ final class ValueSources {
         groupInputs(menu);
         parameters(menu);
         computations(menu);
+        functions(menu);
         menu.crossLine();
         menu.leaf("photon.vfx.editor.source.operator", () -> operators(x, y));
         menu.leaf("photon.vfx.editor.open", () -> view.open(view.outline().placeOf((AbstractNodeModel) input.getNodeModel())));
@@ -188,8 +193,13 @@ final class ValueSources {
     }
 
     private PortModel read(VariableDeclarationModelBase variable) {
+        return graph.graphModel.createVariableNode(variable, room(), null, null).getOutputPort();
+    }
+
+    /** Where there is place for one more node that feeds the input. */
+    private Vector2f room() {
         var outline = VFXOutline.of(graph);
-        return graph.graphModel.createVariableNode(variable, VFXArrangement.room(outline, outline.placeOf((AbstractNodeModel) input.getNodeModel())), null, null).getOutputPort();
+        return VFXArrangement.room(outline, outline.placeOf((AbstractNodeModel) input.getNodeModel()));
     }
 
     private void feed(String name, Supplier<PortModel> source) {
@@ -200,7 +210,7 @@ final class ValueSources {
     }
 
     private NodeModel node(Class<? extends Node> type) {
-        var at = VFXArrangement.room(VFXOutline.of(graph), VFXOutline.of(graph).placeOf((AbstractNodeModel) input.getNodeModel()));
+        var at = room();
         return graph.addNode(type, at.x, at.y);
     }
 
@@ -364,7 +374,7 @@ final class ValueSources {
             }
             branch.crossLine();
             branch.leaf("photon.vfx.editor.source.new_group_input", () -> view.edit("photon.vfx.editor.source.new_group_input", () ->
-                    new GroupEdits(graph).ask(input, group, VFXArrangement.room(VFXOutline.of(graph), VFXOutline.of(graph).placeOf((AbstractNodeModel) input.getNodeModel())))));
+                    new GroupEdits(graph).ask(input, group, room())));
         });
     }
 
@@ -391,14 +401,37 @@ final class ValueSources {
         });
     }
 
+    private void functions(TreeBuilder.Menu menu) {
+        record Use(IResourcePath path, GraphResource<?> kind, VFXFunctionGraphResource.Output output, String name) {
+        }
+        var uses = new ArrayList<Use>();
+        VFXFunctionGraphResource.all().forEach((path, kind) -> {
+            var outputs = VFXFunctionGraphResource.outputsOf(path, kind);
+            for (var output : outputs) {
+                if (converts(output.type())) uses.add(new Use(path, kind, output, outputs.size() == 1 ? "" : " ▸ " + output.name()));
+            }
+        });
+        if (uses.isEmpty()) return;
+        menu.branch("photon.vfx.editor.source.function", branch -> {
+            for (var use : uses) {
+                var name = Component.translatable(VFXFunctionGraphResource.nameOf(use.path, use.kind)).append(use.name);
+                branch.leaf(name, () -> feed("photon.vfx.editor.source.function", () -> {
+                    var call = FunctionMenu.call(graph.graphModel, use.path, use.kind, room());
+                    // what was set so far goes in where there is a place for it
+                    var set = input.getEmbeddedValue();
+                    if (set != null) call.getInputsById().values().stream().filter(port -> port.getDataTypeHandle().equals(type)).findFirst().ifPresent(port -> port.getEmbeddedValue().trySetValue(set.copy().getValue()));
+                    return call.getOutputsById().get(use.output.port());
+                }));
+            }
+        });
+    }
+
     private void operators(float x, float y) {
         view.itemLibrary.showWithNodesFitPort(x, y, List.of(input), item -> {
             if (!(item instanceof NodeModelLibraryItem library)) return;
             var wanted = library.getData() instanceof NodeItemLibraryData data ? data.portToConnect() : null;
             feed("photon.vfx.editor.source.operator", () -> {
-                var outline = VFXOutline.of(graph);
-                var at = VFXArrangement.room(outline, outline.placeOf((AbstractNodeModel) input.getNodeModel()));
-                var made = library.createNode(new GraphNodeCreationData(graph.graphModel, at, SpawnFlags.DEFAULT, null));
+                var made = library.createNode(new GraphNodeCreationData(graph.graphModel, room(), SpawnFlags.DEFAULT, null));
                 return made instanceof InputOutputPortsNodeModel node ? output(node, wanted) : null;
             });
         });

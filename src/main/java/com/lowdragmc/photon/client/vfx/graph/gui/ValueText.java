@@ -9,6 +9,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ICustomNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.SubgraphNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.VariableNodeModel;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
@@ -169,8 +170,8 @@ final class ValueText {
     }
 
     static Component title(AbstractNodeModel node) {
-        // it keeps the name the variable had at first
-        if (node instanceof VariableNodeModel) return node.getTitle();
+        // it keeps the name the variable had at first, and that of a function may be a key
+        if (node instanceof VariableNodeModel || node instanceof SubgraphNodeModel) return node.getTitle();
         if (!node.getName().isBlank()) return Component.literal(node.getName());
         if (VFXGraph.nodeOf(node) instanceof GroupBlock use && !use.ref().name().isEmpty()) return use.ref().label();
         if (VFXGraph.nodeOf(node) instanceof GroupInputNode input && !input.name().isEmpty()) return Component.literal(input.name());

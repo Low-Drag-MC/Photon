@@ -1,13 +1,12 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
-import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResource;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.IGraphReferenceResolver;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
-import com.lowdragmc.photon.gui.editor.resource.PhotonShaderFunctionGraphResource;
+import com.lowdragmc.photon.gui.editor.resource.VFXFunctionGraphResource;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -22,7 +21,7 @@ public final class VFXLibrary {
 
     /**
      * @param source    what it was read from; the library hands out another tag once it is saved again
-     * @param functions the shader functions in it the same way, null for one that is missing
+     * @param functions the functions in it the same way, null for one that is missing
      * @param followed  the graphs with emitters that some of it follow, null for one that is missing
      * @param problem   why it does not load; the graph is empty then
      */
@@ -136,27 +135,32 @@ public final class VFXLibrary {
         READ_AHEAD.clear();
     }
 
-    /** Finds the shader functions a graph uses outside of the editor, and remembers which. */
+    /** Finds the functions a graph uses outside of the editor, and remembers which. */
     private static final class Functions implements IGraphReferenceResolver {
         private final Map<IResourcePath, CompoundTag> used = new HashMap<>();
+        /** Being read: one that uses itself is not there within itself. */
+        private final Set<IResourcePath> open = new HashSet<>();
 
         @Nullable
         private static CompoundTag saved(IResourcePath path) {
-            return PhotonShaderFunctionGraphResource.INSTANCE.getResourceInstance().getResource(path);
+            var kind = VFXFunctionGraphResource.ownerOf(path);
+            return kind == null ? null : kind.getResourceInstance().getResource(path);
         }
 
         @Override
         @Nullable
         public Graph resolve(IResourcePath path) {
-            if (path == null) return null;
+            if (path == null || open.contains(path)) return null;
+            var kind = VFXFunctionGraphResource.ownerOf(path);
             var tag = saved(path);
             used.put(path, tag);
             if (tag == null) return null;
-            var function = PhotonShaderFunctionGraphResource.INSTANCE.createGraph();
-            function.graphModel.setReferenceResolver(this);
-            function.graphModel.deserializeNBT(Platform.getFrozenRegistry(), tag);
-            function.graphModel.setReferenceResolver(this);
-            return function;
+            open.add(path);
+            try {
+                return kind.deserializeGraphResource(tag, this);
+            } finally {
+                open.remove(path);
+            }
         }
 
         @Override

@@ -24,6 +24,7 @@ import com.lowdragmc.photon.gui.editor.resource.MaterialResource;
 import com.lowdragmc.photon.gui.editor.resource.MeshResource;
 import com.lowdragmc.photon.gui.editor.resource.ShaderGraphResource;
 import com.lowdragmc.photon.gui.editor.resource.TextureResource;
+import com.lowdragmc.photon.gui.editor.resource.VFXFunctionGraphResource;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import lombok.Getter;
 import lombok.Setter;
@@ -120,6 +121,7 @@ public class FXProject implements IProject {
         this.resources = Resources.of(
                 MaterialResource.INSTANCE,
                 VFXGraphResource.INSTANCE,
+                VFXFunctionGraphResource.INSTANCE,
                 TextureResource.INSTANCE,
                 ShaderGraphResource.INSTANCE,
                 PhotonShaderFunctionGraphResource.INSTANCE,

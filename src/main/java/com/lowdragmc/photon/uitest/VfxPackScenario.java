@@ -4,6 +4,9 @@ import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.editor.resource.FilePath;
 import com.lowdragmc.lowdraglib2.editor.resource.Resource;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.SpawnFlags;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.SubgraphNodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -30,9 +33,11 @@ import com.lowdragmc.photon.client.vfx.cache.SimulationCache;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.data.volume.FileVolumeSource;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
+import com.lowdragmc.photon.client.vfx.graph.VFXFunctionBuilder;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXLibrary;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionMeshBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VectorFieldBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
@@ -43,6 +48,7 @@ import com.lowdragmc.photon.client.vfx.render.VFXOutputSetting;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.resource.MaterialResource;
 import com.lowdragmc.photon.gui.editor.resource.MeshResource;
+import com.lowdragmc.photon.gui.editor.resource.VFXFunctionGraphResource;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -114,6 +120,7 @@ public class VfxPackScenario implements UIScenario {
                     ctx.check("on its mesh", off < 0.01, "< 0.01", off);
                     double slowest = particles.stream().mapToDouble(p -> p.get("velocity", 0)).min().orElse(0);
                     ctx.check("in its wind", slowest > 0.2, "> 0.2", slowest + " at " + from);
+                    ctx.check("half the size, by its function", particles.stream().allMatch(p -> p.get("size") == 0.5f), 0.5, particles.isEmpty() ? null : particles.getFirst().get("size"));
                     var material = emitter.draws().getFirst().renderer().getMaterials().getFirst().getMaterial();
                     ctx.check("with its material", material instanceof UIResourceMaterial reference
                             && reference.getRawMaterial() instanceof TextureMaterial textured && TEXTURE.equals(textured.getTexture()), TEXTURE, material);
@@ -164,6 +171,13 @@ public class VfxPackScenario implements UIScenario {
         var system = new VfxGraphs(graph, QuadOutputContext.class).burst(40);
         var onMesh = graph.addBlock(system.initialize, PositionMeshBlock.class);
         VFXGraph.setInput(onMesh, "mesh", new MeshValue(new ResourceMeshSource(ctx.<FilePath>get("mesh"))));
+        var function = new VFXFunctionBuilder();
+        var half = function.output("half", TypeHandles.FLOAT, function.code(0, 0, "", "value:FLOAT", "value = 0.5;"), "value");
+        var functionPath = library(VFXFunctionGraphResource.INSTANCE, "", VFXFunctionGraphResource.INSTANCE.serializeGraphResource(function.graph()));
+        graph.graphModel.setReferenceResolver(path -> function.graph());
+        var call = graph.graphModel.createNodeWithType(SubgraphNodeModel.class, "half", new Vector2f(), null, node -> node.setExternalSubgraph(functionPath), SpawnFlags.DEFAULT);
+        call.defineNode();
+        graph.connect(call, half, graph.addBlock(system.initialize, SetAttributeBlock.Size.class), "value");
         var groups = new VFXGraph(false);
         var wind = groups.addBlock(new GroupEdits(groups).create("wind", new Vector2f()).model(), VectorFieldBlock.class);
         VFXGraph.setInput(wind, "volume", new VolumeValue(new FileVolumeSource(VOLUME)));
@@ -191,7 +205,7 @@ public class VfxPackScenario implements UIScenario {
             ctx.check("it holds " + file.getPath(), inside.contains("/assets/" + file.getNamespace() + "/" + file.getPath()));
         }
         // one more graph for its parent, and one for the module group of that
-        Map.of("vfx_graph", 3, "material", 1, "mesh", 1).forEach((kind, number) -> {
+        Map.of("vfx_graph", 3, "vfx_function", 1, "material", 1, "mesh", 1).forEach((kind, number) -> {
             long count = inside.stream().filter(entry -> entry.startsWith("/assets/photon_fx/" + kind + "/")).count();
             ctx.check("and " + number + " " + kind, count == number, number, count);
         });
