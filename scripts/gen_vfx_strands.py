@@ -273,7 +273,7 @@ def noise_ends():
     n = 256
     v = np.broadcast_to(((np.arange(n) + 0.5) / n)[:, None], (n, n))
     patches = ranked(fbm((n, n), (3, 3), 4, r))
-    pattern("noise_ends", clamp((0.22 + 0.78 * patches) * smooth(0.01, 0.38, v) ** 0.8))
+    pattern("noise_ends", clamp((0.22 + 0.78 * patches) * smooth(0.01, 0.38, v) ** 0.8), False)
 
 
 @makes
