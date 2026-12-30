@@ -12,8 +12,10 @@ import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.syncdata.IPersistedSerializable;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
+import com.lowdragmc.photon.client.fx.FXErrors;
 import com.lowdragmc.photon.client.fx.FXPreloader;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.EventReaction;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.SoundReaction;
@@ -255,10 +257,22 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
         return row;
     }
 
+    private static List<Problem> problems(@Nullable VFXPrograms.Entry entry) {
+        return entry == null ? List.of(new Problem(Component.translatable("photon.vfx.error.missing"), null)) : entry.program().problems();
+    }
+
+    void sayProblems(@Nullable VFXPrograms.Entry entry) {
+        if (getGraph() == null) return;
+        for (var problem : problems(entry)) {
+            var node = entry == null || problem.node() == null ? null : entry.graph().graphModel.getModel(problem.node());
+            var name = node instanceof AbstractNodeModel named ? named.getTitle() : null;
+            FXErrors.say(getGraph(), name == null ? problem.text() : Component.empty().append(name).append(": ").append(problem.text()));
+        }
+    }
+
     private static void showProblems(ConfiguratorGroup group, @Nullable VFXPrograms.Entry entry) {
         group.removeAllConfigurators();
-        var problems = entry == null ? List.of(new Problem(Component.translatable("photon.vfx.error.missing"), null))
-                : entry.program().problems();
+        var problems = problems(entry);
         for (var problem : problems) {
             group.addConfigurators(new Configurator().addInlineChild(new UIElement().layout(layout -> layout.height(14))
                     .style(style -> style.backgroundTexture(new TextTexture(problem.toString().lines().findFirst().orElse(""), 0xffff5555)))));

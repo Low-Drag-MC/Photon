@@ -60,6 +60,7 @@ public class FXHelper {
         CACHE.clear();
         FXInstances.clear();
         FXRuntime.forgetWarnings();
+        FXErrors.forget();
         CustomShaderMaterial.releasePrograms();
         idCache = null;
         generation.incrementAndGet();

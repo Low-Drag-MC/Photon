@@ -11,6 +11,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResource;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.IGraphReferenceResolver;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.fx.FXErrors;
 import com.lowdragmc.photon.client.postfx.shadergraph.FullscreenShaderGraph;
 import com.lowdragmc.photon.client.postfx.shadergraph.PhotonFullscreenCompiler;
 import com.lowdragmc.photon.gui.editor.resource.FullscreenShaderGraphResource;
@@ -117,6 +118,7 @@ public final class FullscreenGraphRuntime {
         if (entry != null) entry.close();
         entry = compile(tag);
         CACHE.put(path, entry);
+        if (!entry.isValid()) FXErrors.say(path, entry.errorMessage);
         return entry;
     }
 

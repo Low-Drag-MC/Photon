@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.lowdragmc.lowdraglib2.client.shader.LDProgramDefineManager;
 import com.lowdragmc.lowdraglib2.client.shader.LDShaderHolder;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.fx.FXErrors;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.shaders.Uniform;
@@ -81,12 +82,11 @@ final class CustomShaderProgram {
             holder = compile();
             describe(holder);
         } catch (Throwable e) {
-            Photon.LOGGER.error("Failed to compile shader {}", location, e);
+            Photon.LOGGER.debug("Failed to compile shader {}", location, e);
             if (holder != null) holder.close();
             holder = null;
-            // Throwable#getMessage() is null for plenty of exceptions, and a blank error reads as none
-            var message = e.getMessage();
-            error = message == null || message.isBlank() ? e.getClass().getSimpleName() : message;
+            error = FXErrors.reason(e);
+            FXErrors.say(location, error);
         }
         this.holder = holder;
         this.error = error;

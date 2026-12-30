@@ -35,8 +35,9 @@ public class ComputeCompileException extends Exception {
         this.complaint = complaint;
     }
 
+    /** The first one in what a driver said. */
     @Nullable
-    static Complaint complaint(String log) {
+    public static Complaint complaint(String log) {
         var found = COMPLAINT.matcher(log);
         if (!found.find()) return null;
         for (int group = 1; group <= 3; group++) {

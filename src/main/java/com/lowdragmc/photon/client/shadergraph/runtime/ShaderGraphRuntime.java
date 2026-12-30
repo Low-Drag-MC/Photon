@@ -14,7 +14,9 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResource;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.IGraphReferenceResolver;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.ShaderBuild;
+import com.lowdragmc.photon.client.fx.FXErrors;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.LitParticles;
+import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.shadergraph.PhotonShaderCompiler;
 import com.lowdragmc.photon.client.shadergraph.ShaderGraph;
 import com.lowdragmc.photon.gui.editor.resource.PhotonShaderFunctionGraphResource;
@@ -78,6 +80,9 @@ public final class ShaderGraphRuntime {
         /** Whether the graph is lit by the dynamic lights (a {@code DynamicLightNode}). */
         @Getter
         private final boolean usesDynamicLights;
+        @Nullable
+        private IResourcePath path;
+
         private Entry(CompoundTag sourceTag, @Nullable ShaderGraph graph,
                       @Nullable CompiledShaderGraph compiled, String errorMessage) {
             this(sourceTag, graph, compiled, errorMessage, 0, false, false);
@@ -124,7 +129,7 @@ public final class ShaderGraphRuntime {
             var existing = variants.get(key);
             if (existing != null) return existing;
             var format = KGVertexFormat.of(compiled.settings().vertexFormatElements());
-            var created = createShaderInstance(compiled, format, defines);
+            var created = createShaderInstance(path, compiled, format, defines);
             if (created == null) {
                 failedVariants.add(key);
                 return null;
@@ -147,6 +152,11 @@ public final class ShaderGraphRuntime {
      */
     @Nullable
     public static LDShaderInstance createShaderInstance(CompiledShaderGraph compiled, VertexFormat format, Set<String> defines) {
+        return createShaderInstance(null, compiled, format, defines);
+    }
+
+    @Nullable
+    private static LDShaderInstance createShaderInstance(@Nullable IResourcePath path, CompiledShaderGraph compiled, VertexFormat format, Set<String> defines) {
         var variant = defines.isEmpty() ? Set.of(Entry.BASE_VARIANT_DEFINE) : defines;
         if (compiled.hasStageErrors()) {
             compiled.stageErrors().forEach(error -> Photon.LOGGER.warn("Shader graph stage error: {}", error.message()));
@@ -163,13 +173,26 @@ public final class ShaderGraphRuntime {
         } catch (ShaderBuild.Begun e) {
             throw e;
         } catch (Throwable e) {
-            Photon.LOGGER.warn("Failed to build shader graph {}: {}\n--- MANIFEST ---\n{}\n--- VERTEX ---\n{}\n--- FRAGMENT ---\n{}",
-                    id, e.getMessage(), json, compiled.vertexSource(), compiled.fragmentSource());
+            FXErrors.say(path == null ? id : path, explained(FXErrors.reason(e), compiled));
+            Photon.LOGGER.debug("Shader graph {}\n--- MANIFEST ---\n{}\n--- VERTEX ---\n{}\n--- FRAGMENT ---\n{}",
+                    id, json, compiled.vertexSource(), compiled.fragmentSource());
             return null;
         } finally {
             // create() only clears them on success; a failed compile would leak them into every later one
             variant.forEach(LDProgramDefineManager::removeProgramDefine);
         }
+    }
+
+    /** With the lines the driver complains about, which nobody can tell from their number. */
+    private static String explained(String message, CompiledShaderGraph compiled) {
+        var complaint = ComputeCompileException.complaint(message.replaceFirst("^[vf]sh: ", ""));
+        if (complaint == null) return message;
+        var lines = (message.startsWith("vsh") ? compiled.vertexSource() : compiled.fragmentSource()).split("\n", -1);
+        var text = new StringBuilder(message);
+        for (int line = Math.max(1, complaint.line() - 3); line <= Math.min(lines.length, complaint.line() + 1); line++) {
+            text.append('\n').append(line).append(": ").append(lines[line - 1]);
+        }
+        return text.toString();
     }
 
     /**
@@ -185,7 +208,9 @@ public final class ShaderGraphRuntime {
         if (entry != null && entry.sourceTag == tag) return entry;
         if (entry != null) entry.close();
         entry = compile(tag);
+        entry.path = path;
         CACHE.put(path, entry);
+        if (!entry.isValid()) FXErrors.say(path, entry.getErrorMessage());
         return entry;
     }
 

@@ -169,6 +169,7 @@ public class CustomShaderSharingScenario implements UIScenario {
                     red.recompile();
                     ctx.check("every material of it reports the error", red.isCompiledError() && green.isCompiledError(),
                             "both", red.getCompiledErrorMessage());
+                    ctx.check("with the line it is about", red.getCompiledErrorMessage().startsWith("fsh: 0("), "fsh: 0(line)", red.getCompiledErrorMessage());
                     ctx.check("and still draws something", red.getShader(MaterialContext.PREVIEW) != null, true, false);
                     var tint = ((CompoundTag) red.serializeAdditionalNBT(Platform.getFrozenRegistry()))
                             .getCompound("shaderData").getCompound("uniforms").getList("Tint", 5);

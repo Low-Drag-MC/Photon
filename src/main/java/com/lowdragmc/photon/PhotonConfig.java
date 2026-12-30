@@ -3,6 +3,7 @@ package com.lowdragmc.photon;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.FXCompositeMode;
 import com.lowdragmc.photon.client.light.ShadowMode;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import org.apache.commons.lang3.tuple.Pair;
 
@@ -88,6 +89,8 @@ public class PhotonConfig {
     /** Milliseconds of each frame that smoke may take the graphics card before it gets fewer cells; 0 for any. */
     public final ModConfigSpec.ConfigValue<Double> gpuSmokeTime;
 
+    /** What keeps effects from being drawn is said in the chat too, see {@code FXErrors}. */
+    public final ModConfigSpec.ConfigValue<Boolean> effectErrorsInChat;
     /** Of how much effects shake the camera, the share that is done. */
     public final ModConfigSpec.ConfigValue<Double> cameraShake;
 
@@ -116,6 +119,7 @@ public class PhotonConfig {
         enableCustomEffectsWithShaderPack = builder.define("enable_custom_effects_with_shader_pack", true);
         postFxPoolBudgetMB = builder.defineInRange("postfx_pool_budget_mb", 256, 16, 4096);
 
+        effectErrorsInChat = builder.translation("photon.configuration.effect_errors_in_chat").define("effect_errors_in_chat", !FMLEnvironment.production);
         cameraShake = builder.translation("photon.configuration.camera_shake").defineInRange("camera_shake", 1.0, 0.0, 1.0);
 
         builder.push("dynamic_lights");

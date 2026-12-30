@@ -388,6 +388,8 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
             var waited = replaced ? List.<Moment>of() : List.copyOf(moments);
             release();
             entry = current;
+            // the preview of the editor says it on the canvas
+            if (!(getLevel() instanceof DummyWorld)) config.sayProblems(current);
             if (current == null || current.program().systems().isEmpty()) return false;
             moments.addAll(waited);
             instance = new VFXInstance(current.program(), cache);

@@ -75,6 +75,11 @@ final class VfxTest {
         return path;
     }
 
+    /** Where nothing is. */
+    static IResourcePath missing(String name) {
+        return BuiltinResourceProvider.TYPE.createFullPath("uitest_" + name);
+    }
+
     static void remove(String name) {
         library().removeResource(GRAPHS.remove(name));
     }
