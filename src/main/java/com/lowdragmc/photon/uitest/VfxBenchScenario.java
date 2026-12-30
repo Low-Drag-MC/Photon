@@ -14,8 +14,10 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
+import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.TurbulenceBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
@@ -41,7 +43,7 @@ import org.lwjgl.opengl.GL11C;
 @LDLRegisterClient(name = "vfx_bench", group = "photon_bench", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxBenchScenario implements UIScenario {
-    /** {@code -Dphoton.vfx.bench=particles,smoke,emitters,missile_swarm} for some of it alone; the names of presets have those measured. */
+    /** {@code -Dphoton.vfx.bench=particles,collide,smoke,emitters,missile_swarm} for some of it alone; the names of presets have those measured. */
     private static final String WANTED = "photon.vfx.bench";
     /** Has each case leave a flight recording beside the report. Wants {@code -XX:+DebugNonSafepoints}. */
     private static final boolean RECORDED = Boolean.getBoolean("photon.vfx.bench.jfr");
@@ -82,6 +84,7 @@ public class VfxBenchScenario implements UIScenario {
         });
         measure(s, "nothing", null);
         if (wanted.contains("particles")) particles(s);
+        if (wanted.contains("collide")) collide(s);
         if (wanted.contains("smoke")) smoke(s);
         if (wanted.contains("emitters")) emitters(s);
         for (var name : VFXPresets.all().keySet()) {
@@ -100,6 +103,25 @@ public class VfxBenchScenario implements UIScenario {
             for (var sort : new String[] {OutputContext.SORT_OFF, OutputContext.SORT_FAR_FIRST}) {
                 measure(s, "GPU " + count + (sort.equals(OutputContext.SORT_OFF) ? "" : " sorted"),
                         () -> VfxTest.emitter(VfxTest.path("bench" + count + sort)));
+            }
+        }
+    }
+
+    /** The same particles, which fall through the ground or bounce on it for ever. */
+    private static void collide(ScenarioBuilder s) {
+        for (int count : new int[] {10_000, 100_000, 1_000_000}) {
+            for (boolean collides : new boolean[] {false, true}) {
+                measure(s, "GPU " + count + (collides ? " that bounce on blocks" : " that pass blocks"), () -> VfxTest.emitter(VfxTest.graph("bench_blocks" + count + collides, graph -> {
+                    var system = graph.system().capacity(count).world();
+                    system.spawn(SpawnBurstBlock.class).input("count", (float) count);
+                    system.start(SetAttributeBlock.Lifetime.class).input("value", 1000f);
+                    system.start(SetAttributeBlock.Size.class).input("value", 0.02f);
+                    system.start(SetAttributeBlock.Position.class).between(new Vector3f(-4, 0, -4), new Vector3f(4, 8, 4));
+                    system.update(GravityBlock.class).input("force", new Vector3f(0, collides ? -9.8f : -0.01f, 0));
+                    system.update(TurbulenceBlock.class);
+                    if (collides) system.update(CollideBlocksBlock.class).input("bounce", 0.95f).input("friction", 0f);
+                    system.output(QuadOutputContext.class);
+                })));
             }
         }
     }
