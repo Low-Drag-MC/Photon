@@ -6,7 +6,10 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -20,7 +23,7 @@ public final class MeshPieces {
      * @param middle of its box, in the mesh
      * @param turn   from its box to the mesh
      * @param box    the edges of it
-     * @param bonds  the pieces that share a face with it
+     * @param bonds  the pieces that share a face with it, or lie against it or in it when they are of another part of the model
      * @param bottom whether it reaches down as far as the mesh does
      * @param top    likewise up
      */
@@ -31,6 +34,8 @@ public final class MeshPieces {
     /** Nothing is flatter: what has no size cannot be scaled to one. */
     private static final float THINNEST = 1e-3f;
     private static final float WELD = 1e-3f;
+    /** Dust of the cutting, which may have lost what it was cut from. */
+    private static final float SPLINTER = 1 / 64f;
     /** How much smaller a box has to be to be worth turning. */
     private static final float WORTH = 0.97f;
 
@@ -251,6 +256,110 @@ public final class MeshPieces {
             }
             bonds.add(shared.int2IntEntrySet().stream().filter(entry -> entry.getIntValue() > 2).mapToInt(Int2IntMap.Entry::getIntKey).sorted().toArray());
         }
+        // of a splinter several corners can be one to it but not to its neighbour
+        for (int part = 0; part < parts; part++) for (int other : bonds.get(part)) {
+            if (Arrays.binarySearch(bonds.get(other), part) < 0) bonds.set(other, with(bonds.get(other), part));
+        }
+        joinSolids(mesh, bonds);
         return bonds;
+    }
+
+    /** The outside of a piece, as if it had no dents. */
+    private record Hull(List<Vector3f> corners, List<Vector3f> normals, Vector3f least, Vector3f most) {
+        static Hull of(PhotonMesh mesh, int part) {
+            var corners = new HashSet<Vector3f>();
+            var normals = new ArrayList<Vector3f>();
+            var least = new Vector3f(Float.MAX_VALUE);
+            var most = new Vector3f(-Float.MAX_VALUE);
+            for (int i = mesh.submeshIndexStart(part); i < mesh.submeshIndexEnd(part); i += 3) {
+                Vector3f a = point(mesh, mesh.indices()[i]), b = point(mesh, mesh.indices()[i + 1]), c = point(mesh, mesh.indices()[i + 2]);
+                for (var corner : List.of(a, b, c)) {
+                    if (!corners.add(corner)) continue;
+                    least.min(corner);
+                    most.max(corner);
+                }
+                var normal = b.sub(a, new Vector3f()).cross(c.sub(a, new Vector3f()));
+                float area = normal.length();
+                if (area < 1e-9f) continue;
+                normal.div(area);
+                if (normals.stream().noneMatch(known -> Math.abs(known.dot(normal)) > 0.999f)) normals.add(normal);
+            }
+            return new Hull(List.copyOf(corners), normals, least, most);
+        }
+
+        /** @param faces whether it is not enough that they meet in an edge or a corner */
+        boolean touches(Hull other, boolean faces) {
+            for (int axis = 0; axis < 3; axis++) {
+                if (least.get(axis) > other.most.get(axis) + WELD || other.least.get(axis) > most.get(axis) + WELD) return false;
+            }
+            Vector3f against = null;
+            for (var axes : List.of(normals, other.normals)) for (var axis : axes) {
+                float low = Float.MAX_VALUE, high = -Float.MAX_VALUE, otherLow = Float.MAX_VALUE, otherHigh = -Float.MAX_VALUE;
+                for (var corner : corners) {
+                    low = Math.min(low, corner.dot(axis));
+                    high = Math.max(high, corner.dot(axis));
+                }
+                for (var corner : other.corners) {
+                    otherLow = Math.min(otherLow, corner.dot(axis));
+                    otherHigh = Math.max(otherHigh, corner.dot(axis));
+                }
+                float in = Math.min(high - otherLow, otherHigh - low);
+                if (in < -WELD) return false;
+                if (in > WELD || !faces) continue;
+                if (against != null && Math.abs(against.dot(axis)) < 0.99f) return false;
+                against = axis;
+            }
+            return true;
+        }
+
+        boolean isSplinter() {
+            return most.distance(least) < SPLINTER;
+        }
+
+        /** Between the boxes around them. */
+        float apart(Hull other) {
+            return new Vector3f(least).sub(other.most).max(new Vector3f(other.least).sub(most)).max(new Vector3f()).length();
+        }
+    }
+
+    /** A model can be made of several solids that are only put together, like the limbs of a creature: those have no corners in common. */
+    private static void joinSolids(PhotonMesh mesh, List<int[]> bonds) {
+        var solids = new int[bonds.size()];
+        int count = 0;
+        for (int part = 0; part < solids.length; part++) {
+            if (solids[part] != 0) continue;
+            solids[part] = ++count;
+            var queue = IntArrayList.of(part);
+            for (int i = 0; i < queue.size(); i++) for (int other : bonds.get(queue.getInt(i))) {
+                if (solids[other] != 0) continue;
+                solids[other] = count;
+                queue.add(other);
+            }
+        }
+        if (count < 2) return;
+        var hulls = IntStream.range(0, solids.length).mapToObj(part -> Hull.of(mesh, part)).toList();
+        for (int a = 0; a < solids.length; a++) for (int b = a + 1; b < solids.length; b++) {
+            if (solids[a] != solids[b] && hulls.get(a).touches(hulls.get(b), true)) join(bonds, a, b);
+        }
+        for (int a = 0; a < solids.length; a++) {
+            if (bonds.get(a).length > 0) continue;
+            var alone = hulls.get(a);
+            int nearest = -1;
+            for (int b = 0; b < solids.length; b++) {
+                if (a == b) continue;
+                if (alone.touches(hulls.get(b), false)) join(bonds, a, b);
+                else if (!hulls.get(b).isSplinter() && (nearest < 0 || alone.apart(hulls.get(b)) < alone.apart(hulls.get(nearest)))) nearest = b;
+            }
+            if (bonds.get(a).length == 0 && nearest >= 0 && alone.isSplinter()) join(bonds, a, nearest);
+        }
+    }
+
+    private static void join(List<int[]> bonds, int a, int b) {
+        bonds.set(a, with(bonds.get(a), b));
+        bonds.set(b, with(bonds.get(b), a));
+    }
+
+    private static int[] with(int[] pieces, int another) {
+        return IntStream.concat(IntStream.of(pieces), IntStream.of(another)).sorted().toArray();
     }
 }
