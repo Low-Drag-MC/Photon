@@ -109,6 +109,137 @@ def foam_flow():
 
 
 @makes
+def water_whirl():
+    """Water carried along by a current: soft lumps of it, and thin torn lines of foam on their ridges."""
+    r = rng("water_whirl")
+    size = (1024, 512)
+    cx, cy = curled(size, (5, 3), 4, r, 0.55)
+    flow = cx * 0.75, cy * 0.75 + 1.7
+    lumps = spread_out(drawn_out(norm(fbm(size, (4, 3), 4, r, 0.55)), *flow, 150))
+    ridges = spread_out(drawn_out(spread_out(ridged(size, (6, 5), 3, r, 0.6)), *flow, 110))
+    fine = spread_out(drawn_out(spread_out(blur(r.random(size), 1.1, wrap=True)), *flow, 70))
+    broad = spread_out(drawn_out(spread_out(blur(r.random(size), 4.5, wrap=True)), *flow, 130))
+    grains = spread_out(blur(r.random(size), 0.9, wrap=True))
+    body = clamp(lumps * 0.62 + broad * 0.38)
+    crest = ridges * 0.55 + broad * 0.3 + fine * 0.28 + lumps * 0.3
+    foam = smooth(0.76, 1.14, crest + (grains - 0.5) * 0.2)
+    luma = clamp(body ** 1.3 * mix(0.38, 0.68, fine) + foam * 0.7)
+    cover = clamp(smooth(0.05, 0.85, body) * 0.8 + foam)
+    shape("water_whirl", cover, luma, tile=True, dither=False)
+
+
+@makes
+def foam_burst():
+    """Water thrown over the ground from a middle, for a polar uv: out along u, round along v. A cover that ends in fingers with holes in them."""
+    r = rng("foam_burst")
+    size = (1024, 1024)
+    x = np.arange(1024)[None] / 1024
+    cx, cy = curled(size, (7, 3), 3, r, 0.5)
+    flow = cx * 0.6 + 1.5, cy * 0.6
+    fingers = spread_out(drawn_out(spread_out(ridged(size, (11, 3), 3, r, 0.55)), *flow, 90))
+    lumps = spread_out(drawn_out(norm(fbm(size, (6, 3), 4, r, 0.55)), *flow, 60))
+    streaks = spread_out(drawn_out(spread_out(blur(r.random(size), 1.6, wrap=True)), *flow, 150))
+    holes = spread_out(blur(ridged(size, (16, 9), 2, r, 0.5), 1.0, wrap=True))
+    high = fingers * 0.5 + lumps * 0.34 + holes * 0.26 + streaks * 0.12
+    level = mix(0.1, 1.08, smooth(0.2, 1.0, x))
+    edge = high - level
+    cover = smooth(0, 0.035, edge)
+    rim = np.exp(-clamp(edge) / 0.07)
+    inside = mix(0.5, 0.2, smooth(0.45, 0.85, x)) * mix(0.72, 1.25, streaks) * mix(0.8, 1.15, lumps)
+    luma = clamp(inside + rim * 0.8 * smooth(0.2, 0.55, x) + smooth(0.9, 1.0, holes) * 0.12)
+    alpha = cover * clamp(mix(0.95, 0.5, smooth(0.4, 0.8, x)) + rim * 0.7)
+    shape("foam_burst", down(alpha, 2), down(luma, 2), tile=True)
+
+
+@makes
+def water_shreds():
+    """Water torn off in the air: thin skins with bright rims, drawn out upwards and breaking into drops."""
+    r = rng("water_shreds")
+    cells = []
+    for i in range(4):
+        w, h = 512, 1024
+        size = (h, w)
+        cx, cy = curled(size, (4, 2), 3, r, 0.55)
+        flow = cx * 0.9, cy * 0.9 - 1.5
+        web = spread_out(drawn_out(spread_out(ridged(size, (7, 5), 3, r, 0.6)), *flow, 70))
+        lumps = spread_out(drawn_out(norm(fbm(size, (4, 3), 4, r, 0.55)), *flow, 60))
+        fine = spread_out(drawn_out(spread_out(blur(r.random(size), 1.8, wrap=True)), *flow, 40))
+        x, y = canvas(w, 1, h)
+        x = x / np.abs(x).max()
+        up = (y - y.min()) / (y.max() - y.min())
+        x = x - 0.22 * np.sin(up * 2.6 + i * 1.7) * up
+        wide = 0.34 + 0.4 * smooth(0, 0.5, up) - 0.42 * smooth(0.55, 1.0, up)
+        inside = 1 - np.abs(x) / wide
+        high = web * 0.55 + lumps * 0.35 + fine * 0.14
+        edge = high - mix(0.42, 0.72, smooth(0.0, 0.9, up)) - 0.55 * smooth(0.55, -0.1, inside)
+        cover = smooth(0, 0.03, edge) * smooth(0, 0.05, up)
+        rim = np.exp(-clamp(edge) / 0.045)
+        glints = smooth(0.62, 0.95, fine * 0.6 + web * 0.5)
+        cells.append((down(cover * clamp(0.34 + rim + glints * 0.7), 2), down(clamp(0.22 + 0.4 * lumps * fine + rim * 0.9 + glints * 0.6), 2)))
+    shape("water_shreds", np.concatenate([a for a, _ in cells], 1), np.concatenate([b for _, b in cells], 1))
+
+
+def grainy(size, r, *flow, length):
+    """What fine drops in the air look like: clumps of dots, drawn out a little."""
+    dots = spread_out(drawn_out(spread_out(blur(r.random(size) ** 3, 0.8, wrap=True)), *flow, length))
+    return dots
+
+
+@makes
+def spray_jets():
+    """Water shot up as spray: white spikes side by side, thick below, with shadows between them."""
+    r = rng("spray_jets")
+    cells = []
+    for i in range(4):
+        w, h = 256, 512
+        size = (h, w)
+        cx, cy = curled(size, (5, 3), 3, r, 0.55)
+        flow = cx * 0.8, cy * 0.8 - 1.9
+        dots = grainy(size, r, *flow, length=14)
+        strands_ = spread_out(drawn_out(spread_out(blur(r.random(size), 2.2, wrap=True)), *flow, 50))
+        lumps = spread_out(drawn_out(norm(fbm(size, (6, 3), 4, r, 0.6)), *flow, 24))
+        x, y = canvas(w, 1, h)
+        x = x / np.abs(x).max()
+        up = (y - y.min()) / (y.max() - y.min())
+        thick = np.full(size, -1.0)
+        for k in range(6):
+            at, lean, tall, wide = r.uniform(-0.34, 0.34), r.uniform(-0.12, 0.12), r.uniform(0.45, 0.8), r.uniform(0.13, 0.24)
+            if k == 0:
+                at, lean, tall, wide = 0, r.uniform(-0.05, 0.05), 0.96, 0.24
+            left = clamp(1 - up / tall)
+            thick = np.maximum(thick, (1 - np.abs(x - at - lean * up * 2) / (wide * (0.12 + 0.88 * left ** 0.8) + 0.02)) - 1 + np.minimum(1, left * 5))
+        high = thick + (lumps - 0.5) * 0.9 + (strands_ - 0.5) * 0.5
+        cover = smooth(0.0, 0.55, high + (dots - 0.45) * 0.8) * smooth(-0.3, 0.1, thick) * smooth(0, 0.06, up)
+        relief = lit_side(blur(clamp(high), 3) + strands_ * 0.25, 1.0, 1.5)
+        luma = clamp(mix(0.5, 1.0, relief) * mix(0.8, 1.0, smooth(0.1, 0.8, high)) * mix(0.85, 1.08, dots))
+        cells.append((clamp(cover), luma))
+    shape("spray_jets", np.concatenate([a for a, _ in cells], 1), np.concatenate([b for _, b in cells], 1), dither=False)
+
+
+@makes
+def spray_puff():
+    """Clouds of fine drops that fly apart from a middle, 4 in a row."""
+    r = rng("spray_puff")
+    cells = []
+    for i in range(4):
+        n = 256
+        size = (n, n)
+        x, y = canvas(n, 1)
+        x, y = x / np.abs(x).max(), y / np.abs(y).max()
+        away = np.hypot(x, y) + 1e-6
+        cx, cy = curled(size, 3, 3, r, 0.55)
+        flow = x / away * 1.2 + cx * 0.5, -y / away * 1.2 + cy * 0.5
+        dots = grainy(size, r, *flow, length=7)
+        rays = spread_out(drawn_out(spread_out(blur(r.random(size), 3.5, wrap=True)), *flow, 40))
+        lumps = spread_out(drawn_out(norm(fbm(size, 4, 4, r, 0.6)), *flow, 16))
+        thick = 0.85 - away * 0.95 + (lumps - 0.5) * 1.1 + (rays - 0.5) * 0.4
+        cover = smooth(0.0, 0.8, thick) * mix(0.6, 1.0, dots) * smooth(0.98, 0.75, away)
+        luma = clamp(mix(0.4, 0.9, lit_side(blur(clamp(thick), 3), 1.0, 2)) * mix(0.85, 1.05, rays) + smooth(0.6, 1, dots) * 0.3)
+        cells.append((cover, luma))
+    shape("spray_puff", np.concatenate([a for a, _ in cells], 1), np.concatenate([b for _, b in cells], 1))
+
+
+@makes
 def mist_strands():
     high, coarse, middle, fine = strands(512, 512, "mist_strands", 2.0, (2, 3), 120, 4.5, (3, 4))
     shape("mist_strands", spread_out(blur(high * coarse, 1.5, wrap=True)), mix(0.7, 1.0, high), tile=True)

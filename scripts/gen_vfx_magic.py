@@ -533,6 +533,24 @@ def fire_column():
 
 
 @makes
+def ring():
+    """A flat ring at the origin that rises along z towards its rim, one wide and one high. u from the inside out, v around."""
+    m, around_, rows, inside = Model(), 96, 12, 0.13
+
+    def corner(i, j):
+        out, turn = j / rows, TAU * i / around_
+        r_, slope = inside + (0.5 - inside) * out, 2.5 * out ** 1.5 / (0.5 - inside)
+        n = np.array((-slope * np.cos(turn), -slope * np.sin(turn), 1))
+        return (r_ * np.cos(turn), r_ * np.sin(turn), out ** 2.5), (out, i / around_), tuple(n / np.linalg.norm(n))
+
+    for i in range(around_):
+        for j in range(rows):
+            corners = [corner(i, j), corner(i, j + 1), corner(i + 1, j + 1), corner(i + 1, j)]
+            m.quad(*[(p, uv) for p, uv, _ in corners], normals=[n for *_, n in corners])
+    m.write("ring", "a ring around z that rises towards its rim, one wide and one high; u goes out and v around")
+
+
+@makes
 def circle_brushed():
     """A circle of power as if it were drawn with a wet brush: rings of hairs that begin and end, and a band of notches."""
     n, s = 512, 2
