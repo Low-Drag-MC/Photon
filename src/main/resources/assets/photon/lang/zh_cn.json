@@ -6933,7 +6933,7 @@
   "photon.vfx.preset.fire.about": "火焰、烟、火星和随之闪烁的光，不用气体模拟。这是开销较低的做火方法。",
   "photon.vfx.preset.explosion.about": "闪光、火球、冲击波、火花、烟和石块，各是一个发射器。演示怎样安排它们的先后。",
   "photon.vfx.preset.meteor_impact.about": "燃烧的陨石从天而降，炸出一根根烟刺。烟是模拟的，并被侧面的灯照亮。",
-  "photon.vfx.preset.cartoon_blasts.about": "卡通爆炸：烟团是实心网格，褶皱里透着火光。每次爆炸都会推开之前留下的烟团。",
+  "photon.vfx.preset.cartoon_blasts.about": "卡通爆炸：先是光束和火球，然后喷出火舌和实心网格做的烟团。每次爆炸都会推开之前留下的烟团。",
   "photon.vfx.preset.smoke.about": "一柱模拟的烟。用到“烟雾输出”的最简单的图，适合作为起点。",
   "photon.vfx.preset.tactical_smoke.about": "烟雾弹落地后，烟会填满周围的空间，遇墙停下、从门口漫出。发送事件 shot、blast 可以在烟里打出空洞。",
   "photon.vfx.preset.burning_gas.about": "模拟的火：发光的热气上升，冷却后变成烟。",
@@ -6964,8 +6964,8 @@
   "photon.vfx.preset.polygon_swap.about": "生物碎成一片片玻璃，再拼成另一个生物。变量 into 决定变成谁。",
   "photon.vfx.preset.living_lightning.about": "电弧从生物身上跳向地面和墙壁，并跟着它移动。",
   "photon.vfx.preset.guardian.about": "尘暴聚成人形，用闪电攻击附近的生物，然后崩塌。一张有许多发射器的大型图。",
-  "photon.vfx.preset.hammer_strike.about": "地面裂开、发光，石板飞起，四周升起火柱。演示裂缝、贴地图案和多个发射器的统一开场。",
-  "photon.vfx.preset.chain_lightning.about": "闪电从特效处劈向最近的生物，再一个接一个传下去。",
+  "photon.vfx.preset.hammer_strike.about": "拳头从燃烧的云环中砸下，劈开地面，四周升起火柱。演示裂缝、贴地图案和多个发射器的统一开场。",
+  "photon.vfx.preset.chain_lightning.about": "成束的闪电从特效处劈向最近的生物，再一个接一个传下去。被击中的生物会发白光，随后继续燃烧。",
   "photon.vfx.preset.smoke_portal.about": "燃烧的圆环，浓烟绕着它转动，被环里的光照亮。",
   "photon.vfx.preset.reactive_smoke.about": "生物的手和脚拖出烟雾，身体穿过时会把空中的烟拨开。",
   "photon.vfx.preset.haunted_shelf.about": "有人靠近时，书从书架上飞出，绕着人打转，之后各回原位。",
@@ -7371,5 +7371,11 @@
   "photon.library.texture.flame_tongues": "火舌",
   "photon.library.texture.foam_flow": "流动的泡沫",
   "photon.library.texture.water_strands": "水流丝缕",
-  "photon.library.texture.splash_tongues": "水花"
+  "photon.library.texture.splash_tongues": "水花",
+
+  "photon.library.texture.cracks_molten": "熔岩裂纹",
+  "photon.vfx.preset.cartoon_blasts.ballColor": "炸开之前膨胀的光球的颜色。",
+  "photon.vfx.preset.cartoon_blasts.fireColor": "火焰以及烟团里火光的颜色。",
+  "photon.vfx.preset.hammer_strike.glow": "天空、闪光和地面光照的颜色。",
+  "photon.vfx.preset.hammer_strike.embers": "最后升起的余烬的颜色。"
 }

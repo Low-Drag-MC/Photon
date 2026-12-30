@@ -7,9 +7,10 @@ import sys
 import numpy as np
 from scipy import ndimage
 from scipy.interpolate import PchipInterpolator
+from scipy.spatial import HalfspaceIntersection
 
 import gen_vfx_textures as base
-from gen_vfx_textures import (ROOT, TAU, around, blur, canvas, clamp, disc, down, fbm, mix, norm, on_circle, pattern, polyline, ridged, rng, shape,
+from gen_vfx_textures import (ROOT, TAU, around, blur, canvas, clamp, crack_lines, disc, down, draw_cracks, fbm, mix, norm, on_circle, pattern, polyline, ridged, rng, shape,
                               smooth, voronoi, wrapped)
 
 MODELS = ROOT / "src/main/resources/assets/photon/models/vfx"
@@ -65,6 +66,35 @@ def cracks_web():
 
 
 # ---- light ----------------------------------------------------------------------------------------------------------
+
+@makes
+def cracks_molten():
+    """Plates over something molten and long cracks from them. How light it is says how hot it is there."""
+    n, s = 1024, 2
+    x, y = canvas(n, s)
+    r_ = rng("cracks_molten")
+    radius, turn = np.hypot(x, y), np.arctan2(y, x)
+    bend = [fbm(x.shape, 9, 4, r_) for _ in range(2)]
+    px, py = x + bend[0] * 0.025, y + bend[1] * 0.025
+    ragged = radius * (1 + 0.22 * around(turn, 7, r_) + 0.1 * around(turn, 19, r_))
+    f1, f2, who = voronoi(n * s, 17, r_, 0.9)
+    k = n * s / 2
+    at = [ndimage.map_coordinates(a, [(py + 1) * k, (px + 1) * k], order=o, mode="grid-wrap") for a, o in ((f2 - f1, 1), (who, 0))]
+    gap = smooth(0.1, 0.02, at[0])
+    grain = norm(fbm(x.shape, 40, 4, r_))
+    plates = smooth(0.2, 0.17, ragged)
+    plate = mix(0.62, 0.95, r_.random(17 * 17)[at[1].astype(int)]) * mix(0.75, 1.1, grain) * (1 - 0.62 * gap)
+    lines = []
+    for tag, main, reach, branches, wide in (("molten far", 13, 0.86, 0.34, 0.6), ("molten near", 17, 0.42, 0.42, 0.5)):
+        lines += [(points, width * wide) for points, width in crack_lines(tag, main, reach, branches)]
+    broken = smooth(0.34, 0.46, norm(fbm(x.shape, 12, 3, r_)) + smooth(0.45, 0.2, radius) * 0.4)
+    crack = draw_cracks(px, py, lines, 0.0022) * smooth(0.13, 0.19, ragged) * broken
+    halo = norm(blur(crack, 7 * s)) * 0.5 * smooth(1, 0.6, radius)
+    hot = mix(1.0, 0.6, smooth(0.15, 0.85, radius)) * mix(0.7, 1.05, grain)
+    luma = np.maximum(plate * plates, np.maximum(crack * hot, 0.2 * halo))
+    alpha = clamp(np.maximum(plates, np.maximum(crack, halo)))
+    shape("cracks_molten", down(alpha, s), clamp(down(luma * alpha, s) / np.maximum(down(alpha, s), 1e-4)))
+
 
 @makes
 def rays():
@@ -477,6 +507,32 @@ def whirl():
 
 
 @makes
+def fire_column():
+    """A column that turns, standing at the origin and one high along z, its foot swept out over the ground the way it turns.
+
+    u around, v along the skin and not up, so that nothing on it is drawn long at the foot."""
+    m, around_, rows = Model(), 72, 48
+    heights, radii = (0, 0.012, 0.045, 0.11, 0.22, 0.4, 0.62, 0.82, 1.0), (0.29, 0.25, 0.19, 0.145, 0.118, 0.108, 0.115, 0.13, 0.15)
+    spline = PchipInterpolator(heights, radii)
+    z = np.linspace(0, 1, 2001) ** 2
+    skin = np.concatenate(([0], np.cumsum(np.hypot(np.diff(z), np.diff(spline(z))))))
+    skin /= skin[-1]
+
+    def corner(i, j):
+        v, turn = j / rows, TAU * i / around_
+        up = float(np.interp(v, skin, z))
+        r_, slope = float(spline(up)), float(spline.derivative()(up))
+        n = np.array((np.cos(turn), np.sin(turn), -slope))
+        return (r_ * np.cos(turn), r_ * np.sin(turn), up), (i / around_ + 0.2 * np.exp(-v / 0.12), v), tuple(n / np.linalg.norm(n))
+
+    for i in range(around_):
+        for j in range(rows):
+            corners = [corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)]
+            m.quad(*[(p, uv) for p, uv, _ in corners], normals=[n for *_, n in corners])
+    m.write("fire_column", "a column of fire along z, one high, its foot swept out")
+
+
+@makes
 def circle_brushed():
     """A circle of power as if it were drawn with a wet brush: rings of hairs that begin and end, and a band of notches."""
     n, s = 512, 2
@@ -687,6 +743,86 @@ def serpent_eyes():
             n = np.cross(a - top, b - top)
             m.triangle(*(three if n @ out > 0 else (three[0], three[2], three[1])), normals=[tuple(out)] * 3)
     m.write("serpent_eyes", "the eyes of the head of the serpent")
+
+
+# ---- what a strike breaks -------------------------------------------------------------------------------------------
+
+def broken(tag, planes, slim):
+    """A stone cut from space by planes: each face with its corners in order, and its normal."""
+    r_ = rng(tag)
+    at = np.arange(planes) + 0.5
+    up, turn = 1 - 2 * at / planes, at * 2.39996
+    flat = np.sqrt(1 - up * up)
+    ways = (np.stack([flat * np.cos(turn), up, flat * np.sin(turn)], -1) + r_.normal(size=(planes, 3)) * 0.28) * (1, 1, 1 / slim)
+    ways /= np.linalg.norm(ways, axis=1)[:, None]
+    far = r_.uniform(0.3, 0.5, planes) * np.linalg.norm(ways * (1, 1, slim), axis=1)
+    points = HalfspaceIntersection(np.column_stack([ways, -far]), np.zeros(3)).intersections
+    faces = []
+    for way, d in zip(ways, far):
+        on = np.unique(np.round(points[np.abs(points @ way - d) < 1e-6], 6), axis=0)
+        if len(on) < 3:
+            continue
+        a = np.cross(way, (0, 1, 0) if abs(way[1]) < 0.9 else (1, 0, 0))
+        a /= np.linalg.norm(a)
+        b, middle = np.cross(way, a), on.mean(0)
+        order = np.argsort(np.arctan2((on - middle) @ b, (on - middle) @ a))
+        shift = r_.random(2)
+        faces.append((way, [(tuple(c), tuple(np.array((c @ a, c @ b)) + shift)) for c in on[order]]))
+    return faces
+
+
+def stone(name, tag, planes, slim):
+    """The stone, and by itself the side it broke off with, a hair over the rest."""
+    faces = broken(tag, planes, slim)
+    whole, hot = Model(), Model()
+    inner = np.array((0.25, -0.75, 0.6))
+    for way, corners in faces:
+        for i in range(1, len(corners) - 1):
+            whole.triangle(corners[0], corners[i], corners[i + 1])
+            if way @ inner > 0.35:
+                hot.triangle(*[(tuple(np.array(c) + way * 0.004), uv) for c, uv in (corners[0], corners[i], corners[i + 1])])
+    whole.write(name, "a piece of stone")
+    hot.write(name + "_hot", "the side the piece of stone broke off with")
+
+
+@makes
+def chunk():
+    stone("chunk", "chunk", 16, 0.75)
+
+
+@makes
+def slab():
+    stone("slab", "slab 2", 13, 0.4)
+
+
+def fist_field(p):
+    """How far it is to a fist that strikes along +z, the arm behind it."""
+    box = np.abs(p - (0, 0.02, -0.3)) - (0.62, 0.32, 0.4)
+    d = np.linalg.norm(np.maximum(box, 0), axis=-1) + np.minimum(box.max(-1), 0) - 0.24
+    d = joined(d, cone(p, (0, 0, -0.8), (0, 0, -2.9), 0.6, 0.72, 0.82), 0.25)
+    for i in range(4):
+        x, back = -0.66 + 0.44 * i, (0.06, 0, 0.03, 0.12)[i]
+        finger = cone(p, (x, 0.42, -0.25), (x, 0.4, 0.66 - back), 0.235, 0.25)
+        finger = np.minimum(finger, cone(p, (x, 0.38, 0.68 - back), (x, -0.26, 0.74 - back), 0.235, 0.21))
+        finger = np.minimum(finger, cone(p, (x, -0.28, 0.72 - back), (x, -0.4, 0.2), 0.205, 0.18))
+        d = joined(d, finger, 0.035)
+    thumb = np.minimum(cone(p, (-0.86, -0.05, -0.45), (-0.78, -0.5, 0.35), 0.27, 0.245), cone(p, (-0.76, -0.52, 0.38), (0.02, -0.5, 0.86), 0.235, 0.2))
+    return joined(d, thumb, 0.035)
+
+
+@makes
+def fist():
+    """v is how deep in a crease it is."""
+    m = Model()
+    points, squares = meets(fist_field, (-1.35, -1.1, -2.6), (1.35, 1.0, 1.35), 0.09)
+    normals = np.stack([fist_field(points + e) - fist_field(points - e) for e in np.eye(3) * 0.02], -1)
+    normals /= np.linalg.norm(normals, axis=1)[:, None]
+    points = points - normals * fist_field(points)[:, None]
+    crease = clamp(1 - fist_field(points + normals * 0.13) / 0.13) ** 0.7
+    for four in squares:
+        c = [(tuple(points[i]), (points[i][2] * 0.4 + points[i][0] * 0.15, crease[i])) for i in four]
+        m.quad(*c, normals=[tuple(normals[i]) for i in four])
+    m.write("fist", "a fist that strikes along z")
 
 
 def main():

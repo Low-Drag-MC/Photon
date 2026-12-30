@@ -35,7 +35,7 @@ public final class PreviewSettings {
         of("gommage").from(2.2f, 4, 45, 8);
         of("ink_dissolve").from(2.2f, 4, 45, 8);
         of("afterimage").from(1.8f, 5.5f, 90, 10).with(CREATURES, "OWNER").with(MOTION, "TO_AND_FRO");
-        of("hammer_strike").from(2, 14, 45, 24);
+        of("hammer_strike").from(3.7f, 17, 45, 24);
         of("teleport_in").from(2.6f, 5, 45, 8);
         of("teleport_out").from(2.6f, 5, 45, 8);
         of("colliding_balls").from(4.5f, 15, 45, 14);

@@ -6,37 +6,37 @@ import os
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 ASSETS = os.path.join(os.path.dirname(__file__), '..', 'src', 'main', 'resources', 'assets', 'photon')
-LOBES = 27
 
 
 def unit(v):
     return v / np.linalg.norm(v, axis=-1, keepdims=True)
 
 
-def lobes():
-    luck = np.random.default_rng(5)
-    i = np.arange(LOBES) + 0.5
-    height, around = 1 - 2 * i / LOBES, i * np.pi * (3 - np.sqrt(5))
+def heads(tag, count, wide):
+    """Round heads all over a ball."""
+    i = np.arange(count) + 0.5
+    height, around = 1 - 2 * i / count, i * np.pi * (3 - np.sqrt(5))
     side = np.sqrt(1 - height ** 2)
-    ways = unit(np.stack([side * np.cos(around), height, side * np.sin(around)], -1) + luck.normal(0, 0.11, (LOBES, 3)))
-    return ways * luck.uniform(0.27, 0.37, (LOBES, 1)), luck.uniform(0.14, 0.215, LOBES)
+    return unit(np.stack([side * np.cos(around), height, side * np.sin(around)], -1) + np.random.default_rng(tag).normal(size=(count, 3)) * wide * 0.45), wide
 
 
-CENTERS, RADII = lobes()
+LARGE, SMALL = heads(5, 13, 0.62), heads(6, 44, 0.34)
+
+
+def stands_out(ways, which, soft=0.4):
+    """1 on top of a head, 0 where they meet."""
+    near = np.sort(np.arccos(np.clip(ways @ which[0].T, -1, 1)), axis=1) / which[1]
+    h = np.maximum(soft - (near[:, 1] - near[:, 0]), 0) / soft
+    return np.sqrt(np.clip(1 - ((near[:, 0] + h * h * soft * 0.15) * 0.82) ** 2, 0, 1))
 
 
 def surface(ways):
-    """How far out it is each way, and how deep in a fold: 0 in the middle of one, 1 on top of a lobe."""
-    along = ways @ CENTERS.T
-    inside = RADII ** 2 - (CENTERS ** 2).sum(-1) + along ** 2
-    far = np.where(inside > 0, along + np.sqrt(np.maximum(inside, 0)), 0.36)
-    ordered = np.sort(far, -1)
-    # folds are round, not cut with a knife
-    k = 0.018
-    out = k * np.log(np.exp(far / k).sum(-1))
-    return out, np.clip((ordered[:, -1] - ordered[:, -2]) / 0.045, 0, 1)
+    """How far out it is each way, and how deep in a fold: 0 in the middle of one, 1 on top of a head."""
+    large, small = stands_out(ways, LARGE), stands_out(ways, SMALL)
+    return (0.7 + 0.2 * large + 0.12 * small * (0.6 + 0.4 * large)) * 0.5, large * 0.6 + small * 0.4
 
 
 def octahedral(ways):
@@ -85,7 +85,7 @@ def mesh(steps):
 
 
 def normals(ways):
-    e = 0.012
+    e = 0.05
     side = unit(np.cross(ways, np.where(np.abs(ways[:, 1:2]) < 0.9, [[0, 1, 0]], [[1, 0, 0]])))
     other = np.cross(ways, side)
     at = lambda w: unit(w) * surface(unit(w))[0][:, None]
@@ -94,7 +94,7 @@ def normals(ways):
 
 
 def main():
-    ways, uv, faces = mesh(16)
+    ways, uv, faces = mesh(20)
     points, turned = ways * surface(ways)[0][:, None], normals(ways)
     with open(os.path.join(ASSETS, 'models', 'puff.obj'), 'w', newline='\n') as f:
         f.write('# a puff of smoke like a cauliflower, see scripts/gen_vfx_blasts.py\n')
@@ -103,13 +103,13 @@ def main():
         for n in turned: f.write('vn %.3f %.3f %.3f\n' % tuple(n))
         for a in faces: f.write('f ' + ' '.join('%d/%d/%d' % (i + 1, i + 1, i + 1) for i in a) + '\n')
 
-    size = 128
+    size = 256
     y, x = np.mgrid[0:size, 0:size]
     ways = from_octahedral(np.stack([(x.ravel() + 0.5) / size, (y.ravel() + 0.5) / size], -1))
-    out, top = surface(ways)
-    deep = np.clip((out - 0.37) / 0.15, 0, 1)
-    shade = (0.42 + 0.58 * top ** 0.7) * (0.55 + 0.45 * deep)
-    grey = (np.clip(shade, 0, 1) * 255).astype(np.uint8).reshape(size, size)
+    top = surface(ways)[1]
+    low, high = np.percentile(top, (2, 98))
+    shade = 0.55 + 0.45 * np.clip((top - low) / (high - low), 0, 1) ** 1.2
+    grey = (ndimage.gaussian_filter(shade.reshape(size, size), 1.6) * 255).astype(np.uint8)
     name = os.path.join(ASSETS, 'textures', 'particle', 'vfx', 'puff_folds.png')
     Image.fromarray(np.stack([grey] * 3 + [np.full_like(grey, 255)], -1), 'RGBA').save(name, optimize=True)
     with open(name + '.mcmeta', 'w', newline='\n') as f: f.write('{"texture": {"blur": true, "clamp": true}}')

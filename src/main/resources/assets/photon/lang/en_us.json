@@ -6933,7 +6933,7 @@
   "photon.vfx.preset.fire.about": "Flames, smoke, embers and a light that flickers with them, without any simulation of gas. The cheap way to make fire.",
   "photon.vfx.preset.explosion.about": "A flash, a ball of fire, a shock wave, sparks, smoke and pieces of stone, each an emitter of its own. Shows how they are timed.",
   "photon.vfx.preset.meteor_impact.about": "Something burning falls out of the sky and bursts into spikes of smoke. The gas is simulated and lit by a lamp from the side.",
-  "photon.vfx.preset.cartoon_blasts.about": "Drawn explosions: puffs that are solid meshes with fire in their folds. Each blast pushes away what is left of the earlier ones.",
+  "photon.vfx.preset.cartoon_blasts.about": "Drawn explosions: a bolt, a ball of fire, then jets of flame and puffs of smoke that are solid meshes. Each blast pushes away what is left of the earlier ones.",
   "photon.vfx.preset.smoke.about": "A column of simulated smoke. The simplest graph with a Smoke output, and a good one to start from.",
   "photon.vfx.preset.tactical_smoke.about": "A canister lands and its smoke fills the space around it, walls and doors included. The events \"shot\" and \"blast\" tear holes into it.",
   "photon.vfx.preset.burning_gas.about": "Simulated fire: hot gas that glows, rises and cools down to smoke.",
@@ -6964,8 +6964,8 @@
   "photon.vfx.preset.polygon_swap.about": "A creature comes apart into panes of glass, and another one is put together out of them. \"into\" says which.",
   "photon.vfx.preset.living_lightning.about": "Arcs leap from a creature's body to the ground and walls, and stay with it while it moves.",
   "photon.vfx.preset.guardian.about": "A storm of dust gathers into a figure, strikes whoever is near with lightning and collapses. A large graph with many emitters.",
-  "photon.vfx.preset.hammer_strike.about": "The ground cracks open and glows, slabs fly and columns of fire rise around. Shows cracks, decals and one start for many emitters.",
-  "photon.vfx.preset.chain_lightning.about": "Lightning goes from the effect to the nearest creature, and from each to the next.",
+  "photon.vfx.preset.hammer_strike.about": "A fist falls out of a ring of burning clouds, splits the ground open and leaves columns of fire standing around it. Shows cracks, decals and one start for many emitters.",
+  "photon.vfx.preset.chain_lightning.about": "Bundles of lightning go from the effect to the nearest creature, and from each to the next. Those that are hit glow white and burn on.",
   "photon.vfx.preset.smoke_portal.about": "A burning ring with thick smoke going round it, lit from the inside.",
   "photon.vfx.preset.reactive_smoke.about": "Hands and feet of a creature draw smoke behind them, and its body cuts through what hangs in the air.",
   "photon.vfx.preset.haunted_shelf.about": "Books burst out of a shelf when somebody comes, whirl around them, and go back to their places.",
@@ -7371,5 +7371,11 @@
   "photon.library.texture.flame_tongues": "Tongues of Fire",
   "photon.library.texture.foam_flow": "Flowing Foam",
   "photon.library.texture.water_strands": "Strands of Water",
-  "photon.library.texture.splash_tongues": "Tongues of Water"
+  "photon.library.texture.splash_tongues": "Tongues of Water",
+
+  "photon.library.texture.cracks_molten": "Molten Cracks",
+  "photon.vfx.preset.cartoon_blasts.ballColor": "The color of the ball of light that swells up before it bursts.",
+  "photon.vfx.preset.cartoon_blasts.fireColor": "The color of the flames, and of what burns in the smoke.",
+  "photon.vfx.preset.hammer_strike.glow": "The color of the sky, the flash and the light on the ground.",
+  "photon.vfx.preset.hammer_strike.embers": "The color of the embers that rise at the end."
 }

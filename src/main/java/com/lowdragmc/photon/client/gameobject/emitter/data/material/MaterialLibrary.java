@@ -37,7 +37,7 @@ public final class MaterialLibrary {
         TEXTURES.put("light", List.of("glow_soft", "glow_core", "spark_hard", "spark_streak", "ember", "flare_star", "flare_anamorphic", "flare_burst",
                 "bokeh", "light_shaft", "rays"));
         TEXTURES.put("fire", List.of("flame", "fire", "explosion", "smoke", "smoke_puff", "dust_puff", "flame_strands", "flame_tongues"));
-        TEXTURES.put("ground", List.of("shock_ring", "dust_ring", "scorch", "cracks", "cracks_web", "crater"));
+        TEXTURES.put("ground", List.of("shock_ring", "dust_ring", "scorch", "cracks", "cracks_web", "cracks_molten", "crater"));
         TEXTURES.put("water", List.of("drop", "splash", "bubble", "ripples", "caustics", "foam", "water_jets", "wave", "foam_flow", "water_strands", "splash_tongues"));
         TEXTURES.put("nature", List.of("snowflakes", "leaves", "petals", "feather", "shards", "debris"));
         TEXTURES.put("magic", List.of("circle_arcane", "circle_celestial", "circle_seal", "circle_brushed", "runes", "slash", "swirl", "glitch", "ink_splash", "ink_spill"));
