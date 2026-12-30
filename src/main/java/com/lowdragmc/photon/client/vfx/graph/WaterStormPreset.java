@@ -195,7 +195,7 @@ final class WaterStormPreset extends WaterPreset {
         flies(clouds, random(new Vector3f(-10, -8, -10), new Vector3f(10, 7, 10)));
         lives(clouds, 0.6f, 1.05f);
         clouds.update(GravityBlock.class).input("force", new Vector3f(0, -6, 0));
-        clouds(clouds, 2.4f, 4.4f, 0.7f, 0xFF3A6374, 0xFF6393A6, 0xFF9AC6D5, PALE);
+        clouds(clouds, 2.2f, 4.2f, 0.55f, 0xFF1F4454, 0xFF3F7589, 0xFF7FB3C5, PALE);
         // and what is too fine to be seen
         var smoke = dissolves(shades(soft(oneOf(picture("smoke_puff"), 2, 2), 0.8f), 0xFF2A4452, 0xFF517F92, 0xFF8FBACB), "noise_value", 1, 1);
         smoke.dissolve.softness = 0.6f;
