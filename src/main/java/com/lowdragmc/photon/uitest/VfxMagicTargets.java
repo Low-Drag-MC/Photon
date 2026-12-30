@@ -1,16 +1,27 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.kilagraph.rendertype.nodes.channel.CombineNode;
+import com.lowdragmc.kilagraph.rendertype.nodes.channel.SplitNode;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
+import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityModelSource;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
+import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.postfx.PhotonPostFX;
 import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
 import com.lowdragmc.photon.client.postfx.runtime.PostFXCamera;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.function.Consumer;
+import com.lowdragmc.photon.client.vfx.graph.block.Composition;
+import com.lowdragmc.photon.client.vfx.graph.block.OrientBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
+import com.lowdragmc.photon.client.vfx.graph.operator.CameraNode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Rotations;
 import net.minecraft.core.component.DataComponents;
@@ -33,6 +44,12 @@ import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
+import org.joml.Vector3f;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
 
 import static com.lowdragmc.photon.uitest.VfxTargetsScenario.*;
 
@@ -266,26 +283,7 @@ final class VfxMagicTargets {
 
     // ---- 16 ----------------------------------------------------------------------------------
 
-    /** All of the three at once, that high, without a step on the server. */
-    private static void lift(ScenarioBuilder s, double high) {
-        s.step("they are " + high + " up", ctx -> {
-            var server = ctx.mc().getSingleplayerServer();
-            if (server != null) server.execute(() -> {
-                for (int k = 0; k < 3; k++) move(server.getLevel(ctx.level().dimension()), "victim" + k, VICTIMS[k][0], high, VICTIMS[k][1]);
-            });
-        });
-    }
-
-    private static final double[][] VICTIMS = {{-4, -4.5}, {0, -6}, {4, -4.5}};
-
-    /** Looks at it from somewhere else from now on, without a step on the server. */
-    private static void watch(ScenarioBuilder s, Vec3 from, Vec3 to) {
-        s.step("look from " + from, ctx -> {
-            var server = ctx.mc().getSingleplayerServer();
-            var id = ctx.requirePlayer().getUUID();
-            if (server != null) server.execute(() -> look(server.getPlayerList().getPlayer(id), at(from.x, from.y, from.z), at(to.x, to.y, to.z)));
-        });
-    }
+    private static final double[][] VICTIMS = {{-5, -5}, {0, -6.2}, {5, -5}};
 
     // ---- 17 ----------------------------------------------------------------------------------
 
@@ -583,9 +581,58 @@ final class VfxMagicTargets {
         });
     }
 
+    /** Looks at it from there in this tick, on the client alone: smoothly from one to the next. */
+    private static void view(Vec3 from, Vec3 to) {
+        var player = Minecraft.getInstance().player;
+        if (player == null) return;
+        var eye = at(from.x, from.y, from.z);
+        var way = at(to.x, to.y, to.z).subtract(eye);
+        player.setPos(eye.x, eye.y - player.getEyeHeight(), eye.z);
+        player.setYRot((float) Math.toDegrees(Math.atan2(-way.x, way.z)));
+        player.setXRot((float) -Math.toDegrees(Math.atan2(way.y, Math.hypot(way.x, way.z))));
+    }
+
+    /** A bright band all around, as high as whoever looks: where the sky begins. */
+    private static void horizon(ScenarioBuilder s) {
+        s.step("a bright horizon", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VfxTest.graph("horizon", graph -> {
+            var band = graph.system().named("band").capacity(1);
+            band.spawn(SpawnBurstBlock.class).input("count", 1);
+            band.start(SetAttributeBlock.Lifetime.class).input("value", 60f);
+            var eye = graph.node(SplitNode.class);
+            graph.connect(graph.node(CameraNode.class).model(), "position", eye.model(), "in");
+            for (int i = 0; i < 3; i++) {
+                float high = i == 0 ? 1.1f : i == 1 ? 5 : 22, bright = i == 0 ? 0.75f : i == 1 ? 0.35f : 0.5f;
+                var material = new KilaMaterial();
+                material.main.texture.texture = MaterialLibrary.texture("trail_soft");
+                material.worldLight = false;
+                material.doubleSided = true;
+                material.alphaClip = 0;
+                material.blend = BlendMode.Preset.ADDITIVE;
+                var output = band.output(MeshOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_FULL).material(material, BlendMode.Preset.ADDITIVE)
+                        .look(look -> {
+                            look.setModel(new MeshData(new ObjModelSource(Photon.id("models/vfx/tube.obj"))));
+                            look.setOrderInLayer(-5);
+                        });
+                output.block(OrientBlock.class).option(OrientBlock.MODE, OrientBlock.AXES).input("forward", new Vector3f(0, 1, 0)).input("up", new Vector3f(0, 0, 1));
+                var foot = graph.node(CombineNode.class);
+                graph.connect(eye.model(), "g", foot.model(), "g");
+                graph.connect(foot.model(), "rgb", output.block(SetAttributeBlock.Position.class).model(), "value");
+                output.block(SetAttributeBlock.Position.class).option(Composition.OPTION, Composition.ADD).input("value", new Vector3f(0, high / -2, 0));
+                output.block(SetAttributeBlock.Size.class).input("value", 1f);
+                output.block(SetAttributeBlock.Scale.class).input("value", new Vector3f(54, 54, high));
+                output.block(SetAttributeBlock.Color.class).input("value", i < 2 ? new HDRColor(0.8f, 0.86f, 1, 1, bright) : new HDRColor(0.35f, 0.5f, 0.62f, 1, bright));
+            }
+            graph.arrange();
+        }))));
+    }
+
     private static void storm(ScenarioBuilder s) {
-        build(s, "a wide floor at dusk", level -> {
-            floor(level, Blocks.STONE_BRICKS, Blocks.POLISHED_ANDESITE, 9, 11);
+        build(s, "a dark floor under a bright horizon", level -> {
+            floor(level, Blocks.GRAY_CONCRETE, Blocks.GRAY_CONCRETE, 9, 14);
+            for (int x = -LONG; x <= LONG; x++) for (int z = -LONG; z <= LONG; z++) {
+                double away = Math.hypot(x, z);
+                if (away > LONG - 1.2 && away < LONG + 0.5) for (int y = 0; y < HIGH; y++) block(level, x, y, z, Blocks.BLACK_CONCRETE);
+            }
             figure(level, "caster", 0, 0, 0, 180, Items.IRON_HELMET, Items.IRON_CHESTPLATE, Items.IRON_LEGGINGS, Items.IRON_BOOTS)
                     .setItemSlot(EquipmentSlot.MAINHAND, Items.TRIDENT.getDefaultInstance());
             for (int i = 0; i < 3; i++) {
@@ -593,31 +640,46 @@ final class VfxMagicTargets {
                 for (var slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
                     victim.getItemBySlot(slot).set(DataComponents.DYED_COLOR, new DyedItemColor(0xB02A18, false));
                 }
-                victim.setRightArmPose(new Rotations(-60, 0, 40));
-                victim.setLeftArmPose(new Rotations(-20, 0, -50));
             }
-        }, new Vec3(0, 2.4, 5.2), new Vec3(0, 2.3, -3));
+        }, new Vec3(0, 2.1, 5.2), new Vec3(0, 2.2, -3));
         builds(s, "water_storm");
+        horizon(s);
         film(s, "water_storm", t -> {
             play(t, "water_storm");
-            for (var moment : new float[]{0.15f, 0.3f, 0.45f}) shot(t, "water_storm", moment);
-            for (int i = 1; i <= 5; i++) {
-                until(t, 0.4f + i * 0.1f);
-                lift(t, 2.4 * Mth.smoothstep(i / 5.0));
-                if (i == 3) shot(t, "water_storm", 0.8f);
-            }
-            for (var moment : new float[]{1.2f, 1.4f, 1.65f, 1.75f, 1.9f}) shot(t, "water_storm", moment);
-            for (int i = 1; i <= 3; i++) {
-                until(t, 1.95f + i * 0.1f);
-                lift(t, 2.4 * (1 - i * i / 9.0));
-            }
-            shot(t, "water_storm", 2.4f);
-            watch(t, new Vec3(0, 6.6, 11.5), new Vec3(0, 1.9, 0));
-            for (var moment : new float[]{3.1f, 3.3f, 3.7f, 4.4f, 5.2f}) shot(t, "water_storm", moment);
-            closely(t, "storm_a", 24, 0.3f);
-            for (var moment : new float[]{6f, 6.5f, 7f, 7.5f, 7.8f}) shot(t, "water_storm", moment);
-            closely(t, "storm_b", 24, 0.15f);
-            for (var moment : new float[]{7.95f, 8.05f, 8.2f, 8.5f, 9f, 9.8f}) shot(t, "water_storm", moment);
+            t.step("who is in it", ctx -> {
+                var runtime = VfxTest.playing().getRuntime();
+                runtime.setVariable("caster", new EntityModelSource(ctx.level().getEntity(FIGURES.get("caster"))));
+                for (int i = 0; i < 3; i++) runtime.setVariable(new String[]{"first", "second", "third"}[i] + "Body", new EntityModelSource(ctx.level().getEntity(FIGURES.get("victim" + i))));
+            });
+            act(t, time -> {
+                with("caster", stand -> {
+                    float up = moves(time, 0, 2.55f, 0.5f, 1), sways = Mth.sin(time * 1.7f);
+                    put(stand, 0, 2 * Mth.smoothstep(up) + up * sways * 0.06 - 1.7 * Mth.smoothstep(moves(time, 0, 7.73f, 0.07f, 1)), 0);
+                    float reach = moves(time, 0, 0, 0.1f, 1, 0.5f, 0.2f, 0.4f, 0.8f, 0.1f, 1, 1.4f, 0.2f, 0.2f), wide = moves(time, 0, 2.6f, 0.4f, 1, 6.2f, 1.2f, 0.25f, 7.72f, 0.08f, 1.25f, 8.6f, 0.4f, 0.4f);
+                    stand.setRightArmPose(new Rotations(-85 * reach - 20 * wide, 0, 75 * wide));
+                    stand.setLeftArmPose(new Rotations(-85 * reach - 20 * wide, 0, -75 * wide));
+                    stand.setHeadPose(new Rotations(-18 * wide, 0, 0));
+                });
+                for (int i = 0; i < 3; i++) {
+                    int each = i;
+                    with("victim" + i, stand -> {
+                        float up = (float) Mth.smoothstep(moves(time, 0, 0.35f, 0.5f, 1)) - moves(time, 0, 1.55f, 0.35f, 1), flails = Mth.sin(time * 7 + each * 2), caught = moves(time, 0, 0.1f, 0.2f, 1);
+                        put(stand, VICTIMS[each][0], 3.2 * up + 0.08 * up * Mth.sin(time * 4 + each), VICTIMS[each][1]);
+                        stand.setRightArmPose(new Rotations(caught * (-60 + 25 * flails), 0, 14 + 60 * caught));
+                        stand.setLeftArmPose(new Rotations(caught * (-40 - 25 * flails), 0, -14 - 50 * caught));
+                        stand.setRightLegPose(new Rotations(caught * 22 * flails, 0, 4 + 8 * caught));
+                        stand.setLeftLegPose(new Rotations(caught * -22 * flails, 0, -4 - 8 * caught));
+                        stand.setHeadPose(new Rotations(caught * -20, 0, 0));
+                    });
+                }
+                double back = Mth.smoothstep(moves(time, 0, 2.05f, 0.9f, 1));
+                view(new Vec3(0, Mth.lerp(back, 2.1, 6.2), Mth.lerp(back, 5.2, 7)), new Vec3(0, Mth.lerp(back, 2.2, 1.9), Mth.lerp(back, -3, -0.4)));
+            });
+            for (var moment : new float[]{0.13f, 0.3f, 0.55f, 1f, 1.42f, 1.52f, 1.6f, 1.75f, 1.95f, 2.8f, 3.05f}) shot(t, "water_storm", moment);
+            closely(t, "storm_a", 24, 0.15f);
+            for (var moment : new float[]{3.3f, 3.6f, 4.2f, 5f, 5.8f, 6.8f, 7.3f, 7.7f}) shot(t, "water_storm", moment);
+            closely(t, "storm_b", 24, 0.1f);
+            for (var moment : new float[]{7.79f, 7.85f, 7.95f, 8.1f, 8.3f, 8.6f, 9f}) shot(t, "water_storm", moment);
             ends(t, "water_storm");
         });
     }
