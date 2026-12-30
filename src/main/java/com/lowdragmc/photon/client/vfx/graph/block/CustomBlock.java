@@ -127,11 +127,12 @@ public class CustomBlock extends VFXBlock {
             arguments.add(value.code());
             after.add(vfx.write(attribute) + " = " + (converted ? vfx.toSimulation(value, attribute.meaning(), space) : value) + ";");
         }
-        if (!isClosed(spec().body())) {
+        if (!isClosed(spec().body()) || !isClosed(spec().functions())) {
             ctx.error(Component.translatable("vfx.error.braces"));
             return;
         }
         var function = Problem.CUSTOM_FUNCTION + ctx.node().getUid().toString().replace("-", "");
+        spec().declareFunctions(ctx);
         ctx.function(function, "void " + function + "(" + String.join(", ", parameters) + ") {\n" + spec().body() + "\n}");
         ctx.line(function + "(" + String.join(", ", arguments) + ");");
         after.forEach(ctx::line);

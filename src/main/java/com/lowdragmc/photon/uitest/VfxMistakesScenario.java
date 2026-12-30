@@ -139,6 +139,21 @@ public class VfxMistakesScenario implements UIScenario {
                         ctx.check("fine: " + code, problems.isEmpty(), "no problem", problems);
                     }
                 })
+                .step("code with functions of its own", ctx -> {
+                    for (var functions : List.of("float twice(float v) { return v * 2.0; }", "float twice(float v) { return v * 2.0;")) {
+                        var graph = new VFXGraph(false);
+                        var system = new VfxGraphs(graph).burst(1);
+                        NodeModel block = null;
+                        for (int i = 0; i < 2; i++) {
+                            var each = graph.addBlock(system.update, CustomBlock.class);
+                            if (block == null) block = each;
+                            VFXGraph.setOption(each, CustomBlock.SPEC, ExpressionNode.toJson(new ExpressionNode.ExpressionSpec(List.of(),
+                                    List.of(new ExpressionNode.PortSpec("heat", "FLOAT")), "heat = twice(heat);", functions)));
+                        }
+                        if (functions.endsWith("}")) ctx.check("two blocks share it", VFXProgram.build(graph).problems().isEmpty(), "no problem", VFXProgram.build(graph).problems());
+                        else expect(ctx, graph, "vfx.error.braces", block);
+                    }
+                })
                 .step("one name for two kinds of numbers", ctx -> {
                     var graph = new VFXGraph(false);
                     var system = new VfxGraphs(graph).burst(1);
