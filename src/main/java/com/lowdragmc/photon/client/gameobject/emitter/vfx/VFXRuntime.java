@@ -21,12 +21,15 @@ public class VFXRuntime {
     private final Map<String, VFXVariableSlot> variables = new HashMap<>();
     private final Map<UUID, Output> outputs = new HashMap<>();
     private final Map<String, Object> values = new HashMap<>();
+    private final Runnable changed;
 
     private record Output(VFXOutputSetting setting, VFXOutputSetting.Runtime runtime) {
     }
 
-    public VFXRuntime(VFXConfig config) {
+    /** @param changed called whenever code has set a variable */
+    public VFXRuntime(VFXConfig config, Runnable changed) {
         this.config = config;
+        this.changed = changed;
         duration = new RuntimeValue<>(config::getDuration);
         looping = new RuntimeValue<>(config::isLooping);
         startDelay = new RuntimeValue<>(config::getStartDelay);
@@ -59,6 +62,7 @@ public class VFXRuntime {
         } else {
             values.put(name, value);
         }
+        changed.run();
     }
 
     /** What is set now, timeline over code: a moment that is only simulated later needs what it had. */

@@ -203,7 +203,7 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
 
     public VFXEmitter(VFXConfig config) {
         this.config = config;
-        this.runtime = new VFXRuntime(config);
+        this.runtime = new VFXRuntime(config, this::amend);
     }
 
     @Override
@@ -501,6 +501,13 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
         sent.clear();
         paused += Math.max(0, time(ageF) - instance.clock());
         instance.relocate(pose());
+    }
+
+    /** What code sets before anything has happened counts from the very beginning. */
+    private void amend() {
+        if (moments.size() != 1 || hasBegun() && instance.clock() > 0) return;
+        var first = moments.remove();
+        moments.add(new Moment(first.time, first.pose, first.spawning, runtime.set()));
     }
 
     private void catchUp() {
