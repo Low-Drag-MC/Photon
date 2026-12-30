@@ -91,7 +91,7 @@ final class MissileSwarmPreset extends PresetNodes {
         exhaust.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.5f, 0.49f, 0.48f, 1, 1));
         exhaust.update(DragBlock.class).input("drag", 25f);
         exhaust.output(SmokeOutputContext.class).input("radius", 0.14f).input("smokeRate", 11f).input("heatRate", 11f).input("carry", 5f)
-                .option(SmokeOutputContext.BOX_SIZE, new Vector3f(14, 10.5f, 14)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 4.7f, 0))
+                .input(SmokeOutputContext.BOX_SIZE, new Vector3f(14, 10.5f, 14)).input(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 4.7f, 0))
                 .option(SmokeOutputContext.RESOLUTION, SmokeOutputContext.MOST_CELLS)
                 .input(SmokeOutputContext.DISSIPATION, 0.45f).input(SmokeOutputContext.COOLING, 4.5f).input(SmokeOutputContext.BUOYANCY, 1.6f)
                 .input(SmokeOutputContext.WEIGHT, 0f).input(SmokeOutputContext.VORTICITY, 0.8f)

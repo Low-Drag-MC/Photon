@@ -57,7 +57,7 @@ void main() {
     int self = ps_particle();
     if (self < 0) return;
     vec3 place = ps_read3(self + PS_AT_POSITION);
-    vec3 at = (place + ps_shift - ps_corner) / ps_cell;
+    vec3 at = ps_placeOf(self);
     if (ps_turn == 0) ps_write3(self + PS_AT_PREVIOUS, place);
     vec3 velocity = ps_pushed(self);
     float density = 0.0;
@@ -92,7 +92,7 @@ void main() {
         }
         // where it goes to is that much less full
         density *= clamp(1.0 - change[0][0] - change[1][1] - change[2][2], 0.5, 1.5);
-        change /= ps_turnTime;
+        change = PS_MATRIX_OUT_OF_BOX(change) / ps_turnTime;
         ps_write3(self + PS_AT_CHANGE_X, change[0]);
         ps_write3(self + PS_AT_CHANGE_Y, change[1]);
         ps_write3(self + PS_AT_CHANGE_Z, change[2]);
@@ -109,7 +109,7 @@ void main() {
         }
     }
     velocity /= ps_rate;
-    ps_write3(self + PS_AT_POSITION, ps_corner + to * ps_cell - ps_shift);
-    ps_write3(self + PS_AT_VELOCITY, velocity);
+    ps_write3(self + PS_AT_POSITION, PS_OUT_OF_BOX(ps_corner + to * ps_cell) - ps_shift);
+    ps_write3(self + PS_AT_VELOCITY, PS_OUT_OF_BOX(velocity));
     ps_write(self + PS_AT_DENSITY, density);
 }

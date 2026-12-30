@@ -17,7 +17,7 @@ void main() {
     vec3 at = ps_placeOf(self);
     if (!ps_isWithin(at)) return;
     vec3 velocity = ps_pushed(self);
-    mat3 change = mat3(ps_read3(self + PS_AT_CHANGE_X), ps_read3(self + PS_AT_CHANGE_Y), ps_read3(self + PS_AT_CHANGE_Z)) * ps_turnTime;
+    mat3 change = PS_MATRIX_INTO_BOX(mat3(ps_read3(self + PS_AT_CHANGE_X), ps_read3(self + PS_AT_CHANGE_Y), ps_read3(self + PS_AT_CHANGE_Z))) * ps_turnTime;
     mat3 spread = change + ps_stress(self, change);
 
     float mass = ps_mass * ps_weight(self);

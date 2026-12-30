@@ -71,7 +71,7 @@ public class VfxLooksBakeScenario implements UIScenario {
             gas.start(SetAttributeBlock.Lifetime.class).onTheWay(0.08f, 0.26f);
             gas.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.05f, 0.04f, 0.04f, 1, 1));
             gas.output(SmokeOutputContext.class).input("radius", 0.2f).input("smokeRate", 0.4f).input("heatRate", 11f).input("carry", 9f)
-                    .option(SmokeOutputContext.BOX_SIZE, new Vector3f(4, 4.6f, 4)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 1.9f, 0))
+                    .input(SmokeOutputContext.BOX_SIZE, new Vector3f(4, 4.6f, 4)).input(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 1.9f, 0))
                     .option(SmokeOutputContext.RESOLUTION, 160).input(SmokeOutputContext.COOLING, 2.7f).input(SmokeOutputContext.DISSIPATION, 2f)
                     .input(SmokeOutputContext.BUOYANCY, 7f).input(SmokeOutputContext.VORTICITY, 1.2f)
                     .input(SmokeOutputContext.TURBULENCE, 2.4f).input(SmokeOutputContext.TURBULENCE_SIZE, 0.5f)
@@ -89,7 +89,7 @@ public class VfxLooksBakeScenario implements UIScenario {
             gas.start(SetAttributeBlock.Lifetime.class).onTheWay(0.1f, 0.3f);
             gas.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.05f, 0.04f, 0.04f, 1, 1));
             gas.output(SmokeOutputContext.class).input("radius", 0.22f).input("smokeRate", 0.4f).input("heatRate", 6f)
-                    .option(SmokeOutputContext.BOX_SIZE, new Vector3f(4.4f, 5, 4.4f)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 2, 0))
+                    .input(SmokeOutputContext.BOX_SIZE, new Vector3f(4.4f, 5, 4.4f)).input(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 2, 0))
                     .option(SmokeOutputContext.RESOLUTION, 160).input(SmokeOutputContext.COOLING, 2.1f).input(SmokeOutputContext.DISSIPATION, 2f)
                     .input(SmokeOutputContext.BUOYANCY, 7f).input(SmokeOutputContext.VORTICITY, 1.1f)
                     .input(SmokeOutputContext.TURBULENCE, 1.4f).input(SmokeOutputContext.TURBULENCE_SIZE, 0.6f)
@@ -107,7 +107,7 @@ public class VfxLooksBakeScenario implements UIScenario {
             gas.start(SetAttributeBlock.Lifetime.class).onTheWay(0.08f, 0.24f);
             gas.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.2f, 0.18f, 0.17f, 1, 1));
             gas.output(SmokeOutputContext.class).input("radius", 0.29f).input("smokeRate", 11f).input("heatRate", 34f).input("carry", 9f)
-                    .option(SmokeOutputContext.BOX_SIZE, new Vector3f(7.6f, 7.6f, 7.6f)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 0.6f, 0))
+                    .input(SmokeOutputContext.BOX_SIZE, new Vector3f(7.6f, 7.6f, 7.6f)).input(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 0.6f, 0))
                     .option(SmokeOutputContext.RESOLUTION, 160).input(SmokeOutputContext.COOLING, 3.3f).input(SmokeOutputContext.DISSIPATION, 1.5f)
                     .input(SmokeOutputContext.BUOYANCY, 1.6f).input(SmokeOutputContext.WEIGHT, 0f).input(SmokeOutputContext.EXPANSION, 1f)
                     .input(SmokeOutputContext.VORTICITY, 1.2f).input(SmokeOutputContext.TURBULENCE, 2.6f).input(SmokeOutputContext.TURBULENCE_SIZE, 0.7f)
@@ -126,7 +126,7 @@ public class VfxLooksBakeScenario implements UIScenario {
             gas.start(SetAttributeBlock.Lifetime.class).onTheWay(0.1f, 0.3f);
             gas.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.9f, 0.9f, 0.9f, 1, 1));
             gas.output(SmokeOutputContext.class).input("radius", 0.3f).input("smokeRate", 12f).input("heatRate", 1f).input("carry", 7f)
-                    .option(SmokeOutputContext.BOX_SIZE, new Vector3f(5, 5, 5)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 0.5f, 0))
+                    .input(SmokeOutputContext.BOX_SIZE, new Vector3f(5, 5, 5)).input(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 0.5f, 0))
                     .option(SmokeOutputContext.RESOLUTION, 160).input(SmokeOutputContext.COOLING, 1f).input(SmokeOutputContext.DISSIPATION, 1.2f)
                     .input(SmokeOutputContext.BUOYANCY, 1.6f).input(SmokeOutputContext.WEIGHT, 0f)
                     .input(SmokeOutputContext.VORTICITY, 1f).input(SmokeOutputContext.TURBULENCE, 1.5f).input(SmokeOutputContext.TURBULENCE_SIZE, 0.6f)

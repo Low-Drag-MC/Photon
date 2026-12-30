@@ -5,11 +5,15 @@ import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.UseWithContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.box.BoxSettings;
+import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
+import com.lowdragmc.photon.client.vfx.data.SharedInputs;
+import com.lowdragmc.photon.client.vfx.graph.BoxTurns;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
 import com.lowdragmc.photon.client.vfx.liquid.LiquidData;
@@ -19,6 +23,7 @@ import com.lowdragmc.photon.client.vfx.liquid.LiquidSettings.Material;
 import com.lowdragmc.photon.client.vfx.liquid.LiquidSettings.Outside;
 import com.lowdragmc.photon.client.vfx.liquid.LiquidSettings;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.util.Mth;
 import org.joml.Vector3f;
 
@@ -62,13 +67,12 @@ public class LiquidBlock extends VFXBlock {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         choice(context, MATERIAL, List.of(LIQUID, SAND, SNOW, JELLY));
-        context.addOption(BOX_SIZE, RenderTypeGraphTypes.VEC3).withDefaultValue(new Vector3f(6, 5, 6)).build();
-        context.addOption(BOX_CENTER, RenderTypeGraphTypes.VEC3).withDefaultValue(new Vector3f(0, 2, 0)).build();
         context.addOption(RESOLUTION, TypeHandles.INT).withDefaultValue(48).build();
         choice(context, OUTSIDE, List.of(END, STAY, FLY));
         flag(context, BLOCKS, true);
         flag(context, BODIES, true);
         flag(context, LIMBS, false);
+        choice(context, BoxTurns.OPTION, List.of(BoxTurns.WHOLLY, BoxTurns.UPRIGHT));
         if (material() == Material.LIQUID) number(context, FRICTION, 0.1f);
         else number(context, GRIP, 0.6f);
         number(context, COHESION, 0);
@@ -83,12 +87,19 @@ public class LiquidBlock extends VFXBlock {
 
     @Override
     public void onDefinePorts(IPortDefinitionContext context) {
+        context.addInputPort(BOX_SIZE, RenderTypeGraphTypes.VEC3).withDefaultValue(new Vector3f(6, 5, 6));
+        context.addInputPort(BOX_CENTER, RenderTypeGraphTypes.VEC3).withDefaultValue(new Vector3f(0, 2, 0));
         switch (material()) {
             case LIQUID -> number(context, "viscosity", 0f);
             case SAND -> number(context, "restAngle", 35f);
             case SNOW -> number(context, "firmness", 0.5f);
             case JELLY -> number(context, "stiffness", 0.3f);
         }
+    }
+
+    @Override
+    public List<String> shared() {
+        return List.of(BOX_SIZE, BOX_CENTER);
     }
 
     /** The one input that tells how much of what its material is like it is. */
@@ -114,17 +125,27 @@ public class LiquidBlock extends VFXBlock {
         return Mth.clamp(option(id, Float.class, least), least, most);
     }
 
+    /** As they are for an effect that has nothing of its own to say. */
     public LiquidSettings settings() {
-        var box = new BoxSettings(new Vector3f(option(BOX_SIZE, Vector3f.class, new Vector3f(1))).max(new Vector3f(0.1f)),
-                new Vector3f(option(BOX_CENTER, Vector3f.class, new Vector3f())), Mth.clamp(option(RESOLUTION, Integer.class, 48), 4, MOST_CELLS),
+        return settings(usual());
+    }
+
+    private SharedInputs usual() {
+        var ports = ((NodeModel) getNodeModel()).getInputsById();
+        return new SharedInputs(Map.of(BOX_SIZE, VFXCompiler.usual(ports.get(BOX_SIZE)), BOX_CENTER, VFXCompiler.usual(ports.get(BOX_CENTER))));
+    }
+
+    private LiquidSettings settings(SharedInputs inputs) {
+        var usual = usual();
+        var box = new BoxSettings(usual.vector(null, BOX_SIZE), usual.vector(null, BOX_CENTER), Mth.clamp(option(RESOLUTION, Integer.class, 48), 4, MOST_CELLS),
                 STAY.equals(option(OUTSIDE, String.class, END)), option(BLOCKS, Boolean.class, true), option(BODIES, Boolean.class, true),
-                option(LIMBS, Boolean.class, false));
+                option(LIMBS, Boolean.class, false), BoxTurns.UPRIGHT.equals(option(BoxTurns.OPTION, String.class, BoxTurns.WHOLLY)));
         var outside = switch (option(OUTSIDE, String.class, END)) {
             case STAY -> Outside.STAYS;
             case FLY -> Outside.FLIES;
             default -> Outside.ENDS;
         };
-        return new LiquidSettings(material(), box, outside, number(PER_CELL, 1, 64), number(TURNS, 60, 960), number(material() == Material.LIQUID ? FRICTION : GRIP, 0, 1000),
+        return new LiquidSettings(material(), box.at(box.size(), box.center()), inputs, outside, number(PER_CELL, 1, 64), number(TURNS, 60, 960), number(material() == Material.LIQUID ? FRICTION : GRIP, 0, 1000),
                 number(COHESION, 0, 1), number(MIXING, 0, 1000));
     }
 
@@ -135,7 +156,7 @@ public class LiquidBlock extends VFXBlock {
 
     @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        var settings = settings();
+        var settings = settings(vfx.shared(shared()));
         boolean placed = vfx.isBornWith(VFXAttributes.POSITION);
         vfx.use(new LiquidData(settings));
         for (var attribute : LiquidGlsl.attributes(settings.material())) {

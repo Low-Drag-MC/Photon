@@ -37,6 +37,7 @@ import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
+import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
 import com.lowdragmc.photon.client.vfx.graph.group.GroupInputNode;
@@ -210,8 +211,9 @@ final class ValueSources {
 
     /** Whether no particle is asked for it, so that nothing can be computed. */
     private boolean isShared() {
-        var context = VFXContext.of(input.getNodeModel());
-        return context != null && context.shared().contains(input.getUniqueName());
+        var node = VFXGraph.nodeOf(input.getNodeModel());
+        var shared = node instanceof VFXContext context ? context.shared() : node instanceof VFXBlock block ? block.shared() : List.<String>of();
+        return shared.contains(input.getUniqueName());
     }
 
     private boolean spawns() {

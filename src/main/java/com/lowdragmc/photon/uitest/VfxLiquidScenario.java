@@ -114,8 +114,8 @@ public class VfxLiquidScenario implements UIScenario {
                 .startBetween(SetAttributeBlock.Position.class, from, to);
         VFXGraph.setInput(system.each(GravityBlock.class), "force", new Vector3f(0, -GRAVITY, 0));
         var liquid = system.each(LiquidBlock.class);
-        VFXGraph.setOption(liquid, LiquidBlock.BOX_SIZE, new Vector3f(4, 3, 2));
-        VFXGraph.setOption(liquid, LiquidBlock.BOX_CENTER, new Vector3f(0, 1.5f, 0));
+        VFXGraph.setInput(liquid, LiquidBlock.BOX_SIZE, new Vector3f(4, 3, 2));
+        VFXGraph.setInput(liquid, LiquidBlock.BOX_CENTER, new Vector3f(0, 1.5f, 0));
         VFXGraph.setOption(liquid, LiquidBlock.RESOLUTION, 32);
         VFXGraph.setOption(liquid, LiquidBlock.OUTSIDE, LiquidBlock.STAY);
         return system;
@@ -157,8 +157,8 @@ public class VfxLiquidScenario implements UIScenario {
                 float wide = count / 4096f / 4 / 1.5f;
                 var system = tank(graph, Math.max(count, 1), new Vector3f(-wide / 2, 0, -2), new Vector3f(wide / 2, 1.5f, 2));
                 var liquid = system.update.getBlocks().getLast();
-                VFXGraph.setOption(liquid, LiquidBlock.BOX_SIZE, new Vector3f(16, 4, 4));
-                VFXGraph.setOption(liquid, LiquidBlock.BOX_CENTER, new Vector3f(0, 2, 0));
+                VFXGraph.setInput(liquid, LiquidBlock.BOX_SIZE, new Vector3f(16, 4, 4));
+                VFXGraph.setInput(liquid, LiquidBlock.BOX_CENTER, new Vector3f(0, 2, 0));
                 VFXGraph.setOption(liquid, LiquidBlock.RESOLUTION, 128);
             }).step(STEP)) {
                 sim.run(0.5);
@@ -274,7 +274,7 @@ public class VfxLiquidScenario implements UIScenario {
         // told nothing of where, they are a drop as large as so many need
         try (var sim = VfxSim.keeping(graph -> {
             var system = new VfxGraphs(graph).capacity(30_000).burst(30_000).start(SetAttributeBlock.Lifetime.class, 1000f);
-            VFXGraph.setOption(system.each(LiquidBlock.class), LiquidBlock.BOX_CENTER, new Vector3f());
+            VFXGraph.setInput(system.each(LiquidBlock.class), LiquidBlock.BOX_CENTER, new Vector3f());
         }).step(STEP)) {
             var drop = sim.run(0.5).particles();
             ctx.log("a drop: " + look(drop));
@@ -548,8 +548,8 @@ public class VfxLiquidScenario implements UIScenario {
         for (double step : new double[]{STEP, VfxSim.STEP}) {
             try (var sim = VfxSim.keeping(graph -> {
                 var system = tank(graph, 16384, new Vector3f(-1.5f, 0.55f, -1.5f), new Vector3f(0, 1.65f, 1)).space(VFXSpace.WORLD.id());
-                VFXGraph.setOption(liquid(system), LiquidBlock.BOX_SIZE, new Vector3f(6, 8, 6));
-                VFXGraph.setOption(liquid(system), LiquidBlock.BOX_CENTER, new Vector3f(0, 3, 0));
+                VFXGraph.setInput(liquid(system), LiquidBlock.BOX_SIZE, new Vector3f(6, 8, 6));
+                VFXGraph.setInput(liquid(system), LiquidBlock.BOX_CENTER, new Vector3f(0, 3, 0));
                 VFXGraph.setOption(liquid(system), LiquidBlock.RESOLUTION, 64);
                 VFXGraph.setOption(liquid(system), LiquidBlock.OUTSIDE, LiquidBlock.END);
             }).in(ctx.level(), origin).step(step)) {

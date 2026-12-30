@@ -175,7 +175,7 @@ final class LaserPreset extends WiredPreset {
         fire.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.8f, 0.66f, 0.52f, 1, 1));
         var gas = fire.output(SmokeOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
                 .input("radius", 0.11f).input("carry", 0.6f)
-                .option(SmokeOutputContext.BOX_SIZE, new Vector3f(13, 7.5f, 11)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 3, 0)).option(SmokeOutputContext.RESOLUTION, 156)
+                .input(SmokeOutputContext.BOX_SIZE, new Vector3f(13, 7.5f, 11)).input(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 3, 0)).option(SmokeOutputContext.RESOLUTION, 156)
                 .input(SmokeOutputContext.DISSIPATION, 0.24f).input(SmokeOutputContext.COOLING, 1.7f).input(SmokeOutputContext.BUOYANCY, 3f).input(SmokeOutputContext.WEIGHT, 0f)
                 .input(SmokeOutputContext.DRAG, 0.4f).input(SmokeOutputContext.VORTICITY, 1.6f).input(SmokeOutputContext.TURBULENCE, 1.6f).input(SmokeOutputContext.TURBULENCE_SIZE, 0.7f)
                 .input(SmokeOutputContext.WIND, new Vector3f(-0.6f, 0, 0.1f))

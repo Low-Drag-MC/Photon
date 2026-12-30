@@ -49,6 +49,11 @@ public abstract class VFXBlock extends ShaderBlockNode {
         return false;
     }
 
+    /** See {@link VFXContext#shared}. */
+    public List<String> shared() {
+        return List.of();
+    }
+
     /** Whether it can be made to depend on something. */
     protected boolean canDepend() {
         return true;

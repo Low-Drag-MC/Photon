@@ -49,7 +49,7 @@ void main() {
         imageStore(ps_nextHoles, c, vec4(0.0));
         return;
     }
-    float hole = ps_anew != 0u ? 0.0 : texture(ps_holes, (vec3(c) + 0.5 + ps_shift * 0.5) / vec3(size)).r;
+    float hole = ps_anew != 0u || ps_moves != 0 ? 0.0 : texture(ps_holes, (vec3(c) + 0.5 + ps_shift * 0.5) / vec3(size)).r;
     hole += ps_whole * (texelFetch(ps_added, c, 0).g - PS_DEEPEST_HOLE / max(ps_spaces[int(best.g + 0.5)].lasting, 1e-3));
     hole = clamp(hole, 0.0, PS_DEEPEST_HOLE);
     imageStore(ps_nextHoles, c, vec4(hole));

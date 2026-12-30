@@ -83,7 +83,7 @@ final class TacticalSmokePreset extends WiredPreset {
 
         var smoke = canister.output(SmokeOutputContext.class).called("Smoke").option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).option(SmokeOutputContext.ALONG, SmokeOutputContext.IN_SPACE)
                 .input("density", 2f).input("fillSpeed", 6f).input("fillRate", 3.5f).input("holesLast", 4.5f).input("softness", 1f).input("flatness", 1.05f).input("roughness", 1.9f)
-                .option(SmokeOutputContext.BOX_SIZE, new Vector3f(15, 7, 13)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 2.8f, 0)).option(SmokeOutputContext.RESOLUTION, 116)
+                .input(SmokeOutputContext.BOX_SIZE, new Vector3f(15, 7, 13)).input(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 2.8f, 0)).option(SmokeOutputContext.RESOLUTION, 116)
                 .input(SmokeOutputContext.DISSIPATION, 0.8f).input(SmokeOutputContext.COOLING, 1.6f).input(SmokeOutputContext.DRAG, 1.6f).input(SmokeOutputContext.BUOYANCY, 5f).input(SmokeOutputContext.WEIGHT, 0f)
                 .input(SmokeOutputContext.VORTICITY, 0.6f).input(SmokeOutputContext.TURBULENCE, 1.1f).input(SmokeOutputContext.TURBULENCE_SIZE, 1.1f)
                 .input(SmokeOutputContext.THICKNESS, 9f).input(SmokeOutputContext.SHADOW, 0.9f).input(SmokeOutputContext.HOT, new HDRColor(1, 0.5f, 0.14f, 1, 26)).input(SmokeOutputContext.COOL, new HDRColor(1, 0.12f, 0.02f, 1, 8)).input(SmokeOutputContext.HOT_AT, 1.3f)

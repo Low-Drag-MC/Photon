@@ -47,7 +47,7 @@ void main() {
     ivec3 from = c;
 #ifdef PS_FIRST
     from += ivec3(round(ps_shift * 0.5));
-    if (ps_anew == 0u) {
+    if (ps_anew == 0u && ps_moves == 0) {
 #else
     {
 #endif

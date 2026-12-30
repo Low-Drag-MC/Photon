@@ -130,6 +130,10 @@ public final class VFXInstance implements AutoCloseable {
             return false;
         }
 
+        void fitSmoke(GpuDevice device) {
+            smokes.replaceAll(smoke -> smoke.fitted(device));
+        }
+
         /** Those of its outputs that have one. */
         public List<SmokeGrid> smokes() {
             return smokes;

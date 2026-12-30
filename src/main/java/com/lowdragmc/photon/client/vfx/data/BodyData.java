@@ -79,6 +79,10 @@ public record BodyData(Source source, float range, boolean mine, Order order, Pa
         return new BodyData(source, range, mine, order, parts);
     }
 
+    public BodyData within(float range) {
+        return new BodyData(source, range, mine, order, parts);
+    }
+
     public BodyData of(Parts parts) {
         return new BodyData(source, range, mine, order, parts);
     }

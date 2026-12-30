@@ -33,15 +33,14 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
 
 /**
- * The gas that the particles of one smoke output feed, in a box of cubic cells. The box of a local system is part of
- * the effect. In world space it lies along the world's axes and follows the effect by whole cells, so that the gas
- * stays where it is.
+ * The gas that the particles of one smoke output feed, in a box of cubic cells, see {@link VFXBox}.
  *
  * <p>A step: the particles say what they give, the gas carries itself along, forces act on it, the pressure sees to it
  * that no cell gets more than it gives away, and light is measured for the picture.</p>
@@ -79,6 +78,9 @@ public final class SmokeGrid implements AutoCloseable {
     private static final int BRICK = 4;
     /** In seconds. */
     private static final double RECENT = 0.25;
+    /** How far its size changes before other cells are made for that, unless it has the same for {@link #SETTLED} seconds. */
+    private static final float GROWN = 0.1f;
+    private static final double SETTLED = 0.25;
     /** How often in a step the light of the fire goes on to the next bricks. */
     private static final int GLOW_ROUNDS = 3;
 
@@ -89,7 +91,9 @@ public final class SmokeGrid implements AutoCloseable {
     private final VFXProgram.SystemProgram program;
     private final VFXSpace space;
     private final SmokeKernels kernels;
-    private final Obstacles obstacles;
+    /** What was asked for when it was made. */
+    private final Vector3f size;
+    private final float detail;
     public final int width, height, depth;
     /** Weak: the cleaner that frees this once nobody has the instance any more holds this. */
     private final WeakReference<VFXInstance> instance;
@@ -116,6 +120,9 @@ public final class SmokeGrid implements AutoCloseable {
     private boolean fresh = true;
     /** How long it has run since it was empty. */
     private double clock;
+    private double madeAt;
+    /** How often it has turned. */
+    private int turned;
     private float waiting;
     private float stepBefore;
     private float idle;
@@ -134,14 +141,14 @@ public final class SmokeGrid implements AutoCloseable {
         this.program = program;
         this.space = program.system().space();
         this.kernels = kernels;
+        this.detail = detail;
         var settings = settings().box();
-        this.obstacles = Obstacles.of(settings);
-        var size = settings.size();
+        size = new Vector3f(settings.size());
         float cell = cell(settings, detail);
         width = cells(size.x, cell);
         height = cells(size.y, cell);
         depth = cells(size.z, cell);
-        box = new VFXBox(space, width, height, depth, cell);
+        box = new VFXBox(space, settings, width, height, depth, cell);
         try {
             flow = volume(device, "flow", Format.RGBA16F, 1);
             movedFlow = volume(device, "moved flow", Format.RGBA16F, 1);
@@ -175,14 +182,22 @@ public final class SmokeGrid implements AutoCloseable {
         return (float) Math.max(edge, Math.cbrt((double) size.x * size.y * size.z / MOST_CELLS));
     }
 
+    /** Like {@link #resized}, for when its box has become another. */
+    public SmokeGrid fitted(GpuDevice device) {
+        return settings().box().size().equals(size, 1e-3f) ? this : resized(device, detail);
+    }
+
     /**
      * One with other cells that goes on with what is in this one, and closes it once it has that.
      *
      * @return this one when that would change next to nothing
      */
     public SmokeGrid resized(GpuDevice device, float detail) {
-        float wanted = cell(settings().box(), detail);
-        if (before != null || detail == refused || Math.abs(wanted / box.cell - 1) < 0.05f) return this;
+        if (before != null || detail == refused) return this;
+        var wanted = settings().box();
+        var grown = wanted.size().div(size, new Vector3f()).sub(1, 1, 1).absolute();
+        float most = grown.get(grown.maxComponent());
+        if (most > 1e-3f ? most < GROWN && clock - madeAt < SETTLED : Math.abs(cell(wanted, detail) / box.cell - 1) < 0.05f) return this;
         SmokeGrid next;
         try {
             next = new SmokeGrid(device, Objects.requireNonNull(instance.get()), program, output, kernels, detail);
@@ -192,7 +207,7 @@ public final class SmokeGrid implements AutoCloseable {
             return this;
         }
         next.sources.addAll(sources);
-        next.clock = clock;
+        next.clock = next.madeAt = clock;
         next.waiting = waiting;
         next.idle = idle;
         next.fresh = fresh;
@@ -294,21 +309,25 @@ public final class SmokeGrid implements AutoCloseable {
         waiting = 0;
         var other = before;
         before = null;
-        boolean goesOn = other != null && !fresh;
+        fresh |= other != null && other.fresh;
+        var was = other == null ? box.copy() : other.box;
+        if (other != null) box.lieLike(was);
+        boolean lies = box.turn(pose, fresh);
+        boolean goesOn = !fresh && (other != null || lies);
         // the gas of a long step would lag behind that of short ones
         int turns = Math.max(1, Mth.ceil(whole / (2 * shortest) - 0.01f));
         float step = whole / turns;
         var shift = box.place(pose, settings().box().center());
-        fresh |= shift == null;
-        if (other != null) {
-            commands.closeAfter(other);
-            fresh = !goesOn;
-        }
-        if (fresh || other != null) shift = new Vector3f();
-        // where its corner is in the cells of the other one, which has not come along with the effect for this step yet
-        var offset = goesOn ? new Vector3d(box.corner()).sub(other.box.corner()).div(other.box.cell).get(new Vector3f()) : new Vector3f();
-        float ratio = goesOn ? box.cell / other.box.cell : 1;
+        if (other != null) commands.closeAfter(other);
+        if (!goesOn) fresh |= shift == null;
+        if (fresh || goesOn) shift = new Vector3f();
+        // the other one has not come along with the effect for this step yet
+        var toBefore = goesOn ? box.into(was) : new Matrix4f();
         var moved = shift;
+        if (goesOn) {
+            report = null;
+            turned++;
+        }
         var grids = new UniformRange[turns];
         for (int i = 0; i < turns; i++) {
             boolean later = i > 0;
@@ -318,8 +337,8 @@ public final class SmokeGrid implements AutoCloseable {
             grids[i] = commands.uniforms(SmokeGlsl.GRID.size(), (buffer, base) -> {
                 write(buffer, base, instance, pose, step, at, later ? new Vector3f() : moved, kept, later);
                 SmokeGlsl.GRID.put(buffer, base, "ps_whole", whole);
-                put(buffer, base, "ps_before", offset);
-                SmokeGlsl.GRID.put(buffer, base, "ps_ratio", ratio);
+                SmokeGlsl.GRID.putInts(buffer, base, "ps_moves", goesOn ? 1 : 0);
+                SmokeGlsl.GRID.put(buffer, base, "ps_toBefore", toBefore.get(new float[16]));
             });
         }
         stepBefore = step;
@@ -327,6 +346,7 @@ public final class SmokeGrid implements AutoCloseable {
 
         var grid = grids[0];
         var parts = new ArrayList<Runnable>();
+        var obstacles = Obstacles.of(settings().box());
         parts.add(() -> {
             recorder.prepareData(instance, system, obstacles.data(true));
             commands.fill(splats.all(), 0);
@@ -341,12 +361,19 @@ public final class SmokeGrid implements AutoCloseable {
                         .storage(SmokeGlsl.SPLATS, splats.all(), GpuAccess.READ_WRITE).dispatchIndirect(from.groups());
             }
         });
+        GpuVolume flowBefore = other == null ? flow : other.flow, smokeBefore = other == null ? smoke : other.smoke;
+        if (goesOn && other == null) {
+            flow = nextFlow;
+            nextFlow = flowBefore;
+            smoke = nextSmoke;
+            nextSmoke = smokeBefore;
+        }
         GpuVolume firstFlow = flow, firstSmoke = smoke, firstPressure = pressure;
-        if (goesOn) parts.add(() -> commands.copy(other.plan.all(), plan.all()));
+        if (goesOn && other != null) parts.add(() -> commands.copy(other.plan.all(), plan.all()));
         parts.add(() -> kernel(commands, kernels.plan(), grid).storage(SmokeGlsl.SPLATS, plan.all(), GpuAccess.READ_WRITE)
                 .storage(SmokeGlsl.SPLATS + 1, splats.all(), GpuAccess.READ).dispatch(1));
         if (goesOn) {
-            parts.add(() -> kernel(commands, kernels.resize(), grid).volume(TEXTURES, other.flow, true).volume(TEXTURES + 1, other.smoke, true)
+            parts.add(() -> kernel(commands, kernels.resize(), grid).volume(TEXTURES, flowBefore, true).volume(TEXTURES + 1, smokeBefore, true)
                     .image(0, firstFlow, GpuAccess.WRITE).image(1, firstSmoke, GpuAccess.WRITE).image(2, swirls, GpuAccess.WRITE)
                     .image(3, firstPressure, GpuAccess.WRITE).dispatchIndirect(groups(0)));
         }
@@ -358,9 +385,9 @@ public final class SmokeGrid implements AutoCloseable {
                     .image(0, addedSmoke, GpuAccess.WRITE).image(1, pull, GpuAccess.WRITE).image(2, addedHeat, GpuAccess.WRITE)
                     .dispatchIndirect(groups(1));
         });
-        if (spaces != null) spaces.record(parts, commands, grid, splats, solid, addedHeat, goesOn ? other.spaces : null, whole);
+        if (spaces != null) spaces.record(parts, commands, grid, splats, solid, addedHeat, goesOn && other != null ? other.spaces : null, whole);
         int rounds = Mth.ceil(settings().detail().rounds() * Math.min(step * USUAL_STEPS, 4));
-        for (var turn : grids) turn(parts, commands, recorder, instance, system, turn, rounds);
+        for (var turn : grids) turn(parts, commands, recorder, instance, system, obstacles, turn, rounds);
 
         GpuVolume flow = this.flow, smoke = this.smoke;
         parts.add(() -> {
@@ -388,7 +415,7 @@ public final class SmokeGrid implements AutoCloseable {
 
     /** Moves what is there along, by the step that {@code grid} says. */
     private void turn(List<Runnable> parts, CommandList commands, VFXScheduler.Recorder recorder, VFXInstance instance, VFXInstance.SystemState system,
-                      UniformRange grid, int rounds) {
+                      Obstacles obstacles, UniformRange grid, int rounds) {
         GpuVolume flow = this.flow, movedFlow = this.movedFlow, nextFlow = this.nextFlow;
         GpuVolume smoke = this.smoke, movedSmoke = this.movedSmoke, nextSmoke = this.nextSmoke;
         GpuVolume before = this.pressure, pressure = this.pressureBefore;
@@ -441,6 +468,13 @@ public final class SmokeGrid implements AutoCloseable {
         return away < 8 ? 0.01f : away < 16 ? 0.025f : 0.05f;
     }
 
+    private Vector3f wind(SmokeSettings.Gas gas, VFXPose pose, Matrix4f fromWorld) {
+        if (gas.windSpace() == VFXSpace.LOCAL && space == VFXSpace.LOCAL) return gas.wind();
+        var wind = new Vector3f(gas.wind());
+        if (gas.windSpace() == VFXSpace.LOCAL) pose.localToWorld().getNormalizedRotation(new Quaternionf()).transform(wind);
+        return fromWorld.transformDirection(wind);
+    }
+
     private void write(ByteBuffer buffer, int base, VFXInstance instance, VFXPose pose, float step, float time, Vector3f shift, float kept, boolean later) {
         var grid = SmokeGlsl.GRID;
         var fromWorld = box.axes(pose).invert(new Matrix4f());
@@ -453,7 +487,7 @@ public final class SmokeGrid implements AutoCloseable {
         grid.put(buffer, base, "ps_time", time);
         put(buffer, base, "ps_up", VFXBox.direction(fromWorld, new Vector3f(0, 1, 0)));
         grid.put(buffer, base, "ps_buoyancy", gas.buoyancy());
-        put(buffer, base, "ps_wind", gas.wind());
+        put(buffer, base, "ps_wind", wind(gas, pose, fromWorld));
         grid.put(buffer, base, "ps_weight", gas.weight());
         // the pattern stays where it is while the box moves, and is another one with every seed
         double period = 256.0 * detail.turbulenceSize();
@@ -514,8 +548,9 @@ public final class SmokeGrid implements AutoCloseable {
     /** Asks what is in it by now, once what is in the list is done. */
     public void look(CommandList commands, BooleanSupplier stillCurrent) {
         double at = clock;
+        int lay = turned;
         commands.readback(plan.slice(REPORT, REPORT_BYTES), data -> {
-            if (!stillCurrent.getAsBoolean()) return;
+            if (!stillCurrent.getAsBoolean() || lay != turned) return;
             var low = new int[3];
             var high = new int[3];
             for (int i = 0; i < 3; i++) {
@@ -557,7 +592,7 @@ public final class SmokeGrid implements AutoCloseable {
      */
     public Vector3f fade(VFXPose pose, boolean high) {
         if (settings().box().walls()) return new Vector3f();
-        var up = space == VFXSpace.LOCAL ? VFXBox.direction(pose.localToWorld().invert(new Matrix4f()), new Vector3f(0, 1, 0)) : new Vector3f(0, 1, 0);
+        var up = VFXBox.direction(box.axes(pose).invert(new Matrix4f()), new Vector3f(0, 1, 0));
         var fade = new Vector3f(width, height, depth).mul(FADE);
         int axis = up.maxComponent();
         return fade.setComponent(axis, up.get(axis) > 0 == high ? fade.get(axis) * FADE_UP / FADE : 0);

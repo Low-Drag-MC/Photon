@@ -225,7 +225,7 @@ public final class VFXScheduler {
         for (var instance : instances) {
             if (instance.playback() != null) guarded(instance, () -> instance.playback().record(device, commands, recorder, instance));
         }
-        recordSmoke(commands, recorder, instances.stream().filter(instance -> instance.playback() != null).toList());
+        recordSmoke(device, commands, recorder, instances.stream().filter(instance -> instance.playback() != null).toList());
 
         while (true) {
             var turns = new ArrayList<Turn>();
@@ -254,7 +254,7 @@ public final class VFXScheduler {
                 int at = level;
                 recordStep(recorder, turns.stream().filter(turn -> turn.compiled().level() == at).toList());
             }
-            recordSmoke(commands, recorder, stepping);
+            recordSmoke(device, commands, recorder, stepping);
         }
 
         for (var instance : instances) {
@@ -274,13 +274,14 @@ public final class VFXScheduler {
     }
 
     /** The latest step of what the particles of those effects feed. */
-    private static void recordSmoke(CommandList commands, Recorder recorder, List<VFXInstance> instances) {
+    private static void recordSmoke(GpuDevice device, CommandList commands, Recorder recorder, List<VFXInstance> instances) {
         record Rest(VFXInstance instance, VFXInstance.SystemState system, Iterator<Runnable> parts) {
         }
         var rests = new ArrayList<Rest>();
         for (var instance : instances) {
             var step = instance.latest;
             if (step == null) continue;
+            guarded(instance, () -> instance.systems().forEach(system -> system.fitSmoke(device)));
             for (var system : instance.systems()) for (var smoke : system.smokes()) {
                 guarded(instance, () -> rests.add(new Rest(instance, system, smoke.advance(commands, recorder, instance, system, step.duration(),
                         step.time(), step.pose()).iterator())));

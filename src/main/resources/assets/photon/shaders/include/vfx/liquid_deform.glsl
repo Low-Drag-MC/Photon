@@ -8,6 +8,7 @@ void ps_deform(int self, mat3 change, float density, vec3 fuller) {
 #else
 
 void ps_keepStrain(int self, mat3 strain) {
+    strain = PS_MATRIX_OUT_OF_BOX(strain);
     ps_write3(self + PS_AT_STRETCH, vec3(strain[0][0], strain[1][1], strain[2][2]));
     ps_write3(self + PS_AT_SHEAR, vec3(strain[0][1], strain[1][2], strain[0][2]));
 }

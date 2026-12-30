@@ -13,6 +13,7 @@ import com.lowdragmc.photon.client.vfx.box.VFXBox;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.KernelInterface;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -102,6 +103,7 @@ public final class LiquidGlsl {
         for (var outside : LiquidSettings.Outside.values()) defines.add("PS_" + outside + " " + outside.ordinal());
         for (var material : LiquidSettings.Material.values()) defines.add("PS_" + material + " " + material.ordinal());
         defines.add("PS_MATERIAL PS_" + settings.material());
+        if (system.space() == VFXSpace.WORLD) defines.add("PS_OWN_AXES");
         defines.add("PS_CAPACITY " + system.capacity() + "u");
         defines.add("PS_STRIDE " + system.layout().stride() + "u");
         at(defines, system.layout(), "POSITION", VFXAttributes.POSITION);

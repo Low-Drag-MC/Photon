@@ -367,7 +367,7 @@ public final class EmitterTemplates {
         system.start(SetAttributeBlock.Lifetime.class).onTheWay(5f, 7f);
         system.update(GravityBlock.class).input("force", PresetBuilder.down(9.8f));
         system.update(LiquidFoamBlock.class).input("amount", 0.25f).input("speed", 3f);
-        system.update(LiquidBlock.class).option(LiquidBlock.BOX_SIZE, new Vector3f(6, 4, 6)).option(LiquidBlock.BOX_CENTER, new Vector3f(0, 1, 0));
+        system.update(LiquidBlock.class).input(LiquidBlock.BOX_SIZE, new Vector3f(6, 4, 6)).input(LiquidBlock.BOX_CENTER, new Vector3f(0, 1, 0));
         system.output(LiquidOutputContext.class);
     }
 
@@ -379,8 +379,8 @@ public final class EmitterTemplates {
         system.start(SetAttributeBlock.Lifetime.class).onTheWay(8f, 11f);
         system.start(SetAttributeBlock.Color.class).onTheWay(new HDRColor(0.78f, 0.6f, 0.4f, 1, 1), new HDRColor(0.94f, 0.83f, 0.64f, 1, 1));
         system.update(GravityBlock.class).input("force", PresetBuilder.down(9.8f));
-        system.update(LiquidBlock.class).option(LiquidBlock.MATERIAL, LiquidBlock.SAND).option(LiquidBlock.BOX_SIZE, new Vector3f(4, 3.5f, 4))
-                .option(LiquidBlock.BOX_CENTER, new Vector3f(0, 1, 0));
+        system.update(LiquidBlock.class).option(LiquidBlock.MATERIAL, LiquidBlock.SAND).input(LiquidBlock.BOX_SIZE, new Vector3f(4, 3.5f, 4))
+                .input(LiquidBlock.BOX_CENTER, new Vector3f(0, 1, 0));
         system.output(LiquidOutputContext.class).option(LiquidOutputContext.KIND, LiquidOutputContext.GRAINS);
     }
 }

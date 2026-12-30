@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.vfx.compiler;
 
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
+import com.lowdragmc.photon.client.vfx.data.SharedInputs;
 import com.lowdragmc.photon.client.vfx.data.SmokeData;
 import com.lowdragmc.photon.client.vfx.data.StripData;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
@@ -11,6 +12,7 @@ import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.grid.GridShape;
 import com.lowdragmc.photon.client.vfx.liquid.LiquidFlow;
 import com.lowdragmc.photon.client.vfx.liquid.LiquidSettings;
+import java.util.List;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -130,6 +132,9 @@ public interface VFXScope {
 
     /** A mesh or a volume given to the node being compiled. {@link VFXData} makes it readable. */
     VFXInput object(String port);
+
+    /** Inputs of the node being compiled that have one value for all particles: typed there, or a variable. */
+    SharedInputs shared(List<String> ports);
 
     /** Has the output at hand draw this mesh, whatever its look says. */
     void draws(VFXInput mesh);

@@ -54,7 +54,7 @@ final class LiquidPresets extends PresetBuilder {
     }
 
     private static VFXSystemBuilder.Node liquid(VFXSystemBuilder system, Vector3f size, Vector3f center, int resolution) {
-        return system.update(LiquidBlock.class).option(LiquidBlock.BOX_SIZE, size).option(LiquidBlock.BOX_CENTER, center)
+        return system.update(LiquidBlock.class).input(LiquidBlock.BOX_SIZE, size).input(LiquidBlock.BOX_CENTER, center)
                 .option(LiquidBlock.RESOLUTION, resolution);
     }
 

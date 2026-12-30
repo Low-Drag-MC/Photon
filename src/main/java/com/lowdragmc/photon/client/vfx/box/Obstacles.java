@@ -18,6 +18,11 @@ public record Obstacles(boolean blocks, List<BodyData> bodies) {
                 .of(box.limbs() ? BodyData.Parts.LIMBS : BodyData.Parts.WHOLE)) : List.of());
     }
 
+    /** The same for kernels that serve boxes of any size. */
+    private Obstacles named() {
+        return new Obstacles(blocks, bodies.stream().map(body -> body.within(0)).toList());
+    }
+
     /** @param all the blocks, too; the bodies alone are enough to know how fast each is */
     public List<CompiledVFX.Binding> data(boolean all) {
         var data = new ArrayList<VFXData>(bodies);
@@ -39,6 +44,7 @@ public record Obstacles(boolean blocks, List<BodyData> bodies) {
      * @see BodyData#MOST
      */
     public String declare(boolean all) {
+        if (!equals(named())) return named().declare(all);
         var sb = new StringBuilder("#moj_import <photon:vfx/common.glsl>\n");
         for (var binding : data(all)) sb.append(binding.data().declare(binding.slots()));
         sb.append("int ps_bodyAt(vec3 world) {\n");

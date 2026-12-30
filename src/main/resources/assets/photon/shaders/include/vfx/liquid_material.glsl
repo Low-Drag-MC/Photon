@@ -32,7 +32,7 @@ mat3 ps_stress(int self, mat3 change) {
 mat3 ps_strain(int self) {
     vec3 along = ps_read3(self + PS_AT_STRETCH);
     vec3 across = ps_read3(self + PS_AT_SHEAR);
-    return mat3(along.x, across.x, across.z, across.x, along.y, across.y, across.z, across.y, along.z);
+    return PS_MATRIX_INTO_BOX(mat3(along.x, across.x, across.z, across.x, along.y, across.y, across.z, across.y, along.z));
 }
 
 #if PS_MATERIAL == PS_JELLY

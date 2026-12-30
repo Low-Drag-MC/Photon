@@ -60,7 +60,7 @@ final class ReactiveSmokePreset extends WiredPreset {
         var fast = rise(0.4f, 5f, length(get("velocity")));
         var output = smoke.output(SmokeOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
                 .option(SmokeOutputContext.ALONG, SmokeOutputContext.ON_WAY).input("carry", 0.8f)
-                .option(SmokeOutputContext.BOX_SIZE, new Vector3f(6.6f, 5, 6.6f)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 2.1f, 0))
+                .input(SmokeOutputContext.BOX_SIZE, new Vector3f(6.6f, 5, 6.6f)).input(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 2.1f, 0))
                 .option(SmokeOutputContext.RESOLUTION, 136).option(SmokeOutputContext.LIMBS, true)
                 .input(SmokeOutputContext.DISSIPATION, 0.55f).input(SmokeOutputContext.COOLING, 1.1f).input(SmokeOutputContext.BUOYANCY, 0.5f).input(SmokeOutputContext.WEIGHT, 0f)
                 .input(SmokeOutputContext.VORTICITY, 1.8f).input(SmokeOutputContext.TURBULENCE, 0.9f).input(SmokeOutputContext.TURBULENCE_SIZE, 0.7f)

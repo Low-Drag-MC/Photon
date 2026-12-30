@@ -17,6 +17,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ContextNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.SubgraphNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.variable.VariableDeclarationModelBase;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.vfx.attribute.AttributeLayout;
@@ -34,7 +35,6 @@ import com.lowdragmc.photon.client.vfx.data.VFXInput;
 import com.lowdragmc.photon.client.vfx.data.world.LightData;
 import com.lowdragmc.photon.client.vfx.graph.Per;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
-import com.lowdragmc.photon.client.vfx.graph.VFXGraphModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.block.LiquidBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
@@ -72,9 +72,11 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
@@ -635,35 +637,45 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                 && VFXStructure.blocks(group.model()).stream().anyMatch(module -> has(module, what, seen));
     }
 
-    /** The block of this graph that a node of another is there for; null when nothing from another is being emitted. */
+    /** @param within names of what a node is in that {@code node} of this graph uses */
+    private record User(NodeModel node, String within) {
+    }
+
+    /** What in this graph a node of another is there for; null when nothing from another is being emitted. */
     @Nullable
-    private Use borrowing() {
+    private User user() {
+        var within = calls().stream().map(call -> call.getTitle().getString() + " ▸ ").collect(Collectors.joining());
+        if (!calls().isEmpty() && VFXGraph.of(calls().getFirst()) == graph) return new User(calls().getFirst(), within);
         for (int i = uses.size() - 1; i >= 0; i--) {
             var use = uses.get(i);
-            if (VFXGraph.of(use.block) == graph) return use.group.graph() == graph ? null : use;
+            if (VFXGraph.of(use.block) == graph) return use.group.graph() == graph ? null : new User(use.block, use.group.name() + " ▸ " + within);
         }
         return null;
     }
 
     @Override
+    protected void onUnresolved(SubgraphNodeModel call) {
+        reportError(call, Component.translatable("vfx.error.no_function", call.getTitle()));
+    }
+
+    @Override
     protected void addStageError(StageError error) {
-        var use = borrowing();
-        super.addStageError(use == null ? error : new StageError(use.block.getUid(), use.group.name() + " ▸ " + error.nodeName(),
-                error.usedIn(), error.affinity(), error.reason() == null ? null : Component.literal(use.group.name() + " ▸ " + error.nodeName() + ": ").append(error.reason())));
+        var user = user();
+        super.addStageError(user == null ? error : new StageError(user.node.getUid(), user.within + error.nodeName(),
+                error.usedIn(), error.affinity(), error.reason() == null ? null : Component.literal(user.within + error.nodeName() + ": ").append(error.reason())));
     }
 
     @Override
     protected void addFunction(String name, String glsl) {
-        var use = compilingNode() == null ? null : borrowing();
-        if (use != null) borrowed.putIfAbsent(compilingNode().getUid(), use.block.getUid());
+        var user = compilingNode() == null ? null : user();
+        if (user != null) borrowed.putIfAbsent(compilingNode().getUid(), user.node.getUid());
         super.addFunction(name, glsl);
     }
 
-    /** The variables of a graph a module group comes from are nothing this graph's user can set. */
+    /** The variables of a function, or of a graph a module group comes from, are nothing this graph's user can set. */
     @Override
     protected boolean isExposed(IVariable variable) {
-        return super.isExposed(variable) && !(variable instanceof VariableDeclarationModelBase declared
-                && declared.getGraphModel() instanceof VFXGraphModel owner && owner != graph.graphModel);
+        return super.isExposed(variable) && variable instanceof VariableDeclarationModelBase declared && declared.getGraphModel() == graph.graphModel;
     }
 
     private void emitSpawner(Step<SpawnContext> spawner, int slot) {
@@ -805,8 +817,8 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         var sheet = sheet(draft, emission, context instanceof QuadOutputContext quad ? quad : null);
         var ribbon = context instanceof RibbonOutputContext band ? new CompiledVFX.Ribbon(band.connect(), band.texture(), band.section(), band.carried()) : null;
         var light = context instanceof LightOutputContext lights ? lights.settings() : context instanceof HazeOutputContext haze ? haze.settings() : null;
-        var smoke = context instanceof SmokeOutputContext gas ? gas.settings(shared(step)) : null;
-        var liquid = context instanceof LiquidOutputContext drops ? drops.settings(shared(step)) : null;
+        var smoke = context instanceof SmokeOutputContext gas ? gas.settings(shared(step.model(), gas.shared(), 0)) : null;
+        var liquid = context instanceof LiquidOutputContext drops ? drops.settings(shared(step.model(), drops.shared(), 0)) : null;
         if (context.lighting().equals(OutputContext.LIGHT_WORLD)) emission.data.add(LightData.INSTANCE);
         var world = simulationToWorld(new ShaderExpr(VFXAttributes.POSITION.variable(), GlslType.VEC3), Meaning.POSITION);
         var kernel = kernel(emission, GROUP_SIZE,
@@ -820,17 +832,22 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                 context instanceof MeshOutputContext meshes ? meshes.sizes() : null, context instanceof MeshOutputContext meshes && meshes.showsPieces(), ribbon, context.shape() == CompiledVFX.Shape.SURFACE ? draft.grid() : null, light, smoke, liquid, emission.feeds, context.fills(), emission.mesh, context.look());
     }
 
-    private SharedInputs shared(Step<OutputContext> step) {
+    private SharedInputs shared(NodeModel node, List<String> names, int depth) {
         var inputs = new HashMap<String, VFXInput>();
-        for (var name : step.context().shared()) {
-            var input = step.model().getInputsById().get(name);
-            var given = object(input, 0, new HashSet<>());
+        for (var name : names) {
+            var input = node.getInputsById().get(name);
+            var given = object(input, depth);
             if (input != null && input.isConnected() && given.variable() == null && given.fallback() == null) {
-                reportError(step.model(), Component.translatable("vfx.error.one_for_all", input.getDisplayName()));
+                reportError(node, Component.translatable("vfx.error.one_for_all", input.getDisplayName()));
             }
             inputs.put(name, given);
         }
         return new SharedInputs(Map.copyOf(inputs));
+    }
+
+    @Override
+    public SharedInputs shared(List<String> names) {
+        return shared(Objects.requireNonNull(compilingNode()), names, uses.size());
     }
 
     private CompiledVFX.Kernel kernel(Emission emission, int groupSize, String declarations, String prologue, String epilogue) {
@@ -912,7 +929,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
 
     @Override
     public void fire(Firing firing, String amount) {
-        if (borrowing() != null && !VFXStructure.targets(compilingNode()).isEmpty()) {
+        if (user() != null && !VFXStructure.targets(compilingNode()).isEmpty()) {
             fail(Component.translatable("vfx.error.group_trigger"));
             return;
         }
@@ -1039,6 +1056,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         var node = compilingNode();
         int hash = node == null ? 0 : node.getUid().hashCode();
         for (var use : uses) hash = hash * 31 + use.block.getUid().hashCode();
+        for (var call : calls()) hash = hash * 31 + call.getUid().hashCode();
         hash = hash * 31 + index * 0x9E3779B9;
         return Integer.toUnsignedString(hash) + "u";
     }
@@ -1145,31 +1163,50 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     @Override
     public VFXInput object(String port) {
         var input = compilingNode() == null ? null : compilingNode().getInputsById().get(port);
-        return object(input, uses.size(), new HashSet<>());
+        return object(input, uses.size());
     }
 
-    /** @param depth how many of the {@link #uses} the node {@code input} belongs to is in */
-    private VFXInput object(@Nullable PortModel input, int depth, Set<PortModel> seen) {
-        if (input == null || !seen.add(input)) return new VFXInput(null, null);
+    private VFXInput object(@Nullable PortModel input, int depth) {
+        var given = given(input, uses.subList(0, depth), calls(), new HashSet<>());
+        if (given.variable == null || !isExposed(given.variable)) return new VFXInput(null, given.value);
+        objects.add(given.variable.getName());
+        return new VFXInput(given.variable.getName(), given.value);
+    }
+
+    /** What an input is given that has one value for all, as long as no effect says otherwise, and whatever the group or function it is in is given. */
+    public static VFXInput usual(@Nullable PortModel input) {
+        return new VFXInput(null, given(input, List.of(), List.of(), new HashSet<>()).value);
+    }
+
+    /** @param value of the variable by itself, when it comes from one */
+    private record Given(@Nullable IVariable variable, @Nullable Object value) {
+    }
+
+    /** @param uses the node {@code input} belongs to is in; so it is in {@code calls}, within the last of them */
+    private static Given given(@Nullable PortModel input, List<Use> uses, List<SubgraphNodeModel> calls, Set<PortModel> seen) {
+        if (input == null || !seen.add(input)) return new Given(null, null);
         if (!input.isConnected()) {
             var constant = input.getEmbeddedValue();
-            return new VFXInput(null, constant == null ? null : constant.getValue());
+            return new Given(null, constant == null ? null : constant.getValue());
         }
         var from = input.getFirstConnectedPort() instanceof PortModel source ? source.getNodeModel() : null;
         if (from instanceof IConstantNode constant) {
-            return new VFXInput(null, constant.tryGetValue(constant.getDataType()).result().orElse(null));
+            return new Given(null, constant.tryGetValue(constant.getDataType()).result().orElse(null));
         }
         if (from instanceof NodeModel asked && nodeOf(asked) instanceof GroupInputNode wanted) {
-            var given = depth == 0 ? null : uses.get(depth - 1).block.getInputsById().get(wanted.name());
-            return given != null && given.getDataTypeHandle().equals(input.getDataTypeHandle()) ? object(given, depth - 1, seen)
-                    : object(asked.getInputsById().get(GroupInputNode.DEFAULT), depth, seen);
+            var given = uses.isEmpty() ? null : uses.getLast().block.getInputsById().get(wanted.name());
+            return given != null && given.getDataTypeHandle().equals(input.getDataTypeHandle()) ? given(given, uses.subList(0, uses.size() - 1), List.of(), seen)
+                    : given(asked.getInputsById().get(GroupInputNode.DEFAULT), uses, calls, seen);
         }
-        if (!(from instanceof IVariableNode node) || node.getVariable() == null) return new VFXInput(null, null);
-        var variable = node.getVariable();
-        var fallback = EvaluationEnvironment.defaultValueOf(variable);
-        if (!isExposed(variable)) return new VFXInput(null, fallback);
-        objects.add(variable.getName());
-        return new VFXInput(variable.getName(), fallback);
+        if (from instanceof SubgraphNodeModel call) {
+            var within = new ArrayList<>(calls);
+            within.add(call);
+            return given(sourceOf(call, (PortModel) input.getFirstConnectedPort()), uses, within, seen);
+        }
+        if (!(from instanceof IVariableNode node) || node.getVariable() == null) return new Given(null, null);
+        var outside = calls.isEmpty() || !(node.getVariable() instanceof VariableDeclarationModelBase variable) ? null : inputOf(calls.getLast(), variable);
+        if (outside != null) return given(outside, uses, calls.subList(0, calls.size() - 1), seen);
+        return new Given(node.getVariable(), EvaluationEnvironment.defaultValueOf(node.getVariable()));
     }
 
     @Override

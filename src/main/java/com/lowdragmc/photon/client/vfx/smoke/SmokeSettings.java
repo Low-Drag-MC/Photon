@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.vfx.smoke;
 
 import com.lowdragmc.photon.client.vfx.box.BoxSettings;
 import com.lowdragmc.photon.client.vfx.data.SharedInputs;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import org.joml.Vector3f;
@@ -9,15 +10,19 @@ import org.joml.Vector3f;
 /** What is set on a {@link SmokeOutputContext}. Lengths in blocks, times in seconds, in the space of the particles. */
 public record SmokeSettings(BoxSettings box, Gas gas, Detail detail, Look look, Lights lights) {
 
-    /** What they are made from: the options, and the inputs effects can have a say in. */
-    public record Source(BoxSettings box, int rounds, float stride, int lampShadows, boolean world, SharedInputs inputs) {
+    /**
+     * What they are made from: the options, and the inputs effects can have a say in.
+     *
+     * @param box without its size and center, which are inputs
+     */
+    public record Source(BoxSettings box, VFXSpace windSpace, int rounds, float stride, int lampShadows, boolean world, SharedInputs inputs) {
         private static final float ANY = 1e6f;
 
         public SmokeSettings of(VFXInstance instance) {
-            return new SmokeSettings(box,
+            return new SmokeSettings(box.at(inputs.vector(instance, SmokeOutputContext.BOX_SIZE), inputs.vector(instance, SmokeOutputContext.BOX_CENTER)),
                     new Gas(least(instance, SmokeOutputContext.DISSIPATION, 0), least(instance, SmokeOutputContext.COOLING, 0), least(instance, SmokeOutputContext.DRAG, 0),
                             least(instance, SmokeOutputContext.BUOYANCY, -ANY), least(instance, SmokeOutputContext.WEIGHT, -ANY), least(instance, SmokeOutputContext.EXPANSION, 0),
-                            inputs.vector(instance, SmokeOutputContext.WIND)),
+                            inputs.vector(instance, SmokeOutputContext.WIND), windSpace),
                     new Detail(least(instance, SmokeOutputContext.VORTICITY, 0), least(instance, SmokeOutputContext.TURBULENCE, 0), least(instance, SmokeOutputContext.TURBULENCE_SIZE, 0.01f),
                             least(instance, SmokeOutputContext.TURBULENCE_SPEED, 0), rounds),
                     new Look(least(instance, SmokeOutputContext.THICKNESS, 0), inputs.number(instance, SmokeOutputContext.SHADOW, 0, 1), inputs.color(instance, SmokeOutputContext.HOT),
@@ -35,9 +40,9 @@ public record SmokeSettings(BoxSettings box, Gas gas, Detail detail, Look look, 
      * @param buoyancy    how fast one unit of heat speeds it up, upwards
      * @param weight      the same of one unit of density, downwards
      * @param expansion   how much more room it takes for each unit of heat it is given
-     * @param wind        speeds all of it up
+     * @param wind        speeds all of it up; {@code windSpace} says which way it counts
      */
-    public record Gas(float dissipation, float cooling, float drag, float buoyancy, float weight, float expansion, Vector3f wind) {
+    public record Gas(float dissipation, float cooling, float drag, float buoyancy, float weight, float expansion, Vector3f wind, VFXSpace windSpace) {
     }
 
     /**

@@ -75,7 +75,7 @@ final class RotorWashPreset extends PresetNodes {
         dust.start(SetAttributeBlock.Color.class).onTheWay(new HDRColor(0.85f, 0.544f, 0.306f, 1, 1), new HDRColor(1, 0.64f, 0.36f, 1, 1));
         dust.update(DragBlock.class).input("drag", 1.5f);
         dust.output(SmokeOutputContext.class).input("radius", 0.4f).input("smokeRate", 3.4f).input("heatRate", 0f).input("carry", 7f)
-                .option(SmokeOutputContext.BOX_SIZE, new Vector3f(30, 10, 30)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, -4, 0))
+                .input(SmokeOutputContext.BOX_SIZE, new Vector3f(30, 10, 30)).input(SmokeOutputContext.BOX_CENTER, new Vector3f(0, -4, 0))
                 .option(SmokeOutputContext.RESOLUTION, SmokeOutputContext.MOST_CELLS)
                 .input(SmokeOutputContext.DISSIPATION, 0.28f).input(SmokeOutputContext.DRAG, 0.55f).option(SmokeOutputContext.ROUNDS, 32).input(SmokeOutputContext.BUOYANCY, 0f).input(SmokeOutputContext.WEIGHT, 0.35f)
                 .input(SmokeOutputContext.VORTICITY, 1.1f).input(SmokeOutputContext.TURBULENCE, 1.6f).input(SmokeOutputContext.TURBULENCE_SIZE, 1.4f)

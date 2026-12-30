@@ -29,8 +29,21 @@ int ps_particle() {
     return entry >> 24u == 0u ? int(entry * PS_STRIDE) : -1;
 }
 
+// Particles and what they carry along are along the axes of their space, a box in the world has its own.
+#ifdef PS_OWN_AXES
+#define PS_INTO_BOX(v) (mat3(ps_fromWorld) * (v))
+#define PS_OUT_OF_BOX(v) (mat3(ps_toWorld) * (v))
+#define PS_MATRIX_INTO_BOX(m) (mat3(ps_fromWorld) * (m) * mat3(ps_toWorld))
+#define PS_MATRIX_OUT_OF_BOX(m) (mat3(ps_toWorld) * (m) * mat3(ps_fromWorld))
+#else
+#define PS_INTO_BOX(v) (v)
+#define PS_OUT_OF_BOX(v) (v)
+#define PS_MATRIX_INTO_BOX(m) (m)
+#define PS_MATRIX_OUT_OF_BOX(m) (m)
+#endif
+
 vec3 ps_placeOf(int particle) {
-    return (ps_read3(particle + PS_AT_POSITION) + ps_shift - ps_corner) / ps_cell;
+    return (PS_INTO_BOX(ps_read3(particle + PS_AT_POSITION) + ps_shift) - ps_corner) / ps_cell;
 }
 
 // How much of its mass counts. More than a crowd in one place would be more than whole numbers can add up to, and of
@@ -42,5 +55,5 @@ float ps_weight(int particle) {
 
 // its velocity, with this turn's share of what the forces of the graph do to it in a step
 vec3 ps_pushed(int particle) {
-    return ps_limited((ps_read3(particle + PS_AT_VELOCITY) + ps_read3(particle + PS_AT_PUSH) / float(ps_turns)) * ps_rate);
+    return ps_limited(PS_INTO_BOX(ps_read3(particle + PS_AT_VELOCITY) + ps_read3(particle + PS_AT_PUSH) / float(ps_turns)) * ps_rate);
 }

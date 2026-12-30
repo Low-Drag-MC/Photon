@@ -108,7 +108,7 @@ final class SandstormPreset extends WiredPreset {
         give(columns.update(SetAttributeBlock.Velocity.class), "value", vec3(times(times(sine(turn), far), 5.5f), 4.4f, times(times(cosine(turn), far), -5.5f)));
         var output = columns.output(SmokeOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
                 .input("radius", 0.4f).input("heatRate", 0f).input("carry", 7f)
-                .option(SmokeOutputContext.BOX_SIZE, new Vector3f(24, 9, 24)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 4 + GROUND, 0)).option(SmokeOutputContext.RESOLUTION, 144)
+                .input(SmokeOutputContext.BOX_SIZE, new Vector3f(24, 9, 24)).input(SmokeOutputContext.BOX_CENTER, new Vector3f(0, 4 + GROUND, 0)).option(SmokeOutputContext.RESOLUTION, 144)
                 .option(SmokeOutputContext.LIMBS, true)
                 .input(SmokeOutputContext.WIND, new Vector3f(1.5f, 0, 0.4f)).input(SmokeOutputContext.DRAG, 0.45f)
                 .input(SmokeOutputContext.DISSIPATION, 0.5f).input(SmokeOutputContext.BUOYANCY, 0f).input(SmokeOutputContext.WEIGHT, 0.12f)

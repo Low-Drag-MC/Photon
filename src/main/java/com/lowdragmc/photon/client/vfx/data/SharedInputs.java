@@ -6,6 +6,7 @@ import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import java.util.Arrays;
 import java.util.Map;
 import net.minecraft.util.Mth;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
 /** Inputs with one value for all particles, which is known without asking any of them: typed there, or a variable of the effect. */
@@ -19,7 +20,8 @@ public record SharedInputs(Map<String, VFXInput> inputs) {
         return Mth.clamp(components(instance, input, GlslType.FLOAT)[0], least, most);
     }
 
-    public Vector3f vector(VFXInstance instance, String input) {
+    /** @param instance may be null for inputs that no effect has a say in, see {@link #vary} */
+    public Vector3f vector(@Nullable VFXInstance instance, String input) {
         return new Vector3f(components(instance, input, GlslType.VEC3));
     }
 
@@ -28,7 +30,7 @@ public record SharedInputs(Map<String, VFXInput> inputs) {
         return new Vector3f(color[0], color[1], color[2]);
     }
 
-    private float[] components(VFXInstance instance, String input, GlslType type) {
+    private float[] components(@Nullable VFXInstance instance, String input, GlslType type) {
         var given = inputs.get(input);
         var value = given == null ? null : given.of(instance, Object.class, 0f);
         var components = GlslFormat.components(value, type);

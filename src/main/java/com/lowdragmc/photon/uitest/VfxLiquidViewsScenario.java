@@ -129,8 +129,8 @@ public class VfxLiquidViewsScenario implements UIScenario {
         VFXGraph.setInput(system.each(GravityBlock.class), "force", new Vector3f(0, -9.81f, 0));
         var liquid = system.each(LiquidBlock.class);
         VFXGraph.setOption(liquid, LiquidBlock.MATERIAL, material);
-        VFXGraph.setOption(liquid, LiquidBlock.BOX_SIZE, new Vector3f(8, 3 + height / 2, 6));
-        VFXGraph.setOption(liquid, LiquidBlock.BOX_CENTER, new Vector3f(0, 1.5f, 0));
+        VFXGraph.setInput(liquid, LiquidBlock.BOX_SIZE, new Vector3f(8, 3 + height / 2, 6));
+        VFXGraph.setInput(liquid, LiquidBlock.BOX_CENTER, new Vector3f(0, 1.5f, 0));
         VFXGraph.setOption(liquid, LiquidBlock.RESOLUTION, 64);
         return system;
     }

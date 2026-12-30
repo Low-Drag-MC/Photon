@@ -6,6 +6,8 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.ConstantNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.VariableNodeModel;
+import com.lowdragmc.photon.client.vfx.box.VFXBox;
+import com.lowdragmc.photon.client.vfx.graph.BoxTurns;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
@@ -20,6 +22,7 @@ import java.util.Set;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 /**
@@ -60,7 +63,7 @@ public record Handles(@Nullable NodeModel node, List<Handle> all) {
             return switch (kind) {
                 case WORLD -> new Matrix4f();
                 case OBJECT -> new Matrix4f(object);
-                case OBJECT_UPRIGHT -> new Matrix4f().translation(object.getTranslation(new Vector3f()));
+                case OBJECT_UPRIGHT -> new Matrix4f().translation(object.getTranslation(new Vector3f())).rotate(VFXBox.turned(object, true).get(new Quaternionf()));
                 case WITHIN -> {
                     var matrix = around.matrix(object);
                     if (place != null) matrix.translate(Handle.vector(place));
@@ -80,12 +83,12 @@ public record Handles(@Nullable NodeModel node, List<Handle> all) {
             return new Handles(node, List.of(new Handle(InitializeContext.PLACE, name(node, InitializeContext.PLACE), Frame.OBJECT, place, false, null, false,
                     value(node, InitializeContext.TURN), null)));
         }
-        if (node.getNodeOptionById(SmokeOutputContext.BOX_CENTER) != null) {
-            boolean world = initialize != null && space(initialize) == VFXSpace.WORLD;
+        if (node.getInputsById().containsKey(SmokeOutputContext.BOX_CENTER)) {
+            boolean upright = initialize != null && space(initialize) == VFXSpace.WORLD && BoxTurns.UPRIGHT.equals(VFXContext.optionOf(node, BoxTurns.OPTION, String.class, ""));
             var center = value(node, SmokeOutputContext.BOX_CENTER);
             if (center == null) return NONE;
             return new Handles(node, List.of(new Handle(SmokeOutputContext.BOX_CENTER, name(node, SmokeOutputContext.BOX_CENTER),
-                    world ? Frame.OBJECT_UPRIGHT : Frame.OBJECT, center, false, null, false, null, value(node, SmokeOutputContext.BOX_SIZE))));
+                    upright ? Frame.OBJECT_UPRIGHT : Frame.OBJECT, center, false, null, false, null, value(node, SmokeOutputContext.BOX_SIZE))));
         }
         var frame = space(node) == VFXSpace.WORLD ? Frame.WORLD : initialize == null ? Frame.OBJECT
                 : Frame.OBJECT.within(value(initialize, InitializeContext.PLACE), value(initialize, InitializeContext.TURN));

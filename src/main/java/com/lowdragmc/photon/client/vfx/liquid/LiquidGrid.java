@@ -7,11 +7,13 @@ import com.lowdragmc.photon.client.gpu.GpuAccess;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.gpu.GpuVolume;
+import com.lowdragmc.photon.client.vfx.box.BoxSettings;
 import com.lowdragmc.photon.client.vfx.box.Obstacles;
 import com.lowdragmc.photon.client.vfx.box.VFXBox;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.data.VFXDataContext;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
 import com.lowdragmc.photon.client.vfx.runtime.VFXProgram;
 import java.util.ArrayList;
@@ -39,35 +41,61 @@ public final class LiquidGrid implements AutoCloseable {
 
     private LiquidSettings settings;
     private final LiquidKernels kernels;
-    private final Obstacles obstacles;
-    private final VFXBox box;
-    private final List<AutoCloseable> owned = new ArrayList<>();
-    private final GpuBuffer given, nodes;
-    private final GpuVolume marks, solid, mirrors;
+    private final VFXSpace space;
+    private Cells cells;
     /** Of the step being recorded. */
     private List<Runnable> parts = List.of();
     private int life = -1, step = -1;
     private float turnTime;
 
-    private LiquidGrid(GpuDevice device, VFXSpace space, LiquidSettings settings, @Nullable LiquidKernels kernels) {
-        this.settings = settings;
-        this.kernels = kernels;
-        this.obstacles = Obstacles.of(settings.box());
-        this.box = place(space, settings);
-        try {
-            given = own(device.createBuffer("vfx liquid given", box.cellCount() * LiquidGlsl.NODE_BYTES));
-            nodes = own(device.createBuffer("vfx liquid nodes", box.cellCount() * LiquidGlsl.NODE_BYTES));
-            marks = own(device.createVolume("vfx liquid marks", GpuVolume.Format.RGBA16F, box.width, box.height, box.depth));
-            solid = own(device.createVolume("vfx liquid solid", GpuVolume.Format.RGBA16F, box.width, box.height, box.depth));
-            mirrors = own(device.createVolume("vfx liquid mirrors", GpuVolume.Format.R8, box.width, box.height, box.depth));
-        } catch (RuntimeException e) {
-            close();
-            throw e;
+    /** Nothing in them outlasts a step. */
+    private static final class Cells implements AutoCloseable {
+        private final VFXBox box;
+        private final List<AutoCloseable> owned = new ArrayList<>();
+        private final GpuBuffer given, nodes;
+        private final GpuVolume marks, solid, mirrors;
+
+        private Cells(GpuDevice device, VFXBox box) {
+            this.box = box;
+            try {
+                given = own(device.createBuffer("vfx liquid given", box.cellCount() * LiquidGlsl.NODE_BYTES));
+                nodes = own(device.createBuffer("vfx liquid nodes", box.cellCount() * LiquidGlsl.NODE_BYTES));
+                marks = own(device.createVolume("vfx liquid marks", GpuVolume.Format.RGBA16F, box.width, box.height, box.depth));
+                solid = own(device.createVolume("vfx liquid solid", GpuVolume.Format.RGBA16F, box.width, box.height, box.depth));
+                mirrors = own(device.createVolume("vfx liquid mirrors", GpuVolume.Format.R8, box.width, box.height, box.depth));
+            } catch (RuntimeException e) {
+                close();
+                throw e;
+            }
+        }
+
+        private <T extends AutoCloseable> T own(T resource) {
+            owned.add(resource);
+            return resource;
+        }
+
+        @Override
+        public void close() {
+            for (var resource : owned) {
+                try {
+                    resource.close();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            owned.clear();
         }
     }
 
-    static LiquidGrid create(VFXProgram.SystemProgram program, LiquidSettings settings) {
-        return new LiquidGrid(Objects.requireNonNull(GpuDevice.get()), program.system().space(), settings, LiquidKernels.build(program, settings));
+    private LiquidGrid(GpuDevice device, VFXSpace space, LiquidSettings settings, @Nullable LiquidKernels kernels, BoxSettings box) {
+        this.settings = settings;
+        this.kernels = kernels;
+        this.space = space;
+        cells = new Cells(device, place(space, settings, box));
+    }
+
+    static LiquidGrid create(VFXProgram.SystemProgram program, LiquidSettings settings, VFXInstance instance) {
+        return new LiquidGrid(Objects.requireNonNull(GpuDevice.get()), program.system().space(), settings, LiquidKernels.build(program, settings), settings.box(instance));
     }
 
     /** Has the kernels for a system with a liquid begun with. */
@@ -77,10 +105,11 @@ public final class LiquidGrid implements AutoCloseable {
     }
 
     /** With one more cell on every side, for what the particles in the outermost ones leave there. */
-    private static VFXBox place(VFXSpace space, LiquidSettings settings) {
-        var size = settings.box().size();
+    private static VFXBox place(VFXSpace space, LiquidSettings settings, BoxSettings box) {
         double cell = cell(space, settings);
-        return new VFXBox(space, true, cells(size.x, cell), cells(size.y, cell), cells(size.z, cell), (float) cell);
+        // more cells than there may be: it stays as large as it can
+        var size = box.size().mul((float) Math.min(1, Math.cbrt(1.3 * MOST_CELLS * cell * cell * cell / ((double) box.size().x * box.size().y * box.size().z))), new Vector3f());
+        return new VFXBox(space, box, cells(size.x, cell), cells(size.y, cell), cells(size.z, cell), (float) cell);
     }
 
     /** The length of the edge of a cell. */
@@ -101,13 +130,8 @@ public final class LiquidGrid implements AutoCloseable {
         return Math.max(1, Mth.ceil(length / cell - 1e-3)) + 2;
     }
 
-    private <T extends AutoCloseable> T own(T resource) {
-        owned.add(resource);
-        return resource;
-    }
-
     public VFXBox place() {
-        return box;
+        return cells.box;
     }
 
     /** As they are now: the numbers in them may change while it plays. */
@@ -117,7 +141,7 @@ public final class LiquidGrid implements AutoCloseable {
 
     /** The velocity of each cell, in cells a turn, and how full it is. */
     GpuBuffer nodes() {
-        return nodes;
+        return cells.nodes;
     }
 
     /** Seconds one turn of the latest step lasts. */
@@ -134,14 +158,28 @@ public final class LiquidGrid implements AutoCloseable {
     void begin(VFXDataContext context, CommandList commands) {
         parts = List.of();
         if (kernels == null || !context.within() || life == context.life() && step == context.step()) return;
+        boolean empty = life != context.life();
         life = context.life();
         step = context.step();
         settings = Objects.requireNonNull(context.system().program().liquid());
         var pose = new VFXPose(context.localToWorld(), context.origin());
-        box.place(pose, settings.box().center());
+        var asked = settings.box(context.instance());
+        var fitting = place(space, settings, asked);
+        if (!fitting.isAsLarge(cells.box)) {
+            fitting.lieLike(cells.box);
+            var next = new Cells(Objects.requireNonNull(GpuDevice.get()), fitting);
+            commands.closeAfter(cells);
+            cells = next;
+        }
+        var box = cells.box;
+        var obstacles = Obstacles.of(asked);
+        GpuBuffer given = cells.given, nodes = cells.nodes;
+        GpuVolume marks = cells.marks, solid = cells.solid, mirrors = cells.mirrors;
+        box.turn(pose, empty);
+        box.place(pose, asked.center());
         int turns = Math.max(1, Mth.ceil(context.duration() * settings.turns() - 0.01f));
         float duration = context.duration(), time = turnTime = duration / turns;
-        var shift = context.system().program().system().space() == VFXSpace.WORLD ? context.shift() : new Vector3f();
+        var shift = space == VFXSpace.WORLD ? context.shift() : new Vector3f();
         var grids = new UniformRange[turns];
         for (int i = 0; i < turns; i++) {
             int turn = i;
@@ -172,9 +210,9 @@ public final class LiquidGrid implements AutoCloseable {
         parts.add(() -> {
             var dispatch = commands.kernel(kernels.marks()).uniform(LiquidGlsl.GRID_BINDING, grids[0]).image(0, marks, GpuAccess.WRITE);
             bind(obstacles.data(true), context, commands, dispatch);
-            cells(dispatch);
+            cells(box, dispatch);
         });
-        parts.add(() -> cells(commands.kernel(kernels.normals()).uniform(LiquidGlsl.GRID_BINDING, grids[0]).volume(SOLID, marks, false)
+        parts.add(() -> cells(box, commands.kernel(kernels.normals()).uniform(LiquidGlsl.GRID_BINDING, grids[0]).volume(SOLID, marks, false)
                 .image(0, solid, GpuAccess.WRITE).image(1, mirrors, GpuAccess.WRITE)));
         for (var grid : grids) {
             parts.add(() -> commands.fill(given.all(), 0));
@@ -185,7 +223,7 @@ public final class LiquidGrid implements AutoCloseable {
                         .storage(LiquidGlsl.NODES, given.all(), GpuAccess.READ)
                         .storage(LiquidGlsl.NODES + 1, nodes.all(), GpuAccess.WRITE).volume(SOLID, solid, false).volume(SOLID + 1, mirrors, false);
                 bind(obstacles.data(false), context, commands, dispatch);
-                cells(dispatch);
+                cells(box, dispatch);
             });
             parts.add(() -> {
                 var dispatch = particles(context, commands, kernels.gather(), grid, GpuAccess.READ_WRITE)
@@ -219,19 +257,12 @@ public final class LiquidGrid implements AutoCloseable {
         for (var each : data) each.data().bind(context, commands, dispatch, each.slots());
     }
 
-    private void cells(CommandList.DispatchBuilder dispatch) {
+    private static void cells(VFXBox box, CommandList.DispatchBuilder dispatch) {
         dispatch.dispatch((box.width + 3) / 4, (box.height + 3) / 4, (box.depth + 3) / 4);
     }
 
     @Override
     public void close() {
-        for (var resource : owned) {
-            try {
-                resource.close();
-            } catch (Exception e) {
-                throw new IllegalStateException(e);
-            }
-        }
-        owned.clear();
+        cells.close();
     }
 }

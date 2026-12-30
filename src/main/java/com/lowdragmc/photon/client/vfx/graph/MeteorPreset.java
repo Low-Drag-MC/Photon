@@ -102,7 +102,7 @@ final class MeteorPreset extends WiredPreset {
     }
 
     private static VFXSystemBuilder.Context gas(VFXSystemBuilder.Context gas, Vector3f size, Vector3f center, int cells) {
-        return gas.option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).option(SmokeOutputContext.BOX_SIZE, size).option(SmokeOutputContext.BOX_CENTER, center)
+        return gas.option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).input(SmokeOutputContext.BOX_SIZE, size).input(SmokeOutputContext.BOX_CENTER, center)
                 .option(SmokeOutputContext.RESOLUTION, cells).input(SmokeOutputContext.HOT, HOT).input(SmokeOutputContext.COOL, COOL).input(SmokeOutputContext.HOT_AT, 1.4f)
                 .input(SmokeOutputContext.WEIGHT, 0.12f).input(SmokeOutputContext.FIRE_LIGHT, 0.3f);
     }

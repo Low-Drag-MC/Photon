@@ -31,7 +31,7 @@ public record LiquidData(LiquidSettings settings) implements VFXData {
     @Override
     public void prepare(int round, VFXDataContext context, CommandList commands) {
         var system = context.system();
-        var grid = system.extra(LiquidGrid.class, () -> LiquidGrid.create(system.program(), settings));
+        var grid = system.extra(LiquidGrid.class, () -> LiquidGrid.create(system.program(), settings, context.instance()));
         if (round == 0) grid.begin(context, commands);
         grid.go(round);
     }

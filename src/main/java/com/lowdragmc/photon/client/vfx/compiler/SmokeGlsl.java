@@ -49,9 +49,9 @@ public final class SmokeGlsl {
             .add("ps_fresh", GlslType.INT)
             // one more turn of a step that is split
             .add("ps_later", GlslType.INT)
-            // of the grid of other cells it goes on with: where its own first corner is there, and how long one of its cells is
-            .add("ps_before", GlslType.VEC3)
-            .add("ps_ratio", GlslType.FLOAT);
+            // whether it goes on with what was in other cells, and from its own to those
+            .add("ps_moves", GlslType.INT)
+            .add("ps_toBefore", GlslType.MAT4);
 
     /** Density and heat below this are as good as none. */
     public static final float NOTHING = 0.004f;

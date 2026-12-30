@@ -268,7 +268,10 @@ public class VfxNodesScenario implements UIScenario {
             if (glsl == GlslType.VEC3) graph.connect(graph.addNode(HueNode.class, -600, 0), "out", node, port.getUniqueName());
         }
     }
+        var shared = VFXGraph.nodeOf(node) instanceof VFXBlock block ? block.shared() : List.<String>of();
 
+            // nothing can be computed for what all particles share
+            if (shared.contains(port.getUniqueName())) continue;
     /** What it takes is not what it comes with. */
     private static void vary(NodeModel node) {
         for (var port : node.getInputsByDisplayOrder()) {

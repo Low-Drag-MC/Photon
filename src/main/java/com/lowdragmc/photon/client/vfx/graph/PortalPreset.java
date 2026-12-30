@@ -74,7 +74,7 @@ final class PortalPreset extends WiredPreset {
         smoke.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.78f, 0.82f, 0.9f, 1, 1));
         var output = smoke.output(SmokeOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD)
                 .input("radius", 0.3f).input("smokeRate", 9f).input("heatRate", 0f).input("carry", 6f)
-                .option(SmokeOutputContext.BOX_SIZE, new Vector3f(11, 6.2f, 4.2f)).option(SmokeOutputContext.BOX_CENTER, new Vector3f(2.4f, 2.4f, 0))
+                .input(SmokeOutputContext.BOX_SIZE, new Vector3f(11, 6.2f, 4.2f)).input(SmokeOutputContext.BOX_CENTER, new Vector3f(2.4f, 2.4f, 0))
                 .option(SmokeOutputContext.RESOLUTION, 144).input(SmokeOutputContext.DRAG, 0.7f)
                 .input(SmokeOutputContext.DISSIPATION, 0.55f).input(SmokeOutputContext.COOLING, 3.5f).input(SmokeOutputContext.BUOYANCY, 0.3f).input(SmokeOutputContext.WEIGHT, 0f)
                 .input(SmokeOutputContext.VORTICITY, 1.6f).input(SmokeOutputContext.TURBULENCE, 1.6f).input(SmokeOutputContext.TURBULENCE_SIZE, 0.9f)

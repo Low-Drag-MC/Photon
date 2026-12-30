@@ -550,7 +550,7 @@ public final class VFXPresets {
         puffs.start(SetAttributeBlock.Lifetime.class).onTheWay(0.3f, 0.7f);
         graph.expose("color", TypeHandles.HDR_COLOR, new HDRColor(0.62f, 0.6f, 0.58f, 1, 1), puffs.start(SetAttributeBlock.Color.class).model(), "value");
         var output = puffs.output(SmokeOutputContext.class).input("radius", 0.35f).input("smokeRate", 3f).input("heatRate", 1.6f)
-                .input(SmokeOutputContext.DISSIPATION, 0.15f).model();
+                .input(SmokeOutputContext.DISSIPATION, 0.15f).option(SmokeOutputContext.WIND_SPACE, VFXSpace.WORLD.id()).model();
         graph.expose("wind", RenderTypeGraphTypes.VEC3, new Vector3f(), output, SmokeOutputContext.WIND);
         graph.expose("thickness", TypeHandles.FLOAT, 5f, output, SmokeOutputContext.THICKNESS);
     }
@@ -564,7 +564,7 @@ public final class VFXPresets {
         flames.start(SetAttributeBlock.Color.class).input("value", new HDRColor(0.12f, 0.11f, 0.1f, 1, 1));
         var gas = flames.output(SmokeOutputContext.class).input("radius", 0.3f).input("smokeRate", 0.9f).input("heatRate", 5f)
                 .input(SmokeOutputContext.COOLING, 1.7f).input(SmokeOutputContext.BUOYANCY, 6f).input(SmokeOutputContext.VORTICITY, 1f)
-                .input(SmokeOutputContext.HOT_AT, 1.2f).model();
+                .input(SmokeOutputContext.HOT_AT, 1.2f).option(SmokeOutputContext.WIND_SPACE, VFXSpace.WORLD.id()).model();
         graph.expose("fireColor", TypeHandles.HDR_COLOR, new HDRColor(1, 0.62f, 0.2f, 1, 3), gas, SmokeOutputContext.HOT);
         graph.expose("dyingFireColor", TypeHandles.HDR_COLOR, new HDRColor(1, 0.2f, 0.03f, 1, 2.5f), gas, SmokeOutputContext.COOL);
         graph.expose("wind", RenderTypeGraphTypes.VEC3, new Vector3f(), gas, SmokeOutputContext.WIND);

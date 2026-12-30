@@ -512,11 +512,9 @@ public class VfxSmokeScenario implements UIScenario {
                 double size = gas == VFXSpace.LOCAL ? 1.5 : 1;
                 // how far it reaches is a length in its own space
                 near(ctx, name + ": as much", ball * (source == VFXSpace.LOCAL ? Math.pow(1.5, 3) : 1), new Cells(grid.smoke()).sum(3) * volume(grid) * Math.pow(size, 3), ball * 0.15);
-                var box = grid.place().whole(sim.instance.latestPose());
                 var center = new Cells(grid.smoke()).center(3);
-                var at = gas == VFXSpace.WORLD ? new Vector3d(box.minX + center.x * grid.place().cell, box.minY + center.y * grid.place().cell, box.minZ + center.z * grid.place().cell)
-                        : new Vector3d(grid.place().toWorld(pose, new Vector3d()).transformPosition(new Vector3f((float) center.x, (float) center.y, (float) center.z)))
-                                .add(100000, 64, -200000);
+                var at = new Vector3d(grid.place().toWorld(sim.instance.latestPose().localToWorld(), sim.instance.latestPose().origin()).transformPosition(new Vector3f().set(center)))
+                        .add(sim.instance.latestPose().origin());
                 var expected = new Vector3d(pose.transformPosition(new Vector3f(0.5f, 0.25f, 0))).add(100000, 64, -200000);
                 near(ctx, name + ": where the particle is", 0, at.distance(expected), 0.04);
             }

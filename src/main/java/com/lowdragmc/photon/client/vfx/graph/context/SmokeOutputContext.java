@@ -17,6 +17,7 @@ import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.SmokeGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.data.SharedInputs;
+import com.lowdragmc.photon.client.vfx.graph.BoxTurns;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.smoke.SmokeSettings;
@@ -48,6 +49,8 @@ public class SmokeOutputContext extends OutputContext {
     public static final String WEIGHT = "smokeWeight";
     public static final String DRAG = "smokeDrag";
     public static final String WIND = "wind";
+    /** Which way the wind counts, as an id of {@link VFXSpace}. */
+    public static final String WIND_SPACE = "windSpace";
     public static final String EXPANSION = "expansion";
     public static final String VORTICITY = "vorticity";
     public static final String TURBULENCE = "turbulence";
@@ -85,13 +88,13 @@ public class SmokeOutputContext extends OutputContext {
         nameAndLight(context, List.of(LIGHT_OBJECT, LIGHT_WORLD, LIGHT_FULL));
         choices.add(context, ALONG, ALONGS);
         sections.clear();
-        vector(context, "box", BOX_SIZE, new Vector3f(5, 6, 5));
-        vector(context, "box", BOX_CENTER, new Vector3f(0, 2.5f, 0));
         context.addOption(in("box", RESOLUTION), TypeHandles.INT).withDefaultValue(64).build();
         flag(context, "box", WALLS, false);
         flag(context, "box", BLOCKS, true);
         flag(context, "box", BODIES, true);
         flag(context, "box", LIMBS, false);
+        choices.add(context, in("box", BoxTurns.OPTION), List.of(BoxTurns.UPRIGHT, BoxTurns.WHOLLY));
+        choices.add(context, in("gas", WIND_SPACE), VFXSpace.IDS, VFXSpace::label);
         context.addOption(in("detail", ROUNDS), TypeHandles.INT).withDefaultValue(20).build();
         context.addOption(in("shading", STRIDE), TypeHandles.FLOAT).withDefaultValue(1f).build();
         context.addOption(in("lights", LAMP_SHADOWS), TypeHandles.INT).withDefaultValue(4).build();
@@ -115,10 +118,6 @@ public class SmokeOutputContext extends OutputContext {
         context.addOption(in(section, id), TypeHandles.BOOL).withDefaultValue(value).build();
     }
 
-    private void vector(IOptionDefinitionContext context, String section, String id, Vector3f value) {
-        context.addOption(in(section, id), RenderTypeGraphTypes.VEC3).withDefaultValue(value).build();
-    }
-
     @Override
     public List<String> sections() {
         return List.of("box", "gas", "detail", "shading", "lights");
@@ -140,6 +139,8 @@ public class SmokeOutputContext extends OutputContext {
         super.onDefinePorts(context);
         defineSource(context, along());
         shared.clear();
+        shared(context, "box", BOX_SIZE, RenderTypeGraphTypes.VEC3, new Vector3f(5, 6, 5));
+        shared(context, "box", BOX_CENTER, RenderTypeGraphTypes.VEC3, new Vector3f(0, 2.5f, 0));
         number(context, "gas", DISSIPATION, 0.35f);
         number(context, "gas", COOLING, 0.9f);
         number(context, "gas", BUOYANCY, 4);
@@ -191,14 +192,11 @@ public class SmokeOutputContext extends OutputContext {
         return along().equals(IN_SPACE);
     }
 
-    private Vector3f vector(String id) {
-        return new Vector3f(option(id, Vector3f.class, new Vector3f()));
-    }
-
     public SmokeSettings.Source settings(SharedInputs inputs) {
-        var box = new BoxSettings(vector(BOX_SIZE).max(new Vector3f(0.1f)), vector(BOX_CENTER), Mth.clamp(option(RESOLUTION, Integer.class, 64), 16, MOST_CELLS),
-                option(WALLS, Boolean.class, false), option(BLOCKS, Boolean.class, true), option(BODIES, Boolean.class, true), option(LIMBS, Boolean.class, false));
-        return new SmokeSettings.Source(box, Mth.clamp(option(ROUNDS, Integer.class, 20), 4, 200), Mth.clamp(option(STRIDE, Float.class, 1f), 0.25f, 4),
+        var box = new BoxSettings(new Vector3f(), new Vector3f(), Mth.clamp(option(RESOLUTION, Integer.class, 64), 16, MOST_CELLS),
+                option(WALLS, Boolean.class, false), option(BLOCKS, Boolean.class, true), option(BODIES, Boolean.class, true), option(LIMBS, Boolean.class, false),
+                BoxTurns.UPRIGHT.equals(option(BoxTurns.OPTION, String.class, BoxTurns.UPRIGHT)));
+        return new SmokeSettings.Source(box, VFXSpace.of(option(WIND_SPACE, String.class, VFXSpace.LOCAL.id())), Mth.clamp(option(ROUNDS, Integer.class, 20), 4, 200), Mth.clamp(option(STRIDE, Float.class, 1f), 0.25f, 4),
                 Mth.clamp(option(LAMP_SHADOWS, Integer.class, 4), 0, SmokeSettings.Lights.MOST_SHADOWS), lighting().equals(LIGHT_WORLD), inputs);
     }
 
@@ -230,7 +228,8 @@ public class SmokeOutputContext extends OutputContext {
 
     @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        emit(ctx, vfx, (value, meaning) -> value, "", along());
+        // a box in the world has axes of its own
+        emit(ctx, vfx, (value, meaning) -> vfx.space() == VFXSpace.WORLD ? new ShaderExpr("(mat3(ps_fromWorld) * " + value + ")", GlslType.VEC3) : value, "", along());
     }
 
     @Override
