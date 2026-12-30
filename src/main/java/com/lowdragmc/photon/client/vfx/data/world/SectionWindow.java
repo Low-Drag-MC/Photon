@@ -22,7 +22,7 @@ import org.joml.Vector3f;
  */
 final class SectionWindow implements AutoCloseable {
     /** Sections along each side. */
-    static final int SIDE = 8;
+    static final int SIDE = 16;
     static final int COUNT = SIDE * SIDE * SIDE;
     static final int WANTED_WORDS = COUNT / 32;
     /** Not loaded, in place of a slot. */

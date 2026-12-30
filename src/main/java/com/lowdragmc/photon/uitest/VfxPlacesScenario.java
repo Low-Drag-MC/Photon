@@ -42,12 +42,14 @@ public class VfxPlacesScenario implements UIScenario {
     /** How far from the player's place, along x and z. */
     private static final int[][] PLACES = {{0, 0}, {60, -90}, {700, 300}, {-1900, 2040}, {3900, -20}, {9000, -9000}};
     private static final int REACH = 6;
+    private static final int FAR = 100;
 
     @Override
     public void define(ScenarioBuilder s) {
         for (var space : VFXSpace.values()) {
-            s.step("graph in " + space, ctx -> VfxTest.graph("places_" + space, graph -> build(graph, space)));
+            s.step("graph in " + space, ctx -> VfxTest.graph("places_" + space, graph -> build(graph, space, 0)));
         }
+        s.step("graph of particles far below", ctx -> VfxTest.graph("places_far", graph -> build(graph, VFXSpace.WORLD, -FAR)));
         for (var place : PLACES) {
             var name = place[0] + ", " + place[1];
             s.server("build at " + name, sc -> {
@@ -87,7 +89,10 @@ public class VfxPlacesScenario implements UIScenario {
                         var executor = ctx.<BlockEffectExecutor>get("at " + space);
                         ((FXObject) executor.getRuntime().root).setWorldPosition(ORIGIN.get().getX() + 50.5, ORIGIN.get().getY() + 0.5, ORIGIN.get().getZ() + 0.5);
                     }
-                }).waitUntil("steps from there", ctx -> played(ctx, 2)).step("world particles stay", VfxPlacesScenario::stayed);
+                }).waitUntil("steps from there", ctx -> played(ctx, 2)).step("world particles stay", VfxPlacesScenario::stayed)
+                        .step("play far above", ctx -> ctx.put("at " + VFXSpace.WORLD, VfxTest.play(ctx, ORIGIN.get().above(FAR), VfxTest.emitter(VfxTest.path("places_far")))))
+                        .waitUntil("a second and a half", ctx -> played(ctx, 1.5))
+                        .step("far below it they know the ground", ctx -> grounded(ctx, "far below", VFXSpace.WORLD));
             }
             s.server("clear", sc -> {
                 stands(sc.level()).forEach(ArmorStand::discard);
@@ -100,11 +105,11 @@ public class VfxPlacesScenario implements UIScenario {
         s.teardown("stop", ctx -> VfxTest.clean()).server("put the player back", sc -> LightSite.release(sc.player()));
     }
 
-    private static void build(VFXGraph graph, VFXSpace space) {
+    private static void build(VFXGraph graph, VFXSpace space, int height) {
         var system = graph.system().capacity(1024);
         if (space == VFXSpace.WORLD) system.world();
         system.spawn(SpawnBurstBlock.class).input("count", 500f);
-        system.start(SetAttributeBlock.Position.class).between(new Vector3f(-2, 0, -2), new Vector3f(2, 3, 2));
+        system.start(SetAttributeBlock.Position.class).between(new Vector3f(-2, height, -2), new Vector3f(2, height + 3, 2));
         system.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
         system.update(GravityBlock.class);
         system.update(CollideBlocksBlock.class).input("bounce", 0f).input("friction", 1f);
@@ -142,15 +147,19 @@ public class VfxPlacesScenario implements UIScenario {
         var pose = instance.latestPose();
         var where = name + " in " + space + ": ";
         ctx.check(where + "the origin is close", pose.place().distance(pose.origin()) < 64, "< 64", pose.place().distance(pose.origin()));
-        double ground = ORIGIN.get().getY() + 0.05, off = 0;
-        for (var at : absolute(ctx, space)) off = Math.max(off, Math.abs(at.y - ground));
-        ctx.check(where + "they lie on the ground", off < 2e-3, 0, off);
+        grounded(ctx, name, space);
         var particles = VfxSim.particles(instance, 0);
         double far = VfxSim.max(particles, p -> p.get("texIndex")), near = VfxSim.min(particles, p -> p.get("texIndex"));
         ctx.check(where + "they know who is near", near > 0.4 && near < 1.6 && far < 5.5, "1 to 5", near + " to " + far);
         double bright = VfxSim.max(particles, p -> p.get("color", 3)), dark = VfxSim.min(particles, p -> p.get("color", 3));
         ctx.check(where + "they know the light", bright >= 12 && dark < bright, "13 or so", dark + " to " + bright);
         if (space == VFXSpace.WORLD) ctx.put("before", absolute(ctx, space));
+    }
+
+    private static void grounded(TestContext ctx, String name, VFXSpace space) {
+        double ground = ORIGIN.get().getY() + 0.05, off = 0;
+        for (var at : absolute(ctx, space)) off = Math.max(off, Math.abs(at.y - ground));
+        ctx.check(name + " in " + space + ": they lie on the ground", off < 2e-3, 0, off);
     }
 
     /** After its object has gone far enough for another origin. */
