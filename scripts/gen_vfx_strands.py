@@ -150,7 +150,7 @@ def foam_burst():
     inside = mix(0.5, 0.2, smooth(0.45, 0.85, x)) * mix(0.72, 1.25, streaks) * mix(0.8, 1.15, lumps)
     luma = clamp(inside + rim * 0.8 * smooth(0.2, 0.55, x) + smooth(0.9, 1.0, holes) * 0.12)
     alpha = cover * clamp(mix(0.95, 0.5, smooth(0.4, 0.8, x)) + rim * 0.7)
-    shape("foam_burst", down(alpha, 2), down(luma, 2), tile=True)
+    shape("foam_burst", down(alpha, 2), down(luma, 2), filled=True)
 
 
 @makes

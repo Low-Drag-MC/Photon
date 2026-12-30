@@ -42,9 +42,8 @@ import org.joml.Vector3f;
 @LDLRegisterClient(name = "vfx_looks", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxLooksScenario implements UIScenario {
-    /** Read for their brightness all over, so they do not fade out. */
     /** They go on to the edges of their pictures, and are meant to. */
-    private static final Set<String> FILLED = Set.of("mask_round", "mask_box", "mask_up", "noise_ends", "tendril", "ice", "pane", "puff_folds", "brush_taper", "brush_tip", "brush_spike", "brush_band", "brush_ring", "brush_fire");
+    private static final Set<String> FILLED = Set.of("mask_round", "mask_box", "mask_up", "noise_ends", "foam_burst", "tendril", "ice", "pane", "puff_folds", "brush_taper", "brush_tip", "brush_spike", "brush_band", "brush_ring", "brush_fire");
     private static final ResourceLocation SHEET = Photon.id("uitest_sheet");
     private static final int[] COLORS = {0xFF0000, 0x00FF00, 0x0000FF, 0xFFFF00, 0x00FFFF, 0xFF00FF, 0xFFFFFF, 0xFF8000};
 

@@ -237,9 +237,9 @@ def write(name, image, tile):
     (OUT / f"{name}.png.mcmeta").write_text(json.dumps(meta) + "\n", newline="\n")
 
 
-def shape(name, alpha, luma=None, tile=False, edge=3, dither=True):
-    """A shape: brightness and how much it covers."""
-    if not tile:
+def shape(name, alpha, luma=None, tile=False, edge=3, dither=True, filled=False):
+    """A shape: brightness and how much it covers. A filled one goes on to its edges, though it is no tile."""
+    if not tile and not filled:
         alpha = fade_edges(alpha, edge)
         alpha[[0, -1]] = 0
         alpha[:, [0, -1]] = 0
