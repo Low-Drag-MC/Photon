@@ -43,6 +43,10 @@ public class VFXFunctionGraphResource extends GraphResource<VFXFunctionGraph> {
     protected VFXFunctionGraphResource() {
     }
 
+    public static List<GraphResource<? extends Graph>> kinds() {
+        return KINDS;
+    }
+
     /** The library a VFX graph has the function at {@code path} from. Null when there is none. */
     @Nullable
     public static GraphResource<? extends Graph> ownerOf(IResourcePath path) {

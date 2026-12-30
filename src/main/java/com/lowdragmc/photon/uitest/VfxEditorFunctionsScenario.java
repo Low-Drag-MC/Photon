@@ -7,6 +7,7 @@ import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.SpawnFlags;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.SubgraphNodeModel;
@@ -17,6 +18,7 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
+import com.lowdragmc.photon.client.shadergraph.PhotonShaderFunctionGraph;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
 import com.lowdragmc.photon.client.vfx.graph.VFXFunctionGraph;
@@ -33,6 +35,7 @@ import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.util.List;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import org.joml.Vector2f;
 import org.joml.Vector3f;
 
 import static com.lowdragmc.photon.uitest.VfxEditing.SOURCE;
@@ -79,6 +82,7 @@ public class VfxEditorFunctionsScenario implements UIScenario {
         published(s);
         changed(s);
         brought(s);
+        shader(s);
         chosen(s);
         s.teardown("close it", ctx -> {
             IResourcePath saved = ctx.get("saved");
@@ -178,6 +182,33 @@ public class VfxEditorFunctionsScenario implements UIScenario {
             ctx.check("with its mesh", call(ctx).getInputsById().values().stream().anyMatch(port -> port.isConnected() && port.getDataTypeHandle().equals(VFXTypes.MESH)));
             plays(ctx);
         });
+    }
+
+    /** A shader function that a VFX graph uses has the same canvas, but can only call its like. */
+    private static void shader(ScenarioBuilder s) {
+        s.step("open a shader function", ctx -> {
+                    var model = graph(ctx).graphModel;
+                    var function = model.createLocalSubgraphInstance(PhotonShaderFunctionGraph.class);
+                    model.addLocalSubgraph(function);
+                    var call = model.createNodeWithType(SubgraphNodeModel.class, "shader", new Vector2f(-900, 400), null, made -> made.setLocalSubgraph(function), SpawnFlags.DEFAULT);
+                    call.defineNode();
+                    ctx.put("shader", call);
+                    ctx.<GraphEditorView>get("view").enterSubgraph(call);
+                })
+                .ticks(10)
+                .click("right-click the canvas", ctx -> view(ctx), 1)
+                .frames(5)
+                .screenshot("a shader function")
+                .step("no use for those of VFX graphs", ctx -> ctx.check("not offered", ctx.query().withText(text("photon.vfx.editor.function.use")).visible().list().isEmpty()));
+        menu(s, text("photon.vfx.editor.function.new"));
+        s.ticks(5)
+                .step("one of its kind", ctx -> {
+                    var made = view(ctx).getGraph().graphModel.getNodeModels().stream().filter(SubgraphNodeModel.class::isInstance).map(node -> ((SubgraphNodeModel) node).getSubgraph()).toList();
+                    ctx.check("a shader function", made.size() == 1 && made.getFirst() instanceof PhotonShaderFunctionGraph, "one", made);
+                    ctx.<GraphEditorView>get("view").popToLevel(0);
+                    graph(ctx).graphModel.deleteNode(ctx.get("shader"), true, true);
+                })
+                .ticks(10);
     }
 
     /** Where a value comes from can be a function. */

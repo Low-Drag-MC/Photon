@@ -41,11 +41,13 @@ final class FunctionMenu {
             if (made != null) made.setName(UNNAMED);
         }));
         else if (chosen.isEmpty()) menu.leaf("photon.vfx.editor.function.new", () -> view.edit("photon.vfx.editor.function.new", () -> {
-            var function = model(view).createLocalSubgraphInstance(VFXFunctionGraph.class);
+            var graph = Objects.requireNonNull(view.getGraph());
+            var function = model(view).createLocalSubgraphInstance(accepts(graph, VFXFunctionGraphResource.INSTANCE) ? VFXFunctionGraph.class : graph.getClass());
             model(view).addLocalSubgraph(function);
             model(view).createNodeWithType(SubgraphNodeModel.class, UNNAMED, at, null, made -> made.setLocalSubgraph(function), SpawnFlags.DEFAULT).defineNode();
         }));
-        var known = VFXFunctionGraphResource.all().entrySet().stream().filter(function -> !function.getKey().equals(view.savedAt())).toList();
+        var accepted = VFXFunctionGraphResource.kinds().stream().filter(kind -> accepts(Objects.requireNonNull(view.getGraph()), kind)).toList();
+        var known = VFXFunctionGraphResource.all().entrySet().stream().filter(function -> accepted.contains(function.getValue()) && !function.getKey().equals(view.savedAt())).toList();
         if (!known.isEmpty()) {
             menu.branch("photon.vfx.editor.function.use", branch -> known.forEach(function -> branch.leaf(function.getValue().getIcon(),
                     VFXFunctionGraphResource.nameOf(function.getKey(), function.getValue()), () -> use(view, function.getKey(), function.getValue(), at))));
@@ -60,6 +62,12 @@ final class FunctionMenu {
         if (!places.isEmpty()) menu.branch("photon.vfx.editor.publish", branch -> {
             for (var place : places) branch.leaf(place.getType().getIcon(), place.getDisplayName(), () -> publish(view, call, kind, place));
         });
+    }
+
+    /** Whether {@code graph} can call functions of that kind: a shader has no use for those of VFX graphs. */
+    private static boolean accepts(Graph graph, GraphResource<? extends Graph> kind) {
+        var sample = kind.createGraph();
+        return sample.getClass() == graph.getClass() || graph.acceptsSubgraphGraph(sample);
     }
 
     /** A module and what a module group is given stay where they are. */
