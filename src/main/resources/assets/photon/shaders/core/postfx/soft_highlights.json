@@ -1,0 +1,11 @@
+{
+    "vertex": "ldlib2:fast_blit",
+    "fragment": "photon:postfx/soft_highlights",
+    "samplers": [
+        { "name": "DiffuseSampler" }
+    ],
+    "uniforms": [
+        { "name": "Knee", "type": "float", "count": 1, "values": [ 0.8 ] },
+        { "name": "Whitening", "type": "float", "count": 1, "values": [ 0.2 ] }
+    ]
+}

@@ -175,7 +175,7 @@ final class PackLayer {
     private static void drawOverFrame() {
         if (target == null) return;
         drawHeld(() -> UISurface.currentTarget().getColorTextureId());
-        RenderPassPipeline.drawOverFrame(target, target.getDepthTextureId(), bloomOverFrame);
+        RenderPassPipeline.drawOverFrame(target, UISurface.currentTarget(), target.getDepthTextureId(), bloomOverFrame);
     }
 
     /** The level is rendered, or was broken off: the next one starts a layer of its own. */

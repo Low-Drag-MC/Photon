@@ -1174,25 +1174,27 @@ public class RenderPassPipeline extends BufferBuilder {
      * participated in that chain (its FX went into the main/opaque target and were then painted over
      * by water, clouds and weather alike), so Fabulous is fixed by the same code path rather than by
      * a mode of its own.
+     *
+     * @param onto a copy of the frame with more than 8 bits, for what follows to see how bright the effects are; null for
+     *             the frame itself
      */
-    public static void compositePendingLateLayer() {
+    public static void compositePendingLateLayer(@Nullable RenderTarget onto) {
         var layer = pendingLateLayer;
         if (layer == null) return;
         pendingLateLayer = null;
         // the level may be rendered again this frame, and starts a layer of its own
         lateLayerStarted = false;
         var frame = UISurface.currentTarget();
-        drawOverFrame(layer, frame.getDepthTextureId(), pendingLateBloom);
+        drawOverFrame(layer, onto == null ? frame : onto, frame.getDepthTextureId(), pendingLateBloom);
     }
 
     /** Lays a layer of effects, and whatever they distort, over the finished frame. */
-    static void drawOverFrame(RenderTarget layer, int depthTexture, boolean bloom) {
+    static void drawOverFrame(RenderTarget layer, RenderTarget frame, int depthTexture, boolean bloom) {
         // Nothing else will ever see these pixels, so no other bloom can reach them — ours is the
         // only one they can get. It runs here, once, on the layer both queues finished accumulating.
         if (bloom) PhotonPostProcessing.prepareTarget(layer.width, layer.height);
         int colorTexture = bloomedColorOf(layer, bloom);
         // bindWrite(true) also restores the full-frame viewport that the bloom chain left mip-sized
-        var frame = UISurface.currentTarget();
         frame.bindWrite(true);
         SceneBlit.compositePremultipliedToBound(colorTexture, layer.getColorTextureId(), false);
         // after the composite, so the stacked distortions bend the layer together with the frame

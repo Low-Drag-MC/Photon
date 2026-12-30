@@ -9,6 +9,7 @@ import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.FXCompositeMode;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
+import com.lowdragmc.lowdraglib2.client.shader.HDRTarget;
 import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
 import com.lowdragmc.photon.client.postfx.runtime.PostFXTargetPool;
 import com.lowdragmc.photon.client.postfx.runtime.SceneBlit;
@@ -102,7 +103,7 @@ public final class PhotonPostFX {
         // effects run here would simply not see them. And without any FX the clouds and the weather would
         // still be drawn over what the effects have made of the picture. onLevelRenderComplete() takes over.
         if (RenderPassPipeline.isLateLayerPending() || waitsForTheClouds()) return;
-        runChainOverMainTarget();
+        runChainOverMainTarget(null);
     }
 
     /**
@@ -126,7 +127,15 @@ public final class PhotonPostFX {
     public static void onLevelRenderComplete() {
         boolean shaderPack = IrisCompat.isUsingShaderPack();
         boolean hadPendingLayer = RenderPassPipeline.isLateLayerPending();
-        RenderPassPipeline.compositePendingLateLayer();
+        var stack = PostEffectStack.GLOBAL;
+        // the frame has 8 bits: what is brighter than white would be cut off before the effects see it
+        HDRTarget bright = null;
+        if (!shaderPack && hadPendingLayer && stack.hasPending() && !stack.isConsumedThisFrame()) {
+            var frame = UISurface.currentTarget();
+            bright = PostFXTargetPool.acquire(frame.width, frame.height);
+            bright.copyColorFrom(frame);
+        }
+        RenderPassPipeline.compositePendingLateLayer(bright);
         PackScene.onLevelRendered();
         RenderPassPipeline.endLevel();
         if (shaderPack) {
@@ -135,26 +144,30 @@ public final class PhotonPostFX {
             // nothing was deferred, so the chain already ran at AFTER_PARTICLES
             return;
         }
-        runChainOverMainTarget();
+        runChainOverMainTarget(bright);
     }
 
     private static boolean waitsForTheClouds() {
         return FXCompositeMode.INHERIT.resolve() == FXCompositeMode.LATE;
     }
 
-    private static void runChainOverMainTarget() {
+    /** @param bright what is to become of the main target already, with more than its 8 bits. Null for what is in it now */
+    private static void runChainOverMainTarget(@Nullable HDRTarget bright) {
         var stack = PostEffectStack.GLOBAL;
-        var previewTarget = UISurface.currentTarget();
+        var previewTarget = bright == null ? UISurface.currentTarget() : bright;
         if (!stack.isConsumedThisFrame()) {
             // no effects ran yet this frame — the main target IS the clean scene
             com.lowdragmc.photon.client.postfx.runtime.PostFXPreview.captureIfRequested(previewTarget);
         }
         if (!stack.hasPending() || stack.isConsumedThisFrame()) return;
         var mainTarget = UISurface.currentTarget();
-        var chain = PostFXTargetPool.acquire(mainTarget.width, mainTarget.height);
-        chain.copyColorFrom(mainTarget);
+        var chain = bright;
+        if (chain == null) {
+            chain = PostFXTargetPool.acquire(mainTarget.width, mainTarget.height);
+            chain.copyColorFrom(mainTarget);
+        }
         var output = stack.consumeAndExecute(chain, false, sceneDepth(mainTarget));
-        if (output != chain) {
+        if (output != chain || bright != null) {
             SceneBlit.writeBack(output, mainTarget);
         }
         PostFXTargetPool.release(chain);
