@@ -153,6 +153,10 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
     @Getter
     @Setter
     private boolean startingOver = true;
+    /** Whether it is measured what each emitter costs. */
+    @Getter
+    @Setter
+    private boolean measuring = true;
 
     /** An emitter that plays what is shown rather than a graph of the library. */
     private final class Subject extends VFXEmitter {
@@ -511,7 +515,7 @@ public class VFXPreviewTool extends UIElement implements IGraphTool {
         if (instance == null) return;
         var box = camera.isAutomatic() && particles.isPlaying() ? emitter().measure() : null;
         if (box != null) camera.follow(floor ? box.intersect(STAGE) : box);
-        instance.setMeasured(true);
+        instance.setMeasured(measuring);
         picture.tick(instance.alive());
         var text = Component.translatable("photon.vfx.preview.particles", instance.alive());
         double millis = instance.systems().stream().mapToDouble(system -> Math.max(cost(system), 0)).sum();
