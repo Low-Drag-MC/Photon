@@ -20,11 +20,13 @@ import org.jetbrains.annotations.Nullable;
 /** The sections of one level that some effect looks at, in one buffer they all share. Render thread only. */
 public final class SectionCache {
     private static final int FIRST_SLOTS = 32;
-    private static final int MOST_SLOTS = 4096;
+    /** Of 16 KB at most each: together as large as every driver allows one buffer to be. */
+    private static final int MOST_SLOTS = 8192;
+    private static int most = MOST_SLOTS;
 
     static final class Section {
         final long key;
-        /** One more than where in the pool it is; 0 when all of it is {@link #value}. */
+        /** One more than where in the pool it is; 0 when all of it is {@link #value}, -1 when there was no room for it. */
         int slot;
         int value;
         @Nullable
@@ -59,6 +61,7 @@ public final class SectionCache {
     private int used;
     private long version = Long.MIN_VALUE;
     private int revision;
+    private boolean released;
     private boolean closed;
 
     private SectionCache(SectionField field, GpuDevice device) {
@@ -106,6 +109,16 @@ public final class SectionCache {
         return used - free.size();
     }
 
+    /** For tests: how many sections have room, or -1 for as many as usual. */
+    public static void setMost(int most) {
+        SectionCache.most = most < 0 ? MOST_SLOTS : most;
+    }
+
+    boolean isFull() {
+        if (resident() >= most && released) dropUnused();
+        return resident() >= most;
+    }
+
     private long bytes(int slots) {
         return (long) slots * field.words() * 4;
     }
@@ -126,6 +139,12 @@ public final class SectionCache {
 
     void release(Section section) {
         section.users--;
+        released = true;
+    }
+
+    /** Loads one there was no room for before. */
+    void retry(Level level, Section section, CommandList commands) {
+        load(level, section, commands);
     }
 
     void refresh(Level level, CommandList commands) {
@@ -140,6 +159,7 @@ public final class SectionCache {
     }
 
     private void dropUnused() {
+        released = false;
         sections.values().removeIf(section -> {
             if (section.users > 0) return false;
             vacate(section);
@@ -168,7 +188,7 @@ public final class SectionCache {
         if (uniform) {
             vacate(section);
         } else {
-            if (section.slot == 0) section.slot = allocate(commands) + 1;
+            if (section.slot <= 0) section.slot = allocate(commands);
             if (section.slot > 0) {
                 var data = ByteBuffer.allocateDirect(scratch.length * 4).order(ByteOrder.nativeOrder());
                 data.asIntBuffer().put(scratch);
@@ -178,18 +198,18 @@ public final class SectionCache {
         if (section.slot != slotBefore || section.value != valueBefore) revision++;
     }
 
-    /** A free slot, or -1 when there is no room at all. */
+    /** What to keep as {@link Section#slot}. */
     private int allocate(CommandList commands) {
         if (free.isEmpty() && used == slots) dropUnused();
-        if (!free.isEmpty()) return free.removeInt(free.size() - 1);
+        if (isFull()) return -1;
+        if (!free.isEmpty()) return free.removeInt(free.size() - 1) + 1;
         if (used == slots) {
-            if (slots >= MOST_SLOTS) return -1;
             var grown = device.createBuffer("vfx sections", bytes(slots * 2));
             commands.copy(pool.all(), grown.slice(0, pool.size()));
             commands.closeAfter(pool);
             pool = grown;
             slots *= 2;
         }
-        return used++;
+        return ++used;
     }
 }

@@ -138,7 +138,11 @@ final class SectionWindow implements AutoCloseable {
     }
 
     private boolean load(SectionCache cache, Level level, int index, CommandList commands) {
-        if (sections[index] != null) return false;
+        if (sections[index] != null) {
+            if (sections[index].slot >= 0 || cache.isFull()) return false;
+            cache.retry(level, sections[index], commands);
+            return true;
+        }
         int sx = index % SIDE, sz = index / SIDE % SIDE, sy = index / (SIDE * SIDE);
         sections[index] = cache.acquire(level, SectionPos.asLong(x + sx, y + sy, z + sz), commands);
         // known or not, the grid has to say something else now
@@ -175,7 +179,7 @@ final class SectionWindow implements AutoCloseable {
             asking = false;
             if (asked != place) return;
             for (int i = 0; i < COUNT; i++) {
-                if ((answer.getInt((i >> 5) * 4) >>> (i & 31) & 1) != 0 && sections[i] == null) wanted.set(i);
+                if ((answer.getInt((i >> 5) * 4) >>> (i & 31) & 1) != 0 && (sections[i] == null || sections[i].slot < 0)) wanted.set(i);
             }
         });
     }

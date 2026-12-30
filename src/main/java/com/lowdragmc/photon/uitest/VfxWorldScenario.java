@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.client.vfx.data.world.SectionCache;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.block.*;
@@ -76,6 +77,13 @@ public class VfxWorldScenario implements UIScenario {
                 .ticks(5)
                 .step("and there a moment later", VfxWorldScenario::farArrived)
                 .step("a block that goes away", VfxWorldScenario::change)
+                .step("no room for what is around", VfxWorldScenario::full)
+                .ticks(5)
+                .step("and some again", ctx -> {
+                    try (VfxSim sim = ctx.get("full")) {
+                        near(ctx, "on the floor", 0.1, mean(sim.run(1).particles(), p -> p.get("position", 1)), 2e-3);
+                    }
+                })
                 .step("no OpenGL error", ctx -> ctx.check("none", VfxTest.glError() == 0))
                 .server("put the player back", sc -> {
                     var origin = ORIGIN.get();
@@ -426,6 +434,29 @@ public class VfxWorldScenario implements UIScenario {
         try (VfxSim sim = ctx.get("far")) {
             ctx.check("they are not in water, and that is known by now", sim.run(0.05).particles().isEmpty(), 0, sim.particles().size());
         }
+    }
+
+    private static VfxSim above(TestContext ctx) {
+        return sim(ctx, 100, system -> {
+            system.start(SetAttributeBlock.Position.class, at(5.5, 2.5, 15.5));
+            falling(system, 0f, 0f);
+        });
+    }
+
+    /** The first block of a section must not stand for all of it. */
+    private static void full(TestContext ctx) {
+        var pos = ORIGIN.get().offset(SIDE - 1, 0, SIDE - 1);
+        SectionCache.setMost(0);
+        // after a change nothing stays that nobody uses
+        ctx.level().setBlock(pos, Blocks.GLASS.defaultBlockState(), Block.UPDATE_CLIENTS);
+        try (var sim = above(ctx)) {
+            double low = mean(sim.run(1).particles(), p -> p.get("position", 1));
+            ctx.check("nothing is there", low < -2, "< -2", low);
+        } finally {
+            SectionCache.setMost(-1);
+            ctx.level().setBlock(pos, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+        }
+        ctx.put("full", above(ctx).run(0.05));
     }
 
     private static void change(TestContext ctx) {
