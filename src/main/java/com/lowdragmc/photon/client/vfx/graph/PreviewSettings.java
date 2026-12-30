@@ -60,7 +60,7 @@ public final class PreviewSettings {
         of("holy_swords").from(2, 19, 45, 32);
         of("breaking_shield").from(2, 17, 35, 22);
         of("water_storm").from(4.5f, 22, 45, 28);
-        of("water_slash").from(1.6f, 10, 25, 22);
+        of("water_slash").from(1.6f, 9, 10, 30);
         of("great_sword").from(2.4f, 8.5f, 62, 12);
         of("spark_portal").from(2.2f, 7, 78, 6);
         of("spirit_serpent").from(3.4f, 15, 20, 12);

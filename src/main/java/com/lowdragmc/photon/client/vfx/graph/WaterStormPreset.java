@@ -78,13 +78,6 @@ final class WaterStormPreset extends WaterPreset {
         return either(isLess(number, 1f), place(VICTIMS[0], PLACES[0]), either(isLess(number, 2f), place(VICTIMS[1], PLACES[1]), place(VICTIMS[2], PLACES[2])));
     }
 
-    /** Light on the ground, down to nothing at its edge. */
-    private static KilaMaterial lit() {
-        var material = picture("glow_soft");
-        material.alphaClip = 0;
-        return material;
-    }
-
     private static KilaMaterial plain() {
         var material = picture("noise_value");
         material.main.texture.texture = KilaTextures.WHITE;

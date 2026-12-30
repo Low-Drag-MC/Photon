@@ -310,34 +310,65 @@ final class VfxMagicTargets {
 
     // ---- 20 ----------------------------------------------------------------------------------
 
+    private static final double[][] STRUCK = {{0.9, 0.3}, {-2.6, 0.5}, {-0.5, 0.2}, {2.6, 0.5}};
+
     private static void slash(ScenarioBuilder s) {
-        build(s, "a dark pavement", level -> {
-            floor(level, Blocks.MUD_BRICKS, Blocks.MUD_BRICKS, 5, 8);
-            var sword = figure(level, "caster", 0, 0, 0, 0, Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS);
-            sword.setItemSlot(EquipmentSlot.MAINHAND, Items.IRON_SWORD.getDefaultInstance());
-            sword.setRightArmPose(new Rotations(-80, 40, 0));
-            for (int i = 0; i < 2; i++) {
-                figure(level, "victim" + i, i == 0 ? -0.8 : -3.2, 0, i == 0 ? 1.9 : 2.3, i == 0 ? 160 : 100, Items.CHAINMAIL_HELMET, Items.CHAINMAIL_CHESTPLATE, Items.CHAINMAIL_LEGGINGS, Items.CHAINMAIL_BOOTS)
-                        .setRightArmPose(new Rotations(-60, 0, 20));
+        build(s, "a dark floor under one lamp", level -> {
+            level.setDayTime(18000);
+            floor(level, Blocks.SMOOTH_STONE, Blocks.SMOOTH_STONE, 9, 0);
+            for (int x = -LONG; x <= LONG; x++) for (int z = -LONG; z <= LONG; z++) {
+                block(level, x, HIGH, z, Blocks.BLACK_CONCRETE);
+                if (Math.max(Math.abs(x), Math.abs(z)) == LONG) for (int y = 0; y < HIGH; y++) block(level, x, y, z, Blocks.BLACK_CONCRETE);
             }
-        }, new Vec3(0.2, 4.4, 6), new Vec3(-0.2, 1, 0));
+            for (int[] lamp : new int[][]{{-4, -1}, {-1, 2}, {3, 3}, {-4, 4}}) lamp(level, lamp[0], 1, lamp[1], 9);
+            figure(level, "caster", 0, 0, 0, 0, Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS)
+                    .setItemSlot(EquipmentSlot.MAINHAND, Items.IRON_SWORD.getDefaultInstance());
+            for (int i = 0; i < 4; i++) {
+                var victim = figure(level, "victim" + i, STRUCK[i][0], 0, STRUCK[i][1] - 9, new float[]{60, -60, -60, 60}[i], Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE, Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS);
+                for (var slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+                    victim.getItemBySlot(slot).set(DataComponents.DYED_COLOR, new DyedItemColor(0x35302D, false));
+                }
+                victim.setItemSlot(EquipmentSlot.MAINHAND, Items.STONE_SWORD.getDefaultInstance());
+            }
+        }, new Vec3(0, 3.5, 3.4), new Vec3(0, 0.75, 0));
         builds(s, "water_slash");
         film(s, "slash", t -> {
             play(t, "water_slash");
-            for (var moment : new float[]{0.3f, 0.8f, 1.2f, 1.42f}) shot(t, "slash", moment);
+            act(t, time -> {
+                with("caster", stand -> {
+                    float strikes = moves(time, 0, 4.72f, 0.3f, 1, 5.33f, 0.16f, 2), up = moves(time, 0, 5.95f, 0.22f, 1, 6.87f, 0.21f, 0), lands = moves(time, 0, 6.87f, 0.2f, 1);
+                    put(stand, Mth.lerp(lands, strikes < 1 ? -1.7 * strikes : Mth.lerp(strikes - 1, -1.7, 0.4), 0.5), 2.4 * Mth.smoothstep(up), Mth.lerp(lands, 0.5 * Math.min(1, strikes), -0.2));
+                    float arm = moves(time, -35, 1.4f, 0.12f, -190, 1.88f, 0.06f, -40, 1.94f, 0.06f, -170, 4.3f, 0.3f, -60, 5.3f, 0.06f, -100, 6.1f, 0.2f, -185, 7, 0.1f, -40, 8, 0.6f, -150, 10.4f, 0.8f, -30);
+                    stand.setRightArmPose(new Rotations(arm, moves(time, -30, 1.88f, 0.1f, 20, 4.72f, 0.1f, 50, 5.33f, 0.12f, -50, 6, 0.2f, 0), 0));
+                    stand.setLeftArmPose(new Rotations(moves(time, -40, 1.88f, 0.1f, 25), 0, -20));
+                    stand.setHeadPose(new Rotations(moves(time, 12, 6.8f, 0.2f, 30, 8, 0.5f, 10), 0, 0));
+                    float apart = moves(time, 8, 1.85f, 0.1f, 28, 10.4f, 0.6f, 4);
+                    stand.setRightLegPose(new Rotations(-apart, 0, 3));
+                    stand.setLeftLegPose(new Rotations(apart, 0, -3));
+                });
+                for (int i = 0; i < 4; i++) {
+                    int each = i;
+                    float hit = new float[]{4.95f, 5.38f, 7.12f, 7.12f}[i], comes = i < 2 ? 3.9f : 5.9f;
+                    with("victim" + i, stand -> {
+                        float near = moves(time, 0, comes, 0.75f, 1), thrown = moves(time, 0, hit, 0.6f, 1), gone = moves(time, 0, hit + 0.6f, 0.3f, 1), steps = Mth.sin(time * 14) * (near < 1 ? 1 : 0.15f), side = each % 3 == 0 ? 1 : -1;
+                        put(stand, STRUCK[each][0] + side * 2.6 * thrown, 1.5 * Mth.sin(thrown * Mth.PI) - 4 * gone - (near > 0 ? 0 : 6), STRUCK[each][1] - 4.5 * (1 - near) - 1.5 * thrown);
+                        stand.setRightArmPose(new Rotations(-80 - 60 * thrown, 0, 20 + 40 * thrown));
+                        stand.setLeftArmPose(new Rotations(-20 - 90 * thrown, 0, -20 - 60 * thrown));
+                        stand.setBodyPose(new Rotations(-40 * thrown, 0, side * 30 * thrown));
+                        stand.setRightLegPose(new Rotations(steps * 30 - 50 * thrown, 0, 5));
+                        stand.setLeftLegPose(new Rotations(steps * -30 - 20 * thrown, 0, -5));
+                    });
+                }
+                double dash = Mth.smoothstep(moves(time, 0, 4.4f, 0.6f, 1, 5.7f, 0.5f, 0)), leap = Mth.smoothstep(moves(time, 0, 5.8f, 0.5f, 1, 7.4f, 1.2f, 0.4f));
+                view(new Vec3(-0.6 * dash + 0.3 * leap, 3.5 + 0.3 * dash + leap, 3.4 + 0.8 * dash + 1.4 * leap), new Vec3(-0.7 * dash + 0.3 * leap, 0.75 + 0.7 * leap, 0.4 * dash + 0.3 * leap));
+            });
+            for (var moment : new float[]{0.3f, 0.8f, 1.5f, 1.9f}) shot(t, "slash", moment);
             closely(t, "slash_a", 16, 0.1f);
-            for (var moment : new float[]{1.5f, 1.6f, 1.75f, 1.9f, 2.1f, 2.4f, 2.7f, 3, 3.3f, 3.75f}) shot(t, "slash", moment);
+            for (var moment : new float[]{1.94f, 2, 2.07f, 2.14f, 2.27f, 2.4f, 2.57f, 2.77f, 3.03f, 3.3f, 3.5f, 3.77f, 4.2f, 4.9f}) shot(t, "slash", moment);
             closely(t, "slash_b", 16, 0.15f);
-            for (var moment : new float[]{3.85f, 4, 4.2f}) shot(t, "slash", moment);
-            for (int i = 1; i <= 4; i++) {
-                until(t, 4.2f + i * 0.08f);
-                move(t, "caster", 0, 3.4 * Mth.smoothstep(i / 4.0), 0);
-            }
-            for (var moment : new float[]{4.6f, 4.9f, 5.05f}) shot(t, "slash", moment);
-            move(t, "caster", 0.9, 0, 0.9);
-            shot(t, "slash", 5.17f);
+            for (var moment : new float[]{5, 5.07f, 5.17f, 5.4f, 5.5f, 5.65f, 5.83f, 6.23f, 6.5f, 6.94f, 7.04f}) shot(t, "slash", moment);
             closely(t, "slash_c", 16, 0.15f);
-            for (var moment : new float[]{5.26f, 5.4f, 5.6f, 5.9f, 6.5f, 7.4f}) shot(t, "slash", moment);
+            for (var moment : new float[]{7.1f, 7.17f, 7.27f, 7.37f, 7.5f, 7.67f, 7.83f, 8.1f, 8.57f, 9, 9.5f, 10.3f}) shot(t, "slash", moment);
             ends(t, "water_slash");
         });
     }

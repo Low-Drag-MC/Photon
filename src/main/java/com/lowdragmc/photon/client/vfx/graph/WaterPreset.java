@@ -1,15 +1,12 @@
 package com.lowdragmc.photon.client.vfx.graph;
 
-import com.lowdragmc.kilagraph.rendertype.nodes.math.interpolation.LerpNode;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDissolve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexture;
-import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
-import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.DragBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
@@ -120,6 +117,13 @@ abstract class WaterPreset extends SpellPreset {
         return output;
     }
 
+    /** Light on the ground, down to nothing at its edge. */
+    protected static KilaMaterial lit() {
+        var material = picture("glow_soft");
+        material.alphaClip = 0;
+        return material;
+    }
+
     /** Clouds of the finest drops that swell and are eaten away. */
     protected final VFXSystemBuilder.Context clouds(VFXSystemBuilder clouds, float smallest, float largest, float alpha, int... shades) {
         clouds.start(SetAttributeBlock.Size.class).onTheWay(smallest, largest);
@@ -150,61 +154,5 @@ abstract class WaterPreset extends SpellPreset {
 
     protected final Value easedOut(Value share) {
         return minus(1f, times(minus(1f, share), minus(1f, share)));
-    }
-
-    /** White where there is foam: custom data 0 x says how little of it is left, 0 for a cover and 1 for none. */
-    protected static KilaMaterial foam(float across, float along, float scrollAcross, float scrollAlong) {
-        var material = picture("noise_value");
-        material.main.texture.texture = KilaTextures.WHITE;
-        material.additive = 0.25f;
-        dissolves(material, "foam", across, along);
-        material.dissolve.texture.scroll(scrollAcross, scrollAlong);
-        material.dissolve.softness = 0.09f;
-        return material;
-    }
-
-    /** A little of everything between the darkest and the lightest water. */
-    protected static KilaMaterial water(KilaMaterial material) {
-        return ramp(material, 0xFF404040, 0xFFA0A0A0, 0xFFE8E8E8, 0xFFFFFFFF);
-    }
-
-    /** Tongues of water out of a place, the way {@code direction} goes. */
-    protected final VFXSystemBuilder.Context jets(VFXSystemBuilder jets, Object wide, Value length, float gone) {
-        var output = quad(jets, dissolves(ramp(oneOf(picture("water_jets"), 4, 1), 0xFF989898, 0xFFD8D8D8, 0xFFFFFFFF, 0xFFFFFFFF), "foam", 0.7f, 1.4f), COVERS);
-        output.option(OutputContext.LIGHTING, OutputContext.LIGHT_FULL);
-        var half = graph.node(LerpNode.class).input("t", 0.5f);
-        tint(tint(half, "a", WATER, water), "b", FOAM, white);
-        change(output, SetAttributeBlock.Color.class, Composition.MULTIPLY, new Value(half, "out"));
-        brighter(output, 1.3f);
-        faces(output, OrientBlock.DIRECTION);
-        var grown = lerp(0.2f, 1f, easedOut(lived()));
-        large(output, 1f);
-        scaled(output, vec3(wide, times(length, grown), 1f));
-        change(output, SetAttributeBlock.Position.class, Composition.ADD, sum(times(get("direction"), times(times(length, grown), sum(0.5f, times(lived(), 0.35f)))), times(UP, times(times(lived(), lived()), -0.8f))));
-        data(output, lerp(-0.1f, 1.05f, smoothstep(gone, 1f, lived())), 0f);
-        return output;
-    }
-
-    /** Drops that fly, fall and are gone where they land. */
-    protected final void drops(VFXSystemBuilder drops, float shortest, float longest, float wide) {
-        lives(drops, shortest, longest);
-        drops.start(SetAttributeBlock.Size.class).onTheWay(wide * 0.5f, wide * 1.6f);
-        drops.update(GravityBlock.class);
-        drops.update(DragBlock.class).input("drag", 0.7f);
-        drops.update(CollideBlocksBlock.class).input("bounce", 0f).input("lifetimeLoss", 1f);
-        var output = foamy(quad(drops, "water:drop", COVERS)).option(OutputContext.LIGHTING, OutputContext.LIGHT_FULL);
-        faces(output, OrientBlock.VELOCITY);
-        scaled(output, vec3(1f, sum(1f, times(length(get("velocity")), 0.32f)), 1f));
-        waxes(output, "alpha", 0, 0.9f, 0.7f, 0.9f, 1, 0);
-    }
-
-    protected final void spray(VFXSystemBuilder mist, float smallest, float largest, float alpha) {
-        mist.start(SetAttributeBlock.Size.class).onTheWay(smallest, largest);
-        turned(mist, new Vector3f(), new Vector3f(0, 0, 360));
-        mist.update(DragBlock.class).input("drag", 2.2f);
-        mist.update(TurbulenceBlock.class).input("strength", 0.8f).input("frequency", 0.5f);
-        var output = wet(quad(mist, ramp(soft(oneOf(picture("smoke_puff"), 2, 2), 0.8f), 0xFF9FE0E8, 0xFFFFFFFF), COVERS));
-        waxes(output, "alpha", 0, 0, 0.08f, alpha, 0.45f, alpha * 0.5f, 1, 0);
-        overLife(output, "size", 0.35f, 1).input("curve", slowing());
     }
 }
