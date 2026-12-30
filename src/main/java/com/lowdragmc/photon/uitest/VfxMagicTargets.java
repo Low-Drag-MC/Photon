@@ -2,26 +2,39 @@ package com.lowdragmc.photon.uitest;
 
 import com.lowdragmc.kilagraph.rendertype.nodes.channel.CombineNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.channel.SplitNode;
+import com.lowdragmc.lowdraglib2.math.GradientColor;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLayer;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexture;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTextures;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.postfx.PhotonPostFX;
 import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
 import com.lowdragmc.photon.client.postfx.runtime.PostFXCamera;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.OrientBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.PositionRowsBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
+import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.CameraNode;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Rotations;
 import net.minecraft.core.component.DataComponents;
@@ -40,16 +53,10 @@ import net.minecraft.world.level.block.LightBlock;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
-import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
-
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.function.Consumer;
 
 import static com.lowdragmc.photon.uitest.VfxTargetsScenario.*;
 
@@ -89,6 +96,11 @@ final class VfxMagicTargets {
             ctx.log("%s %.2f was taken at %.2f".formatted(name, moment, VfxTest.playing().instance().clock()));
             VfxTest.rate(1);
         });
+    }
+
+    /** How much the camera sees, in degrees: less from farther away looks the way it does in films. */
+    private static void lens(ScenarioBuilder s, int degrees) {
+        s.step("a lens of " + degrees + " degrees", ctx -> LightTestConfig.set(Minecraft.getInstance().options.fov(), degrees));
     }
 
     private static void play(ScenarioBuilder s, String preset) {
@@ -287,25 +299,107 @@ final class VfxMagicTargets {
 
     // ---- 17 ----------------------------------------------------------------------------------
 
+    /** Clouds before a storm, painted on a wall far behind: none of the skies of the game is as light and as dull. */
+    private static void stormy(VFXGraph graph) {
+        var sky = graph.system().named("sky").capacity(1).world();
+        sky.spawn(SpawnBurstBlock.class).input("count", 1);
+        sky.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
+        sky.start(SetAttributeBlock.Position.class).input("value", new Vector3f(0, 12, -29));
+        sky.start(SetAttributeBlock.Size.class).input("value", 1f);
+        sky.start(SetAttributeBlock.Scale.class).input("value", new Vector3f(110, 26, 1));
+        for (int i = 0; i < 2; i++) {
+            var material = new KilaMaterial();
+            material.fog = material.worldLight = false;
+            material.main.texture.texture = MaterialLibrary.texture(i == 0 ? "noise_value" : "mask_up");
+            material.blend = BlendMode.Preset.ALPHA;
+            if (i == 0) {
+                material.main.texture.tiling(2, 1.3f).scroll(0.004f, 0);
+                material.layer.setEnable(true);
+                material.layer.texture.texture = MaterialLibrary.texture("noise_value");
+                material.layer.texture.tiling(5, 3).scroll(0.007f, 0.001f);
+                material.layer.blend = KilaLayer.Blend.LERP;
+                material.layer.strength.value = 0.4f;
+                material.ramp.setEnable(true);
+                material.ramp.gradient.getRgbP().clear();
+                material.ramp.gradient.getRgbP().addAll(new GradientColor(0xFF0E1A24, 0xFF16252F, 0xFF22343C, 0xFF35494F, 0xFF556C70).getRgbP());
+            } else {
+                material.main.texture.colorMode = KilaTexture.ColorMode.LUMINANCE_AS_ALPHA;
+                material.color = new HDRColor(0.24f, 0.28f, 0.29f, 0.9f, 1);
+                material.vertexColor = KilaMaterial.VertexColor.IGNORE;
+            }
+            int order = i;
+            sky.output(QuadOutputContext.class).material(material, BlendMode.Preset.ALPHA).look(look -> look.setOrderInLayer(order - 100))
+                    .block(OrientBlock.class).option(OrientBlock.MODE, OrientBlock.AXES);
+        }
+    }
+
+    /** Thin light joints between large tiles. */
+    private static void joints(VFXGraph graph) {
+        for (int i = 0; i < 2; i++) {
+            var lines = graph.system().named(i == 0 ? "along" : "across").capacity(40).world();
+            lines.spawn(SpawnBurstBlock.class).input("count", 40);
+            lines.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
+            lines.start(PositionRowsBlock.class).input("rows", i == 0 ? new Vector3f(40, 1, 1) : new Vector3f(1, 1, 40)).input("center", new Vector3f(1, -0.5f, 0)).input("extent", new Vector3f(100, 0, 100));
+            lines.start(SetAttributeBlock.Size.class).input("value", 1f);
+            lines.start(SetAttributeBlock.Scale.class).input("value", i == 0 ? new Vector3f(0.035f, 0.01f, 100) : new Vector3f(100, 0.01f, 0.035f));
+            var material = new KilaMaterial();
+            material.worldLight = false;
+            material.main.texture.texture = KilaTextures.WHITE;
+            material.color = new HDRColor(0.3f, 0.32f, 0.36f, 0.6f, 1);
+            lines.output(MeshOutputContext.class).material(material, BlendMode.Preset.ALPHA).look(look -> {
+                look.setModel(new MeshData(new ObjModelSource(Photon.id("models/cube.obj"))));
+                look.setOrderInLayer(-3);
+            });
+        }
+    }
+
+    /** The dull light of the sky on a floor that shines. */
+    private static void sheen(VFXGraph graph) {
+        var sheen = graph.system().named("sheen").capacity(1).world();
+        sheen.spawn(SpawnBurstBlock.class).input("count", 1);
+        sheen.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
+        sheen.start(SetAttributeBlock.Position.class).input("value", new Vector3f(0, -0.505f, 0));
+        sheen.start(SetAttributeBlock.Size.class).input("value", 1f);
+        sheen.start(SetAttributeBlock.Scale.class).input("value", new Vector3f(100, 0.01f, 100));
+        var material = new KilaMaterial();
+        material.worldLight = false;
+        material.main.texture.texture = KilaTextures.WHITE;
+        material.color = new HDRColor(0.045f, 0.055f, 0.07f, 1, 1);
+        sheen.output(MeshOutputContext.class).material(material, BlendMode.Preset.ADDITIVE).look(look -> {
+            look.setModel(new MeshData(new ObjModelSource(Photon.id("models/cube.obj"))));
+            look.setOrderInLayer(-4);
+        });
+    }
+
     private static void dark(ScenarioBuilder s) {
+        lens(s, 40);
+        s.step("a sky", ctx -> VfxTest.graph("sky", graph -> {
+            stormy(graph);
+            joints(graph);
+            sheen(graph);
+        }));
         build(s, "dark tiles at dusk", level -> {
-            level.setDayTime(13050);
-            floor(level, Blocks.POLISHED_BLACKSTONE, Blocks.POLISHED_DEEPSLATE, 4, 0);
-        }, new Vec3(-3.7, 1.8, 7.9), new Vec3(0, 3.1, 0));
+            level.setDayTime(14500);
+            floor(level, Blocks.GRAY_CONCRETE, Blocks.GRAY_CONCRETE, 4, 0);
+        }, new Vec3(0, 2.6, 16.4), new Vec3(0, 4, 0));
         builds(s, "boiling_dome");
         builds(s, "dark_whirlwind");
+        var spells = new ArrayList<BlockEffectExecutor>();
         film(s, "void", t -> {
             t.step("play them", ctx -> {
                 VfxTest.glError();
-                VfxTest.play(ctx, ORIGIN.get().offset(-5, 0, -2), VfxTest.emitter(VFXPresets.path("boiling_dome")));
-                VfxTest.play(ctx, ORIGIN.get().offset(4, 0, 2), VfxTest.emitter(VFXPresets.path("dark_whirlwind")));
+                VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VfxTest.path("sky")));
+                spells.clear();
+                spells.add(VfxTest.play(ctx, ORIGIN.get().offset(-6, 0, -4), VfxTest.emitter(VFXPresets.path("boiling_dome"))));
+                spells.add(VfxTest.play(ctx, ORIGIN.get().offset(4, 0, 0), VfxTest.emitter(VFXPresets.path("dark_whirlwind"))));
             });
             for (var moment : new float[]{0.4f, 0.9f, 2, 2.33f, 2.67f, 3, 3.33f, 3.67f, 4, 4.5f, 5}) shot(t, "void", moment);
             closely(t, "void_a", 24, 0.25f);
-            t.step("end them", ctx -> VfxTest.leave());
+            t.step("end them, not the sky", ctx -> spells.forEach(spell -> spell.getRuntime().destroy(false)));
             for (int i = 0; i < 4; i++) t.ticks(4).screenshot("void_ends_" + i);
             ends(t, "void");
         });
+        lens(s, 70);
     }
 
     // ---- 20 ----------------------------------------------------------------------------------

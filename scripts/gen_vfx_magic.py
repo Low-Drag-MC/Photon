@@ -486,9 +486,9 @@ def ball():
 
 @makes
 def whirl():
-    """A wind that turns, standing at the origin and one high along z: a wide foot, a narrow waist and an open top. u around, v up."""
-    m, around_, rows = Model(), 64, 28
-    heights, radii = (0, 0.05, 0.13, 0.24, 0.4, 0.6, 0.8, 1.0), (0.5, 0.415, 0.315, 0.245, 0.205, 0.2, 0.225, 0.275)
+    """A massive wind that turns, standing at the origin and one high along z: from a very wide foot to a column. u around, v up."""
+    m, around_, rows = Model(), 72, 28
+    heights, radii = (0, 0.06, 0.14, 0.23, 0.31, 0.42, 0.66, 0.82, 1.0), (0.5, 0.5, 0.48, 0.405, 0.305, 0.236, 0.21, 0.202, 0.22)
 
     spline = PchipInterpolator(heights, radii)
 
@@ -504,6 +504,24 @@ def whirl():
             corners = [corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)]
             m.quad(*[(p, uv) for p, uv, _ in corners], normals=[n for *_, n in corners])
     m.write("whirl", "a whirlwind along z, one high and wide at its foot")
+
+
+@makes
+def crown():
+    """What is thrown up around a foot: a wall one high along z, opening outwards. u around, v up."""
+    m, around_, rows = Model(), 96, 6
+
+    def corner(i, j):
+        z, turn = j / rows, TAU * i / around_
+        r_, slope = 0.5 + 0.2 * z ** 1.7, 0.34 * z ** 0.7
+        n = np.array((np.cos(turn), np.sin(turn), -slope))
+        return (r_ * np.cos(turn), r_ * np.sin(turn), z), (i / around_, z), tuple(n / np.linalg.norm(n))
+
+    for i in range(around_):
+        for j in range(rows):
+            corners = [corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)]
+            m.quad(*[(p, uv) for p, uv, _ in corners], normals=[n for *_, n in corners])
+    m.write("crown", "a wall around the origin, one high along z and opening outwards")
 
 
 @makes
