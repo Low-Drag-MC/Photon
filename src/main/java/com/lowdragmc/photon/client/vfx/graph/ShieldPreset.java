@@ -605,10 +605,11 @@ final class ShieldPreset extends SpellPreset {
     private void spear() {
         var beams = burst("beams", 16, 8, THIRD);
         stands(beams, blow());
-        change(beams.starter(), "direction", Composition.OVERWRITE, unit(sum(vec3(1f, 0.2f, -0.2f), random(new Vector3f(-0.35f, -0.4f, -0.4f), new Vector3f(0.35f, 0.6f, 0.4f)))));
+        var main = isLess(count(), 0.5f);
+        change(beams.starter(), "direction", Composition.OVERWRITE, unit(either(main, vec3(1f, 0.3f, -0.15f), sum(vec3(1f, 0.2f, -0.2f), random(new Vector3f(-0.35f, -0.4f, -0.4f), new Vector3f(0.35f, 0.6f, 0.4f))))));
         lives(beams, BREAKS - THIRD);
-        var output = cold(ray(beams, "beams", random(0.8f, 2f), random(3f, 9f), false));
-        change(output, "alpha", Composition.MULTIPLY, times(comesAndGoes(0.9f, 0.1f), random(0.1f, 0.33f)));
+        var output = cold(ray(beams, "beams", either(main, 2.4f, random(0.8f, 2f)), either(main, 9f, random(3f, 9f)), false));
+        change(output, "alpha", Composition.MULTIPLY, times(comesAndGoes(0.7f, 0.1f), either(main, 0.6f, random(0.1f, 0.33f))));
 
         var heart = burst("heart of it", 1, 1, THIRD);
         stands(heart, times(blow(), 1.01f));
