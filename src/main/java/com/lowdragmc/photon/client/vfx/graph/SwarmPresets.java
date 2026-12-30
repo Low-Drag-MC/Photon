@@ -83,12 +83,12 @@ final class SwarmPresets extends PresetBuilder {
         balls.update(DragBlock.class).input("drag", 0.35f);
         balls.update(LimitSpeedBlock.class).input("limit", 11f);
 
-        var crowd = graph.node(NeighborsNode.class).input(NeighborsNode.RADIUS, size * 1.3f).input(NeighborsNode.MOST, 32);
-        var squeezed = graph.node(RemapNode.class).input("inMin", 9f).input("inMax", 17f).input("outMin", 0f).input("outMax", 1f);
+        var crowd = graph.node(NeighborsNode.class).input(NeighborsNode.RADIUS, size * 2.1f).input(NeighborsNode.MOST, 80);
+        var squeezed = graph.node(RemapNode.class).input("inMin", 26f).input("inMax", 52f).input("outMin", 0f).input("outMax", 1f);
         wire(crowd, "count", squeezed, "in");
-        var tone = graph.node(SampleGradientNode.class).input("gradient", gradient(0xFF0B4A78, 0xFF14679C, 0xFF7A3A52, 0xFFFF4A20, 0xFFFFB060));
+        var tone = graph.node(SampleGradientNode.class).input("gradient", gradient(0xFF0A4470, 0xFF125C90, 0xFF9A2A5C, 0xFFFF3A30, 0xFFFF9A58));
         wire(squeezed, "out", tone, "time");
-        wire(times(tone, "color", 1.5f), "out", balls.update(ApproachBlock.class).option(AttributeOption.ATTRIBUTE, "color").input("speed", 5f), "to");
+        wire(times(tone, "color", 2f), "out", balls.update(ApproachBlock.class).option(AttributeOption.ATTRIBUTE, "color").input("speed", 3f), "to");
 
         var solve = balls.stage(4);
         solve.block(CollideParticlesBlock.class).input("bounce", 0.05f).input("strength", 0.8f).input("most", 20);

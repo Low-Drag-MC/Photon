@@ -50,7 +50,7 @@ final class MissileSwarmPreset extends PresetNodes {
     private void missiles() {
         // three volleys, one shortly after the other
         for (int i = 0; i < 3; i++) {
-            missiles.spawn(SpawnPeriodicBlock.class).input("count", 52f).input("period", PERIOD).input("first", 0.2f + i * 0.35f);
+            missiles.spawn(SpawnPeriodicBlock.class).input("count", 76f).input("period", PERIOD).input("first", 0.2f + i * 0.35f);
         }
         missiles.start(PositionShapeBlock.class).option(ShapePorts.OPTION, "sphere").input("radius", 0.5f).input("center", BURST);
         // as an umbrella: outwards, and some of them up first
@@ -59,7 +59,7 @@ final class MissileSwarmPreset extends PresetNodes {
         change(missiles.starter(), SetAttributeBlock.Velocity.class, Composition.MULTIPLY, outward);
         mostly(missiles.start(AttributeOverLifeBlock.class), "velocity", Composition.ADD, new Vector3f(0, 0.5f, 0), new Vector3f(0, 4.5f, 0));
         missiles.start(SetAttributeBlock.Lifetime.class).input("value", 6f);
-        missiles.start(SetAttributeBlock.Size.class).onTheWay(0.13f, 0.22f);
+        missiles.start(SetAttributeBlock.Size.class).onTheWay(0.17f, 0.32f);
         missiles.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 0.8f, 0.5f, 1, 5));
         missiles.update(GravityBlock.class).input("force", down(8.5f));
         missiles.update(TurbulenceBlock.class).input("strength", 3f).input("frequency", 0.4f).input("evolution", 0.4f);
@@ -76,7 +76,7 @@ final class MissileSwarmPreset extends PresetNodes {
         var flames = graph.system().named("flames").capacity(8192).world();
         missiles.trigger(TriggerBlock.OVER_DISTANCE, flames).input("rate", 12f);
         flames.inherit("position", "size").inheritAs("stripIndex", "particleId");
-        flames.start(SetAttributeBlock.Lifetime.class).input("value", 0.24f);
+        flames.start(SetAttributeBlock.Lifetime.class).input("value", 0.3f);
         flames.start(SetAttributeBlock.Color.class).input("value", new HDRColor(1, 1, 1, 1, 3));
         var streaks = flames.output(RibbonOutputContext.class).material(texture("kila_tail"), BlendMode.Preset.ADDITIVE);
         overLife(streaks, "size", 2.2f, 1.2f);

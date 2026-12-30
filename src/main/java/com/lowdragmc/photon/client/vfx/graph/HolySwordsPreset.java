@@ -195,7 +195,7 @@ final class HolySwordsPreset extends SpellPreset {
         change(rays.starter(), "direction", Composition.OVERWRITE, unit(sum(times(get("position"), vec3(1f, 0f, 1f)), times(UP, random(0.1f, 1.4f)))));
         change(rays.starter(), SetAttributeBlock.Position.class, Composition.OVERWRITE, sum(times(get("position"), radius(0.97f)), ground(0)));
         lives(rays, 0.28f, 0.55f);
-        change(rays(rays, random(3f, 7f), random(9f, 19f), false, 1f), SetAttributeBlock.Color.class, Composition.MULTIPLY, vec3(0.85f, 0.82f, 0.65f));
+        change(rays(rays, random(2f, 4.5f), random(9f, 19f), false, 0.42f), SetAttributeBlock.Color.class, Composition.MULTIPLY, vec3(0.85f, 0.82f, 0.65f));
     }
 
     // ---- swords ------------------------------------------------------------------------------

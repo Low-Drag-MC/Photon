@@ -131,7 +131,7 @@ final class FrostPrisonPreset extends PresetNodes {
         material.main.texture.texture = MaterialLibrary.texture("ice");
         material.main.texture.wrap(KilaTexture.Wrap.REPEAT, KilaTexture.Wrap.REPEAT);
         material.main.texture.tiling(tiling, tiling);
-        ramp(material, 0xFF355F8A, 0xFF6C9CC6, 0xFFA9CDE6, 0xFFEAF7FF);
+        ramp(material, 0xFF35526C, 0xFF7193AE, 0xFFAAC6D8, 0xFFEAF4FA);
         material.worldLight = false;
         material.matcap.setEnable(true);
         material.matcap.strength = 0.25f;
@@ -245,7 +245,7 @@ final class FrostPrisonPreset extends PresetNodes {
         change(crumbs.starter(), SetAttributeBlock.Velocity.class, Composition.OVERWRITE, sum(times(get("direction"), random(0.3f, 4f)), random(new Vector3f(-1, 0, -1), new Vector3f(1, 4, 1))));
         falls(crumbs, LIES * 0.4f, LIES * 0.9f);
         var pieces = mesh(crumbs, model("ice_shard"), lit(0.35f, 0.3f), BlendMode.Preset.OPAQUE).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD);
-        put(change(pieces, SetAttributeBlock.Color.class, Composition.BLEND, new HDRColor(0.55f, 0.78f, 0.95f, 1, 1)), "blend", random(0f, 0.7f));
+        put(change(pieces, SetAttributeBlock.Color.class, Composition.BLEND, new HDRColor(0.6f, 0.76f, 0.88f, 1, 1)), "blend", random(0f, 0.7f));
         overLife(pieces, "size", 1, 0, 0.65f);
     }
 
@@ -355,7 +355,7 @@ final class FrostPrisonPreset extends PresetNodes {
         onGround(mist, 0.25f);
         mist.start(SpeedBlock.class).input("min", 0.1f).input("max", 0.7f);
         mist.start(SetAttributeBlock.Lifetime.class).onTheWay(1.2f, 2.8f);
-        puff(mist, 0.9f, 2.4f, 0.3f);
+        puff(mist, 0.9f, 2.6f, 0.42f);
     }
 
     private void puff(VFXSystemBuilder mist, float smallest, float largest, float alpha) {
@@ -446,7 +446,7 @@ final class FrostPrisonPreset extends PresetNodes {
         put(cloud.start(PositionShapeBlock.class).option(ShapePorts.OPTION, VFXShapes.SPHERE.id()).input("radius", 1.2f), "center", above(1));
         cloud.start(SpeedBlock.class).input("min", 1.5f).input("max", 9f);
         cloud.start(SetAttributeBlock.Lifetime.class).onTheWay(0.7f, 2.6f);
-        puff(cloud, 1.2f, 3.6f, 0.4f);
+        puff(cloud, 1.4f, 4.2f, 0.6f);
     }
 
     private VFXSystemBuilder atBurst(String name, int capacity, int count) {
@@ -461,11 +461,13 @@ final class FrostPrisonPreset extends PresetNodes {
         var along = times(get("direction"), times(get("size"), random(0f, 0.9f)));
         change(shards.starter(), SetAttributeBlock.Position.class, Composition.ADD, along);
         var out = times(minus(get("position"), feet()), vec3(1f, 0.3f, 1f));
-        change(shards.starter(), SetAttributeBlock.Velocity.class, Composition.OVERWRITE, sum(times(out, random(0.8f, 4.5f)), random(new Vector3f(-1.5f, 0.5f, -1.5f), new Vector3f(1.5f, 5.5f, 1.5f))));
-        change(shards.starter(), SetAttributeBlock.Size.class, Composition.OVERWRITE, least(times(get("size"), random(0.15f, 0.42f)), 0.55f));
+        change(shards.starter(), SetAttributeBlock.Velocity.class, Composition.OVERWRITE, sum(times(out, random(0.8f, 6f)), random(new Vector3f(-2, 0.5f, -2), new Vector3f(2, 6, 2))));
+        change(shards.starter(), SetAttributeBlock.Size.class, Composition.OVERWRITE, least(times(get("size"), random(0.07f, 0.27f)), 0.36f));
         shards.start(SetAttributeBlock.Scale.class).between(new Vector3f(0.6f), new Vector3f(1.3f));
         falls(shards, LIES * 0.5f, LIES);
-        overLife(mesh(shards, model("ice_shard"), ice(1), BlendMode.Preset.OPAQUE), "size", 1, 0, 0.65f);
+        var pieces = mesh(shards, model("ice_shard"), ice(1), BlendMode.Preset.OPAQUE);
+        overLife(pieces, "size", 1, 0, 0.65f);
+        change(pieces, SetAttributeBlock.Color.class, Composition.MULTIPLY, lerp(1f, random(0.18f, 0.6f), smoothstep(0.1f, 0.8f, get("age"))));
     }
 
     /** The longest of them fly on, away from where the blow came, and leave thorns in the air. */

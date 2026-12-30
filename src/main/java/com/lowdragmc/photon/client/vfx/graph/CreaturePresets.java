@@ -174,7 +174,7 @@ final class CreaturePresets extends PresetNodes {
         change(shapes, SetAttributeBlock.Color.class, Composition.MULTIPLY, new HDRColor(0.45f, 0.45f, 0.45f, 1, 1));
         tint(shapes, new HDRColor(0.95f, 0.9f, 0.88f, 1, 1), either(chance(0.07f), 1f, 0f));
         put(shapes.block(AttributeOverLifeBlock.class).option(AttributeOverLifeBlock.ATTRIBUTE, "color").option(Composition.OPTION, Composition.BLEND)
-                .option(AttributeOverLifeBlock.BY, AttributeOverLifeBlock.RANDOM).input("gradient", gradient(0xff290103, 0xff4f0205, 0xff730407, 0xff8c0509, 0xff050305, 0xff050305)),
+                .option(AttributeOverLifeBlock.BY, AttributeOverLifeBlock.RANDOM).input("gradient", gradient(0xff5c060c, 0xff960a14, 0xffc4101c, 0xffe01a28, 0xff140a0e, 0xff140a0e)),
                 "blend", either(petal, smoothstep(0f, 0.35f, get("age")), 0f));
         change(shapes, SetAttributeBlock.Size.class, Composition.MULTIPLY, either(petal, lerp(1f, random(1.6f, 3.8f), smoothstep(0f, 0.5f, get("age"))), 0.55f));
         change(shapes, SetAttributeBlock.Size.class, Composition.MULTIPLY, envelope(EnvelopeNode.LIFE, 0f, 0f, either(petal, 1f, 0.7f), 0.3f));

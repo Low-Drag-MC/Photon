@@ -134,7 +134,7 @@ final class MeteorPreset extends WiredPreset {
         cloud.update(DragBlock.class).input("drag", 2.5f);
         gas(cloud.output(SmokeOutputContext.class), new Vector3f(19, 11, 16), new Vector3f(-4.5f, 5, 2), 150)
                 .input("radius", 0.55f).input("smokeRate", 4f).input("heatRate", 13f).input("carry", 9f)
-                .input(SmokeOutputContext.DISSIPATION, 0.16f).input(SmokeOutputContext.COOLING, 1.15f).input(SmokeOutputContext.BUOYANCY, 1f)
+                .input(SmokeOutputContext.DISSIPATION, 0.16f).input(SmokeOutputContext.COOLING, 0.72f).input(SmokeOutputContext.BUOYANCY, 1f)
                 .input(SmokeOutputContext.EXPANSION, 0.12f).input(SmokeOutputContext.DRAG, 0.5f)
                 .input(SmokeOutputContext.VORTICITY, 1f).input(SmokeOutputContext.TURBULENCE, 0.9f).input(SmokeOutputContext.TURBULENCE_SIZE, 1f)
                 .input(SmokeOutputContext.THICKNESS, 9f).option(SmokeOutputContext.LAMP_SHADOWS, 3);

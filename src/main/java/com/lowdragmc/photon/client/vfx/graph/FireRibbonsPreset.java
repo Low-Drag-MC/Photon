@@ -29,8 +29,8 @@ final class FireRibbonsPreset extends WiredPreset {
     private static final String GOES = "goes", DOWN = "down";
     private static final int PIECE = 11;
     private static final Parameter RIBBONS = new Parameter("ribbons", TypeHandles.INT, 2), SPEED = parameter("speed", 4.2f), TURNS = parameter("turns", 5.2f), FALLS = parameter("falls", 7f),
-            LASTS = parameter("lasts", 1.5f), WIDE = parameter("wide", 0.095f), FROM = new Parameter("from", RenderTypeGraphTypes.VEC3, new Vector3f(0, 1, 0)),
-            FIRE = new Parameter("fire", TypeHandles.HDR_COLOR, new HDRColor(1, 0.4f, 0.06f, 1, 3.8f));
+            LASTS = parameter("lasts", 1.5f), WIDE = parameter("wide", 0.15f), FROM = new Parameter("from", RenderTypeGraphTypes.VEC3, new Vector3f(0, 1, 0)),
+            FIRE = new Parameter("fire", TypeHandles.HDR_COLOR, new HDRColor(1, 0.31f, 0.035f, 1, 4.2f));
 
     private FireRibbonsPreset(VFXGraph graph) {
         super(graph);
@@ -92,7 +92,7 @@ final class FireRibbonsPreset extends WiredPreset {
         give(band.block(SetAttributeBlock.Size.class), "value", times(times(WIDE, left), minus(1.15f, times(old, 0.55f))));
         give(band.block(SetAttributeBlock.Color.class), "value", times(FIRE, mix(color(light(1.1f, 1.25f, 1.5f)), color(new HDRColor(0.9f, 0.72f, 0.5f, 1, 1)), rise(0.1f, 0.9f, old))));
         var halo = ribbons.output(QuadOutputContext.class).material(MaterialLibrary.get("light:glow"), BlendMode.Preset.ADDITIVE);
-        halo.block(SetAttributeBlock.Size.class).input("value", 0.8f);
+        halo.block(SetAttributeBlock.Size.class).input("value", 1.1f);
         give(halo.block(SetAttributeBlock.Color.class), "value", times(FIRE, bright(times(left, 0.013f), 1f)));
     }
 
