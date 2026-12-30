@@ -271,7 +271,11 @@ abstract class SpellPreset extends PresetNodes {
 
     /** A ray out of where the particle is, along {@code direction} or straight up, that grows as long as {@code length}. */
     protected final VFXSystemBuilder.Context ray(VFXSystemBuilder system, Object wide, Value length, boolean upright) {
-        var output = quad(system, oneOf(picture("rays"), 4, 1), GLOWS);
+        return ray(system, "rays", wide, length, upright);
+    }
+
+    protected final VFXSystemBuilder.Context ray(VFXSystemBuilder system, String fourInARow, Object wide, Value length, boolean upright) {
+        var output = quad(system, oneOf(picture(fourInARow), 4, 1), GLOWS);
         var grown = lerp(0.25f, 1f, minus(1f, times(minus(1f, lived()), minus(1f, lived())))).called("Grows");
         faces(output, upright ? OrientBlock.AXIS : OrientBlock.DIRECTION);
         large(output, 1f);

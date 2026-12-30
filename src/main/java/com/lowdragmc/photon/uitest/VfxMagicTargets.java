@@ -9,6 +9,7 @@ import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialLibrary;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDissolve;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaLayer;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexture;
@@ -273,16 +274,27 @@ final class VfxMagicTargets {
     }
 
     private static void shield(ScenarioBuilder s) {
+        lens(s, 40);
+        s.step("a floor", ctx -> VfxTest.graph("floor", graph -> {
+            joints(graph, new HDRColor(0.27f, 0.27f, 0.28f, 0.6f, 1), 7);
+            shade(graph);
+            pool(graph);
+        }));
         build(s, "a dark floor", level -> {
-            floor(level, Blocks.LIGHT_GRAY_CONCRETE, Blocks.STONE, 7, 9);
-            figure(level, "caster", 0, 0, 0, -50, Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS)
+            level.setDayTime(18000);
+            floor(level, Blocks.GRAY_CONCRETE, Blocks.GRAY_CONCRETE, 7, 7);
+            // out of the blue light of the night
+            for (int x = -LONG; x <= LONG; x++) for (int z = -LONG; z <= LONG; z++) block(level, x, 14, z, Blocks.BLACK_CONCRETE);
+            figure(level, "caster", 0, 0, 0, -50, Items.IRON_HELMET, Items.IRON_CHESTPLATE, Items.IRON_LEGGINGS, Items.IRON_BOOTS)
                     .setLeftArmPose(new Rotations(-70, 0, -40));
-            var other = figure(level, "other", 6.2, 0, 4.6, 128, Items.DIAMOND_HELMET, Items.IRON_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.IRON_BOOTS);
-            other.setItemSlot(EquipmentSlot.MAINHAND, Items.DIAMOND_SWORD.getDefaultInstance());
+            var other = figure(level, "other", 6.6, 0, 7.6, 140, Items.IRON_HELMET, Items.NETHERITE_CHESTPLATE, Items.IRON_LEGGINGS, Items.NETHERITE_BOOTS);
+            other.setItemSlot(EquipmentSlot.MAINHAND, Items.IRON_SWORD.getDefaultInstance());
             other.setRightArmPose(new Rotations(-80, 0, 20));
-        }, new Vec3(3.2, 4.8, 10.6), new Vec3(1.9, 1.1, 1));
+        }, new Vec3(3.4, 7.9, 14.8), new Vec3(3.4, 0, 2.7));
         builds(s, "breaking_shield");
         film(s, "shield", t -> {
+            t.step("light the floor", ctx -> VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VfxTest.path("floor"))));
+            act(t, VfxMagicTargets::fights);
             play(t, "breaking_shield");
             for (var moment : new float[]{0.3f, 0.6f, 1f, 1.4f, 1.55f, 1.8f, 2.4f, 3.1f, 3.25f, 3.4f, 3.8f, 4.3f}) shot(t, "shield", moment);
             closely(t, "shield_a", 24, 0.15f);
@@ -290,6 +302,21 @@ final class VfxMagicTargets {
             closely(t, "shield_b", 24, 0.15f);
             for (var moment : new float[]{7.83f, 7.95f, 8.1f, 8.3f, 8.6f, 9.2f, 10.2f, 11.4f}) shot(t, "shield", moment);
             ends(t, "breaking_shield");
+        });
+        lens(s, 70);
+    }
+
+    /** The one floats up into the middle and is thrown back in the end, the other strikes three times. */
+    private static void fights(float time) {
+        with("caster", stand -> {
+            float up = moves(time, 0, 0.6f, 0.15f, -0.1f, 0.75f, 0.5f, 1.2f, 1.6f, 0.4f, 1.35f, 7.8f, 0.25f, 1.9f, 8.2f, 0.5f, 0), back = moves(time, 0, 7.8f, 0.5f, 1, 8.3f, 0.5f, 1.25f);
+            put(stand, -2.6 * back, up + (time > 2 && time < 7.8f ? 0.06 * Math.sin(time * 2.4) : 0), -1.8 * back);
+            stand.setBodyPose(new Rotations(moves(time, 0, 7.8f, 0.2f, -50, 8.3f, 0.4f, -88), 0, 0));
+        });
+        with("other", stand -> {
+            float turn = moves(time, 0, 2.5f, 0.3f, 60, 2.88f, 0.1f, -50, 3.2f, 0.3f, 0, 3.8f, 0.25f, 60, 4.08f, 0.1f, -50, 4.4f, 0.3f, 0, 5.4f, 0.4f, 80, 5.98f, 0.1f, -60, 6.4f, 0.5f, 0);
+            stand.setBodyPose(new Rotations(Math.abs(turn) * 0.15f, turn, 0));
+            stand.setRightArmPose(new Rotations(-80 - turn, 0, 20));
         });
     }
 
@@ -333,19 +360,62 @@ final class VfxMagicTargets {
         }
     }
 
+    /** The floor gets black towards its ends. */
+    private static void shade(VFXGraph graph) {
+        var shade = graph.system().named("shade").capacity(1).world();
+        shade.spawn(SpawnBurstBlock.class).input("count", 1);
+        shade.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
+        shade.start(SetAttributeBlock.Position.class).input("value", new Vector3f(2, -0.4955f, 2));
+        shade.start(SetAttributeBlock.Size.class).input("value", 1f);
+        shade.start(SetAttributeBlock.Scale.class).input("value", new Vector3f(130, 0.01f, 130));
+        var material = new KilaMaterial();
+        material.worldLight = false;
+        material.main.texture.texture = KilaTextures.WHITE;
+        material.color = new HDRColor(0.006f, 0.006f, 0.007f, 0.97f, 1);
+        material.dissolve.setEnable(true);
+        material.dissolve.texture.texture = KilaTextures.WHITE;
+        material.dissolve.direction = KilaDissolve.Direction.RADIAL;
+        material.dissolve.directionWeight = 1;
+        material.dissolve.edgeWidth.value = 0;
+        material.dissolve.progress.value = 0.27f;
+        material.dissolve.softness = 0.37f;
+        shade.output(MeshOutputContext.class).material(material, BlendMode.Preset.ALPHA).look(look -> {
+            look.setModel(new MeshData(new ObjModelSource(Photon.id("models/cube.obj"))));
+            look.setOrderInLayer(-5);
+        });
+    }
+
+    /** Light on the floor that fades towards the dark. */
+    private static void pool(VFXGraph graph) {
+        var pool = graph.system().named("pool").capacity(1).world();
+        pool.spawn(SpawnBurstBlock.class).input("count", 1);
+        pool.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
+        pool.start(SetAttributeBlock.Position.class).input("value", new Vector3f(3, -0.4985f, 3));
+        pool.start(SetAttributeBlock.Size.class).input("value", 1f);
+        pool.start(SetAttributeBlock.Scale.class).input("value", new Vector3f(38, 0.01f, 34));
+        var material = new KilaMaterial();
+        material.worldLight = false;
+        material.main.texture.texture = MaterialLibrary.texture("mask_round");
+        material.color = new HDRColor(0.115f, 0.108f, 0.112f, 1, 1);
+        pool.output(MeshOutputContext.class).material(material, BlendMode.Preset.ADDITIVE).look(look -> {
+            look.setModel(new MeshData(new ObjModelSource(Photon.id("models/cube.obj"))));
+            look.setOrderInLayer(-4);
+        });
+    }
+
     /** Thin light joints between large tiles. */
-    private static void joints(VFXGraph graph) {
+    private static void joints(VFXGraph graph, HDRColor color, float apart) {
         for (int i = 0; i < 2; i++) {
             var lines = graph.system().named(i == 0 ? "along" : "across").capacity(40).world();
             lines.spawn(SpawnBurstBlock.class).input("count", 40);
             lines.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
-            lines.start(PositionRowsBlock.class).input("rows", i == 0 ? new Vector3f(40, 1, 1) : new Vector3f(1, 1, 40)).input("center", new Vector3f(1, -0.5f, 0)).input("extent", new Vector3f(100, 0, 100));
+            lines.start(PositionRowsBlock.class).input("rows", i == 0 ? new Vector3f(40, 1, 1) : new Vector3f(1, 1, 40)).input("center", new Vector3f(1, -0.497f, 0)).input("extent", new Vector3f(apart * 40, 0, apart * 40));
             lines.start(SetAttributeBlock.Size.class).input("value", 1f);
             lines.start(SetAttributeBlock.Scale.class).input("value", i == 0 ? new Vector3f(0.035f, 0.01f, 100) : new Vector3f(100, 0.01f, 0.035f));
             var material = new KilaMaterial();
             material.worldLight = false;
             material.main.texture.texture = KilaTextures.WHITE;
-            material.color = new HDRColor(0.3f, 0.32f, 0.36f, 0.6f, 1);
+            material.color = color;
             lines.output(MeshOutputContext.class).material(material, BlendMode.Preset.ALPHA).look(look -> {
                 look.setModel(new MeshData(new ObjModelSource(Photon.id("models/cube.obj"))));
                 look.setOrderInLayer(-3);
@@ -358,7 +428,7 @@ final class VfxMagicTargets {
         var sheen = graph.system().named("sheen").capacity(1).world();
         sheen.spawn(SpawnBurstBlock.class).input("count", 1);
         sheen.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
-        sheen.start(SetAttributeBlock.Position.class).input("value", new Vector3f(0, -0.505f, 0));
+        sheen.start(SetAttributeBlock.Position.class).input("value", new Vector3f(0, -0.4985f, 0));
         sheen.start(SetAttributeBlock.Size.class).input("value", 1f);
         sheen.start(SetAttributeBlock.Scale.class).input("value", new Vector3f(100, 0.01f, 100));
         var material = new KilaMaterial();
@@ -375,7 +445,7 @@ final class VfxMagicTargets {
         lens(s, 40);
         s.step("a sky", ctx -> VfxTest.graph("sky", graph -> {
             stormy(graph);
-            joints(graph);
+            joints(graph, new HDRColor(0.3f, 0.32f, 0.36f, 0.6f, 1), 2.5f);
             sheen(graph);
         }));
         build(s, "dark tiles at dusk", level -> {
