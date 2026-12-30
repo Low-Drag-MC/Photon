@@ -222,10 +222,12 @@ public final class VFXScheduler {
             guarded(instance, () -> instance.events().deliver(device, commands, instance.program(), next.pose()));
         }
 
-        for (var instance : instances) {
-            if (instance.playback() != null) guarded(instance, () -> instance.playback().record(device, commands, recorder, instance));
+        while (true) {
+            var shown = instances.stream().filter(instance -> instance.playback() != null && instance.playback().next(instance)).toList();
+            if (shown.isEmpty()) break;
+            for (var instance : shown) guarded(instance, () -> instance.playback().record(device, commands, recorder, instance));
+            recordSmoke(device, commands, recorder, shown);
         }
-        recordSmoke(device, commands, recorder, instances.stream().filter(instance -> instance.playback() != null).toList());
 
         while (true) {
             var turns = new ArrayList<Turn>();

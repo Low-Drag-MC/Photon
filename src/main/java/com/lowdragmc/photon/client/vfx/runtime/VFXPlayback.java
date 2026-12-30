@@ -7,12 +7,15 @@ import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.cache.CacheLibrary;
 import com.lowdragmc.photon.client.vfx.cache.SimulationCache;
+import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.PlaybackGlsl;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
 import net.minecraft.util.Mth;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
@@ -24,15 +27,28 @@ final class VFXPlayback {
     private static final int HEADER = NEXT_ID + 4;
     /** Seconds before now that events are still told of after a pause. */
     private static final double RECENT = 0.5;
+    /** Smoke is not in a cache. Seconds that what feeds it is shown for again, for it to look as it would by now. */
+    static final double SMOKE_MEMORY = 3;
+
+    private record Moment(VFXInstance.Step step, double time) {
+    }
 
     private final CacheLibrary.Loaded loaded;
+    private final boolean smokes;
+    private final ArrayDeque<Moment> moments = new ArrayDeque<>();
+    private double shown;
     private double time;
     /** When it stopped having new particles, -1 while it has. */
     private double stopped = -1;
     private final List<VFXEvent> due = new ArrayList<>();
 
-    VFXPlayback(CacheLibrary.Loaded loaded) {
+    VFXPlayback(CacheLibrary.Loaded loaded, CompiledVFX compiled) {
         this.loaded = loaded;
+        smokes = compiled.systems().stream().flatMap(system -> system.outputs().stream()).anyMatch(output -> output.smoke() != null);
+    }
+
+    boolean smokes() {
+        return smokes;
     }
 
     CacheLibrary.Loaded loaded() {
@@ -43,6 +59,21 @@ final class VFXPlayback {
         time = 0;
         stopped = -1;
         due.clear();
+        moments.clear();
+    }
+
+    void add(VFXInstance.Step step, double time) {
+        while (!moments.isEmpty() && (!smokes || moments.getFirst().time < time - SMOKE_MEMORY)) moments.removeFirst();
+        moments.add(new Moment(step, time));
+    }
+
+    /** Has {@code instance} show the next of the moments it was moved to; false when it is up to date. */
+    boolean next(VFXInstance instance) {
+        var moment = moments.poll();
+        if (moment == null) return false;
+        instance.latest = moment.step;
+        shown = moment.time;
+        return true;
     }
 
     void moveTo(double time, VFXPose pose, boolean spawning, boolean silent) {
@@ -100,10 +131,10 @@ final class VFXPlayback {
     }
 
     void record(GpuDevice device, CommandList commands, VFXScheduler.Recorder recorder, VFXInstance instance) {
+        var latest = Objects.requireNonNull(instance.latest);
         var step = recorder.latestStep(instance);
-        if (step == null) return;
         var cache = loaded.cache();
-        double at = time * cache.rate();
+        double at = shown * cache.rate();
         int whole = (int) Math.floor(cache.loops() ? at % Math.max(cache.frames(), 1) : Math.min(at, cache.frames() - 1));
         int frame = Mth.clamp(whole, 0, Math.max(cache.frames() - 1, 0));
         boolean last = frame == cache.frames() - 1;
@@ -123,7 +154,7 @@ final class VFXPlayback {
                 PlaybackGlsl.MOMENT.putInts(buffer, base, "pv_most", track.most());
                 PlaybackGlsl.MOMENT.put(buffer, base, "pv_share", share);
                 PlaybackGlsl.MOMENT.put(buffer, base, "pv_elapsed", share / cache.rate());
-                PlaybackGlsl.MOMENT.put(buffer, base, "pv_youngest", stopped < 0 ? -1 : (float) (time - stopped));
+                PlaybackGlsl.MOMENT.put(buffer, base, "pv_youngest", latest.spawning() ? -1 : latest.stopped());
             });
             commands.kernel(kernel).uniform(STEP_BINDING, step).uniform(PlaybackGlsl.MOMENT_BINDING, moment)
                     .storage(ATTRIBUTES, system.attributes.all(), GpuAccess.WRITE)

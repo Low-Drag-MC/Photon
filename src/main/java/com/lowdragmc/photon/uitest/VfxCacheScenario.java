@@ -360,10 +360,17 @@ public class VfxCacheScenario implements UIScenario {
             });
             var cache = record(ctx, emitter(graph), new Settings(0, 12, RATE, false));
             try (var player = new Player(graph, cache)) {
-                double most = 0;
+                double most = 0, soon = 0;
                 for (int i = 1; i <= 24; i++) {
                     player.at(i * 0.025);
-                    most = Math.max(most, new VfxSmokeScenario.Cells(smokeOf(player).smoke()).sum(3));
+                    double now = new VfxSmokeScenario.Cells(smokeOf(player).smoke()).sum(3);
+                    most = Math.max(most, now);
+                    if (i == 14) soon = now;
+                }
+                try (var skipping = new Player(graph, cache)) {
+                    skipping.at(14 * 0.025);
+                    double now = new VfxSmokeScenario.Cells(smokeOf(skipping).smoke()).sum(3);
+                    ctx.check("as much of it when that is skipped to, with particles that live for " + lifetime, Math.abs(now - soon) < soon * 0.15, soon, now);
                 }
                 Objects.requireNonNull(GpuDevice.get()).finishReadbacks();
                 ctx.check("fed by particles that live for " + lifetime, most > 100, "> 100", most);
