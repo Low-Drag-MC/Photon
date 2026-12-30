@@ -7364,5 +7364,12 @@
   "vfx.port.vfx_output_smoke.look": "绘制顺序",
   "vfx.port.vfx_output_liquid.look": "绘制顺序",
 
-  "kg.node.vfx_attribute_over_life.option.space.tooltip": "速度相对于哪个空间。"
+  "kg.node.vfx_attribute_over_life.option.space.tooltip": "速度相对于哪个空间。",
+
+  "photon.library.texture.mist_strands": "薄雾丝缕",
+  "photon.library.texture.flame_strands": "火焰丝缕",
+  "photon.library.texture.flame_tongues": "火舌",
+  "photon.library.texture.foam_flow": "流动的泡沫",
+  "photon.library.texture.water_strands": "水流丝缕",
+  "photon.library.texture.splash_tongues": "水花"
 }

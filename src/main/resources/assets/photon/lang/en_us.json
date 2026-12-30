@@ -7364,5 +7364,12 @@
   "vfx.port.vfx_output_smoke.look": "Drawing Order",
   "vfx.port.vfx_output_liquid.look": "Drawing Order",
 
-  "kg.node.vfx_attribute_over_life.option.space.tooltip": "What a velocity is relative to."
+  "kg.node.vfx_attribute_over_life.option.space.tooltip": "What a velocity is relative to.",
+
+  "photon.library.texture.mist_strands": "Strands of Mist",
+  "photon.library.texture.flame_strands": "Strands of Fire",
+  "photon.library.texture.flame_tongues": "Tongues of Fire",
+  "photon.library.texture.foam_flow": "Flowing Foam",
+  "photon.library.texture.water_strands": "Strands of Water",
+  "photon.library.texture.splash_tongues": "Tongues of Water"
 }
