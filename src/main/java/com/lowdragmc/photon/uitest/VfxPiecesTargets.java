@@ -7,9 +7,11 @@ import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import java.util.Map;
 import java.util.function.Consumer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.Rotations;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -104,7 +106,8 @@ final class VfxPiecesTargets {
                 until(t, moment);
                 t.screenshot("statue_%04.1f".formatted(moment));
             }
-            t.server("look closely", sc -> look(sc.player(), at(0.3, 1.5, 3.4), at(0.6, 0.5, 0))).ticks(10).screenshot("statue_close");
+            view(t, "look closely", new Vec3(0.3, 1.5, 3.4), new Vec3(0.6, 0.5, 0));
+            t.ticks(10).screenshot("statue_close");
             t.step("stop", ctx -> VfxTest.stop());
         });
     }
@@ -188,12 +191,8 @@ final class VfxPiecesTargets {
             }
             until(t, 5);
             closely(t, "blackhole", 24);
-            float[][] from = {{-1, 6.6f, 15}, {-6, 7.5f, 15}, {1, 5.6f, 8}, {4, 3, 12}, {0, 13, 9}, {-2, 5, 5}};
-            for (int i = 0; i < from.length; i++) {
-                var place = from[i];
-                t.server("go on", sc -> look(sc.player(), at(place[0], place[1], place[2]), at(0, 5, 0))).ticks(8).screenshot("blackhole_b_" + i);
-            }
-            t.server("from afar again", sc -> look(sc.player(), at(-1, 6.6, 15), at(0, 5, 0)));
+            float[][] from = {{-1, 6.6f, 15}, {-6, 7.5f, 13}, {-3, 5.6f, 8}, {4, 3, 10}, {5, 9, 11}, {-1, 6.6f, 15}};
+            glides(t, "blackhole_b", 5.6f, from.length - 1, way -> stare(along(from, way), at(0, 5, 0)));
             for (var moment : new float[]{11, 12.8f, 13.3f, 13.7f, 13.9f, 14.05f, 14.2f, 14.5f, 15.5f}) {
                 until(t, moment);
                 t.screenshot("blackhole_c_%04.1f".formatted(moment));
@@ -273,6 +272,14 @@ final class VfxPiecesTargets {
         return level.getEntitiesOfClass(Skeleton.class, new AABB(ORIGIN.get()).inflate(48)).getFirst();
     }
 
+    /** On a line without corners through all of these places, from 0 to 1. */
+    private static Vec3 along(float[][] places, float way) {
+        float on = Math.min(way * (places.length - 1), places.length - 1.001f);
+        int i = (int) on;
+        float[] before = places[Math.max(i - 1, 0)], from = places[i], to = places[i + 1], after = places[Math.min(i + 2, places.length - 1)];
+        return at(Mth.catmullrom(on - i, before[0], from[0], to[0], after[0]), Mth.catmullrom(on - i, before[1], from[1], to[1], after[1]), Mth.catmullrom(on - i, before[2], from[2], to[2], after[2]));
+    }
+
     private static void go(ScenarioBuilder s, double x, double z) {
         s.server("go there", sc -> {
             var to = at(x, 0, z);
@@ -298,14 +305,15 @@ final class VfxPiecesTargets {
             playOn(t, "living_lightning", ctx -> creature(ctx, EntityType.SKELETON));
             go(t, 4, 0.5);
             closely(t, "flash", 48);
-            for (int i = 0; i < 30; i++) {
-                double turned = Math.toRadians(-25 + i * 2.5);
-                t.server("keep up", sc -> {
-                    var them = creature(sc.level()).position();
-                    look(sc.player(), them.add(Math.sin(turned) * 5.2, 2.5, Math.cos(turned) * 5.2), them.add(0, 1.15, 0));
+            t.timeoutMs(20_000).waitUntil("it plays", ctx -> instance(ctx) != null);
+            // keeps up with it, and turns around it
+            glides(t, "flash", 7.5f, 30, way -> {
+                double turned = Math.toRadians(-25 + way * 75);
+                Minecraft.getInstance().level.getEntitiesOfClass(Skeleton.class, new AABB(ORIGIN.get()).inflate(48)).stream().findFirst().ifPresent(one -> {
+                    var them = one.getPosition(Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true));
+                    stare(them.add(Math.sin(turned) * 5.2, 2.5, Math.cos(turned) * 5.2), them.add(0, 1.15, 0));
                 });
-                moments(t, "flash_%02d".formatted(i), 0.5f + i * 0.25f);
-            }
+            });
             t.server("day", sc -> sc.level().setDayTime(4000));
             moments(t, "flash_day", 8.3f, 8.6f, 8.9f, 9.2f, 9.5f, 9.8f);
             stopIt(t);

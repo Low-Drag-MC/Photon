@@ -140,7 +140,7 @@ final class VfxBlastsTargets {
         film(s, "portal", t -> {
             play(t, "smoke_portal");
             shots(t, "portal", 0.4f, 0.8f, 1.4f, 2.2f, 3f, 4f, 5f, 6f);
-            t.server("from the side", sc -> VfxTargetsScenario.look(sc.player(), VfxTargetsScenario.at(-3.4, 1.5, 4), VfxTargetsScenario.at(0.8, 1.7, 0)));
+            VfxTargetsScenario.view(t, "from the side", new Vec3(-3.4, 1.5, 4), new Vec3(0.8, 1.7, 0));
             shots(t, "portal", 7f, 8f);
             t.step("stop", ctx -> VfxTest.stop());
         });
@@ -273,7 +273,7 @@ final class VfxBlastsTargets {
                 golem.getNavigation().moveTo(to.x, to.y, to.z, 1.1);
             }));
             shots(t, "storm", 6f, 6.5f, 7f, 7.5f, 8f, 9f, 10f, 12f);
-            t.server("close to the ground", sc -> VfxTargetsScenario.look(sc.player(), VfxTargetsScenario.at(4, 0.9, 7), VfxTargetsScenario.at(-3, 1.4, 0)));
+            VfxTargetsScenario.view(t, "close to the ground", new Vec3(4, 0.9, 7), new Vec3(-3, 1.4, 0));
             shots(t, "storm", 13.5f, 15f);
             t.step("stop", ctx -> VfxTest.stop());
         });

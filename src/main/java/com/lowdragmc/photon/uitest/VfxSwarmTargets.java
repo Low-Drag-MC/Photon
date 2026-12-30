@@ -79,7 +79,7 @@ final class VfxSwarmTargets {
         film(s, "balls", t -> {
             play(t, "colliding_balls");
             shots(t, "balls", 2, 4, 6, 8, 10, 12, 14);
-            t.server("look closely", sc -> look(sc.player(), at(1.2, 3, 5.6), at(0, 0.8, 0)));
+            view(t, "look closely", new Vec3(1.2, 3, 5.6), new Vec3(0, 0.8, 0));
             shots(t, "balls", 15, 16, 18);
             t.step("stop", ctx -> VfxTest.stop());
         });
@@ -103,12 +103,7 @@ final class VfxSwarmTargets {
                 VfxTest.play(ctx, ORIGIN.get().above(2), VfxTest.emitter(VFXPresets.path("living_picture")));
             });
             shots(t, "picture", 1);
-            for (int i = 0; i <= 40; i++) {
-                int step = i;
-                t.server("walk on", sc -> sc.level().getEntitiesOfClass(Mob.class, new AABB(ORIGIN.get()).inflate(30))
-                        .forEach(mob -> mob.moveTo(at(-5 + step * 0.25, 0.9, 0.1)))).ticks(1);
-                if (i % 5 == 0) t.screenshot("picture_walk_%02d".formatted(i));
-            }
+            walks(t, "picture_walk", 3.6f, 8, way -> at(-5 + way * 10, 0.9, 0.1));
             for (int i = 1; i <= 4; i++) t.ticks(30).screenshot("picture_after_" + i);
             t.step("stop", ctx -> VfxTest.stop());
         });
@@ -156,23 +151,14 @@ final class VfxSwarmTargets {
                 VfxTest.play(ctx, ORIGIN.get().above(5), VfxTest.emitter(VFXPresets.path("fish_school")));
             });
             shots(t, "fish", 1, 3, 5, 7, 9, 11, 13, 15);
-            for (int i = 0; i <= 60; i++) {
-                int step = i;
-                t.server("somebody comes", sc -> {
-                    // through the school that is by the mossy rock at that time, and round to the others
-                    double away = (step - 11) * 0.32, turn = Math.max(0, step - 26) * 0.08;
-                    var to = at(-6 + away * 0.95, 4 + Math.sin(step * 0.1), 6 - away * 0.35 - turn * turn * 2);
-                    sc.level().getEntitiesOfClass(Mob.class, new AABB(ORIGIN.get()).inflate(40)).forEach(mob -> {
-                        mob.moveTo(to.x, to.y, to.z, -110, 0);
-                        mob.setYBodyRot(-110);
-                        mob.setYHeadRot(-110);
-                    });
-                }).ticks(1);
-                if (i % 4 == 0) t.screenshot("fish_burst_%02d".formatted(i));
-            }
+            walks(t, "fish_burst", 5.5f, 15, way -> {
+                // through the school that is by the mossy rock at that time, and round to the others
+                double step = way * 60, away = (step - 11) * 0.32, turn = Math.max(0, step - 26) * 0.08;
+                return at(-6 + away * 0.95, 4 + Math.sin(step * 0.1), 6 - away * 0.35 - turn * turn * 2);
+            });
             t.server("it leaves", sc -> sc.level().getEntitiesOfClass(Mob.class, new AABB(ORIGIN.get()).inflate(40)).forEach(Mob::discard));
             for (int i = 1; i <= 4; i++) t.ticks(30).screenshot("fish_joins_" + i);
-            t.server("look closely", sc -> look(sc.player(), at(-2.5, 6.5, 6.5), at(0.5, 4, -3)));
+            view(t, "look closely", new Vec3(-2.5, 6.5, 6.5), new Vec3(0.5, 4, -3));
             for (int i = 0; i < 12; i++) t.ticks(4).screenshot("fish_near_%02d".formatted(i));
             t.step("stop", ctx -> VfxTest.stop());
         });
@@ -183,9 +169,8 @@ final class VfxSwarmTargets {
     private static final int VISITOR = -29_000;
 
     /** Somebody with a lantern who is only there for the client. */
-    private static void visitor(double x, double y, double z, float turn, boolean lantern) {
+    static RemotePlayer visitor(double x, double y, double z, float turn, boolean lantern) {
         var level = Minecraft.getInstance().level;
-        if (level == null) return;
         var to = at(x, y, z);
         var player = (RemotePlayer) level.getEntity(VISITOR);
         if (player == null) {
@@ -199,9 +184,14 @@ final class VfxSwarmTargets {
         player.lerpTo(to.x, to.y, to.z, turn, 0, 3);
         player.setYHeadRot(turn);
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(lantern ? Items.LANTERN : Items.AIR));
+        return player;
     }
 
-    private static void leave() {
+    static List<RemotePlayer> visitors() {
+        return Minecraft.getInstance().level.getEntity(VISITOR) instanceof RemotePlayer visitor ? List.of(visitor) : List.of();
+    }
+
+    static void leave() {
         var level = Minecraft.getInstance().level;
         if (level != null) level.removeEntity(VISITOR, Entity.RemovalReason.DISCARDED);
     }
@@ -253,14 +243,13 @@ final class VfxSwarmTargets {
         }
     }
 
-    private static void walk(ScenarioBuilder t, String name, BlockPos[] lamp, int steps, int every, double x, double z, double toX, double toZ) {
-        float turn = (float) Math.toDegrees(Math.atan2(x - toX, toZ - z));
-        for (int i = 0; i <= steps; i++) {
-            double way = i / (double) steps, px = x + (toX - x) * way, pz = z + (toZ - z) * way;
-            t.step("walks", ctx -> visitor(px, 0, pz, turn, lamp != null)).ticks(1);
-            if (lamp != null) t.server("with the lantern", sc -> lamp(sc.level(), lamp, BlockPos.containing(at(px, 1.2, pz))));
-            if (i % every == 0) t.screenshot(name + "_%02d".formatted(i));
-        }
+    private static void walk(ScenarioBuilder t, String name, @Nullable BlockPos[] lamp, float seconds, int pictures, double x, double z, double toX, double toZ) {
+        walks(t, name, seconds, pictures, VfxSwarmTargets::visitors, way -> {
+            var to = at(x + (toX - x) * way, 0, z + (toZ - z) * way);
+            var server = Minecraft.getInstance().getSingleplayerServer();
+            if (lamp != null && server != null) server.execute(() -> lamp(server.overworld(), lamp, BlockPos.containing(to.add(0, 1.2, 0))));
+            return to;
+        });
     }
 
     private static void horde(ScenarioBuilder s) {
@@ -273,8 +262,8 @@ final class VfxSwarmTargets {
                 VfxTest.play(ctx, ORIGIN.get().offset(-3, 0, -14), VfxTest.emitter(VFXPresets.path("silverfish_horde")));
             });
             shots(t, "horde", 1, 2, 3, 4, 5, 6, 7, 8);
-            walk(t, "horde_walks", null, 48, 4, 0, 2, -3, -4);
-            t.server("look closely", sc -> look(sc.player(), at(-5.5, 2.2, 1.5), at(-3, 0.3, -4)));
+            walk(t, "horde_walks", null, 4.2f, 12, 0, 2, -3, -4);
+            view(t, "look closely", new Vec3(-5.5, 2.2, 1.5), new Vec3(-3, 0.3, -4));
             for (int i = 0; i < 6; i++) t.ticks(3).screenshot("horde_near_%d".formatted(i));
             var lamp = new BlockPos[1];
             t.server("night falls", sc -> {
@@ -283,7 +272,7 @@ final class VfxSwarmTargets {
                 lamp(sc.level(), lamp, BlockPos.containing(at(-3, 1.2, -4)));
             }).step("lights the lantern", ctx -> visitor(-3, 0, -4, 60, true));
             for (int i = 0; i < 8; i++) t.ticks(8).screenshot("horde_night_%d".formatted(i));
-            walk(t, "horde_night_walks", lamp, 56, 4, -3, -4, 3.5, 1.5);
+            walk(t, "horde_night_walks", lamp, 5, 14, -3, -4, 3.5, 1.5);
             t.server("and out", sc -> lamp(sc.level(), lamp, null)).step("out", ctx -> visitor(3.5, 0, 1.5, 60, false));
             for (int i = 0; i < 4; i++) t.ticks(10).screenshot("horde_dark_%d".formatted(i));
             t.server("day", sc -> sc.level().setDayTime(6000)).ticks(10);
@@ -347,13 +336,13 @@ final class VfxSwarmTargets {
                 }).toArray(IFXObject[]::new));
             });
             shots(t, "books", 1);
-            walk(t, "books_come", null, 50, 2, 0, 6, 0, -4);
+            walk(t, "books_come", null, 4.5f, 25, 0, 6, 0, -4);
             for (int i = 0; i < 12; i++) t.ticks(3).screenshot("books_whirl_%02d".formatted(i));
-            walk(t, "books_along", null, 24, 4, 0, -4, 5, -4);
-            t.server("from the middle", sc -> look(sc.player(), at(0, 2.2, -0.5), at(5, 1.6, -5)));
+            walk(t, "books_along", null, 2.2f, 6, 0, -4, 5, -4);
+            view(t, "from the middle", new Vec3(0, 2.2, -0.5), new Vec3(5, 1.6, -5));
             for (int i = 0; i < 6; i++) t.ticks(3).screenshot("books_near_%d".formatted(i));
-            t.server("step back", sc -> look(sc.player(), at(-0.5, 3.4, 5.5), at(0, 1.5, -5)));
-            walk(t, "books_leave", null, 40, 4, 5, -4, 1, 11);
+            view(t, "step back", new Vec3(-0.5, 3.4, 5.5), new Vec3(0, 1.5, -5));
+            walk(t, "books_leave", null, 4, 10, 5, -4, 1, 11);
             for (int i = 0; i < 12; i++) t.ticks(7).screenshot("books_back_%02d".formatted(i));
             t.step("stop", ctx -> {
                 VfxTest.stop();
@@ -411,14 +400,6 @@ final class VfxSwarmTargets {
         }
     }
 
-    private static void swimmer(ScenarioBuilder t, double x, double y, double z, float turn) {
-        t.server("somebody swims", sc -> sc.level().getEntitiesOfClass(Mob.class, new AABB(ORIGIN.get()).inflate(40)).forEach(mob -> {
-            var to = at(x, y, z);
-            mob.moveTo(to.x, to.y, to.z, turn, 0);
-            mob.setYBodyRot(turn);
-            mob.setYHeadRot(turn);
-        }));
-    }
 
     private static void cells(ScenarioBuilder s) {
         build(s, "a cave of flesh", VfxSwarmTargets::flesh, new Vec3(-1, 6.8, 12), new Vec3(0.5, 6.4, -8));
@@ -435,12 +416,7 @@ final class VfxSwarmTargets {
                 look(sc.player(), at(-1, 6.8, 12), at(0.5, 6.4, -8));
                 stand(sc.level(), EntityType.GLOW_SQUID, 0.5, 4, 180);
             });
-            for (int i = 0; i <= 60; i++) {
-                double way = i / 60.0;
-                swimmer(t, -0.6 + Math.sin(way * 5) * 0.8, 6.1 + Math.sin(way * 7) * 0.5, 7.5 - 6 * way, 180);
-                t.ticks(1);
-                if (i % 5 == 0) t.screenshot("cells_part_%02d".formatted(i));
-            }
+            walks(t, "cells_part", 5.5f, 12, way -> at(-0.6 + Math.sin(way * 5) * 0.8, 6.1 + Math.sin(way * 7) * 0.5, 7.5 - 6 * way));
             t.server("back from the light", sc -> look(sc.player(), at(0.5, 6.5, -16), at(-1, 6.6, 0)));
             for (int i = 0; i < 4; i++) t.ticks(10).screenshot("cells_lit_%d".formatted(i));
             t.step("stop", ctx -> VfxTest.stop());
@@ -471,9 +447,9 @@ final class VfxSwarmTargets {
             for (int i = 0; i < 18; i++) shots(t, "scans", 3.1f + i * 0.2f);
             glides(t, "scans_round", 2, 4, way -> stare(at(Math.sin(way * 0.8) * 6.2, 3.7, Math.cos(way * 0.8) * 6.2), at(0, 1.7, 0)));
             for (int i = 0; i < 18; i++) shots(t, "scans", 9.3f + i * 0.2f);
-            t.server("close to it", sc -> look(sc.player(), at(1.5, 1.6, 4.2), at(0, 0.7, 0)));
+            view(t, "close to it", new Vec3(1.5, 1.6, 4.2), new Vec3(0, 0.7, 0));
             shots(t, "scans", 13.5f, 14.5f);
-            t.server("stand back", sc -> look(sc.player(), at(0, 4, 8), at(0, 1, 0)));
+            view(t, "stand back", new Vec3(0, 4, 8), new Vec3(0, 1, 0));
             shots(t, "scans", 25.5f);
             glides(t, "scans_carried", 1.2f, 8, way -> VfxTest.playing().transform().localPosition(new Vector3f((float) Math.sin(way * Math.PI * 2) * 3.5f, (float) Math.sin(way * Math.PI) * 1.5f, 0)));
             for (int i = 0; i < 3; i++) t.ticks(4).screenshot("scans_put_down_" + i);
