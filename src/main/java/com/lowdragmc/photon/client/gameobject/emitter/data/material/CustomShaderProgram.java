@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.gameobject.emitter.data.material;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.lowdragmc.lowdraglib2.client.shader.LDProgramDefineManager;
 import com.lowdragmc.lowdraglib2.client.shader.LDShaderHolder;
@@ -15,7 +16,6 @@ import lombok.Getter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.GsonHelper;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -28,9 +28,11 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * A custom shader's compiled programs, one per define set, shared by every material that draws with it. The programs
@@ -39,6 +41,9 @@ import java.util.Set;
 @OnlyIn(Dist.CLIENT)
 final class CustomShaderProgram {
     private static final Map<ResourceLocation, CustomShaderProgram> LOADED = new HashMap<>();
+    private static final Set<String> GAME_UNIFORMS = Set.of("ModelViewMat", "ProjMat", "TextureMat", "ScreenSize", "ColorModulator",
+            "Light0_Direction", "Light1_Direction", "GlintAlpha", "FogStart", "FogEnd", "FogColor", "FogShape", "LineWidth", "GameTime", "ChunkOffset");
+    private static final Pattern IMPORT = Pattern.compile("(?m)^\\s*#moj_import\\s*[<\"]([^>\"]+)[>\"]");
 
     @Getter
     private final ResourceLocation location;
@@ -63,6 +68,8 @@ final class CustomShaderProgram {
     private boolean readingSceneColor;
     @Getter
     private boolean readingCustomData;
+    @Getter
+    private boolean readingMeshAttributes;
     @Getter
     private boolean closed;
 
@@ -142,8 +149,13 @@ final class CustomShaderProgram {
     }
 
     private void describe(LDShaderHolder holder) {
+        var file = file();
+        var code = code(file);
         var shader = holder.baseInstance;
-        for (var name : shader.getShaderInstanceAccessor().getSamplerNames()) {
+        // the base program lacks what only other variants use, as whatever hangs on custom data does
+        var samplers = new LinkedHashSet<>(shader.getShaderInstanceAccessor().getSamplerNames());
+        for (var sampler : listed(file, "samplers")) if (mentions(code, sampler)) samplers.add(name(sampler));
+        for (var name : samplers) {
             if (name.equals(LitParticles.SAMPLERS.getFirst())) lit = true;
             if (name.equals("SamplerSceneColor")) readingSceneColor = true;
             if (!holder.isBuiltinSampler(name) && !LitParticles.declares(name)) textures.add(name);
@@ -153,36 +165,79 @@ final class CustomShaderProgram {
                 uniforms.add(new CustomShaderValues.Declared(name, read(uniform)));
             }
         });
-        var file = file();
-        readingCustomData = vertexShaderHas(file, "photon_custom_data(");
-        for (var sampler : GsonHelper.getAsJsonArray(file, "samplers", new JsonArray())) {
-            var texture = ResourceLocation.tryParse(GsonHelper.getAsString(sampler.getAsJsonObject(), "texture", ""));
-            if (texture != null && !texture.getPath().isEmpty()) defaultTextures.put(GsonHelper.getAsString(sampler.getAsJsonObject(), "name"), texture);
+        for (var uniform : listed(file, "uniforms")) {
+            var name = name(uniform);
+            if (shader.getUniform(name) == null && mentions(code, uniform)
+                    && !name.startsWith("U_") && !GAME_UNIFORMS.contains(name) && !LitParticles.declares(name)) {
+                uniforms.add(new CustomShaderValues.Declared(name, defaults(uniform)));
+            }
+        }
+        readingCustomData = code.contains("photon_custom_data(");
+        readingMeshAttributes = code.contains("photon_mesh_");
+        for (var sampler : listed(file, "samplers")) {
+            var texture = ResourceLocation.tryParse(GsonHelper.getAsString(sampler, "texture", ""));
+            if (texture != null && !texture.getPath().isEmpty()) defaultTextures.put(name(sampler), texture);
         }
         attachEngineUniforms(holder);
     }
 
-    /** By its text: a variant that has no use for it leaves the sampler out of its program. */
-    private boolean vertexShaderHas(JsonObject file, String text) {
-        try {
-            var resources = Minecraft.getInstance().getResourceManager();
-            return read(resources, ResourceLocation.parse(GsonHelper.getAsString(file, "vertex")), ".vsh").contains(text);
-        } catch (IOException | RuntimeException e) {
-            return false;
+    private static List<JsonObject> listed(JsonObject file, String what) {
+        return GsonHelper.getAsJsonArray(file, what, new JsonArray()).asList().stream().map(JsonElement::getAsJsonObject).toList();
+    }
+
+    private static String name(JsonObject listed) {
+        return GsonHelper.getAsString(listed, "name");
+    }
+
+    private static boolean mentions(String code, JsonObject listed) {
+        return Pattern.compile("\\b" + Pattern.quote(name(listed)) + "\\b").matcher(code).find();
+    }
+
+    private static Object defaults(JsonObject uniform) {
+        var values = GsonHelper.getAsJsonArray(uniform, "values", new JsonArray());
+        var floats = new float[GsonHelper.getAsInt(uniform, "count")];
+        // a single value stands for all of them
+        for (int i = 0; i < floats.length && !values.isEmpty(); i++) floats[i] = values.get(values.size() == 1 ? 0 : i).getAsFloat();
+        if (!GsonHelper.getAsString(uniform, "type").equals("int")) return floats;
+        var ints = new int[floats.length];
+        for (int i = 0; i < ints.length; i++) ints[i] = (int) floats[i];
+        return ints;
+    }
+
+    /** Both stages with their includes, but for {@code particle.glsl}, which defines everything there is to be used. */
+    private static String code(JsonObject file) {
+        var code = new StringBuilder();
+        var seen = new HashSet<ResourceLocation>();
+        seen.add(Photon.id("shaders/include/particle.glsl"));
+        for (var stage : List.of("vertex", "fragment")) {
+            var shader = ResourceLocation.tryParse(GsonHelper.getAsString(file, stage, ""));
+            if (shader != null) gather(shader.withPath(path -> "shaders/core/" + path + (stage.equals("vertex") ? ".vsh" : ".fsh")), seen, code);
+        }
+        return code.toString();
+    }
+
+    private static void gather(ResourceLocation file, Set<ResourceLocation> seen, StringBuilder code) {
+        if (!seen.add(file)) return;
+        String text;
+        try (var reader = Minecraft.getInstance().getResourceManager().openAsReader(file)) {
+            text = IOUtils.toString(reader);
+        } catch (IOException e) {
+            return;
+        }
+        code.append(text).append('\n');
+        for (var include = IMPORT.matcher(text); include.find(); ) {
+            var id = ResourceLocation.tryParse(include.group(1));
+            if (id != null) gather(id.withPrefix("shaders/include/"), seen, code);
         }
     }
 
     private JsonObject file() {
         try {
-            return GsonHelper.parse(read(Minecraft.getInstance().getResourceManager(), location, ".json"));
+            try (var reader = Minecraft.getInstance().getResourceManager().openAsReader(location.withPath(path -> "shaders/core/" + path + ".json"))) {
+                return GsonHelper.parse(reader);
+            }
         } catch (IOException | RuntimeException e) {
             return new JsonObject();
-        }
-    }
-
-    private static String read(ResourceManager resources, ResourceLocation shader, String suffix) throws IOException {
-        try (var reader = resources.openAsReader(shader.withPath(path -> "shaders/core/" + path + suffix))) {
-            return IOUtils.toString(reader);
         }
     }
 

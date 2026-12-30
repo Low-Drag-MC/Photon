@@ -75,6 +75,26 @@ public class CustomShaderSharingScenario implements UIScenario {
                 fragColor = vec4(%s, vertexColor.a); // keeps the light map, the first sampler, in use
             }""";
 
+    private static final String INSTANCED = """
+            uniform vec2 Width;
+            float widened() {
+                return photon_custom_data(1).x * Width.y * photon_mesh_color().g;
+            }
+            """;
+    private static final String VERTEX = """
+            #version 330 core
+            #moj_import <photon:particle.glsl>
+            #moj_import <photon:%s.glsl>
+            uniform mat4 ModelViewMat;
+            uniform mat4 ProjMat;
+            out vec4 vertexColor;
+            void main() {
+                ParticleData data = getParticleData();
+                gl_Position = ProjMat * ModelViewMat * vec4(data.Position * (1.0 + widened()), 1.0);
+                vertexColor = data.Color;
+            }
+            """.formatted(NAME);
+
     @Override
     public void define(ScenarioBuilder s) {
         s.step("write a shader", ctx -> {
@@ -201,8 +221,28 @@ public class CustomShaderSharingScenario implements UIScenario {
                     var compiled = PhotonShaders.shaderInstancesCreated() - before;
                     ctx.check("preloading compiles the program and its variant, once for both", compiled == 2, 2, compiled);
                 })
+                .step("what only an instanced draw reads can be set too", ctx -> {
+                    write(ctx, "shaders/include/" + NAME + ".glsl", INSTANCED);
+                    write(ctx, "shaders/core/" + NAME + "_instanced.vsh", VERTEX);
+                    write(ctx, "shaders/core/" + NAME + "_instanced.json", JSON.replace("photon:particle", "photon:" + NAME + "_instanced")
+                            .replace("\"uniforms\": [", "\"uniforms\": [ { \"name\": \"Width\", \"type\": \"float\", \"count\": 2, \"values\": [ 3 ] }, "
+                                    + "{ \"name\": \"Unused\", \"type\": \"int\", \"count\": 1, \"values\": [ 1 ] },"));
+                    var material = new CustomShaderMaterial(Photon.id(NAME + "_instanced"));
+                    ctx.check("it compiles", !material.isCompiledError(), "", material.getCompiledErrorMessage());
+                    var uniforms = ((CompoundTag) material.serializeAdditionalNBT(Platform.getFrozenRegistry())).getCompound("shaderData").getCompound("uniforms");
+                    ctx.check("the uniform is on offer with its default, one no code knows is not",
+                            uniforms.getList("Width", 5).size() == 2 && uniforms.getList("Width", 5).getFloat(1) == 3 && !uniforms.contains("Unused"), "3, 3", uniforms);
+                    var width = material.getShader(MaterialContext.PARTICLE_MODEL_INSTANCE).getUniform("Width");
+                    ctx.check("and reaches the draw", width != null && width.getFloatBuffer().get(0) == 3, 3, width == null ? null : width.getFloatBuffer().get(0));
+                    ctx.check("custom data and vertex colours read in an include are uploaded",
+                            material.usesCustomData() && material.usesMeshAttributes(), true, material.usesCustomData() + ", " + material.usesMeshAttributes());
+                    var plain = new CustomShaderMaterial(SHADER);
+                    ctx.check("but not for a shader that has no use for them", !plain.usesCustomData() && !plain.usesMeshAttributes(), false,
+                            plain.usesCustomData() + ", " + plain.usesMeshAttributes());
+                })
                 .teardown("delete the fixtures", ctx -> {
-                    for (var path : List.of("shaders/core/" + NAME + ".json", "shaders/core/" + NAME + ".fsh",
+                    for (var path : List.of("shaders/include/" + NAME + ".glsl", "shaders/core/" + NAME + "_instanced.vsh", "shaders/core/" + NAME + "_instanced.json",
+                            "shaders/core/" + NAME + ".json", "shaders/core/" + NAME + ".fsh",
                             "textures/uitest_shared/white.png", "textures/uitest_shared/red.png", "textures/uitest_shared",
                             "fx/" + NAME + FX.SUFFIX)) {
                         file(path).delete();

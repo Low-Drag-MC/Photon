@@ -134,6 +134,11 @@ public class CustomShaderMaterial extends ShaderInstanceMaterial {
     }
 
     @Override
+    public boolean usesMeshAttributes() {
+        return program().isReadingMeshAttributes();
+    }
+
+    @Override
     public boolean usesTexture(ResourceLocation location) {
         return program().getError().isEmpty() && values.usesTexture(location);
     }
