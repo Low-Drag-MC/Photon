@@ -4172,6 +4172,7 @@
   "photon.flipbook.bake": "Bake",
   "photon.flipbook.close": "Close",
   "photon.flipbook.replace": "%s exists already. Replace it?",
+  "photon.flipbook.replace_material": "The material %s exists already. Change it to play this flipbook?",
   "photon.flipbook.failed": "The texture could not be saved. The log says why.",
   "photon.flipbook.saved": "Saved as %s, and in the texture library. Use it with %s columns and %s rows of tiles.",
   "photon.flipbook.saved_motion": "The material %s in the material library plays it with its motion vectors. Their strength is %s.",

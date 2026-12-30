@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Toggle;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
@@ -118,6 +119,10 @@ public class FlipbookEditorScenario implements UIScenario {
                 .frames(5)
                 .click("bake again", ctx -> last(ctx, text("photon.flipbook.bake")), 0)
                 .frames(5)
+                .step("it asks", ctx -> {
+                    ctx.check("about the file", !ctx.query().where(element -> element instanceof TextElement label && label.getText().getString().contains(LOCATION.toString())
+                            && label.getText().getString().contains(Component.translatable("photon.flipbook.replace_material", NAME).getString())).list().isEmpty());
+                })
                 .click("but do not replace it", ctx -> last(ctx, text("ldlib.gui.tips.reject")), 0)
                 .ticks(5)
                 .step("it is still there", ctx -> ctx.check("as it was", ctx.<Long>get("written") == file(LOCATION).lastModified()))

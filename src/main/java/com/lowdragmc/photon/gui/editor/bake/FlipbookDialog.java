@@ -19,6 +19,7 @@ import com.lowdragmc.photon.client.bake.FlipbookBaker.Sheet;
 import com.lowdragmc.photon.client.bake.FlipbookBaker.View;
 import com.lowdragmc.photon.client.bake.Rehearsal;
 import com.lowdragmc.photon.client.fx.FX;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDriver;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMainTexture;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
@@ -38,6 +39,8 @@ import dev.vfyjxf.taffy.style.FlexDirection;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.Util;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -275,11 +278,16 @@ public final class FlipbookDialog extends UIElement {
     private void ask() {
         if (target != null || size() > LARGEST) return;
         var location = settings.location();
-        if (!file(location).exists() && !(settings.motion && file(vectors(location)).exists())) {
+        var questions = new ArrayList<String>();
+        for (var each : settings.motion ? List.of(location, vectors(location)) : List.of(location)) {
+            if (file(each).exists()) questions.add(Component.translatable("photon.flipbook.replace", each.toString()).getString());
+        }
+        if (settings.motion && material(location) != null) questions.add(Component.translatable("photon.flipbook.replace_material", name(location)).getString());
+        if (questions.isEmpty()) {
             bake(location);
             return;
         }
-        Dialog.showCheckBox("photon.flipbook", Component.translatable("photon.flipbook.replace", location.toString()), replace -> {
+        Dialog.showCheckBox("photon.flipbook", Component.literal(String.join("\n", questions)), replace -> {
             if (replace) bake(location);
         }).show(getModularUI());
     }
@@ -288,6 +296,13 @@ public final class FlipbookDialog extends UIElement {
         target = location;
         fitting = false;
         start(settings.resolution);
+    }
+
+    /** What the library has under the name of the material that is to play the flipbook. */
+    @Nullable
+    private static IMaterial material(ResourceLocation location) {
+        return MaterialResource.INSTANCE.getResourceInstance().listWritableProviders().stream().findFirst()
+                .map(library -> library.getResource(library.createSubPath(name(location)))).orElse(null);
     }
 
     private static ResourceLocation vectors(ResourceLocation location) {
@@ -333,7 +348,7 @@ public final class FlipbookDialog extends UIElement {
     private static void keep(ResourceLocation location, Sheet sheet, float strength) {
         MaterialResource.INSTANCE.getResourceInstance().listWritableProviders().stream().findFirst().ifPresent(library -> {
             var path = library.createSubPath(name(location));
-            var material = library.getResource(path) instanceof KilaMaterial old ? (KilaMaterial) old.copy() : new KilaMaterial();
+            var material = material(location) instanceof KilaMaterial old ? (KilaMaterial) old.copy() : new KilaMaterial();
             var main = material.main;
             if (!main.flipbook) {
                 main.frameSource = KilaMainTexture.FrameSource.DRIVER;

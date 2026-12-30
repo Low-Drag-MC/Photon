@@ -4172,6 +4172,7 @@
   "photon.flipbook.bake": "烘焙",
   "photon.flipbook.close": "关闭",
   "photon.flipbook.replace": "%s 已存在，要覆盖吗？",
+  "photon.flipbook.replace_material": "材质 %s 已存在，要把它改成播放这张序列帧吗？",
   "photon.flipbook.failed": "贴图保存失败，原因见日志。",
   "photon.flipbook.saved": "已保存为 %s，并加入贴图库。使用时把贴图切分设为 %s 列 %s 行。",
   "photon.flipbook.saved_motion": "材质库里的材质 %s 会按运动矢量播放它，矢量强度是 %s。",
