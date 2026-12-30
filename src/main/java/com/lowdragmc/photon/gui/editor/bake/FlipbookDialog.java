@@ -19,8 +19,13 @@ import com.lowdragmc.photon.client.bake.FlipbookBaker.Sheet;
 import com.lowdragmc.photon.client.bake.FlipbookBaker.View;
 import com.lowdragmc.photon.client.bake.Rehearsal;
 import com.lowdragmc.photon.client.fx.FX;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaDriver;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMainTexture;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexture;
 import com.lowdragmc.photon.gui.editor.FXEditor;
 import com.lowdragmc.photon.gui.editor.FXProject;
+import com.lowdragmc.photon.gui.editor.resource.MaterialResource;
 import com.lowdragmc.photon.gui.editor.resource.TextureResource;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -191,7 +196,7 @@ public final class FlipbookDialog extends UIElement {
         drop();
         drawn = new Drawn(settings.view(), settings.sheet(largest));
         try {
-            baker = new FlipbookBaker(fx, editor.sceneView.effect.getSeed(), editor.sceneView.level, drawn.view, drawn.sheet);
+            baker = new FlipbookBaker(fx, editor.sceneView.effect.getSeed(), editor.sceneView.level, drawn.view, drawn.sheet, target != null && settings.motion);
         } catch (RuntimeException e) {
             failed(e);
         }
@@ -200,13 +205,13 @@ public final class FlipbookDialog extends UIElement {
     private void advance(FlipbookBaker baker) {
         long until = System.nanoTime() + BUDGET;
         try {
-            while (!baker.isDone() && System.nanoTime() < until) baker.advance();
+            while (!baker.isDrawn() && System.nanoTime() < until) baker.advance();
+            if (!baker.isDone()) return;
         } catch (RuntimeException e) {
             failed(e);
             return;
         }
-        if (!baker.isDone()) return;
-        if (target != null) save(baker.getImage(), target, drawn.sheet);
+        if (target != null) save(baker, target, drawn.sheet);
         else {
             if (fitting) cut(baker, drawn.view);
             if (!fitting) show(baker);
@@ -270,7 +275,7 @@ public final class FlipbookDialog extends UIElement {
     private void ask() {
         if (target != null || size() > LARGEST) return;
         var location = settings.location();
-        if (!file(location).exists()) {
+        if (!file(location).exists() && !(settings.motion && file(vectors(location)).exists())) {
             bake(location);
             return;
         }
@@ -285,22 +290,64 @@ public final class FlipbookDialog extends UIElement {
         start(settings.resolution);
     }
 
-    private void save(NativeImage image, ResourceLocation location, Sheet sheet) {
-        var file = file(location);
+    private static ResourceLocation vectors(ResourceLocation location) {
+        return location.withPath(path -> path.substring(0, path.length() - TextureResource.PNG.length()) + "_mv" + TextureResource.PNG);
+    }
+
+    private static String name(ResourceLocation location) {
+        return location.getPath().substring(location.getPath().lastIndexOf('/') + 1, location.getPath().length() - TextureResource.PNG.length());
+    }
+
+    private void save(FlipbookBaker baker, ResourceLocation location, Sheet sheet) {
+        var motion = baker.getMotion();
         try {
-            Files.createDirectories(file.getParentFile().toPath());
-            image.writeToFile(file);
+            write(baker.getImage(), location);
+            if (motion != null) {
+                try (var image = motion.image()) {
+                    write(image, vectors(location));
+                }
+            }
         } catch (IOException e) {
-            Photon.LOGGER.error("The flipbook could not be saved as {}", file, e);
+            Photon.LOGGER.error("The flipbook could not be saved as {}", location, e);
             Dialog.showNotification("photon.flipbook", "photon.flipbook.failed", null).show(getModularUI());
             return;
         }
+        var text = Component.translatable("photon.flipbook.saved", location.toString(), sheet.columns(), sheet.rows());
+        if (motion != null) {
+            keep(location, sheet, motion.getStrength());
+            text.append("\n").append(Component.translatable("photon.flipbook.saved_motion", name(location), motion.getStrength()));
+        }
+        Dialog.showNotification("photon.flipbook", text.getString(), null).show(getModularUI());
+    }
+
+    private static void write(NativeImage image, ResourceLocation location) throws IOException {
+        var file = file(location);
+        Files.createDirectories(file.getParentFile().toPath());
+        image.writeToFile(file);
         TextureResource.refresh(location);
-        var name = location.getPath().substring(location.getPath().lastIndexOf('/') + 1, location.getPath().length() - TextureResource.PNG.length());
         TextureResource.INSTANCE.getResourceInstance().listWritableProviders().stream().findFirst()
-                .ifPresent(library -> library.addResource(library.createSubPath(name), location));
-        Dialog.showNotification("photon.flipbook", Component.translatable("photon.flipbook.saved", location.toString(), sheet.columns(), sheet.rows()).getString(), null)
-                .show(getModularUI());
+                .ifPresent(library -> library.addResource(library.createSubPath(name(location)), location));
+    }
+
+    /** A material that plays the flipbook along its vectors, over the life of a particle. One of that name keeps what else it has. */
+    private static void keep(ResourceLocation location, Sheet sheet, float strength) {
+        MaterialResource.INSTANCE.getResourceInstance().listWritableProviders().stream().findFirst().ifPresent(library -> {
+            var path = library.createSubPath(name(location));
+            var material = library.getResource(path) instanceof KilaMaterial old ? (KilaMaterial) old.copy() : new KilaMaterial();
+            var main = material.main;
+            if (!main.flipbook) {
+                main.frameSource = KilaMainTexture.FrameSource.DRIVER;
+                main.frame.bind(KilaDriver.Source.LIFE, 1);
+                main.texture.wrap(KilaTexture.Wrap.CLAMP, KilaTexture.Wrap.CLAMP);
+            }
+            main.texture.texture = location;
+            main.flipbook = main.frameBlend = main.motionVectors = true;
+            main.columns = sheet.columns();
+            main.rows = sheet.rows();
+            main.motionTexture.texture = vectors(location);
+            main.motionStrength = strength;
+            library.addResource(path, material);
+        });
     }
 
     private void close() {

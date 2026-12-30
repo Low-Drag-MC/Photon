@@ -788,7 +788,7 @@ public final class KilaGraphExport {
             body.append("""
                     float fb = mod(first + mod(next, span), g.x * g.y);
                     vec2 b = (cell + vec2(mod(fb, g.x), floor(fb / g.x))) / g;
-                    float f = fract(frame);
+                    float f = next == now ? 0.0 : fract(frame);
                     """);
             if (sheet.motion() != null) {
                 inputs.add(in("motion", SAMPLER2D, sheet.motion()));

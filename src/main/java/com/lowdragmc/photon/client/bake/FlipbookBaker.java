@@ -11,7 +11,9 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.nio.FloatBuffer;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import lombok.Getter;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
@@ -108,11 +110,24 @@ public final class FlipbookBaker implements AutoCloseable {
     /** How many pictures there are already. */
     @Getter
     private int done;
+    /** What moves where between them, when that is wanted. */
+    @Nullable @Getter
+    private final MotionVectors motion;
+    @Nullable
+    private CompletableFuture<Void> solving;
     private boolean closed;
 
-    /** @param around has the blocks it can bump into, which are not drawn: see {@link Rehearsal} */
     public FlipbookBaker(FX fx, long seed, @Nullable Level around, View view, Sheet sheet) {
+        this(fx, seed, around, view, sheet, false);
+    }
+
+    /**
+     * @param around     has the blocks it can bump into, which are not drawn: see {@link Rehearsal}
+     * @param withMotion whether {@link #getMotion} is wanted
+     */
+    public FlipbookBaker(FX fx, long seed, @Nullable Level around, View view, Sheet sheet, boolean withMotion) {
         this.sheet = sheet;
+        motion = withMotion ? new MotionVectors(sheet.columns, sheet.rows, sheet.resolution) : null;
         stage = new Rehearsal(fx, seed, around);
         int size = sheet.resolution;
         image = new NativeImage(sheet.columns * size, sheet.rows * size, true);
@@ -130,13 +145,22 @@ public final class FlipbookBaker implements AutoCloseable {
         renderer.useOrtho(true).setCameraOrtho(view.size / 2, view.size / 2, DEPTH);
     }
 
-    public boolean isDone() {
+    /** Whether all pictures are there; their motion can still be on its way. */
+    public boolean isDrawn() {
         return done == sheet.count();
+    }
+
+    public boolean isDone() {
+        if (!isDrawn() || motion == null) return isDrawn();
+        if (solving == null) solving = CompletableFuture.runAsync(motion::solve, Util.backgroundExecutor());
+        if (!solving.isDone()) return false;
+        solving.join();
+        return true;
     }
 
     /** Draws the next picture. */
     public void advance() {
-        if (isDone()) return;
+        if (isDrawn()) return;
         float time = sheet.time(done);
         int ticks = Mth.floor(time);
         stage.play(ticks - (int) stage.getTime());
@@ -187,6 +211,7 @@ public final class FlipbookBaker implements AutoCloseable {
             alphas[i] = alpha;
             for (int c = 0; c < 3; c++) colors[i * 3 + c] = Math.min(finite(black[i * 4 + c]) / alpha, 1);
         }
+        if (motion != null) motion.add(colors, alphas, size);
         spread(colors, alphas, size);
         int left = done % sheet.columns * size, top = done / sheet.columns * size;
         for (int y = 0; y < size; y++) {

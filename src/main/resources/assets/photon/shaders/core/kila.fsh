@@ -731,7 +731,7 @@ vec4 kila_main_sample(vec2 uv, out vec4 side) {
     vec2 a = kila_cell(cell, first + mod(now, span), grid);
 #ifdef KILA_FLIPBOOK_BLEND
     vec2 b = kila_cell(cell, first + mod(next, span), grid);
-    float f = fract(frame);
+    float f = next == now ? 0.0 : fract(frame);
 #ifdef KILA_FLIPBOOK_MOTION
     // both frames pushed along their motion so they meet at f instead of crossfading
     a -= (texture(KILA_TEX_MOTION, a).rg * 2.0 - 1.0) / grid * KilaFlipbookMotion.x * f;

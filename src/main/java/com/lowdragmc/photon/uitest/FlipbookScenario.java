@@ -53,6 +53,7 @@ public class FlipbookScenario implements UIScenario {
                 .step("from other sides", FlipbookScenario::sides)
                 .step("cut to what there is", FlipbookScenario::cut)
                 .step("smoke", FlipbookScenario::smoke)
+                .step("between two pictures of it", FlipbookScenario::blended)
                 .step("nothing at all", ctx -> {
                     try (var baker = bake(effect(), VIEW, new Sheet(2, 2, 16, 0, 10))) {
                         ctx.check("is empty", baker.content() == null);
@@ -99,7 +100,7 @@ public class FlipbookScenario implements UIScenario {
     }
 
     private static FlipbookBaker bake(FX fx, View view, Sheet sheet) {
-        var baker = new FlipbookBaker(fx, 0, null, view, sheet);
+        var baker = new FlipbookBaker(fx, 0, null, view, sheet, true);
         while (!baker.isDone()) baker.advance();
         return baker;
     }
@@ -146,7 +147,11 @@ public class FlipbookScenario implements UIScenario {
             for (int i = 1; i < 8; i++) {
                 float expected = first + 5 * i / 20f, found = middle(baker.getImage(), 64, 4, i);
                 ctx.check("where it is in " + i, Math.abs(found - expected) < 0.05f, expected, found);
+                var way = baker.getMotion().at(i, found / 4 + 0.5f, 0.5f + 1.25f / 4);
+                ctx.check("where it goes from there", Math.abs(way[0] - 0.0625f) < 0.006f && Math.abs(way[1]) < 0.006f, "1/16 of a picture to the right", Arrays.toString(way));
             }
+            var still = baker.getMotion().at(3, 0.25f, 0.5f);
+            ctx.check("what stays goes nowhere", Math.abs(still[0]) < 0.01f && Math.abs(still[1]) < 0.01f, "0, 0", Arrays.toString(still));
         }
     }
 
@@ -208,6 +213,45 @@ public class FlipbookScenario implements UIScenario {
             float before = top(baker.getImage(), 0), after = top(baker.getImage(), 1);
             ctx.check("it rises", after > before + 0.2f, "0.2 blocks or more", before + " then " + after);
         }
+    }
+
+    /** Half as many pictures, blended along their vectors as a material does, against all of them. */
+    private static void blended(TestContext ctx) {
+        var fx = effect(VfxTest.emitter(VfxTest.save("smoke", VFXPresets.all().get("smoke").get())));
+        var view = new View(new Vector3f(0, 1, 0), 180, 0, 4);
+        try (var few = bake(fx, view, new Sheet(4, 2, 128, 20, 24)); var all = bake(fx, view, new Sheet(4, 4, 128, 20, 24)); var vectors = few.getMotion().image()) {
+            float strength = few.getMotion().getStrength();
+            double pushed = 0, faded = 0;
+            for (int i = 0; i < 7; i++) {
+                for (int y = 0; y < 128; y++) {
+                    for (int x = 0; x < 128; x++) {
+                        float truth = alpha(all.getImage(), 2 * i + 1, x, y);
+                        int on = pixel(vectors, i, x, y), back = pixel(vectors, i + 1, x, y);
+                        pushed += Math.abs((alpha(few.getImage(), i, x - way(on, strength), y - way(on >> 8, strength))
+                                + alpha(few.getImage(), i + 1, x + way(back, strength), y + way(back >> 8, strength))) / 2 - truth);
+                        faded += Math.abs((alpha(few.getImage(), i, x, y) + alpha(few.getImage(), i + 1, x, y)) / 2 - truth);
+                    }
+                }
+            }
+            ctx.log("strength " + strength + ", blended " + pushed + ", faded " + faded);
+            ctx.check("closer to what is there than fading is", pushed < faded * 0.5, "< " + faded * 0.5, pushed);
+        }
+    }
+
+    /** Half the way of a colour channel, in pixels. */
+    private static float way(int channel, float strength) {
+        return ((channel & 255) / 255f * 2 - 1) * strength * 128 / 2;
+    }
+
+    private static int pixel(NativeImage image, int i, int x, int y) {
+        return image.getPixelRGBA(i % 4 * 128 + Math.clamp(x, 0, 127), i / 4 * 128 + Math.clamp(y, 0, 127));
+    }
+
+    private static float alpha(NativeImage image, int i, float x, float y) {
+        int left = (int) Math.floor(x), top = (int) Math.floor(y);
+        float right = x - left, below = y - top;
+        return ((pixel(image, i, left, top) >>> 24) * (1 - right) + (pixel(image, i, left + 1, top) >>> 24) * right) * (1 - below)
+                + ((pixel(image, i, left, top + 1) >>> 24) * (1 - right) + (pixel(image, i, left + 1, top + 1) >>> 24) * right) * below;
     }
 
     /** How far above the middle the smoke in picture {@code i} reaches. */

@@ -23,6 +23,8 @@ final class FlipbookSettings implements IConfigurable {
     @Configurable(name = "photon.flipbook.resolution", tips = "photon.flipbook.resolution.tips")
     @ConfigNumber(range = {8, 2048}, wheel = 32)
     int resolution = 128;
+    @Configurable(name = "photon.flipbook.motion", tips = "photon.flipbook.motion.tips")
+    boolean motion;
     @Configurable(name = "photon.flipbook.start", tips = "photon.flipbook.start.tips")
     @ConfigNumber(range = {0, 12000}, wheel = 1)
     float start = 0;
