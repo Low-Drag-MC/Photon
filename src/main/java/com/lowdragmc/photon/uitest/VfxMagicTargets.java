@@ -828,6 +828,7 @@ final class VfxMagicTargets {
                 double away = Math.hypot(x, z);
                 if (away > LONG - 1.2 && away < LONG + 0.5) for (int y = 0; y < HIGH; y++) block(level, x, y, z, Blocks.BLACK_CONCRETE);
             }
+            for (int[] lamp : new int[][]{{-5, 1}, {5, 1}, {0, -4}, {-7, -7}, {7, -7}}) lamp(level, lamp[0], 1, lamp[1], 12);
             figure(level, "caster", 0, 0, 0, 180, Items.IRON_HELMET, Items.IRON_CHESTPLATE, Items.IRON_LEGGINGS, Items.IRON_BOOTS)
                     .setItemSlot(EquipmentSlot.MAINHAND, Items.TRIDENT.getDefaultInstance());
             for (int i = 0; i < 3; i++) {
