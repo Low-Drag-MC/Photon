@@ -6,8 +6,9 @@ import sys
 
 import numpy as np
 from scipy import ndimage
+from scipy.interpolate import PchipInterpolator
 
-from gen_vfx_textures import TAU, blur, canvas, clamp, down, fbm, mix, norm, ridged, rng, shape, smooth, voronoi, wrapped
+from gen_vfx_textures import TAU, blur, canvas, clamp, down, fbm, mix, norm, pattern, ridged, rng, shape, smooth, voronoi, wrapped
 
 MAKES = {}
 
@@ -243,6 +244,52 @@ def spray_puff():
 def mist_strands():
     high, coarse, middle, fine = strands(512, 512, "mist_strands", 2.0, (2, 3), 120, 4.5, (3, 4))
     shape("mist_strands", spread_out(blur(high * coarse, 1.5, wrap=True)), mix(0.7, 1.0, high), tile=True)
+
+
+def ranked(a):
+    """The share of the picture that is darker, so that a cut at 0.7 leaves 30 % of it."""
+    order = np.argsort(np.argsort(a + rng("ranked").random(a.shape) * 1e-7, axis=None))
+    return (order.reshape(a.shape) + 0.5) / a.size
+
+
+@makes
+def torn_sheets():
+    """Sheets drawn along u whose ends fray into strands wherever they are cut: for what is eaten away while it flies. Tiles both ways."""
+    r = rng("torn_sheets")
+    size = (512, 1024)
+    cx, cy = curled(size, (4, 5), 3, r)
+    flow = cx + 3.4, cy
+    fine = spread_out(drawn_out(spread_out(blur(r.random(size), 1.1, wrap=True)), *flow, 70))
+    middle = spread_out(drawn_out(spread_out(blur(r.random(size), 4.0, wrap=True)), *flow, 90))
+    coarse = spread_out(drawn_out(norm(fbm(size, (4, 3), 3, r, 0.42)), *flow, 60))
+    pattern("torn_sheets", ranked(coarse + middle * 0.3 + fine * 0.13))
+
+
+@makes
+def noise_ends():
+    """Where a sheet lasts: patches of noise around u that run out towards the top. Mixed into what eats it away, its end frays."""
+    r = rng("noise_ends")
+    n = 256
+    v = np.broadcast_to(((np.arange(n) + 0.5) / n)[:, None], (n, n))
+    patches = ranked(fbm((n, n), (3, 3), 4, r))
+    pattern("noise_ends", clamp((0.22 + 0.78 * patches) * smooth(0.01, 0.38, v) ** 0.8))
+
+
+@makes
+def tendril():
+    """How deep inside an arm each point lies: from its root on the left over a thin neck to a torn hand on the right."""
+    r = rng("tendril")
+    w, h, s = 512, 128, 2
+    x, y = canvas(w, s, h)
+    along = (x + 1) / 2
+    bent = fbm(x.shape, (2, 5), 3, r)
+    y = y + 0.16 * bent * smooth(0.0, 0.3, along)
+    strands = drawn_out(spread_out(blur(r.random(x.shape), 3, wrap=True)), np.ones(x.shape), 0.25 * bent, 90)
+    wide = PchipInterpolator((0, 0.12, 0.45, 0.62, 0.8, 0.9, 1), (0.95, 0.6, 0.3, 0.34, 0.8, 0.66, 0.05))(along)
+    # the hand falls apart into fingers
+    fingers = 1 - 0.75 * smooth(0.68, 0.95, along) * smooth(0.45, 0.9, np.abs(np.sin(y * 4.6 + 0.6 + 1.4 * bent)))
+    inside = clamp(1.15 * (1 - np.abs(y) / wide)) * fingers
+    pattern("tendril", down(clamp(inside * mix(0.72, 1.12, spread_out(strands))) * smooth(1.0, 0.95, along), s), False)
 
 
 def tongues(name, tag, count, w, h, length, grain, profile, ragged, bend, core):

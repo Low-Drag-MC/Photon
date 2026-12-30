@@ -43,7 +43,7 @@ public final class MaterialLibrary {
         TEXTURES.put("nature", List.of("snowflakes", "leaves", "petals", "feather", "shards", "debris"));
         TEXTURES.put("magic", List.of("circle_arcane", "circle_celestial", "circle_seal", "circle_brushed", "runes", "slash", "swirl", "glitch", "ink_splash", "ink_spill"));
         TEXTURES.put("trail", List.of("trail_soft", "trail_streaks", "trail_electric", "trail_torn", "trail_blade", "beam_core"));
-        TEXTURES.put("surface", List.of("noise_value", "noise_cells", "noise_cracks", "noise_wisps", "mist_strands", "strokes", "scales", "hexagons", "scanlines", "mask_round", "mask_box", "mask_up", "ice", "frost", "pane", "pane_edge", "puff_folds"));
+        TEXTURES.put("surface", List.of("noise_value", "noise_cells", "noise_cracks", "noise_wisps", "mist_strands", "torn_sheets", "noise_ends", "tendril", "strokes", "scales", "hexagons", "scanlines", "mask_round", "mask_box", "mask_up", "ice", "frost", "pane", "pane_edge", "puff_folds"));
         TEXTURES.put("model", List.of("own", "fish", "cell", "page", "book_cover", "book_pages"));
         TEXTURES.put("brush", List.of("brush", "brush_taper", "brush_tip", "brush_spike", "brush_band", "brush_ring", "brush_fire"));
 
