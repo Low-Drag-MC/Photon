@@ -7,12 +7,14 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.graph.CustomGraphModelImp
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -108,13 +110,23 @@ public class VFXGraphModel extends ShaderGraphModelBase {
         return graph;
     }
 
-    /** Leaves out of a saved graph where its nodes are, too. */
+    /** A saved graph without where its nodes are, too. It shares the rest with {@code graph}, which stays as it is. */
     public static CompoundTag withoutPlaces(CompoundTag graph) {
-        withoutPreview(graph);
-        var content = graph.getCompound(CONTENT);
-        for (var node : content.getList("nodes", Tag.TAG_COMPOUND)) ((CompoundTag) node).remove("position");
-        content.remove(CANVASES);
-        return graph;
+        var nodes = new ListTag();
+        for (var node : graph.getCompound(CONTENT).getList("nodes", Tag.TAG_COMPOUND)) nodes.add(without((CompoundTag) node, "position"));
+        var content = without(graph.getCompound(CONTENT), PREVIEW, CANVASES);
+        content.put("nodes", nodes);
+        var bare = without(graph);
+        bare.put(CONTENT, content);
+        return bare;
+    }
+
+    private static CompoundTag without(CompoundTag tag, String... keys) {
+        var rest = new CompoundTag();
+        for (var key : tag.getAllKeys()) {
+            if (!List.of(keys).contains(key)) rest.put(key, tag.get(key));
+        }
+        return rest;
     }
 
     @Override

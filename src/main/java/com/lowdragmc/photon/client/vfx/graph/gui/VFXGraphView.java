@@ -771,10 +771,15 @@ public class VFXGraphView extends KGGraphView {
             super.rebuildGraphUI();
             return;
         }
-        var chosen = getSelected().stream().map(Model::getUid).toList();
-        float scrolled = inspector.scrollerView.verticalScroller.getValue();
         new Inheritance(vfx()).sync();
         new GroupEdits(vfx()).sync();
+        rebuild();
+        recorded = state();
+    }
+
+    private void rebuild() {
+        var chosen = getSelected().stream().map(Model::getUid).toList();
+        float scrolled = inspector.scrollerView.verticalScroller.getValue();
         super.rebuildGraphUI();
         batchSelection(() -> {
             for (var uid : chosen) {
@@ -784,21 +789,28 @@ public class VFXGraphView extends KGGraphView {
         });
         takeKeys();
         inspector.scrollerView.verticalScroller.setValue(scrolled);
-        recorded = state();
         showTools();
+    }
+
+    /** Shows the graph from {@code place}. Nothing of it changes, and saving a large one to find that out takes long. */
+    private void look(@Nullable UUID place) {
+        this.place = place;
+        int left = building;
+        rebuild();
+        touched = false;
+        building = left;
     }
 
     /** Shows what is computed for a module, a section or several of them. */
     public void open(AbstractNodeModel node) {
         if (vfx() == null || !(node instanceof NodeModel)) return;
-        record();
+        if (touched) record();
         if (place == null) left = sight();
-        place = outline().placeOf(node).getUid();
         strangers.clear();
         outline().users().forEach((other, users) -> {
             if (users.isEmpty()) strangers.add(other.getUid());
         });
-        rebuildGraphUI();
+        look(outline().placeOf(node).getUid());
         var at = getPlace();
         batchSelection(() -> {
             clearAllSelected();
@@ -812,10 +824,9 @@ public class VFXGraphView extends KGGraphView {
     public void close() {
         var from = getPlace();
         if (place == null) return;
-        record();
+        if (touched) record();
         arrived = false;
-        place = null;
-        rebuildGraphUI();
+        look(null);
         restoreSight();
         batchSelection(() -> {
             clearAllSelected();
@@ -1149,6 +1160,7 @@ public class VFXGraphView extends KGGraphView {
         if (done && vfx() != null) {
             recorded = state();
             settle();
+            touched = false;
         }
         return done;
     }
@@ -1874,6 +1886,8 @@ public class VFXGraphView extends KGGraphView {
         if (vfx() == null) return;
         outline = null;
         played = null;
+        // what it has from other graphs may have changed
+        touched = true;
         building = Math.max(building, 0);
     }
 
@@ -1933,7 +1947,7 @@ public class VFXGraphView extends KGGraphView {
         var graph = vfx();
         if (building > 0 && graph != null) tune();
         if (building < 0 || building-- > 0 || graph == null) return;
-        record();
+        if (touched) record();
         untilTuned = 0;
         var next = played();
         var tag = tagOf(next);
@@ -1980,8 +1994,8 @@ public class VFXGraphView extends KGGraphView {
         return Handles.of(node, emitter == null ? null : emitter.initialize());
     }
 
-    private static CompoundTag tagOf(VFXGraph graph) {
-        return VFXGraphModel.withoutPlaces(graph.graphModel.serializeNBT(Platform.getFrozenRegistry()));
+    private CompoundTag tagOf(VFXGraph graph) {
+        return VFXGraphModel.withoutPlaces(graph == vfx() && recorded != null && !touched ? recorded : graph.graphModel.serializeNBT(Platform.getFrozenRegistry()));
     }
 
     /** Has what plays follow a number while it is being dragged. Anything else waits until nothing changes any more. */
