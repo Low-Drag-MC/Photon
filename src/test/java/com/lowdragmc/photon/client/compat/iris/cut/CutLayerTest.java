@@ -86,9 +86,25 @@ class CutLayerTest {
         assertEquals(List.of(-1, 3, 3, 3), steps.stream().map(PackScene.Step::order).toList());
         assertInstanceOf(PackScene.Drawing.class, steps.get(2));
         assertEquals(List.of(10, 30, 31), textures(PackScene.layers(steps)));
-        assertEquals(List.of(10, 30, 31), textures(PackScene.drawnLayers()));
         assertTrue(PackScene.take().isEmpty());
+    }
+
+    @Test
+    void onlyWhatWasDrawnIsInThePictureAndOnlyInItsLevel() {
+        submit(3, 30);
+        submit(-1, 10);
+        submit(4, 40);
+        var steps = PackScene.layers(PackScene.take());
         assertTrue(PackScene.drawnLayers().isEmpty());
+        PackScene.drew(steps.get(0), 0.25f);
+        assertEquals(List.of(10), textures(PackScene.drawnLayers()));
+        PackScene.drew(steps.get(1), 0.25f);
+        PackScene.giveBack(List.of(steps.get(2)));
+        assertEquals(List.of(10, 30), textures(PackScene.drawnLayers()));
+        assertEquals(0.25f, PackScene.drawnOver());
+        PackScene.onLevelStart();
+        assertTrue(PackScene.drawnLayers().isEmpty());
+        assertEquals(0, PackScene.drawnOver());
     }
 
     @Test

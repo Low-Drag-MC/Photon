@@ -1,19 +1,10 @@
 // Bends a picture by what KilaMaterial's stacked screen distortions added up (StackedDistortion).
 
+#moj_import <photon:kila_push.glsl>
+
 uniform sampler2D DiffuseSampler;
-// rg = the summed push in screen uv, b = how far their tints darken (negative brightens), a = the nearest distortion's eye depth
-uniform sampler2D OffsetSampler;
-uniform sampler2D DepthSampler;
 // rg = the summed push times each distortion's colour fringe: red goes that much further, blue that much less far
 uniform sampler2D FringeSampler;
-uniform mat4 U_InverseProjectionMatrix;
-// x = 1 while the scene depth is bound, y = 1 while the fringe is
-uniform vec4 KilaStackParams;
-
-float eye_from_ndcz(float ndcZ) {
-    vec4 view = U_InverseProjectionMatrix * vec4(0.0, 0.0, ndcZ, 1.0);
-    return -(view.z / view.w);
-}
 
 // from the pixel, not a varying: the picture is framebuffer-sized, whatever viewport the editor's scene left set
 vec2 picture_uv() {
@@ -38,13 +29,8 @@ vec3 bent_picture(out float light) {
     ivec2 texel = offset_texel();
     vec4 offset = texelFetch(OffsetSampler, texel, 0);
     light = max(1.0 - offset.b, 0.0);
-    vec2 push = offset.rg;
-    float kept = 1.0;
-    if (KilaStackParams.x > 0.5 && offset.a < 60000.0) {
-        float there = eye_from_ndcz(texture(DepthSampler, here + push).r * 2.0 - 1.0);
-        kept = clamp((there - offset.a) / 0.25, 0.0, 1.0);
-        push *= kept;
-    }
+    float kept;
+    vec2 push = push_at(here, offset, kept);
     if (KilaStackParams.y > 0.5) {
         vec2 fringe = texelFetch(FringeSampler, texel, 0).rg * kept;
         return vec3(texture(DiffuseSampler, here + push + fringe).r, texture(DiffuseSampler, here + push).g,

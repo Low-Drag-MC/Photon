@@ -323,7 +323,10 @@ final class PackScreen implements AutoCloseable {
             if (isChanged && meter.fade().matters() && isFadedAtCut()) bringNear();
             for (var step : steps) {
                 switch (step) {
-                    case PackScene.Layer layer -> CutLayer.draw(layer, canvas, over);
+                    case PackScene.Layer layer -> {
+                        CutLayer.draw(layer, canvas, over);
+                        PackScene.drew(layer, over);
+                    }
                     case PackScene.Drawing drawing -> draw(drawing);
                 }
                 done++;

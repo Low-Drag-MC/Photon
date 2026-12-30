@@ -7,6 +7,7 @@ import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
 import com.lowdragmc.photon.client.compat.iris.IrisFrameTarget;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
+import com.lowdragmc.photon.client.light.DynamicLightRenderer;
 import com.lowdragmc.photon.client.postfx.runtime.SceneBlit;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -153,7 +154,10 @@ final class PackLayer {
             PackScene.drawOver(PackScene.EFFECTS, PackLayer::drawOverFrame);
             return;
         }
-        PackScene.drawInto(PackScene.EFFECTS, scene -> drawHeld(scene::shown));
+        PackScene.drawInto(PackScene.EFFECTS, scene -> {
+            int lit = DynamicLightRenderer.lightPackPicture(scene::shown, isHolding());
+            drawHeld(() -> lit);
+        });
         PackScene.submit(PackScene.EFFECTS, target.getColorTextureId(), PackScene.LayerAlpha.COVERAGE, PackLayer::drawOverFrame);
         PackScene.drawInto(PackScene.EFFECTS, scene -> {
             // whatever is still drawn in this level comes too late for this layer
@@ -174,6 +178,7 @@ final class PackLayer {
         submitted = false;
         packDepth = 0;
         HELD.clear();
+        StackedDistortion.endLevel();
     }
 
     static void endFrame() {
