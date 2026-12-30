@@ -29,19 +29,35 @@ import java.util.function.Supplier;
 import org.joml.Vector2f;
 
 /**
- * The graphs Photon brings along, opened: none of their nodes lies on another one. All of them take many minutes:
- * {@code -Dphoton.vfx.presets=fire,rain} opens only those.
+ * The graphs Photon brings along, opened: none of their nodes lies on another one. All of them take many minutes, which
+ * is why there are four parts to run side by side. {@code -Dphoton.vfx.presets=fire,rain} opens only those.
  */
 @LDLRegisterClient(name = "vfx_arrangement", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxArrangementScenario implements UIScenario {
-    private static final int HALVES = 2;
+    private static final int PARTS = 4;
 
-    @LDLRegisterClient(name = "vfx_arrangement_others", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
-    public static class Others extends VfxArrangementScenario {
+    @LDLRegisterClient(name = "vfx_arrangement_2", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
+    public static class Second extends VfxArrangementScenario {
         @Override
-        int half() {
+        int part() {
             return 1;
+        }
+    }
+
+    @LDLRegisterClient(name = "vfx_arrangement_3", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
+    public static class Third extends VfxArrangementScenario {
+        @Override
+        int part() {
+            return 2;
+        }
+    }
+
+    @LDLRegisterClient(name = "vfx_arrangement_4", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
+    public static class Fourth extends VfxArrangementScenario {
+        @Override
+        int part() {
+            return 3;
         }
     }
 
@@ -50,8 +66,8 @@ public class VfxArrangementScenario implements UIScenario {
         options.tags("photon", "editor").requiresWorld(true).scenarioTimeoutMs(1_800_000);
     }
 
-    /** Which part of the presets this one looks at, so that several can at the same time. */
-    int half() {
+    /** Which part of the presets this one looks at. */
+    int part() {
         return 0;
     }
 
@@ -69,9 +85,9 @@ public class VfxArrangementScenario implements UIScenario {
         var names = List.copyOf(VFXPresets.all().keySet());
         for (int i = 0; i < names.size(); i++) {
             var name = names.get(i);
-            if (only.isEmpty() ? i % HALVES == half() : List.of(only.split(",")).contains(name)) arranged(s, name, VFXPresets.all().get(name));
+            if (only.isEmpty() ? i % PARTS == part() : List.of(only.split(",")).contains(name)) arranged(s, name, VFXPresets.all().get(name));
         }
-        if (half() == 0) arranged(s, "inherited", VfxArrangementScenario::inherited);
+        if (part() == 0) arranged(s, "inherited", VfxArrangementScenario::inherited);
         s.teardown("close", ctx -> {
             VfxTest.clean();
             ctx.mc().setScreen(null);

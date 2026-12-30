@@ -59,12 +59,14 @@ public class PhotonClientProxy extends PhotonCommonProxy {
         event.registerReloadListener((ResourceManagerReloadListener) manager -> EntityForm.clear());
         // both the loaded effects and the list of loadable ones are answers about the packs, so a reload
         // (a pack toggled, an .fxpack mounted, F3+T) is exactly when they stop being true
-        event.registerReloadListener((ResourceManagerReloadListener) manager -> {
-            FXHelper.clearCache();
-            ShapeTextureCache.clear();
-            VFXPrograms.reload();
-            FXPreloader.onResourcesReloaded();
-        });
+        event.registerReloadListener((ResourceManagerReloadListener) manager -> forgetLoaded());
+    }
+
+    public static void forgetLoaded() {
+        FXHelper.clearCache();
+        ShapeTextureCache.clear();
+        VFXPrograms.reload();
+        FXPreloader.onResourcesReloaded();
     }
 
     @SubscribeEvent

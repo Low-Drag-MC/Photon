@@ -10,6 +10,7 @@ import com.lowdragmc.lowdraglib2.gui.texture.Icons;
 import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
 import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
+import com.lowdragmc.lowdraglib2.uitest.HarnessClient;
 import com.lowdragmc.photon.Photon;
 import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
@@ -154,7 +155,7 @@ public final class FXDocuments {
             window.getOsWindow().window().focus();
         } else if (window != onGameScreen()) {
             restore(window);
-        } else if (window != from.getWindow()) {
+        } else if (window != from.getWindow() && HarnessClient.mayTakeFocus()) {
             GLFW.glfwFocusWindow(Minecraft.getInstance().getWindow().getWindow());
         }
     }
