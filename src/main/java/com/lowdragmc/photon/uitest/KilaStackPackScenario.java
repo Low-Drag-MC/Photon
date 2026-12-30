@@ -36,6 +36,7 @@ import java.util.function.Supplier;
         environment = RegistrationEnvironment.DEV_ONLY)
 public class KilaStackPackScenario implements UIScenario {
     private static final int LOAD_WAIT_FRAMES = 600;
+    private static final long SETTLE_MILLIS = 5_000;
     private static final double SIZE = 1.4;
     private static final int MIN_DRAWN_PIXELS = 5_000;
 
@@ -104,8 +105,9 @@ public class KilaStackPackScenario implements UIScenario {
                     })
                     // settling, not a speed check: a freshly loaded pack draws its first frames slowly
                     .timeoutMs(30_000)
-                    .frames(120)
-                    .screenshot("sp_base_" + setup.tag());
+                    .frames(120);
+            IrisPackSceneScenario.settle(s, setup.tag(), SETTLE_MILLIS);
+            s.screenshot("sp_base_" + setup.tag());
             for (var round : ROUNDS) {
                 String name = round.tag() + "_" + setup.tag();
                 s.screenshot("sp_before_" + name)
@@ -236,14 +238,15 @@ public class KilaStackPackScenario implements UIScenario {
         var stillPlain = capture(ctx, "still_plain_" + tag);
         var movingStack = capture(ctx, "moving_stack_" + tag);
         var movingPlain = capture(ctx, "moving_plain_" + tag);
-        // the base is minutes old by now, and what a pack has in its temporal history since then is another
+        // against what was there right before: a pack's exposure and temporal history have moved on since the base
         var beforeStill = capture(ctx, "before_still_stack_" + tag);
+        var beforeMoving = capture(ctx, "before_moving_stack_" + tag);
         int stillStackIn = stillStack.diff(beforeStill, 12, inside, beside).count();
         int stillStackBeside = stillStack.diff(beforeStill, 12, beside, beside).count();
-        int stillPlainIn = stillPlain.diff(base, 12, inside, beside).count();
-        int movingStackIn = movingStack.diff(base, 12, inside, beside).count();
-        int movingStackBeside = movingStack.diff(base, 12, beside, beside).count();
-        int movingPlainIn = movingPlain.diff(base, 12, inside, beside).count();
+        int stillPlainIn = stillPlain.diff(capture(ctx, "before_still_plain_" + tag), 12, inside, beside).count();
+        int movingStackIn = movingStack.diff(beforeMoving, 12, inside, beside).count();
+        int movingStackBeside = movingStack.diff(beforeMoving, 12, beside, beside).count();
+        int movingPlainIn = movingPlain.diff(capture(ctx, "before_moving_plain_" + tag), 12, inside, beside).count();
 
         ctx.check("the stacked haze bends the frame (" + tag + ")", movingStackIn > movingStackBeside * 2 + 2000,
                 "> " + (movingStackBeside * 2 + 2000) + " px", movingStackIn + " px");

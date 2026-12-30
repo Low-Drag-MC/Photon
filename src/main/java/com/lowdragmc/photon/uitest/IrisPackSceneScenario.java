@@ -733,7 +733,7 @@ public class IrisPackSceneScenario implements UIScenario {
     }
 
     /** Packs adapt their exposure in seconds, not in frames. */
-    private static void settle(ScenarioBuilder s, String what, long millis) {
+    static void settle(ScenarioBuilder s, String what, long millis) {
         long[] until = {0};
         s.step("let the eye get used to " + what, ctx -> {
             if (until[0] == 0) until[0] = System.currentTimeMillis() + millis;

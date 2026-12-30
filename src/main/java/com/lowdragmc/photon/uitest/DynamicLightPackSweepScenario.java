@@ -77,6 +77,9 @@ public class DynamicLightPackSweepScenario implements UIScenario {
                         }
                     })
                     .frames(120)
+                    // a pack with vertices of its own has the whole world compiled again
+                    .waitUntil("sections compiled (" + pack + ")", ctx -> ctx.mc().levelRenderer.hasRenderedAllSections())
+                    .frames(30)
                     .screenshot(tag + "_1_lit")
                     .step("lights off (" + pack + ")", ctx -> {
                         lit[0] = "| %s | %s | %d | %s |".formatted(pack, active[0] ? "yes" : "**no**",
