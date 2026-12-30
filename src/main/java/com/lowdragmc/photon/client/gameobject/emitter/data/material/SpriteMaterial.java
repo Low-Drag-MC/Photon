@@ -11,7 +11,9 @@ import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.ShaderBuild;
 import com.lowdragmc.photon.client.PhotonShaders;
+import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.mojang.blaze3d.shaders.Program;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -60,6 +62,11 @@ public class SpriteMaterial extends ShaderInstanceMaterial {
     }
 
     @Override
+    public void preload(@Nonnull MaterialContext context, @Nonnull PreloadContext preload) {
+        preload.shader(() -> getShader(context));
+    }
+
+    @Override
     public ShaderInstance getShader(@Nonnull MaterialContext context) {
         // The whole define SET matters, not just the path: PHOTON_TANGENT changes the mesh attribute
         // layout, and every material on a pass shares one VAO — compiling this one without it would
@@ -75,6 +82,8 @@ public class SpriteMaterial extends ShaderInstanceMaterial {
                 defines.forEach(LDProgramDefineManager::addProgramDefine);
                 try {
                     return LDShaderInstance.create(Photon.id("sprite_hdr_particle"), DefaultVertexFormat.BLOCK);
+                } catch (ShaderBuild.Begun e) {
+                    throw e;
                 } catch (Throwable e) {
                     Photon.LOGGER.error("Failed to create sprite HDR particle shader", e);
                     throw new RuntimeException(e);

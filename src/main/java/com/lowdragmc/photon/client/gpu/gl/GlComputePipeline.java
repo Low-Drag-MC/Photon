@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.gpu.gl;
 
+import com.lowdragmc.photon.client.ShaderBuild;
 import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.gpu.ComputePipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -41,7 +42,7 @@ final class GlComputePipeline implements ComputePipeline {
     /** False while the driver is still at it. */
     boolean take() {
         if (taken || closed) return true;
-        if (GlDevice.tellsWhenBuilt() && glGetProgrami(program, KHRParallelShaderCompile.GL_COMPLETION_STATUS_KHR) == GL_FALSE) return false;
+        if (ShaderBuild.tellsWhenBuilt() && glGetProgrami(program, KHRParallelShaderCompile.GL_COMPLETION_STATUS_KHR) == GL_FALSE) return false;
         glGetProgrami(program, GL_LINK_STATUS);
         taken = true;
         return true;

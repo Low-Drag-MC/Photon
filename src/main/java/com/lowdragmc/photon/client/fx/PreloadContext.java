@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.fx;
 
+import com.lowdragmc.photon.client.ShaderBuild;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 import java.util.function.BooleanSupplier;
 import net.minecraft.resources.ResourceLocation;
@@ -28,8 +29,25 @@ public interface PreloadContext {
         onRenderThread(job);
     }
 
+    /**
+     * Has the driver compile a shader on threads of its own.
+     *
+     * @param creating see {@link ShaderBuild#begin}
+     */
+    default void shader(Runnable creating) {
+        onRenderThread(() -> {
+            var build = ShaderBuild.begin(creating);
+            if (build != null) whenReady(build::isReady, creating);
+        });
+    }
+
     /** CPU work that needs no GL, such as decoding an image; on a worker thread when asynchronous. */
     default void offThread(Runnable job) {
+        onRenderThread(job);
+    }
+
+    /** Render-thread work once all else is done, or has failed. */
+    default void afterwards(Runnable job) {
         onRenderThread(job);
     }
 

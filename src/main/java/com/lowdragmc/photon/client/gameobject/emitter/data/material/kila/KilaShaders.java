@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.gameobject.emitter.data.material.kila;
 import com.lowdragmc.lowdraglib2.client.shader.LDProgramDefineManager;
 import com.lowdragmc.lowdraglib2.client.shader.LDShaderInstance;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.ShaderBuild;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialContext;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -72,6 +73,8 @@ public final class KilaShaders {
             }
             variant = new Variant(shader, units);
             CACHE.put(key, variant);
+        } catch (ShaderBuild.Begun e) {
+            throw e;
         } catch (Throwable e) {
             Photon.LOGGER.error("Failed to compile KilaMaterial variant {}", key, e);
             FAILED.add(key);

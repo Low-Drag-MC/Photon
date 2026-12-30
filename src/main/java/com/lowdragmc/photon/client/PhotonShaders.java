@@ -134,6 +134,7 @@ public class PhotonShaders {
         // fires on every resource reload — drop lazily-loaded custom pass shaders so they re-resolve,
         // and compact the mask-group id table (ids are per-frame-resolved, safe to reassign)
         com.lowdragmc.photon.client.postfx.runtime.CustomShaderPass.clearAll();
+        ShaderBuild.clear();
         KilaShaders.clearAll();
         com.lowdragmc.photon.client.postfx.runtime.MaskGroups.clearAll();
         // compiled effects embed custom-shader port bindings — recompile against the fresh files

@@ -387,7 +387,7 @@ public class KilaMaterial extends ShaderInstanceMaterial {
                 texture.dynamic().getAsInt();
             }
         }
-        layout.variant(context);
+        preload.shader(() -> layout.variant(context));
     }
 
     /** Stacked only in a build that can bend the frame, and not while a debug view replaces the output. */

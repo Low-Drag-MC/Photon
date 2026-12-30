@@ -14,6 +14,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Button;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.ShaderBuild;
 import com.lowdragmc.photon.client.PhotonShaders;
 import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.lowdragmc.photon.client.gameobject.emitter.data.PhotonGpuChannels;
@@ -122,6 +123,8 @@ public class TextureMaterial extends ShaderInstanceMaterial {
                     defines.forEach(LDProgramDefineManager::addProgramDefine);
                     try {
                         return LDShaderInstance.create(Photon.id("pixel_hdr_particle"), DefaultVertexFormat.BLOCK);
+                    } catch (ShaderBuild.Begun e) {
+                        throw e;
                     } catch (Throwable e) {
                         Photon.LOGGER.error("Failed to create pixel HDR particle shader", e);
                         throw new RuntimeException(e);
@@ -138,6 +141,8 @@ public class TextureMaterial extends ShaderInstanceMaterial {
                     defines.forEach(LDProgramDefineManager::addProgramDefine);
                     try {
                         return LDShaderInstance.create(Photon.id("hdr_particle"), DefaultVertexFormat.BLOCK);
+                    } catch (ShaderBuild.Begun e) {
+                        throw e;
                     } catch (Throwable e) {
                         Photon.LOGGER.error("Failed to create HDR particle shader", e);
                         throw new RuntimeException(e);
@@ -162,7 +167,7 @@ public class TextureMaterial extends ShaderInstanceMaterial {
     @Override
     public void preload(MaterialContext context, PreloadContext preload) {
         preload.texture(texture);
-        super.preload(context, preload);
+        preload.shader(() -> getShader(context));
     }
 
     @Override

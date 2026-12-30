@@ -235,7 +235,10 @@ public class ShaderGraphMaterial extends ShaderInstanceMaterial {
         preload.onRenderThread(() -> {
             var entry = refreshEntry();
             if (entry == null || !entry.isValid()) return;
-            entry.variant(context.getVariantKey(), context.getShaderDefines());
+            preload.shader(() -> {
+                var now = refreshEntry();
+                if (now != null) now.variant(context.getVariantKey(), context.getShaderDefines());
+            });
             var compiled = entry.getCompiled();
             if (compiled == null) return;
             for (var sampler : samplers(compiled).values()) {

@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.gpu.gl;
 
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.ShaderBuild;
 import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.gpu.ComputePipeline;
@@ -19,9 +20,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.opengl.ARBParallelShaderCompile;
 import org.lwjgl.opengl.GL;
-import org.lwjgl.opengl.KHRParallelShaderCompile;
 
 import static org.lwjgl.opengl.GL33C.*;
 import static org.lwjgl.opengl.GL42C.*;
@@ -39,7 +38,6 @@ public final class GlDevice implements GpuDevice {
     @Nullable
     private static String unsupported;
 
-    private static final int ALL_THREADS = 0xFFFFFFFF;
     /**
      * After so many kernels the driver gets what there is so far: the system resets a GPU that is busy with one batch for
      * two seconds, which a slow one is when it has to catch up.
@@ -67,8 +65,6 @@ public final class GlDevice implements GpuDevice {
     private GlDevice() {
         var caps = GL.getCapabilities();
         limits = new GpuLimits(glGetInteger(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT), caps.GL_NV_shader_atomic_int64 && builds(LONG_ATOMICS));
-        if (caps.GL_KHR_parallel_shader_compile) KHRParallelShaderCompile.glMaxShaderCompilerThreadsKHR(ALL_THREADS);
-        else if (caps.GL_ARB_parallel_shader_compile) ARBParallelShaderCompile.glMaxShaderCompilerThreadsARB(ALL_THREADS);
     }
 
     /** For what drivers claim to have: AMD's lists extensions it does not compile. */
@@ -82,11 +78,6 @@ public final class GlDevice implements GpuDevice {
         } finally {
             pipeline.close();
         }
-    }
-
-    static boolean tellsWhenBuilt() {
-        var caps = GL.getCapabilities();
-        return caps.GL_KHR_parallel_shader_compile || caps.GL_ARB_parallel_shader_compile;
     }
 
     @Nullable

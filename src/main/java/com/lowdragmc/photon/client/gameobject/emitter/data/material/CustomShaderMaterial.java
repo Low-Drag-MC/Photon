@@ -88,10 +88,13 @@ public class CustomShaderMaterial extends ShaderInstanceMaterial {
         return program;
     }
 
-    /** Compiles the shader first: FX instances compare saved objects, so one not drawn yet has to save the same. */
+    /**
+     * Compiles the shader first: FX instances compare saved objects, so one not drawn yet has to save the same. On another
+     * thread, which cannot compile, a value never touched is left out, to become the default again.
+     */
     @Override
     public Tag serializeAdditionalNBT(HolderLookup.@NotNull Provider provider) {
-        program();
+        if (RenderSystem.isOnRenderThread()) program();
         var tag = new CompoundTag();
         var shaderData = values.save();
         if (!shaderData.isEmpty()) tag.put("shaderData", shaderData);

@@ -13,6 +13,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResource;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.IGraphReferenceResolver;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.ShaderBuild;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.LitParticles;
 import com.lowdragmc.photon.client.shadergraph.PhotonShaderCompiler;
 import com.lowdragmc.photon.client.shadergraph.ShaderGraph;
@@ -140,15 +141,13 @@ public final class ShaderGraphRuntime {
 
     /**
      * {@code KGShaderResourceProvider.createShaderInstance}, except that no define set is empty (see
-     * {@code BASE_VARIANT_DEFINE}) and a graph including the dynamic lights gets their samplers and uniforms
-     * in its json: the GLSL declares them through the include, out of KilaGraph's sight.
+     * {@code BASE_VARIANT_DEFINE}), a graph including the dynamic lights gets their samplers and uniforms
+     * in its json (the GLSL declares them through the include, out of KilaGraph's sight), and it can be
+     * built with {@link ShaderBuild}.
      */
     @Nullable
     public static LDShaderInstance createShaderInstance(CompiledShaderGraph compiled, VertexFormat format, Set<String> defines) {
         var variant = defines.isEmpty() ? Set.of(Entry.BASE_VARIANT_DEFINE) : defines;
-        if (!LitParticles.includedBy(compiled.fragmentSource())) {
-            return KGShaderResourceProvider.createShaderInstance(compiled, format, variant);
-        }
         if (compiled.hasStageErrors()) {
             compiled.stageErrors().forEach(error -> Photon.LOGGER.warn("Shader graph stage error: {}", error.message()));
             return null;
@@ -156,12 +155,15 @@ public final class ShaderGraphRuntime {
         var id = DynamicShaderSourceRegistry.shaderId(compiled.contentHash());
         String json = null;
         try {
-            json = LitParticles.declareIn(KGShaderManifest.json(compiled, id.toString()));
+            json = KGShaderManifest.json(compiled, id.toString());
+            if (LitParticles.includedBy(compiled.fragmentSource())) json = LitParticles.declareIn(json);
             var provider = new KGShaderResourceProvider(id, json, compiled.vertexSource(), compiled.fragmentSource(),
                     Minecraft.getInstance().getResourceManager());
             return LDShaderInstance.create(provider, id, format, variant);
+        } catch (ShaderBuild.Begun e) {
+            throw e;
         } catch (Throwable e) {
-            Photon.LOGGER.warn("Failed to build lit shader graph {}: {}\n--- MANIFEST ---\n{}\n--- VERTEX ---\n{}\n--- FRAGMENT ---\n{}",
+            Photon.LOGGER.warn("Failed to build shader graph {}: {}\n--- MANIFEST ---\n{}\n--- VERTEX ---\n{}\n--- FRAGMENT ---\n{}",
                     id, e.getMessage(), json, compiled.vertexSource(), compiled.fragmentSource());
             return null;
         } finally {
