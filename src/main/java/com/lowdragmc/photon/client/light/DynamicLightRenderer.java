@@ -365,16 +365,17 @@ public final class DynamicLightRenderer {
             prepareMillis = (System.nanoTime() - start) / 1e6;
             return;
         }
+        // what was found out before it was dark may be about another time of day
+        if (++scene.ambientAge > 20 || ticks - scene.lastLitTick > 1) {
+            scene.ambient.clear();
+            scene.ambientAge = 0;
+        }
         scene.lastLitTick = ticks;
         ACTIVE.add(scene);
         var rank = importance;
         IntArrays.quickSort(order, 0, n, (a, b) -> Float.compare(rank[b], rank[a]));
         int count = Math.min(n, MAX_LIGHTS);
 
-        if (++scene.ambientAge > 20) {
-            scene.ambient.clear();
-            scene.ambientAge = 0;
-        }
         var shadowMode = config.lightShadowMode.get();
         int shadowBudget = shadowMode == ShadowMode.OFF ? 0 : config.lightShadowedLights.get();
         SHADOWED.clear();
