@@ -57,7 +57,7 @@ public class ColorPropertyType implements AnimatedPropertyType {
         if (boundType != type) {
             boundType = type;
             // resolveRuntimeBinding also synthesizes dynamic bindings (e.g. custom-data COLOR streams)
-            binding = type.resolveRuntimeBinding(target, storeKey);
+            binding = type.resolveRuntimeBinding(target, storeKey, ConfigValueType.COLOR);
         }
         return binding;
     }

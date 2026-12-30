@@ -11,6 +11,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * A <b>live reference</b> to a mesh in the resource library — the mesh analog of
@@ -84,6 +85,11 @@ public final class ResourceMeshSource implements IModelSource {
     @Override
     public PhotonMesh getMesh() {
         return forward(IModelSource::getMesh, PhotonMesh.EMPTY);
+    }
+
+    @Override
+    public Supplier<PhotonMesh> loading() {
+        return forward(IModelSource::loading, () -> PhotonMesh.EMPTY);
     }
 
     @Override

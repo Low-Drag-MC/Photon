@@ -22,6 +22,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.FileNotFoundException;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * Geometry from a glTF 2.0 file parsed at runtime through the resource manager — same deal as
@@ -76,6 +77,11 @@ public class GltfModelSource implements IModelSource {
     @Override
     public PhotonMesh getMesh() {
         return PhotonMeshCache.INSTANCE.getModel(key(), k -> load()).mesh();
+    }
+
+    @Override
+    public Supplier<PhotonMesh> loading() {
+        return this::getMesh;
     }
 
     @Override

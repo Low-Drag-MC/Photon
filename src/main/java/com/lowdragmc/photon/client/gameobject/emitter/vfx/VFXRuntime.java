@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.emitter.vfx;
 
+import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.photon.client.fx.timeline.property.ConfigValueType;
 import com.lowdragmc.photon.client.gameobject.RuntimeValue;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
@@ -10,6 +11,7 @@ import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import org.jetbrains.annotations.Nullable;
 
 /** What a timeline or code sets on one {@link VFXEmitter}, over the shared {@link VFXConfig}. */
@@ -36,13 +38,13 @@ public class VFXRuntime {
     }
 
     public VFXVariableSlot variable(String name, ConfigValueType type) {
-        return variables.computeIfAbsent(name + "|" + type, key -> new VFXVariableSlot(type, () -> authored(name)));
+        return variables.computeIfAbsent(name + "|" + type, key -> new VFXVariableSlot(type, () -> authored(name, VFXPrograms::ask)));
     }
 
     @Nullable
-    private Object authored(String name) {
+    private Object authored(String name, Function<IResourcePath, VFXPrograms.Entry> library) {
         var own = config.getVariables().get(name);
-        var entry = own == null ? VFXPrograms.get(config.getGraph()) : null;
+        var entry = own == null ? library.apply(config.getGraph()) : null;
         return entry == null ? own : defaultOf(entry.graph(), name);
     }
 
@@ -79,7 +81,7 @@ public class VFXRuntime {
     @Nullable
     public Object value(String name) {
         var value = set().get(name);
-        return value == null ? authored(name) : value;
+        return value == null ? authored(name, VFXPrograms::get) : value;
     }
 
     void feed(VFXInstance instance, Map<String, Object> set) {

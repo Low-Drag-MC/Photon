@@ -6,6 +6,7 @@ import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorGroup;
 import com.lowdragmc.lowdraglib2.configurator.ui.ConfiguratorSelectorConfigurator;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.photon.PhotonRegistries;
+import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshDataConfigurator;
 import net.minecraft.client.Minecraft;
@@ -21,6 +22,7 @@ import org.jetbrains.annotations.NotNull;
 import org.joml.Vector3f;
 
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /** Another model, cut into {@link MeshFracture pieces}: as many parts as there are pieces. */
 @OnlyIn(Dist.CLIENT)
@@ -120,18 +122,34 @@ public final class BrokenModelSource implements IModelSource {
 
     @Override
     public PhotonMesh getMesh() {
-        var whole = source.getMesh();
-        if (whole.isEmpty()) return whole;
-        var cut = new Cut(new MeshFracture.Settings(pieces, seed, uneven, brightness, repeat, gathered, new Vector3f(focus), inside == Inside.Hollow), inside, block);
-        return whole.keep(cut, () -> MeshFracture.cut(whole, cut.settings, insides(whole)));
+        return cut(source.getMesh(), source.hasAtlasUV());
     }
 
-    private MeshFracture.Insides insides(PhotonMesh whole) {
+    @Override
+    public Supplier<PhotonMesh> loading() {
+        var whole = source.loading();
+        boolean atlas = source.hasAtlasUV();
+        return () -> cut(whole.get(), atlas);
+    }
+
+    @Override
+    public void preload(PreloadContext context) {
+        source.preload(context);
+        context.onRenderThread(() -> context.offThread(loading()::get));
+    }
+
+    private PhotonMesh cut(PhotonMesh whole, boolean atlas) {
+        if (whole.isEmpty()) return whole;
+        var cut = new Cut(new MeshFracture.Settings(pieces, seed, uneven, brightness, repeat, gathered, new Vector3f(focus), inside == Inside.Hollow), inside, block);
+        return whole.keep(cut, () -> MeshFracture.cut(whole, cut.settings, insides(whole, atlas)));
+    }
+
+    private MeshFracture.Insides insides(PhotonMesh whole, boolean atlas) {
         return switch (inside) {
             case Whole_Texture, Hollow -> (x, y, z) -> null;
             case Block -> {
                 var bounds = bounds(Minecraft.getInstance().getBlockRenderer().getBlockModelShaper().getParticleIcon(block));
-                yield source.hasAtlasUV() ? (x, y, z) -> bounds : whole.spriteBounds().length > 0 ? new Nearest(whole) : (x, y, z) -> null;
+                yield atlas ? (x, y, z) -> bounds : whole.spriteBounds().length > 0 ? new Nearest(whole) : (x, y, z) -> null;
             }
             case Outside -> whole.spriteBounds().length > 0 ? new Nearest(whole) : (x, y, z) -> null;
         };

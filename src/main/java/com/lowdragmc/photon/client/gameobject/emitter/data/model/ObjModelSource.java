@@ -20,6 +20,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * Geometry from a Wavefront OBJ file parsed at runtime through the resource manager — no bakery,
@@ -65,6 +66,11 @@ public class ObjModelSource implements IModelSource {
     @Override
     public PhotonMesh getMesh() {
         return PhotonMeshCache.INSTANCE.get(key(), k -> load());
+    }
+
+    @Override
+    public Supplier<PhotonMesh> loading() {
+        return this::getMesh;
     }
 
     @Override

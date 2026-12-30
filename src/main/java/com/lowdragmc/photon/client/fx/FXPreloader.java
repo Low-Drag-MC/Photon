@@ -10,8 +10,11 @@ import com.lowdragmc.photon.client.gameobject.FXInstanceObject;
 import com.lowdragmc.photon.client.fx.timeline.property.ConfigPropertyType;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
+import com.lowdragmc.photon.client.gpu.GpuDevice;
 import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
 import com.lowdragmc.photon.client.shadergraph.ShaderGraph;
+import com.lowdragmc.photon.client.vfx.runtime.VFXProgram;
+import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -31,6 +34,7 @@ import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -69,12 +73,24 @@ public final class FXPreloader {
                 : CompletableFuture.completedFuture(null));
     }
 
+    /** Has something made ready beside the game, as a preload does for a whole effect. */
+    public static void warm(Consumer<PreloadContext> preloading) {
+        var batch = new Batch();
+        preloading.accept(new EffectContext(batch, Map.of()));
+        batch.seal();
+    }
+
     @Nullable
     static FX preloadNow(ResourceLocation fxLocation) {
         RenderSystem.assertOnRenderThread();
-        var sink = new SyncSink();
-        sink.effects.add(fxLocation);
-        return sink.load(fxLocation);
+        VFXProgram.setWaiting(true);
+        try {
+            var sink = new SyncSink();
+            sink.effects.add(fxLocation);
+            return sink.load(fxLocation);
+        } finally {
+            VFXProgram.setWaiting(false);
+        }
     }
 
     static void keep(Collection<ResourceLocation> fxLocations) {
@@ -94,8 +110,13 @@ public final class FXPreloader {
         if (KEPT.isEmpty()) return;
         var start = System.nanoTime();
         var sink = new SyncSink();
-        for (var fxLocation : List.copyOf(KEPT)) {
-            sink.fx(fxLocation);
+        VFXProgram.setWaiting(true);
+        try {
+            for (var fxLocation : List.copyOf(KEPT)) {
+                sink.fx(fxLocation);
+            }
+        } finally {
+            VFXProgram.setWaiting(false);
         }
         Photon.LOGGER.info("Preloaded {} effects in {} ms", sink.effects.size(), (System.nanoTime() - start) / 1_000_000);
     }
@@ -105,6 +126,7 @@ public final class FXPreloader {
         try {
             IFXObject.deserializeWrapper(new ParticleEmitter().serializeWrapper());
             new ShaderGraph().createCompiler().compile();
+            if (GpuDevice.get() != null) VFXPrograms.warm();
         } catch (Throwable e) {
             Photon.LOGGER.warn("Failed to load the fx classes ahead", e);
         }
@@ -193,6 +215,8 @@ public final class FXPreloader {
 
         void work(Runnable job);
 
+        void last(Runnable job);
+
         void fx(ResourceLocation fxLocation);
     }
 
@@ -215,6 +239,11 @@ public final class FXPreloader {
         @Override
         public void offThread(Runnable job) {
             sink.work(job);
+        }
+
+        @Override
+        public void afterwards(Runnable job) {
+            sink.last(job);
         }
 
         @Override
@@ -253,6 +282,11 @@ public final class FXPreloader {
 
         @Override
         public void work(Runnable job) {
+            render(job);
+        }
+
+        @Override
+        public void last(Runnable job) {
             render(job);
         }
 
@@ -329,6 +363,14 @@ public final class FXPreloader {
                 }
                 return null;
             }).whenComplete((ignored, error) -> RENDER_JOBS.add(this::release));
+        }
+
+        @Override
+        public void last(Runnable job) {
+            done.thenRun(job).exceptionally(error -> {
+                Photon.LOGGER.warn("Failed to preload an fx resource", error);
+                return null;
+            });
         }
 
         /** {@code task} on the background executor, or a failed future once that is shutting down: either way the

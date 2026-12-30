@@ -14,6 +14,7 @@ import com.lowdragmc.lowdraglib2.gui.ui.elements.Dialog;
 import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 import com.lowdragmc.lowdraglib2.syncdata.IPersistedSerializable;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
+import com.lowdragmc.photon.client.fx.FXPreloader;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.EventReaction;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.SoundReaction;
 import com.lowdragmc.photon.client.shadergraph.GraphVariableOverrides;
@@ -23,6 +24,7 @@ import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputSetting;
 import com.lowdragmc.photon.client.vfx.graph.gui.ParticleTable;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputSetting;
+import com.lowdragmc.photon.client.vfx.runtime.VFXProgram;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.OverriddenRow;
 import dev.vfyjxf.taffy.style.AlignItems;
@@ -31,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 import lombok.Getter;
 import lombok.Setter;
 import net.minecraft.core.HolderLookup;
@@ -91,6 +94,9 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
     /** Counts how often all of it was read again, which leaves editors with what is no longer in it. */
     @Getter(lombok.AccessLevel.NONE)
     private int revision;
+    /** What its outputs were last made ready to draw, and what they are being made ready for. */
+    @Nullable
+    private VFXPrograms.Entry warm, warming;
 
     public static IResourcePath defaultGraph() {
         return VFXPresets.path(VFXPresets.FIRST);
@@ -161,6 +167,24 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
 
     // ---- editing -----------------------------------------------------------------------------
 
+    /** Whether all that {@code entry} is drawn with is there. If not, that is seen to beside the game, with an emitter {@code like} the one that waits. */
+    boolean isWarm(VFXPrograms.Entry entry, Supplier<VFXEmitter> like) {
+        if (entry == warm || VFXProgram.waits()) return true;
+        if (entry != warming && !entry.isUnderWay()) {
+            warming = entry;
+            var emitter = like.get();
+            FXPreloader.warm(context -> {
+                emitter.preload(context);
+                context.afterwards(emitter::release);
+            });
+        }
+        return false;
+    }
+
+    void setWarm(@Nullable VFXPrograms.Entry entry) {
+        warm = entry;
+    }
+
     @Override
     public void buildConfigurator(ConfiguratorGroup father) {
         var graphRow = new GraphRow(this);
@@ -180,7 +204,8 @@ public class VFXConfig implements IConfigurable, IPersistedSerializable {
         var problemCount = new int[1];
         var shownRevision = new int[] {-1};
         Runnable sync = () -> {
-            var entry = VFXPrograms.get(getGraph());
+            var entry = VFXPrograms.ask(getGraph());
+            if (entry != null && entry.isUnderWay()) return;
             int count = entry == null ? 0 : entry.program().problems().size();
             if (shownRevision[0] != revision) {
                 graphRow.show();

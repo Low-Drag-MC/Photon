@@ -1,6 +1,8 @@
 package com.lowdragmc.photon.client.vfx.render;
 
+import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.MeshPieces;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRenderPass;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
@@ -12,6 +14,7 @@ import com.lowdragmc.photon.client.vfx.runtime.VFXProgram;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import net.minecraft.util.RandomSource;
 import org.jetbrains.annotations.Nullable;
@@ -114,6 +117,27 @@ public final class VFXOutputDraw implements IParticle, Measured, AutoCloseable {
     public void preload() {
         share();
         parts.forEach(VFXOutputPart::preload);
+    }
+
+    /** The same beside the game, as far as that goes: taking a mesh with many pieces apart takes long. */
+    public void preload(PreloadContext context) {
+        if (!output.pieces()) {
+            context.onRenderThread(this::preload);
+            return;
+        }
+        context.onRenderThread(() -> {
+            settleModel();
+            var mesh = renderer.getModelSource().loading();
+            var apart = new AtomicBoolean();
+            context.offThread(() -> {
+                try {
+                    MeshPieces.of(mesh.get());
+                } finally {
+                    apart.set(true);
+                }
+            });
+            context.whenReady(apart::get, this::preload);
+        });
     }
 
     /** Asks for its instances as the current matrices see them. */

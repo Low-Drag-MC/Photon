@@ -65,7 +65,7 @@ public class ConfigPropertyType implements AnimatedPropertyType {
         if (boundType != type) {
             boundType = type;
             // resolveRuntimeBinding also synthesizes dynamic bindings (e.g. custom-data channels)
-            binding = type.resolveRuntimeBinding(target, storeKey);
+            binding = type.resolveRuntimeBinding(target, storeKey, valueType);
         }
         return binding;
     }

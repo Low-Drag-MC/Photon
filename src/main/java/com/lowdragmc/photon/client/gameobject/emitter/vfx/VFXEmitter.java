@@ -29,6 +29,7 @@ import com.lowdragmc.photon.client.vfx.render.Measured;
 import com.lowdragmc.photon.client.vfx.render.ObjectFrame;
 import com.lowdragmc.photon.client.vfx.render.VFXBounds;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputDraw;
+import com.lowdragmc.photon.client.vfx.render.VFXOutputPass;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputLights;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputLiquid;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputSmoke;
@@ -113,10 +114,18 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
         @Override
         @Nullable
         public RuntimeBinding resolveRuntimeBinding(FXObject target, String path) {
+            return resolveRuntimeBinding(target, path, null);
+        }
+
+        @Override
+        @Nullable
+        public RuntimeBinding resolveRuntimeBinding(FXObject target, String path, @Nullable ConfigValueType wanted) {
             if (!path.startsWith(VARIABLE_PREFIX)) return super.resolveRuntimeBinding(target, path);
-            var entry = target instanceof VFXEmitter emitter ? VFXPrograms.get(emitter.config.getGraph()) : null;
+            var graph = target instanceof VFXEmitter emitter ? emitter.config.getGraph() : null;
+            var entry = wanted == null ? VFXPrograms.get(graph) : VFXPrograms.ask(graph);
             if (entry == null) return null;
             var name = path.substring(VARIABLE_PREFIX.length());
+            if (entry.isUnderWay()) return variableBinding(name, wanted);
             for (var declaration : entry.graph().graphModel.getGraphVariableModels()) {
                 if (declaration == null || !declaration.getName().equals(name)) continue;
                 var type = VFXVariableSlot.typeOf(declaration.getDataTypeHandle());
@@ -231,19 +240,32 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
     public void preload(PreloadContext context) {
         context.onRenderThread(() -> {
             config.getCache().preload();
-            var played = program();
-            if (played != null) context.whenReady(played.program()::isReady, () -> preloadOutputs(context));
+            context.whenReady(this::isRead, () -> {
+                preloadMaterials(context);
+                for (var event : toldEvents()) for (var reaction : event.reactions().source()) reaction.getAction().preload(context);
+            });
+            context.whenReady(this::isBuilt, () -> preloadOutputs(context));
         });
         for (var reaction : config.getReactions()) reaction.getAction().preload(context);
-        for (var event : toldEvents()) for (var reaction : event.reactions().source()) reaction.getAction().preload(context);
+        context.afterwards(() -> config.setWarm(program()));
+    }
+
+    /** Begun with next to the kernels, as the driver takes about as long for them. */
+    private void preloadMaterials(PreloadContext context) {
+        var current = program();
+        if (current == null) return;
+        for (var system : current.program().compiled().systems()) for (var output : system.outputs()) {
+            // another model may ask for another shader
+            if (hasDraw(output.shape()) && output.mesh() == null) new VFXOutputPass(runtime.output(output), output).preload(context, false, false);
+        }
     }
 
     private void preloadOutputs(PreloadContext context) {
-        if (!resolve()) return;
+        if (!resolve(false)) return;
         var program = entry.program();
         for (var draw : draws) {
             draw.pass().preload(context, false, false);
-            context.onRenderThread(draw::preload);
+            draw.preload(context);
         }
         for (var light : lights) context.onRenderThread(light::preload);
         for (var haze : hazes) context.onRenderThread(haze::preload);
@@ -303,7 +325,7 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
     /** Null for nothing to play; another entry than before starts it over. */
     @Nullable
     protected VFXPrograms.Entry program() {
-        return VFXPrograms.get(config.getGraph());
+        return VFXPrograms.ask(config.getGraph());
     }
 
     /**
@@ -327,16 +349,39 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
 
     /** Whether what it is to play is still being built. */
     private boolean isWaiting() {
-        if (instance != null || rehearsed != null) return false;
-        var current = program();
-        return current != null && !current.program().isReady();
+        return instance == null && rehearsed == null && !isPlayable(program());
     }
 
-    /** Brings {@link #instance} in line with the graph as it is saved now. */
-    private boolean resolve() {
+    private boolean isPlayable(@Nullable VFXPrograms.Entry current) {
+        return current == null || current.program().isReady() & config.isWarm(current, this::shallowCopy);
+    }
+
+    private boolean isRead() {
+        var current = program();
+        return current == null || !current.isUnderWay();
+    }
+
+    private boolean isBuilt() {
+        var current = program();
+        return current == null || current.program().isReady();
+    }
+
+    /** Whether it has been removed before it began, and would never come to an end. */
+    private boolean isTooLate() {
+        if (!removed || instance != null) return false;
+        var current = moments.isEmpty() ? null : played();
+        return current == null || !current.program().compiled().particlesDie();
+    }
+
+    /**
+     * Brings {@link #instance} in line with the graph as it is saved now.
+     *
+     * @param prepares whether its outputs are made ready to draw, all at once
+     */
+    private boolean resolve(boolean prepares) {
         var current = rehearsed != null ? rehearsed : program();
         // it goes on with what it has until the new one is there
-        if (instance != null && current != null && current != entry && !current.program().isReady()) current = entry;
+        if (instance != null && current != entry && !isPlayable(current)) current = entry;
         var cache = rehearsed != null ? null : config.getCache().load();
         if (current != entry || instance == null || cache != instance.cache()) {
             boolean replaced = entry != null && (current != entry || instance != null);
@@ -359,13 +404,13 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
                     if (output.shape() == CompiledVFX.Shape.HAZE) hazes.add(new VFXOutputLights(instance, i, output));
                 }
             }
-            createDraws();
+            createDraws(prepares);
             restart = true;
             startedAt = replaced ? ageF : 0;
         } else if (draws.stream().anyMatch(draw -> draw.renderer() != runtime.output(draw.output()))
                 || smokes.stream().anyMatch(smoke -> smoke.renderer() != runtime.output(smoke.output()))
                 || liquids.stream().anyMatch(liquid -> liquid.renderer() != runtime.output(liquid.output()))) {
-            createDraws();
+            createDraws(prepares);
         }
         if (restart) {
             restart = false;
@@ -376,7 +421,15 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
         return true;
     }
 
-    private void createDraws() {
+    /** The others are drawn in ways of their own, or are not seen at all. */
+    private static boolean hasDraw(CompiledVFX.Shape shape) {
+        return switch (shape) {
+            case LIGHT, FEED, HAZE, SMOKE, LIQUID -> false;
+            default -> true;
+        };
+    }
+
+    private void createDraws(boolean prepares) {
         closeDraws();
         var systems = entry.program().systems();
         for (int i = 0; i < systems.size(); i++) {
@@ -391,7 +444,7 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
         }
         // opaque first, they hide what is behind them
         draws.sort((a, b) -> Boolean.compare(a.renderer().drawsTranslucent(), b.renderer().drawsTranslucent()));
-        draws.forEach(VFXOutputDraw::preload);
+        if (prepares) draws.forEach(VFXOutputDraw::preload);
     }
 
     private void closeDraws() {
@@ -422,7 +475,7 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
         }
     }
 
-    private void release() {
+    void release() {
         closeDraws();
         lights.forEach(VFXOutputLights::close);
         lights.clear();
@@ -524,13 +577,13 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
         }
         super.update(dt);
         // a removed one that has nothing left has let go of its buffers already
-        boolean over = removed && instance == null && moments.isEmpty();
+        boolean over = isTooLate();
         if (!over && isWaiting()) {
             // to be made up for once it can play
             if (moments.size() < LONGEST_WAIT) moments.add(new Moment(time(ageF), pose(), isSpawning(), runtime.set()));
             return;
         }
-        if (over || !resolve()) {
+        if (over || !resolve(true)) {
             remove();
             return;
         }
@@ -631,8 +684,8 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
 
     /** What its graph reports, with what is to happen then. */
     private List<CompiledVFX.OutputEvent> toldEvents() {
-        var playing = program();
-        return playing == null ? List.of() : playing.program().compiled().outputEvents();
+        var played = instance != null ? entry : program();
+        return played == null ? List.of() : played.program().compiled().outputEvents();
     }
 
     public void trackSpawned(FXRuntime effect) {
@@ -664,7 +717,7 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
     @Override
     public void onTimelineSignal(String channel, String name, CompoundTag data) {
         var played = played();
-        if (removed || !isActive() || played == null || !played.program().compiled().hears(name)) return;
+        if (removed || !isActive() || played == null || !played.isUnderWay() && !played.program().compiled().hears(name)) return;
         var values = new HashMap<String, Object>();
         Vector3d position = null;
         for (var key : data.getAllKeys()) {

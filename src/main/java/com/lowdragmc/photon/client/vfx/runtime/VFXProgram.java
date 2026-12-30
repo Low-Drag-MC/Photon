@@ -34,6 +34,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
@@ -298,6 +299,7 @@ public final class VFXProgram {
     }
 
     private CompiledVFX compiled;
+    private Map<String, String> sources = Map.of();
     private final Map<UUID, SmokeSettings.Source> smokes = new HashMap<>();
     private final Map<UUID, LiquidLook.Source> liquids = new HashMap<>();
     private final Map<UUID, LiquidSettings> flows = new HashMap<>();
@@ -310,6 +312,7 @@ public final class VFXProgram {
     /** Those of a step, without which nothing can play. */
     private final List<ComputePipeline> needed = new ArrayList<>();
     private boolean built = true;
+    private boolean underWay;
     private final List<Problem> problems = new ArrayList<>();
 
     private VFXProgram(CompiledVFX compiled) {
@@ -323,13 +326,35 @@ public final class VFXProgram {
     }
 
     public static VFXProgram build(CompiledVFX compiled) {
+        return build(compiled, Map.of());
+    }
+
+    /** The kernels of a step with all they include, by what they were compiled to: on any thread, for {@link #build(CompiledVFX, Map)}. */
+    static Map<String, String> sources(CompiledVFX compiled) {
+        var sources = new HashMap<String, String>();
+        for (var system : compiled.systems()) {
+            var kernels = Stream.concat(Stream.of(system.spawn(), system.initialize()), system.passes().stream().map(CompiledVFX.Pass::kernel));
+            for (var kernel : kernels.toList()) {
+                try {
+                    sources.put(kernel.glsl(), ShaderSource.resolve(kernel.name(), kernel.glsl()));
+                } catch (ComputeCompileException e) {
+                    // said when it is built
+                }
+            }
+        }
+        return sources;
+    }
+
+    static VFXProgram build(CompiledVFX compiled, Map<String, String> sources) {
         var program = new VFXProgram(compiled);
+        program.sources = sources;
         for (StageError error : program.compiled.errors()) {
             program.problems.add(Problem.of(error));
         }
         var unsupported = GpuDevice.unsupportedReason();
         if (unsupported != null) program.problems.add(new Problem(Component.literal(unsupported), null));
         if (program.problems.isEmpty()) program.begin();
+        program.sources = Map.of();
         return program;
     }
 
@@ -344,7 +369,7 @@ public final class VFXProgram {
         waiting += on ? 1 : -1;
     }
 
-    private static boolean waits() {
+    public static boolean waits() {
         return waiting > 0 || PhotonParticleManager.isFastSimulation();
     }
 
@@ -359,7 +384,7 @@ public final class VFXProgram {
 
     /** Whether nothing it was asked for so far is still being built. */
     public boolean isReady() {
-        return waits() || needed.stream().allMatch(VFXProgram::isDone) && systems.stream().allMatch(SystemProgram::isBuilt);
+        return !underWay && (waits() || needed.stream().allMatch(VFXProgram::isDone) && systems.stream().allMatch(SystemProgram::isBuilt));
     }
 
     /** Waits for all it was asked for so far. */
@@ -376,9 +401,20 @@ public final class VFXProgram {
         }
     }
 
-    static VFXProgram failed(String problem) {
-        var program = new VFXProgram(new CompiledVFX(new ComputeGraphCompiler.Inputs(new Std140Layout(),
+    private static VFXProgram empty() {
+        return new VFXProgram(new CompiledVFX(new ComputeGraphCompiler.Inputs(new Std140Layout(),
                 new Std140Layout(), List.of(), Map.of(), Map.of(), Map.of(), Map.of()), Set.of(), List.of(), List.of(), List.of(), List.of(), List.of(), Map.of(), null));
+    }
+
+    /** Never ready. */
+    static VFXProgram underWay() {
+        var program = empty();
+        program.underWay = true;
+        return program;
+    }
+
+    static VFXProgram failed(String problem) {
+        var program = empty();
         program.problems.add(new Problem(Component.literal(problem), null));
         return program;
     }
@@ -427,7 +463,8 @@ public final class VFXProgram {
     }
 
     private ComputePipeline need(CompiledVFX.Kernel kernel) throws ComputeCompileException {
-        return need(kernel.name(), ShaderSource.resolve(kernel.name(), kernel.glsl()));
+        var source = sources.get(kernel.glsl());
+        return need(kernel.name(), source == null ? ShaderSource.resolve(kernel.name(), kernel.glsl()) : source);
     }
 
     private ComputePipeline need(String name, String glsl) {

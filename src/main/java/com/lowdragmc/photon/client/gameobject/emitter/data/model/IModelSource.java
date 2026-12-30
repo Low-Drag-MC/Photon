@@ -74,6 +74,12 @@ public interface IModelSource extends IConfigurable, IPersistedSerializable, ILD
     /** The source's geometry via the shared cache; {@link PhotonMesh#EMPTY} when unavailable. */
     PhotonMesh getMesh();
 
+    /** Gives {@link #getMesh()} on any thread. Asked for on the render thread, on which whatever can only be loaded there is loaded at once. */
+    default Supplier<PhotonMesh> loading() {
+        var mesh = getMesh();
+        return () -> mesh;
+    }
+
     /**
      * The live-geometry provider behind this source, or null when its geometry is static. How the render
      * backend learns a mesh can change under it.

@@ -5,6 +5,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.ResourceLocationException;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
@@ -12,7 +14,14 @@ import org.apache.commons.io.IOUtils;
 import org.jetbrains.annotations.Nullable;
 
 public final class ShaderSource {
+    private static final Map<ResourceLocation, String> INCLUDES = new ConcurrentHashMap<>();
+
     private ShaderSource() {
+    }
+
+    /** For a resource reload. */
+    public static void reload() {
+        INCLUDES.clear();
     }
 
     /** {@code assets/<namespace>/shaders/compute/<path>.glsl} with {@code defines} right after its version. */
@@ -52,7 +61,10 @@ public final class ShaderSource {
             public String applyImport(boolean useFullPath, String directory) {
                 if (!imported.add(directory)) return null;
                 try {
-                    return read(ResourceLocation.parse(directory).withPrefix("shaders/include/"));
+                    var file = ResourceLocation.parse(directory).withPrefix("shaders/include/");
+                    var known = INCLUDES.get(file);
+                    if (known == null) INCLUDES.put(file, known = read(file));
+                    return known;
                 } catch (IOException | ResourceLocationException e) {
                     missing.add(directory);
                     return null;

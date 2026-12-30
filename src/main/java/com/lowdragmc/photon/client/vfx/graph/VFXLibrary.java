@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import net.minecraft.nbt.CompoundTag;
 import org.jetbrains.annotations.Nullable;
 
@@ -31,17 +32,17 @@ public final class VFXLibrary {
             for (var function : functions.entrySet()) {
                 if (Functions.saved(function.getKey()) != function.getValue()) return false;
             }
-            for (var parent : followed.entrySet()) {
-                if (get(parent.getKey()) != parent.getValue()) return false;
-            }
-            return true;
+            return areCurrent(followed);
         }
     }
 
-    private static final Map<IResourcePath, Saved> CACHE = new HashMap<>();
-    /** Being read: emitters that follow each other in a circle stop here. */
-    private static final Set<IResourcePath> OPEN = new HashSet<>();
+    private static final VFXLibrary SHARED = new VFXLibrary();
+    private static final ThreadLocal<VFXLibrary> OWN = new ThreadLocal<>();
     private static final Set<IResourcePath> READ_AHEAD = new HashSet<>();
+
+    private final Map<IResourcePath, Saved> cache = new HashMap<>();
+    /** Being read: emitters that follow each other in a circle stop here. */
+    private final Set<IResourcePath> open = new HashSet<>();
 
     private VFXLibrary() {
     }
@@ -49,21 +50,58 @@ public final class VFXLibrary {
     /** Null when there is none. */
     @Nullable
     public static Saved get(IResourcePath path) {
-        if (OPEN.contains(path)) return null;
+        var own = OWN.get();
+        return (own == null ? SHARED : own).find(path);
+    }
+
+    /** Whether the graphs are as they were saved last, and those that are null still missing. */
+    public static boolean areCurrent(Map<IResourcePath, Saved> graphs) {
+        for (var entry : graphs.entrySet()) {
+            var tag = tag(entry.getKey());
+            var saved = entry.getValue();
+            if (saved == null ? tag != null : tag == null || !saved.isCurrent(tag)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Runs {@code task} on a thread beside the game: it reads what it gets from here itself, as a graph is for one
+     * thread only. {@link #adopt} hands that over.
+     */
+    public static <T> T apart(Function<Map<IResourcePath, Saved>, T> task) {
+        var own = new VFXLibrary();
+        OWN.set(own);
+        try {
+            return task.apply(own.cache);
+        } finally {
+            OWN.remove();
+        }
+    }
+
+    public static void adopt(Map<IResourcePath, Saved> read) {
+        read.forEach((path, saved) -> {
+            var known = SHARED.cache.get(path);
+            if (known == null || !areCurrent(Map.of(path, known))) SHARED.cache.put(path, saved);
+        });
+    }
+
+    @Nullable
+    private Saved find(IResourcePath path) {
+        if (open.contains(path)) return null;
         var tag = tag(path);
         if (tag == null) {
-            CACHE.remove(path);
+            cache.remove(path);
             return null;
         }
-        var saved = CACHE.get(path);
+        var saved = cache.get(path);
         if (saved != null && saved.isCurrent(tag)) return saved;
         var functions = new Functions();
         var followed = new HashMap<IResourcePath, Saved>();
-        OPEN.add(path);
+        open.add(path);
         try {
             var graph = VFXGraphResource.INSTANCE.deserializeGraphResource(tag, functions);
             for (var parent : Inheritance.followedBy(graph)) {
-                if (!OPEN.contains(parent)) followed.put(parent, get(parent));
+                if (!open.contains(parent)) followed.put(parent, find(parent));
             }
             if (!followed.isEmpty()) new Inheritance(graph).sync();
             saved = new Saved(tag, functions.used, followed, graph, null);
@@ -71,17 +109,17 @@ public final class VFXLibrary {
             Photon.LOGGER.error("VFX graph {} does not load", path, e);
             saved = new Saved(tag, functions.used, followed, new VFXGraph(false), String.valueOf(e.getMessage()));
         } finally {
-            OPEN.remove(path);
+            open.remove(path);
         }
-        CACHE.keySet().removeIf(cached -> tag(cached) == null);
-        CACHE.put(path, saved);
+        cache.keySet().removeIf(cached -> tag(cached) == null);
+        cache.put(path, saved);
         return saved;
     }
 
     /** Reads one more of the graphs, so that whoever wants to list what is in all of them does not have to wait. */
     public static void readAhead() {
         for (var entry : VFXGraphResource.INSTANCE.getResourceInstance().listAllResourceEntries()) {
-            if (!READ_AHEAD.add(entry.path()) || CACHE.containsKey(entry.path())) continue;
+            if (!READ_AHEAD.add(entry.path()) || SHARED.cache.containsKey(entry.path())) continue;
             get(entry.path());
             return;
         }
@@ -94,7 +132,7 @@ public final class VFXLibrary {
     }
 
     public static void clear() {
-        CACHE.clear();
+        SHARED.cache.clear();
         READ_AHEAD.clear();
     }
 

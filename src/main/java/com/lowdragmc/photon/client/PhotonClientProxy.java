@@ -61,9 +61,9 @@ public class PhotonClientProxy extends PhotonCommonProxy {
         // (a pack toggled, an .fxpack mounted, F3+T) is exactly when they stop being true
         event.registerReloadListener((ResourceManagerReloadListener) manager -> {
             FXHelper.clearCache();
-            FXPreloader.onResourcesReloaded();
             ShapeTextureCache.clear();
             VFXPrograms.reload();
+            FXPreloader.onResourcesReloaded();
         });
     }
 

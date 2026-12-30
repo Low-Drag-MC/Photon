@@ -145,4 +145,10 @@ public abstract class FXObjectType {
         }
         return null;
     }
+
+    /** @param wanted what the property holds, for a path that says nothing about that as long as what it leads to is loading */
+    @Nullable
+    public RuntimeBinding resolveRuntimeBinding(FXObject target, String path, @Nullable ConfigValueType wanted) {
+        return resolveRuntimeBinding(target, path);
+    }
 }
