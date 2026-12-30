@@ -552,8 +552,7 @@ final class VoidPreset extends SpellPreset {
             var gone = minus(1f, lived());
             var far = times(along, minus(1f, times(times(gone, gone), times(gone, gone)))).called("How far out");
             var turn = sum(perStrip(0, 6.283f), sum(times(get("age"), perStrip(-3.6f, -2.6f)), times(far, loops ? 1.1f : 1.5f)));
-            var bow = sine(times(far, 3.1416f));
-            var away = loops ? sum(0.2f, times(bow, perStrip(0.12f, 0.24f))) : sum(0.17f, times(times(far, far), perStrip(0.34f, 0.54f)));
+            var away = loops ? sum(0.2f, times(sine(times(far, 3.1416f)), perStrip(0.12f, 0.24f))) : sum(0.17f, times(times(far, far), perStrip(0.34f, 0.54f)));
             var wave = times(sine(sum(times(along, 6f), sum(times(get("age"), -8f), perStrip(0, 6)))), times(far, 0.03f));
             var up = sum(perStrip(loops ? 0.12f : 0.34f, loops ? 0.4f : 0.72f), sum(times(far, loops ? 0.34f : 0.12f), sum(times(times(far, far), loops ? 0f : 0.16f), wave)));
             change(arms.updater(), SetAttributeBlock.Position.class, Composition.OVERWRITE,
