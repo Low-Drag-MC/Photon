@@ -103,6 +103,8 @@ public final class KernelInterface {
             // of particles, from the camera
             .add("pv_nearest", GlslType.FLOAT)
             .add("pv_farthest", GlslType.FLOAT)
+            // how much, as a share of it, the distance differs between particles
+            .add("pv_spread", GlslType.FLOAT)
             // which of several meshes, and which particles have it: see MeshShare
             .add("pv_meshes", GlslType.INT)
             .add("pv_mesh", GlslType.INT)

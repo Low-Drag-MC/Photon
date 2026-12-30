@@ -468,6 +468,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
         var range = shown.output().range();
         VIEW.put(buffer, base, "pv_nearest", range == null ? 0 : range.nearest());
         VIEW.put(buffer, base, "pv_farthest", range == null ? CompiledVFX.Range.ENDLESS : range.farthest());
+        VIEW.put(buffer, base, "pv_spread", shown.output().spread());
         VIEW.put(buffer, base, "pv_objectAge", frame.age());
         VIEW.put(buffer, base, "pv_objectPosition", (float) (origin.x + at.x), (float) (origin.y + at.y), (float) (origin.z + at.z));
         put(buffer, base, "pv_objectRotation", frame.rotation());

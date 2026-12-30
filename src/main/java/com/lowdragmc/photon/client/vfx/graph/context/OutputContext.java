@@ -30,6 +30,8 @@ public abstract class OutputContext extends VFXContext {
     public static final String NEAREST = "minDistance";
     /** Up to here; 0 for however far. */
     public static final String FARTHEST = "maxDistance";
+    /** By what share of the distance particles differ in where they start and stop being drawn, for them to change over one by one. */
+    public static final String SPREAD = "distanceSpread";
     /** An {@link OutputLook}. */
     public static final String LOOK = "look";
 
@@ -67,6 +69,7 @@ public abstract class OutputContext extends VFXContext {
         context.addOption(CULL, TypeHandles.BOOL).withDefaultValue(false).build();
         context.addOption(NEAREST, TypeHandles.FLOAT).withDefaultValue(0f).build();
         context.addOption(FARTHEST, TypeHandles.FLOAT).withDefaultValue(0f).build();
+        context.addOption(SPREAD, TypeHandles.FLOAT).withDefaultValue(0f).build();
     }
 
     @Override
@@ -138,6 +141,11 @@ public abstract class OutputContext extends VFXContext {
 
     public boolean culls() {
         return option(CULL, Boolean.class, false);
+    }
+
+    /** {@link #SPREAD}, from 0 to 1. */
+    public float spread() {
+        return Math.clamp(option(SPREAD, Float.class, 0f), 0, 1);
     }
 
     /** Null for however near or far. */

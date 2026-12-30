@@ -4061,6 +4061,7 @@
 
   "vfx.port.minDistance": "Drawn From",
   "vfx.port.maxDistance": "Draw Distance",
+  "vfx.port.distanceSpread": "Gradual Change",
   "vfx.port.meshBy": "Choose Mesh By",
   "vfx.port.meshSizes": "Smallest Sizes",
   "vfx.port.thins": "Fewer Far Away",
@@ -4091,6 +4092,8 @@
   "kg.node.vfx_spawn.option.thins.tooltip": "Whether fewer of them are born when the effect is far away or the player asked for fewer particles. Turn it off for particles the effect cannot do without. A burst always keeps at least one.",
   "kg.node.vfx_output_quad.option.maxDistance.tooltip": "Nor are particles from this many blocks on. 0 for no limit.",
   "kg.node.vfx_output_quad.option.minDistance.tooltip": "Particles closer to the camera than this many blocks are not drawn. With two outputs, one can take over from the other.",
+  "kg.node.vfx_output_quad.option.distanceSpread.tooltip": "How gradually particles come and go at these distances, from 0 for all at once to 1. With 0.5 each has a distance of its own that is up to a quarter nearer or farther. Two outputs that share a distance hand particles over one by one if both have the same value here.",
+  "kg.node.vfx_output_mesh.option.distanceSpread.tooltip": "How gradually particles come and go at these distances and change over to another mesh of Smallest Sizes, from 0 for all at once to 1. With 0.5 each has a distance of its own that is up to a quarter nearer or farther. Two outputs that share a distance hand particles over one by one if both have the same value here.",
   "kg.node.vfx_output_mesh.option.maxDistance.tooltip": "Nor are particles from this many blocks on. 0 for no limit.",
   "kg.node.vfx_output_mesh.option.meshBy.tooltip": "How particles choose among several meshes.",
   "kg.node.vfx_output_mesh.option.meshBy.tooltip.Weight": "By luck and the weights, or by their Mesh Index if anything sets that.",

@@ -365,6 +365,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                 isolated(() -> compileNode(output.model(), ctx -> output.context().emit(ctx, this)));
             });
             if (output.context() instanceof RibbonOutputContext) emission.read.addAll(RibbonGlsl.READS);
+            if (output.context().spread() > 0) emission.read.add(VFXAttributes.PARTICLE_ID);
             for (var attribute : SETTLED_BEFORE_OUTPUT) {
                 if (emission.written.contains(attribute)) {
                     reportError(output.model(), Component.translatable("vfx.error.before_output", Component.translatable("vfx.attribute." + attribute.name())));
@@ -828,7 +829,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                         + OutputGlsl.DECLARATIONS,
                 OutputGlsl.prologue(glsl.loads()) + ParticleKernels.keepStart(emission), OutputGlsl.EXPANSION);
         return new CompiledVFX.Output(step.model().getUid(), context.name(), context.shape(), kernel, Set.copyOf(all), context.lighting(),
-                context.sort(), context.culls(), places, context.range(), sheet.x, sheet.y,
+                context.sort(), context.culls(), places, context.range(), context.spread(), sheet.x, sheet.y,
                 context instanceof MeshOutputContext meshes ? meshes.sizes() : null, context instanceof MeshOutputContext meshes && meshes.showsPieces(), ribbon, context.shape() == CompiledVFX.Shape.SURFACE ? draft.grid() : null, light, smoke, liquid, emission.feeds, context.fills(), emission.mesh, context.look());
     }
 

@@ -29,9 +29,12 @@ import com.lowdragmc.photon.client.vfx.graph.operator.DetailNode;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputDraw;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.DoublePredicate;
+import java.util.function.ToDoubleFunction;
+import java.util.stream.IntStream;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -277,6 +280,13 @@ public class VfxDetailScenario implements UIScenario {
                         .option(MeshOutputContext.SIZES, new Vector4f(SIZES))
                         .material(new TextureMaterial(ResourceLocation.parse("minecraft:textures/block/magenta_glazed_terracotta.png")), BlendMode.Preset.OPAQUE)
                         .look(look -> look.setModel(new MeshData(meshes(4))));
+                // two that hand over to one another bit by bit
+                system.output(QuadOutputContext.class).option(OutputContext.FARTHEST, 13f).option(OutputContext.SPREAD, 1f);
+                system.output(QuadOutputContext.class).option(OutputContext.NEAREST, 13f).option(OutputContext.SPREAD, 1f)
+                        .option(OutputContext.SORT, OutputContext.SORT_OFF);
+                system.output(MeshOutputContext.class).option(MeshOutputContext.MESH_BY, MeshOutputContext.SCREEN_SIZE)
+                        .option(MeshOutputContext.SIZES, new Vector4f(SIZES)).option(OutputContext.SPREAD, 1f)
+                        .look(look -> look.setModel(new MeshData(meshes(4))));
             });
             VfxTest.play(ctx, ahead(ctx, 7), VfxTest.emitter(graph));
             ctx.put("ranges", VfxTest.playing());
@@ -294,6 +304,11 @@ public class VfxDetailScenario implements UIScenario {
                 sum += drawn(ctx, 3, mesh);
             }
             near(ctx, "each has just one", COUNT, sum, 0);
+            near(ctx, "each is drawn by one of two outputs", COUNT, drawn(ctx, 4, 0) + drawn(ctx, 5, 0), 0);
+            // each changes over somewhere between two thirds and twice the distance
+            bitByBit(ctx, "with distance", p -> 13 / away(ctx, p), drawn(ctx, 4, 0));
+            near(ctx, "each has one of the meshes", COUNT, IntStream.range(0, 4).map(mesh -> drawn(ctx, 6, mesh)).sum(), 0);
+            bitByBit(ctx, "to the next mesh", p -> share(ctx, p) / SIZES.get(0), drawn(ctx, 6, 0));
             output(ctx, 3).renderer().model.set(new MeshData(meshes(2)));
         }).frames(4).step("with two of them", ctx -> {
             near(ctx, "the first", expected(ctx, 0), drawn(ctx, 3, 0), 3);
@@ -323,6 +338,16 @@ public class VfxDetailScenario implements UIScenario {
         return emitter.draws().stream().filter(draw -> draw.output().id().equals(id)).findFirst().orElseThrow();
     }
 
+    /** @param inside how far a particle is within the bounds of the output: at once it would be drawn from 1 on, now it can be from a half to one and a half */
+    private static void bitByBit(TestContext ctx, String what, ToDoubleFunction<VfxSim.Particle> inside, int drawn) {
+        var particles = VfxSim.particles(instance(ctx, "ranges"), 0);
+        var chances = particles.stream().mapToDouble(p -> Math.clamp(inside.applyAsDouble(p) - 0.5, 0, 1)).toArray();
+        double off = 4 * Math.sqrt(Arrays.stream(chances).map(p -> p * (1 - p)).sum());
+        near(ctx, "as luck has it " + what, Arrays.stream(chances).sum(), drawn, off);
+        long atOnce = particles.stream().filter(p -> inside.applyAsDouble(p) > 1).count();
+        ctx.check("not all at once " + what, Math.abs(atOnce - drawn) > off, "other than " + atOnce + " +- " + off, drawn);
+    }
+
     private static int drawn(TestContext ctx, int output, int mesh) {
         var arguments = output(ctx, output).arguments(mesh);
         return arguments == null ? 0 : VfxSim.read(arguments).getInt(4);
@@ -339,13 +364,18 @@ public class VfxDetailScenario implements UIScenario {
     }
 
     private static int expected(TestContext ctx, int mesh) {
-        float reach = new ObjModelSource(ResourceLocation.parse("photon:models/cube.obj")).getMesh().reach();
-        float zoom = ctx.mc().gameRenderer.getProjectionMatrix(ctx.mc().options.fov().get()).m11();
         double from = SIZES.get(mesh), to = mesh == 0 ? Double.MAX_VALUE : SIZES.get(mesh - 1);
         return (int) VfxSim.particles(instance(ctx, "ranges"), 0).stream().filter(p -> {
-            double share = p.get("size") * reach * zoom / away(ctx, p);
+            double share = share(ctx, p);
             return share >= from && share < to;
         }).count();
+    }
+
+    /** Of the height of the picture. */
+    private static double share(TestContext ctx, VfxSim.Particle p) {
+        float reach = new ObjModelSource(ResourceLocation.parse("photon:models/cube.obj")).getMesh().reach();
+        float zoom = ctx.mc().gameRenderer.getProjectionMatrix(ctx.mc().options.fov().get()).m11();
+        return p.get("size") * reach * zoom / away(ctx, p);
     }
 
     private static BlockPos ahead(TestContext ctx, double blocks) {

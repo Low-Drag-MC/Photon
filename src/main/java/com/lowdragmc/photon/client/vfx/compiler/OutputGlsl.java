@@ -364,7 +364,7 @@ public final class OutputGlsl {
         }
         var layout = system.layout();
         var sb = new StringBuilder("#version 430\nlayout(local_size_x = ").append(KernelInterface.GROUP_SIZE)
-                .append(") in;\n").append(pick == Pick.SHARE ? "#moj_import <" + KernelInterface.COMMON + ">\n" : "")
+                .append(") in;\n").append("#moj_import <" + KernelInterface.COMMON + ">\n")
                 .append(KernelInterface.capacity(system.capacity()))
                 .append(KernelInterface.STATE_DECLARATION).append(KernelInterface.PARTICLE_BUFFERS)
                 .append(KernelInterface.VIEW.declare("PV_View", KernelInterface.VIEW_BINDING)).append(ORDER_BUFFER);
@@ -397,7 +397,8 @@ public final class OutputGlsl {
         sb.append("""
                     vec3 pv_center = (pv_toCamera * vec4(p_position, 1.0)).xyz;
                     float pv_away = length(pv_center);
-                    if (pv_away < pv_nearest || pv_away >= pv_farthest) return;
+                    float pv_differs = 1.0 + pv_spread * (pv_unit(pv_hash(uint(p_particleId) ^ 0x5D1CEu)) - 0.5);
+                    if (pv_away * pv_differs < pv_nearest || pv_away * pv_differs >= pv_farthest) return;
                     vec3 pv_reach = abs(p_size * p_scale * pv_spaceScale);
                     mat4 pv_rows = transpose(pv_clip);
                 """);
@@ -406,7 +407,7 @@ public final class OutputGlsl {
             sb.append("""
                         float pv_height = pv_firstReach * max(pv_reach.x, max(pv_reach.y, pv_reach.z)) * length(pv_rows[1].xyz)
                                 / max(pv_rows[3].w + length(pv_rows[3].xyz) * pv_away, 1e-6);
-                        if (pv_height < pv_meshFrom || pv_height >= pv_meshTo) return;
+                        if (pv_height < pv_meshFrom * pv_differs || pv_height >= pv_meshTo * pv_differs) return;
                     """);
         }
         if (culls) {

@@ -4061,6 +4061,7 @@
 
   "vfx.port.minDistance": "最近绘制距离",
   "vfx.port.maxDistance": "最远绘制距离",
+  "vfx.port.distanceSpread": "渐变程度",
   "vfx.port.meshBy": "网格选择方式",
   "vfx.port.meshSizes": "最小占屏比例",
   "vfx.port.thins": "远处减少生成",
@@ -4091,6 +4092,8 @@
   "kg.node.vfx_spawn.option.thins.tooltip": "特效较远或玩家调低粒子密度时，是否减少生成。对不可缺少的粒子请关闭。爆发至少会保留一个。",
   "kg.node.vfx_output_quad.option.maxDistance.tooltip": "达到这个距离的粒子也不绘制，单位是格。0 表示不限。",
   "kg.node.vfx_output_quad.option.minDistance.tooltip": "离相机比这个距离更近的粒子不绘制，单位是格。用两个输出可以在远近之间切换画法。",
+  "kg.node.vfx_output_quad.option.distanceSpread.tooltip": "粒子在这些距离上出现和消失得多平缓：0 表示同时切换，最大为 1。例如 0.5 表示每个粒子有自己的切换距离，最多近或远四分之一。两个输出在同一距离交接时，把这里设成相同的值，粒子就会逐个换过去。",
+  "kg.node.vfx_output_mesh.option.distanceSpread.tooltip": "粒子在这些距离上出现和消失、以及按“最小占屏比例”切换网格时有多平缓：0 表示同时切换，最大为 1。例如 0.5 表示每个粒子有自己的切换距离，最多近或远四分之一。两个输出在同一距离交接时，把这里设成相同的值，粒子就会逐个换过去。",
   "kg.node.vfx_output_mesh.option.maxDistance.tooltip": "达到这个距离的粒子也不绘制，单位是格。0 表示不限。",
   "kg.node.vfx_output_mesh.option.meshBy.tooltip": "有多个网格时粒子如何选择。",
   "kg.node.vfx_output_mesh.option.meshBy.tooltip.Weight": "按权重随机；如果设置了“网格编号”属性则按编号。",
