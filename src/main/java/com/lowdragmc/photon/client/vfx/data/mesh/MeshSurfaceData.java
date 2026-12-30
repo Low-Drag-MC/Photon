@@ -360,7 +360,7 @@ public record MeshSurfaceData(VFXInput mesh, VFXSpace space, int across) impleme
         var source = MeshValue.of(mesh, context.instance());
         var entity = source.asEntityModel();
         if (entity == null) {
-            held(context).update(source, commands);
+            held(context).update(context.instance().taken(source), commands);
             return;
         }
         context.instance().hides(entity);
