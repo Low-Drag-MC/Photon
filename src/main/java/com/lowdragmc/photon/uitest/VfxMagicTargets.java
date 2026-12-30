@@ -62,6 +62,10 @@ final class VfxMagicTargets {
 
     /** It stands still for it: a picture takes longer than what it shows. */
     private static void shot(ScenarioBuilder s, String name, float moment) {
+        if (VfxTargetsScenario.filming) {
+            until(s, moment);
+            return;
+        }
         // it stops with the next tick, and the frame after that shows it
         until(s, moment - 0.08f);
         s.step("still", ctx -> VfxTest.rate(0)).screenshot(name + "_%05.2f".formatted(moment)).step("on", ctx -> {

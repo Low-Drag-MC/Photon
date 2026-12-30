@@ -16,6 +16,6 @@ public class VfxTargetsRecording implements UIRecording {
 
     @Override
     public void define(ScenarioBuilder s) {
-        VfxTargetsScenario.script(s);
+        VfxTargetsScenario.script(s, true);
     }
 }

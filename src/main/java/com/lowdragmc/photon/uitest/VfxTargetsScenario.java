@@ -58,10 +58,14 @@ public class VfxTargetsScenario implements UIScenario {
 
     @Override
     public void define(ScenarioBuilder s) {
-        script(s);
+        script(s, false);
     }
 
-    static void script(ScenarioBuilder s) {
+    /** A picture taken on the way must not stop a video. */
+    static boolean filming;
+
+    static void script(ScenarioBuilder s, boolean films) {
+        filming = films;
         var pack = System.getProperty("photon.vfx.pack", "");
         s.step("what it costs", ctx -> VfxCost.listen());
         s.step("shader pack " + pack, ctx -> LightTestConfig.selectShaderPack(pack.isEmpty() ? null : pack)).ticks(pack.isEmpty() ? 0 : 100);
