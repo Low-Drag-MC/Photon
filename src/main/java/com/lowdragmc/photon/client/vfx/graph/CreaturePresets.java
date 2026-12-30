@@ -6,6 +6,7 @@ import com.lowdragmc.kilagraph.rendertype.nodes.math.range.ClampNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.range.SaturateNode;
 import com.lowdragmc.kilagraph.rendertype.nodes.math.vector.DotNode;
 import com.lowdragmc.lowdraglib2.math.HDRColor;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.BlendMode;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
@@ -54,6 +55,7 @@ import com.lowdragmc.photon.client.vfx.graph.operator.OrderNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.ShapeDistanceNode;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
+import java.util.List;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -61,6 +63,7 @@ import org.joml.Vector4f;
 /** Whoever has the effect, texel by texel: falling to petals, turning to light and back, and leaving shades behind. */
 final class CreaturePresets extends PresetNodes {
     private static final String CREATURE = "creature";
+    private static final HDRColor PINK = new HDRColor(1, 0.06f, 0.34f, 1, 1.5f);
     private static final HDRColor ICE = new HDRColor(0.096f, 0.577f, 1, 1, 2.6f), DEEP = new HDRColor(0.07f, 0.147f, 1, 1, 1.7f);
 
     /** After this the creature is nothing but ink in a flow. */
@@ -413,24 +416,37 @@ final class CreaturePresets extends PresetNodes {
         var preset = new CreaturePresets(graph, false);
         var shades = graph.system().named("shades").capacity(131_072).world();
         var fast = preset.value(LengthNode.class, "out", "v", new Value(graph.node(ObjectNode.class), "velocity"));
-        preset.put(shades.spawn(SpawnPeriodicBlock.class).input("period", 0.13f), "count",
+        preset.put(shades.spawn(SpawnPeriodicBlock.class).input("period", 0.16f), "count",
                 preset.either(preset.isLess(0.8f, fast), preset.info("texels"), 0f).called("While it moves"));
         preset.onTexel(shades.start(PositionMeshBlock.class)).option(PositionMeshBlock.COLOR, true);
-        shades.start(SetAttributeBlock.Lifetime.class).onTheWay(0.45f, 0.65f);
-        // as bright as the texel, all of one shade in the color of the moment
-        var bright = preset.value(DotNode.class, "out", "a", preset.get("color"), "b", preset.vec3(0.3f, 0.6f, 0.1f));
-        preset.put(set(shades.start(SetAttributeBlock.Any.class), "color", Composition.OVERWRITE), "value", preset.sum(preset.times(bright, 2f), 0.12f));
-        shades.start(AttributeOverLifeBlock.class).option(AttributeOverLifeBlock.ATTRIBUTE, "color").option(AttributeOverLifeBlock.BY, AttributeOverLifeBlock.EFFECT_TIME)
-                .option(AttributeOverLifeBlock.REPEAT, true).input("duration", 2.2f)
-                .input("gradient", gradient(0xff0308c8, 0xff34004d, 0xffa90309, 0xfffd3200, 0xffcba703, 0xff51fd31));
-        shades.update(TurbulenceBlock.class).input("strength", 1f).input("frequency", 1.3f);
-        shades.update(DragBlock.class).input("drag", 2f);
-        var shown = shining(shades, KilaTextures.WHITE).option(OutputContext.SORT, OutputContext.SORT_OFF);
-        shown.block(AttributeOverLifeBlock.class).option(AttributeOverLifeBlock.ATTRIBUTE, "alpha").option(Composition.OPTION, Composition.OVERWRITE)
-                .input("from", 0f).input("to", 1f).input("curve", curve(0, 0, 0.1f, 0, 0.22f, 0.27f, 0.35f, 0.38f, 0.6f, 0.145f, 0.8f, 0.036f, 1, 0));
-        // comes apart as it fades
-        preset.change(shown, SetAttributeBlock.Size.class, Composition.MULTIPLY,
-                preset.either(preset.chance(preset.smoothstep(0.35f, 1f, preset.lived())), 0.45f, 1f));
+        shades.start(SetAttributeBlock.Lifetime.class).onTheWay(0.5f, 0.8f);
+        // stands there for a while before it comes apart
+        var apart = preset.smoothstep(0.35f, 0.75f, preset.lived()).called("Comes apart");
+        preset.put(shades.update(TurbulenceBlock.class).input("frequency", 1.6f), "strength", preset.times(apart, 11f));
+        shades.update(DragBlock.class).input("drag", 2.5f);
+
+        // first it looks like the creature itself, then it takes on the shade
+        var turns = preset.smoothstep(0.08f, 0.42f, preset.lived()).called("Takes on the shade");
+        preset.put(custom(shades.start(SetAttributeBlock.Any.class), "bright", "Float"), "value",
+                preset.sum(preset.times(preset.value(DotNode.class, "out", "a", preset.get("color"), "b", preset.vec3(0.3f, 0.6f, 0.1f)), 1.3f), 0.25f));
+        var bright = preset.get("bright", "Float");
+        var fades = curve(0, 0, 0.12f, 0, 0.16f, 0.6f, 0.45f, 0.75f, 0.7f, 0.5f, 1, 0);
+        var body = shades.output(QuadOutputContext.class).option(OutputContext.LIGHTING, OutputContext.LIGHT_WORLD).option(OutputContext.SORT, OutputContext.SORT_OFF)
+                .material(new TextureMaterial(KilaTextures.WHITE), BlendMode.Preset.ALPHA).called("body");
+        var glow = shining(shades, KilaTextures.WHITE).option(OutputContext.SORT, OutputContext.SORT_OFF).called("glow");
+        // as bright as the texel, all of one shade
+        var tinted = preset.change(body, SetAttributeBlock.Color.class, Composition.BLEND, PINK);
+        graph.expose("shade", TypeHandles.HDR_COLOR, PINK, tinted.model(), "value");
+        preset.put(tinted, "blend", turns);
+        preset.change(body, SetAttributeBlock.Color.class, Composition.MULTIPLY, preset.lerp(1f, bright, turns));
+        graph.read("shade", preset.change(glow, SetAttributeBlock.Color.class, Composition.OVERWRITE, PINK).model(), "value");
+        preset.change(glow, SetAttributeBlock.Color.class, Composition.MULTIPLY, bright);
+        for (var output : List.of(body, glow)) {
+            output.block(AttributeOverLifeBlock.class).option(AttributeOverLifeBlock.ATTRIBUTE, "alpha").option(Composition.OPTION, Composition.OVERWRITE)
+                    .input("from", 0f).input("to", 1f).input("curve", fades);
+            preset.change(output, SetAttributeBlock.Size.class, Composition.MULTIPLY, preset.lerp(1f, preset.either(preset.chance(0.6f), 0.4f, 1.5f), apart));
+        }
+        preset.change(glow, "alpha", Composition.MULTIPLY, preset.times(turns, 0.45f));
         graph.arrange();
     }
 }

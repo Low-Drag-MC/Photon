@@ -7377,5 +7377,7 @@
   "photon.vfx.preset.cartoon_blasts.ballColor": "炸开之前膨胀的光球的颜色。",
   "photon.vfx.preset.cartoon_blasts.fireColor": "火焰以及烟团里火光的颜色。",
   "photon.vfx.preset.hammer_strike.glow": "天空、闪光和地面光照的颜色。",
-  "photon.vfx.preset.hammer_strike.embers": "最后升起的余烬的颜色。"
+  "photon.vfx.preset.hammer_strike.embers": "最后升起的余烬的颜色。",
+
+  "photon.vfx.preset.afterimage.shade": "残影散开之前变成的颜色。"
 }

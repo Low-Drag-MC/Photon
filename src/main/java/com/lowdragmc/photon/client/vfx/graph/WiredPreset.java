@@ -42,6 +42,7 @@ import com.lowdragmc.photon.client.vfx.graph.operator.CountNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.EffectTimeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.RhythmNode;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -218,6 +219,12 @@ abstract class WiredPreset extends PresetBuilder {
     protected final Out randomPer(String each, Object from, Object to, float rate) {
         var node = graph.node(RandomNode.class).option(Per.OPTION, each).option(RandomNode.CHANGES, RandomNode.AT_A_RATE).input("rate", rate);
         return out(give(give(node, "min", from), "max", to), "value");
+    }
+
+    /** Restlessly between these two, each particle for itself, without jumps. */
+    protected final Out flickers(float lowest, float highest, float perSecond) {
+        return out(graph.node(RhythmNode.class).option(RhythmNode.SHAPE, RhythmNode.FLICKER).option(RhythmNode.APART, true)
+                .input(RhythmNode.LOWEST, lowest).input(RhythmNode.HIGHEST, highest).input("rate", perSecond), "value");
     }
 
     /** One of so many, from 0 on. */

@@ -119,7 +119,7 @@ final class FireRibbonsPreset extends WiredPreset {
         light.spawn(SpawnBurstBlock.class).input("count", 1f);
         give(light.start(SetAttributeBlock.Position.class), "value", FROM);
         light.start(SetAttributeBlock.Lifetime.class).input("value", 1e6f);
-        give(light.update(SetAttributeBlock.Color.class), "value", times(FIRE, randomPer(Per.PARTICLE, 0.16f, 0.22f, 14f)));
+        give(light.update(SetAttributeBlock.Color.class), "value", times(FIRE, flickers(0.15f, 0.23f, 10)));
         light.output(LightOutputContext.class).option(LightOutputContext.MOST, 1).input("range", 14f).input("intensity", 95f).input("sourceRadius", 0.5f).input("volumetric", 0.6f);
     }
 }

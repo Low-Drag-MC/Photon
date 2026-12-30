@@ -165,8 +165,7 @@ final class LightningPreset extends WiredPreset {
         ball.update(SetAttributeBlock.Color.class).input("value", VIOLET);
         multiply(ball.update(SetAttributeBlock.Color.class), bright(shown, 1f));
         lit(ball, 0.9f, 1.7f);
-        var core = quad(ball, "light:orb", 0.55f, light(6, 7, 6));
-        core.called("core");
+        quad(ball, "light:orb", 0.55f, light(6, 7, 6)).called("core");
         quad(ball, "light:star", 1.9f, light(2.4f, 2.8f, 2.4f)).called("rays");
 
         var arcs = lines("arcs out of it", 9, 10);

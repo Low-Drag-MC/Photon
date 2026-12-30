@@ -7377,5 +7377,7 @@
   "photon.vfx.preset.cartoon_blasts.ballColor": "The color of the ball of light that swells up before it bursts.",
   "photon.vfx.preset.cartoon_blasts.fireColor": "The color of the flames, and of what burns in the smoke.",
   "photon.vfx.preset.hammer_strike.glow": "The color of the sky, the flash and the light on the ground.",
-  "photon.vfx.preset.hammer_strike.embers": "The color of the embers that rise at the end."
+  "photon.vfx.preset.hammer_strike.embers": "The color of the embers that rise at the end.",
+
+  "photon.vfx.preset.afterimage.shade": "The colour its images take on before they fall apart."
 }
