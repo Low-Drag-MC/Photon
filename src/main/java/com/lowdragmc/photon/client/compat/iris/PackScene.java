@@ -9,6 +9,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -109,8 +110,9 @@ public final class PackScene {
 
     private static final List<Step> STEPS = new ArrayList<>();
     private static final List<Runnable> HIDING = new ArrayList<>();
-    private static List<Layer> drawn = List.of();
     // of the level being rendered
+    private static final List<Layer> DRAWN = new ArrayList<>();
+    private static float drawnOver;
     private static boolean promised;
     private static boolean taken;
     private static int misses;
@@ -198,18 +200,26 @@ public final class PackScene {
     /** What was submitted for the pack's picture, lowest first; it is the caller's to draw. */
     @ApiStatus.Internal
     public static List<Inside> take() {
-        var steps = take(Inside.class);
-        drawn = layers(steps);
         taken = true;
         misses = 0;
-        return steps;
+        return take(Inside.class);
+    }
+
+    /**
+     * One of those {@linkplain #take() taken} is in the picture now.
+     *
+     * @param over how much of it is not, and goes over the finished frame; the same for all of them
+     */
+    @ApiStatus.Internal
+    public static void drew(Layer layer, float over) {
+        DRAWN.add(layer);
+        drawnOver = over;
     }
 
     /** What was {@linkplain #take() taken} and did not get into the picture after all: for the finished frame then. */
     @ApiStatus.Internal
     public static void giveBack(List<Inside> steps) {
         STEPS.addAll(steps);
-        drawn = drawn.stream().filter(layer -> !steps.contains(layer)).toList();
     }
 
     private static <T extends Step> List<T> take(Class<T> kind) {
@@ -223,18 +233,24 @@ public final class PackScene {
         return steps.stream().filter(Layer.class::isInstance).map(Layer.class::cast).toList();
     }
 
-    /** Between the pack's passes and the end of the level: the layers that are part of its picture. */
+    /** The layers that are part of the pack's picture so far, lowest first; all of them from the pack's passes on. */
     @ApiStatus.Internal
     public static List<Layer> drawnLayers() {
-        return drawn;
+        return Collections.unmodifiableList(DRAWN);
+    }
+
+    /** How much of the {@link #drawnLayers()} goes over the finished frame later on, less than 1. */
+    @ApiStatus.Internal
+    public static float drawnOver() {
+        return drawnOver;
     }
 
     /** The pack is done with the level, and nothing was drawn over what it made of it yet. */
     @ApiStatus.Internal
     public static void onPackDone() {
-        if (drawn.isEmpty()) return;
+        if (DRAWN.isEmpty()) return;
         var frame = Minecraft.getInstance().getMainRenderTarget();
-        IrisCompat.packSceneShown(drawn, frame.getColorTextureId());
+        IrisCompat.packSceneShown(List.copyOf(DRAWN), frame.getColorTextureId());
         frame.bindWrite(true);
         RenderSystem.enableDepthTest();
         RenderSystem.depthMask(true);
@@ -276,7 +292,8 @@ public final class PackScene {
 
     private static void endLevel() {
         HIDING.clear();
-        drawn = List.of();
+        DRAWN.clear();
+        drawnOver = 0;
         promised = false;
         taken = false;
     }

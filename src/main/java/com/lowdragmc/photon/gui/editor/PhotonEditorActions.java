@@ -24,6 +24,9 @@ public final class PhotonEditorActions {
     public static final ResourceLocation CYCLE_DRAW_MODE = Photon.id("scene.cycle_draw_mode");
     public static final ResourceLocation TOGGLE_BLOOM = Photon.id("scene.toggle_bloom");
 
+    // File
+    public static final ResourceLocation EXPORT_FX = Photon.id("file.export_fx");
+
     // Playback
     public static final ResourceLocation PLAY_PAUSE = Photon.id("playback.play_pause");
     public static final ResourceLocation STOP = Photon.id("playback.stop");

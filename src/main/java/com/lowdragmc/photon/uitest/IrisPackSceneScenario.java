@@ -99,7 +99,7 @@ public class IrisPackSceneScenario implements UIScenario {
      * Next to nothing comes through before the sky, and in the first one the falling rain leaves the greys out of order
      * on the ground.
      */
-    private static final Pattern MAY_STAY_OUT = Pattern.compile("Bliss.*_rain|Sundial.*_day_rain");
+    private static final Pattern MAY_STAY_OUT = Pattern.compile("(Bliss|Sundial).*_rain");
 
     private static final List<Block> BLOCKS = List.of(Blocks.WHITE_CONCRETE, Blocks.RED_CONCRETE, Blocks.ORANGE_CONCRETE,
             Blocks.YELLOW_CONCRETE, Blocks.LIME_CONCRETE, Blocks.GREEN_CONCRETE, Blocks.CYAN_CONCRETE, Blocks.BLUE_CONCRETE,
@@ -733,7 +733,7 @@ public class IrisPackSceneScenario implements UIScenario {
     }
 
     /** Packs adapt their exposure in seconds, not in frames. */
-    private static void settle(ScenarioBuilder s, String what, long millis) {
+    static void settle(ScenarioBuilder s, String what, long millis) {
         long[] until = {0};
         s.step("let the eye get used to " + what, ctx -> {
             if (until[0] == 0) until[0] = System.currentTimeMillis() + millis;

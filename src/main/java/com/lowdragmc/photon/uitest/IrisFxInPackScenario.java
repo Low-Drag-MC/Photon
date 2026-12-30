@@ -25,6 +25,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.light.DynamicLight;
+import com.lowdragmc.photon.client.light.FogVolume;
 import com.lowdragmc.photon.client.light.PhotonLights;
 import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -60,6 +61,7 @@ import java.util.function.Consumer;
 public class IrisFxInPackScenario implements UIScenario {
     private static final int LOAD_WAIT_FRAMES = 1200;
     private static final int READY_WAIT_MILLIS = 60_000;
+    private static final int MOVE_WAIT_MILLIS = 5_000;
 
     private static final int[] COLOURS = {0xFF4D4D4D, 0xFFB3B3B3, 0xFFCC1A1A, 0xFF1A1ACC, 0xFF66B333, 0x80E68019};
     /** All positions are blocks from the player's feet, which stand on the floor. */
@@ -69,7 +71,10 @@ public class IrisFxInPackScenario implements UIScenario {
     private static final Vec3 SMOKE = new Vec3(-1.5, 1.7, NEAR), LAMP = new Vec3(0, 1.7, 9);
     private static final Vec3 PILLAR = new Vec3(-4.5, 0, 3.5);
     private static final Vec3 PANE = new Vec3(0, 2.1, 5);
+    private static final Vec3 HAZE = new Vec3(-2.6, 1.9, 3);
     private static final int WALL = 11;
+    /** Until a pack's exposure has followed something bright. */
+    private static final long ADAPTED_MILLIS = 1000;
     private static final double[] SPARKS = {0.04, 0.08, 0.16};
     /** In blocks a second, and blocks. */
     private static final double SPARK_SPEED = 4, SPARK_WAY = 5;
@@ -77,6 +82,8 @@ public class IrisFxInPackScenario implements UIScenario {
     private static BlockPos origin = BlockPos.ZERO;
     private static final List<BlockEffectExecutor> EFFECTS = new ArrayList<>();
     private static final DynamicLight LIGHT = new DynamicLight().color(1f, 0.9f, 0.7f).intensity(30).range(12).shadows(false);
+    /** Hides what is behind it, and takes no light. */
+    private static final FogVolume FOG = new FogVolume().size(12, 8, 2).density(3).absorption(1).color(0, 0, 0);
 
     private static final Matrix4f VIEW = new Matrix4f(), PROJECTION = new Matrix4f();
     private static Vec3 camera = Vec3.ZERO;
@@ -176,6 +183,8 @@ public class IrisFxInPackScenario implements UIScenario {
                     LightTestConfig.set(ctx.mc().options.fovEffectScale(), 0.0);
                     LightTestConfig.set(ctx.mc().options.fov(), 70);
                     LightTestConfig.set(PhotonConfig.INSTANCE.dynamicLights, true);
+                    LightTestConfig.set(PhotonConfig.INSTANCE.volumetricLights, true);
+                    LightTestConfig.set(PhotonConfig.INSTANCE.volumetricWithShaderPacks, true);
                     NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.class, CAMERA);
                     NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.class, WATCH);
                 })
@@ -206,6 +215,7 @@ public class IrisFxInPackScenario implements UIScenario {
             stop();
             outlined = false;
             PhotonLights.remove(LIGHT);
+            PhotonLights.removeFog(FOG);
             NeoForge.EVENT_BUS.unregister(THIEF);
             NeoForge.EVENT_BUS.unregister(WATCH);
             NeoForge.EVENT_BUS.unregister(CAMERA);
@@ -233,7 +243,7 @@ public class IrisFxInPackScenario implements UIScenario {
                     if (!IrisCompat.isUsingShaderPack() && ++waited[0] < LOAD_WAIT_FRAMES) ctx.repeat(name);
                 });
         // some write their name across the picture first
-        settle(s, name + " by day", 10_000);
+        IrisPackSceneScenario.settle(s, name + " by day", 10_000);
         s.step("the scene as the pack takes it (" + name + ")", ctx -> {
                     scene();
                     WATCH.restart();
@@ -317,7 +327,7 @@ public class IrisFxInPackScenario implements UIScenario {
             LightTestConfig.set(ctx.mc().options.framerateLimit(), 60);
             sparks();
         });
-        settle(s, name + " while the rows of sparks fill up", (long) (SPARK_WAY / SPARK_SPEED * 1000) + 500);
+        IrisPackSceneScenario.settle(s, name + " while the rows of sparks fill up", (long) (SPARK_WAY / SPARK_SPEED * 1000) + 500);
         both(s, "sparks", name, () -> {
         });
         s.check("moving sparks are not lost to the pack's anti-aliasing (" + name + ")", ctx -> {
@@ -373,28 +383,51 @@ public class IrisFxInPackScenario implements UIScenario {
                     stop();
                     time(ctx, 18000);
                 });
-        settle(s, name + " by night", 5_000);
-        s.step("smoke before a wall (" + name + ")", ctx -> smoke())
-                .frames(60)
-                .screenshot("fxpack_smoke_" + name)
-                .step("light the wall (" + name + ")", ctx -> PhotonLights.add(
-                        LIGHT.at(origin.getX() + 0.5 + LAMP.x, origin.getY() + 1 + LAMP.y, origin.getZ() + 0.5 + LAMP.z)))
-                .frames(20)
+        IrisPackSceneScenario.settle(s, name + " by night", 5_000);
+        both(s, "smoke", name, ADAPTED_MILLIS, IrisFxInPackScenario::smoke);
+        s.step("light the wall (" + name + ")", ctx -> light())
+                .frames(40)
                 .screenshot("fxpack_lit_" + name);
         both(s, "litsmoke", name, IrisFxInPackScenario::litSmoke);
+        both(s, "litbehind", name, ADAPTED_MILLIS, () -> pane(false));
+        both(s, "litpane", name, ADAPTED_MILLIS, () -> pane(true));
+        both(s, "lithalf", name, ADAPTED_MILLIS, IrisFxInPackScenario::halfPane);
+        s.check("a pane shows the light on what is behind it (" + name + ")", ctx -> showsLight(ctx, name, "litpane", "litbehind"))
+                .check("and a faint one does not add it twice (" + name + ")", ctx -> showsLight(ctx, name, "lithalf", "litbehind"))
+                .check("nor spoils the colour of the wall (" + name + ")", ctx -> {
+                    double other = load(ctx, "fxpack_lithalf_in_" + name).outside(load(ctx, "fxpack_litpane_in_" + name),
+                            load(ctx, "fxpack_litbehind_in_" + name), 16, 15, square(PANE, 1.9));
+                    ctx.log("%s: %.3f of the faint pane is neither the wall nor the pane".formatted(name, other));
+                    return other < 0.06;
+                })
+                .step("fog before the wall (" + name + ")", ctx -> PhotonLights.addFog(FOG.at(
+                        origin.getX() + 0.5, origin.getY() + 3, origin.getZ() + 9.5)));
+        both(s, "foggy", name, ADAPTED_MILLIS, () -> pane(false));
+        both(s, "foggypane", name, ADAPTED_MILLIS, () -> pane(true));
+        s.check("a pane shows the wall as dark as fog makes it (" + name + ")", ctx -> {
+                    double clear = load(ctx, "fxpack_litbehind_over_" + name).mean(square(LAMP, 0.4))[1];
+                    double foggy = load(ctx, "fxpack_foggy_over_" + name).mean(square(LAMP, 0.4))[1];
+                    ctx.log("%s: the wall is at %.0f, and at %.0f behind the fog".formatted(name, clear, foggy));
+                    return foggy < clear - 25 && showsLight(ctx, name, "foggypane", "foggy");
+                })
+                .step("the light alone (" + name + ")", ctx -> PhotonLights.removeFog(FOG));
+        both(s, "litedge", name, IrisFxInPackScenario::stop);
+        both(s, "lithaze", name, IrisFxInPackScenario::hazeAtEdge);
+        s.check("the light bends with the wall it is on (" + name + ")", ctx -> bendsLight(ctx, name));
         s.step("dark again (" + name + ")", ctx -> {
                     PhotonLights.remove(LIGHT);
                     stop();
                 })
                 .check("it falls on smoke that takes it, waiting for the scene to be read (" + name + ")", ctx -> {
-                    double dark = load(ctx, "fxpack_smoke_" + name).mean(square(SMOKE, 0.4))[1];
-                    double in = load(ctx, "fxpack_litsmoke_in_" + name).mean(square(SMOKE, 0.4))[1] - dark;
-                    double over = load(ctx, "fxpack_litsmoke_over_" + name).mean(square(SMOKE, 0.4))[1] - dark;
+                    double in = load(ctx, "fxpack_litsmoke_in_" + name).mean(square(SMOKE, 0.4))[1]
+                            - load(ctx, "fxpack_smoke_in_" + name).mean(square(SMOKE, 0.4))[1];
+                    double over = load(ctx, "fxpack_litsmoke_over_" + name).mean(square(SMOKE, 0.4))[1]
+                            - load(ctx, "fxpack_smoke_over_" + name).mean(square(SMOKE, 0.4))[1];
                     ctx.log("%s: smoke that takes the light gets %.0f brighter inside and %.0f over the frame".formatted(name, in, over));
                     return in > 10 && over > 10;
                 })
                 .check("the light falls on the wall and not on the smoke before it (" + name + ")", ctx -> {
-                    var dark = load(ctx, "fxpack_smoke_" + name);
+                    var dark = load(ctx, "fxpack_smoke_in_" + name);
                     var lit = load(ctx, "fxpack_lit_" + name);
                     double wall = lit.mean(square(LAMP, 0.4))[1] - dark.mean(square(LAMP, 0.4))[1];
                     double smoke = lit.mean(square(SMOKE, 0.4))[1] - dark.mean(square(SMOKE, 0.4))[1];
@@ -410,18 +443,35 @@ public class IrisFxInPackScenario implements UIScenario {
         untilInside(s, "after a pause (" + name + ")");
     }
 
-    /** The same effects inside the pack's picture and over the finished frame. */
     private static void both(ScenarioBuilder s, String what, String name, Runnable start) {
+        both(s, what, name, 0, start);
+    }
+
+    /** The same effects inside the pack's picture and over the finished frame. */
+    private static void both(ScenarioBuilder s, String what, String name, long millis, Runnable start) {
         s.step(what + " (" + name + ")", ctx -> {
-                    inPack(true);
-                    start.run();
-                })
-                .frames(40)
-                .screenshot("fxpack_" + what + "_in_" + name)
+            inPack(true);
+            start.run();
+        }).frames(40);
+        untilWhole(s, what);
+        IrisPackSceneScenario.settle(s, what, millis);
+        s.screenshot("fxpack_" + what + "_in_" + name)
                 .step(what + " over the finished frame (" + name + ")", ctx -> inPack(false))
-                .frames(30)
-                .screenshot("fxpack_" + what + "_over_" + name)
+                .frames(30);
+        IrisPackSceneScenario.settle(s, what + " over the finished frame", millis);
+        s.screenshot("fxpack_" + what + "_over_" + name)
                 .step("no more " + what + " (" + name + ")", ctx -> inPack(true));
+    }
+
+    /** What was over the finished frame goes in bit by bit, unless it covers too much to go in at all. */
+    private static void untilWhole(ScenarioBuilder s, String what) {
+        long[] until = {0};
+        s.step("until all of it is inside, " + what, ctx -> {
+            if (until[0] == 0) until[0] = Util.getMillis() + MOVE_WAIT_MILLIS;
+            var status = String.valueOf(IrisCompat.packSceneStatus());
+            boolean isMoving = status.startsWith("not yet") || status.contains("over the finished frame");
+            if (isMoving && Util.getMillis() < until[0]) ctx.repeat(what);
+        });
     }
 
     private static void untilInside(ScenarioBuilder s, String when) {
@@ -438,20 +488,12 @@ public class IrisFxInPackScenario implements UIScenario {
         });
     }
 
-    private static void settle(ScenarioBuilder s, String what, long millis) {
-        long[] until = {0};
-        s.step("let the eye get used to " + what, ctx -> {
-            if (until[0] == 0) until[0] = System.currentTimeMillis() + millis;
-            if (System.currentTimeMillis() < until[0]) ctx.repeat(what);
-        });
-    }
-
     private static void time(TestContext ctx, long time) {
         var server = ctx.mc().getSingleplayerServer();
         server.execute(() -> server.overworld().setDayTime(time));
     }
 
-    private static void inPack(boolean inside) {
+    static void inPack(boolean inside) {
         LightTestConfig.set(PhotonConfig.INSTANCE.fxInShaderPack, inside);
     }
 
@@ -469,7 +511,11 @@ public class IrisFxInPackScenario implements UIScenario {
         return new Vec3(2 * i - 3.5, ROW, FAR);
     }
 
-    private static void scene() {
+    static void at(BlockPos at) {
+        origin = at;
+    }
+
+    static void scene() {
         stop();
         for (int i = 0; i < COLOURS.length; i++) quad(colourAt(i), 1, COLOURS[i], unlit());
         quad(EDGE, 2, 0xFFE6CC33, unlit());
@@ -483,16 +529,26 @@ public class IrisFxInPackScenario implements UIScenario {
         quad(SOFT, 2, 0xFFCC4DCC, soft);
     }
 
-    /** Held still, so captures compare. */
     private static void haze() {
         scene();
+        stackedHaze(new Vec3(1, 3.4, 4));
+    }
+
+    /** Where the wall, which the light falls on, is seen past the pillar, which it does not reach. */
+    private static void hazeAtEdge() {
+        stop();
+        stackedHaze(HAZE);
+    }
+
+    /** Held still, so captures compare. */
+    private static void stackedHaze(Vec3 at) {
         var material = unlit();
         material.screenDistortion.setEnable(true);
         material.screenDistortion.texture.noise(KilaTexture.Noise.GRADIENT, 3);
         material.screenDistortion.texture.scroll(0, 0);
         material.screenDistortion.strength.value = 0.06f;
         material.screenDistortion.stack = true;
-        quad(new Vec3(1, 3.4, 4), 3, -1, material);
+        quad(at, 3, -1, material);
     }
 
     private static void glow() {
@@ -516,10 +572,23 @@ public class IrisFxInPackScenario implements UIScenario {
         return material;
     }
 
-    private static void pane(boolean there) {
+    static void light() {
+        PhotonLights.add(LIGHT.at(origin.getX() + 0.5 + LAMP.x, origin.getY() + 1 + LAMP.y, origin.getZ() + 0.5 + LAMP.z));
+    }
+
+    static void dark() {
+        PhotonLights.remove(LIGHT);
+    }
+
+    static void pane(boolean there) {
         stop();
         quad(PANE.add(-0.8, 0, 1), 1, 0xFFCC1A1A, unlit());
         if (there) quad(PANE, 4, -1, glass());
+    }
+
+    private static void halfPane() {
+        pane(false);
+        quad(PANE, 4, 0x80FFFFFF, glass());
     }
 
     private static void outlinedPane() {
@@ -597,7 +666,7 @@ public class IrisFxInPackScenario implements UIScenario {
         EFFECTS.add(executor);
     }
 
-    private static void stop() {
+    static void stop() {
         for (var executor : EFFECTS) {
             if (executor.getRuntime() != null) executor.getRuntime().destroy(true);
         }
@@ -647,6 +716,42 @@ public class IrisFxInPackScenario implements UIScenario {
             alike &= apart(is, was) < 4 && other < 0.03;
         }
         return alike;
+    }
+
+    /**
+     * Whether the light on the wall is as bright in {@code what} as in {@code as}. Not to the last bit inside: what a pane
+     * shows takes part in the pack's bloom and exposure, the light on the wall itself does not.
+     */
+    private static boolean showsLight(TestContext ctx, String name, String what, String as) {
+        boolean shows = true;
+        for (var route : List.of("in", "over")) {
+            double shown = lightLeft(ctx, name, what, as, route, square(PANE, 1.9));
+            double around = lightLeft(ctx, name, what, as, route, square(PANE.add(0, -2.5, 0), 0.3));
+            ctx.log("%s: of the light on the wall %s (%s) shows %.0f%%, and the pack %.0f%% of that beside it".formatted(
+                    name, what, route, 100 * shown, 100 * around));
+            shows &= shown > 0.75 * Math.min(1, around) && shown < 1.3 * Math.max(1, around);
+        }
+        return shows;
+    }
+
+    private static double lightLeft(TestContext ctx, String name, String what, String of, String route, ScreenshotCompare.Region region) {
+        double dark = brightness(ctx, "fxpack_smoke_" + route + "_" + name, region);
+        return (brightness(ctx, "fxpack_" + what + "_" + route + "_" + name, region) - dark)
+                / Math.max(brightness(ctx, "fxpack_" + of + "_" + route + "_" + name, region) - dark, 1);
+    }
+
+    private static double brightness(TestContext ctx, String picture, ScreenshotCompare.Region region) {
+        return Arrays.stream(load(ctx, picture).mean(region)).limit(3).average().orElse(0);
+    }
+
+    private static boolean bendsLight(TestContext ctx, String name) {
+        var region = square(HAZE, 1);
+        double bent = load(ctx, "fxpack_lithaze_over_" + name).diff(load(ctx, "fxpack_litedge_over_" + name), 16, region).fraction();
+        double apart = load(ctx, "fxpack_lithaze_in_" + name).diff(load(ctx, "fxpack_lithaze_over_" + name), 24, region).fraction();
+        double before = load(ctx, "fxpack_litedge_in_" + name).diff(load(ctx, "fxpack_litedge_over_" + name), 24, region).fraction();
+        ctx.log("%s: the haze changes %.3f of the pixels at the lit edge, inside and outside differ in %.3f, and in %.3f without it"
+                .formatted(name, bent, apart, before));
+        return bent > 0.05 && apart < before + bent / 8 + 0.01;
     }
 
     /** Whether the hand looks as it does without the effect that would cover it, on both routes. */

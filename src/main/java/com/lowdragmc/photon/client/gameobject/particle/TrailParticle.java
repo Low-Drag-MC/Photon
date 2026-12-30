@@ -10,6 +10,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.PhotonFXRen
 import com.lowdragmc.photon.client.gameobject.emitter.trail.TrailConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.trail.TrailEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.trail.TrailRuntime;
+import com.lowdragmc.photon.client.gameobject.particle.renderer.CameraMotion;
 import it.unimi.dsi.fastutil.floats.Float2ObjectFunction;
 import lombok.Getter;
 import lombok.Setter;
@@ -57,7 +58,7 @@ public class TrailParticle implements IParticle {
      */
     @Setter @Getter
     protected float delay; // fractional ticks: consumed by dt per step, not one whole tick per substep
-    @Setter @Getter
+    @Getter
     protected boolean isRemoved;
     @Getter
     @Setter
@@ -389,23 +390,48 @@ public class TrailParticle implements IParticle {
 
     private void sampleFrame(float partialTicks) {
         var mode = config.getSamplingMode();
-        if (mode == TrailSamplingMode.Tick || isRemoved() || tickWindow < 0) return;
+        if (mode == TrailSamplingMode.Tick || isRemoved()) return;
+        sampleClock.beginFrame(headCarrier());
+        if (tickWindow < 0) return;
         float span = Math.max(0f, history.clock() - frameStartClock);
         float renderClock = frameStartClock + Mth.clamp(partialTicks, 0f, 1f) * span;
-        sampleHistory(mode, renderClock, frameStartClock, span, historySpaceHead(partialTicks));
+        sampleHistory(mode, renderClock, frameStartClock, span, historySpaceHead(partialTicks), false);
     }
 
-    private void sampleHistory(TrailSamplingMode mode, float now, float tickTime, float tickSpan, Vector3f head) {
+    private void sampleHistory(TrailSamplingMode mode, float now, float tickTime, float tickSpan, Vector3f head, boolean tick) {
         if (!sampleClock.owes(mode, now)) return;
         var sampler = localSpace ? null : poseSampler;
         // the sampler's pose wins over the head: an executor following a body by frame has not moved it yet at the tick
-        if (sampler != null && tickSpan > 1e-6f
-                && sampler.samplePose((now - tickTime) / tickSpan, samplerPosition, samplerRotation) && samplerPosition.isFinite()) {
-            head = samplerPosition;
+        boolean answered = sampler != null && tickSpan > 1e-6f
+                && sampler.samplePose((now - tickTime) / tickSpan, samplerPosition, samplerRotation) && samplerPosition.isFinite();
+        if (answered) head = samplerPosition;
+        if (tick && sampleClock.holdsTick(answered ? null : headCarrier(), emitter.self().isPlacedByFrames(), CameraMotion.frame(),
+                now, head)) {
+            return;
         }
+        recordHistory(now, tickTime, tickSpan, head);
+    }
+
+    private void recordHistory(float now, float tickTime, float tickSpan, Vector3f head) {
         recordMinDistance = runtime.minVertexDistance.get();
         recordWindow = tickWindow;
-        sampleClock.catchUp(mode, config.getSampleRate(), now, tickTime, tickSpan, head, NO_ROTATION, sampler, recordSink);
+        sampleClock.catchUp(config.getSamplingMode(), config.getSampleRate(), now, tickTime, tickSpan, head, NO_ROTATION,
+                localSpace ? null : poseSampler, recordSink);
+    }
+
+    /** What moves the head through the space of the points besides the particle itself; null for nothing, or in a seek. */
+    @Nullable
+    private Matrix4f headCarrier() {
+        if (localSpace && simPositionSupplier != null || PhotonParticleManager.isFastSimulation()) return null;
+        var space = emitter instanceof ParticleEmitter particles ? particles.resolveSimSpaceTransform() : emitter.transform();
+        return space == null ? null : FXObject.fxLocalToWorld(space, emitter);
+    }
+
+    public void setRemoved(boolean removed) {
+        // no frame records the latest tick any more: the trail would end short of where it was drawn
+        var held = sampleClock.heldPosition();
+        if (removed && held != null) recordHistory((float) sampleClock.heldTime(), (float) sampleClock.heldTime(), 0, held);
+        isRemoved = removed;
     }
 
     /** The color of the live head the Per Vertex renderers push: the oldest point's, as it always was, unfaded. */
@@ -629,7 +655,7 @@ public class TrailParticle implements IParticle {
             } else {
                 // what is caught up on lies in the tick just ended, whose span its frames took
                 float span = lastTickSpan > 1e-6f ? lastTickSpan : Math.min(emitter.simulationTimeScale(), FXObject.MAX_SUBSTEPS);
-                sampleHistory(mode, history.clock(), history.clock(), span, sampleHistoryHead());
+                sampleHistory(mode, history.clock(), history.clock(), span, sampleHistoryHead(), true);
             }
         }
         recordPending = false;

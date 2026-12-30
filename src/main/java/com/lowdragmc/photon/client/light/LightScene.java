@@ -28,6 +28,12 @@ final class LightScene {
     /** Those of them beneath the effects, null for none or one. */
     @Nullable
     FormatTarget ownLight;
+    /** A shader pack's picture before the effects are in it, null where they are not. */
+    @Nullable
+    FormatTarget packPicture;
+    /** The same with this scene's light on it, for effects that read it; null while none do. */
+    @Nullable
+    FormatTarget litPicture;
     @Nullable
     FormatTarget lightBuffer;
     @Nullable
@@ -42,11 +48,13 @@ final class LightScene {
         if (snapshot != null) snapshot.destroyBuffers();
         if (layers != null) layers.destroyBuffers();
         if (ownLight != null) ownLight.destroyBuffers();
+        if (packPicture != null) packPicture.destroyBuffers();
+        if (litPicture != null) litPicture.destroyBuffers();
         if (lightBuffer != null) lightBuffer.destroyBuffers();
         if (blurBuffer != null) blurBuffer.destroyBuffers();
         if (volumeBuffer != null) volumeBuffer.destroyBuffers();
         if (visibilityAtlas != null) visibilityAtlas.destroyBuffers();
-        snapshot = layers = ownLight = lightBuffer = blurBuffer = volumeBuffer = visibilityAtlas = null;
+        snapshot = layers = ownLight = packPicture = litPicture = lightBuffer = blurBuffer = volumeBuffer = visibilityAtlas = null;
         voxels.release();
         ambient.clear();
     }

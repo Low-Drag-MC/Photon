@@ -1,13 +1,19 @@
 package com.lowdragmc.photon.gui.editor;
 
+import com.lowdragmc.lowdraglib2.Platform;
 import com.lowdragmc.lowdraglib2.editor.project.IProject;
 import com.lowdragmc.lowdraglib2.editor.project.ProjectType;
 import com.lowdragmc.lowdraglib2.editor.resource.ColorsResource;
+import com.lowdragmc.lowdraglib2.editor.resource.FilePath;
 import com.lowdragmc.lowdraglib2.editor.resource.Resources;
+import com.lowdragmc.lowdraglib2.editor.ui.Editor;
+import com.lowdragmc.lowdraglib2.gui.util.TreeBuilder;
+import com.lowdragmc.lowdraglib2.utils.AssetFiles;
 import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.fx.FXRuntime;
 import com.lowdragmc.photon.client.fx.instance.InstanceIds;
+import com.lowdragmc.photon.client.fx.instance.InstanceTags;
 import com.lowdragmc.photon.client.gameobject.emitter.data.fixer.PhotonFXProjectDataFixer;
 import com.lowdragmc.photon.gui.editor.resource.PhotonShaderFunctionGraphResource;
 import com.lowdragmc.photon.gui.editor.resource.FullscreenShaderGraphResource;
@@ -30,19 +36,53 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import org.jetbrains.annotations.NotNull;
 
+import java.io.File;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.UUID;
 
 /**
- * An FX editor project: the {@link FX} being authored. Exporting it and turning {@code .fx} files back into
- * projects live in {@link FXFileActions} and {@link FXProjectConverter}.
+ * What the FX editor has open: the {@link FX} being authored, in a project file or, as {@link FXFileType}, in the
+ * {@code .fx} the game loads. Exporting it and turning {@code .fx} files back into projects live in
+ * {@link FXFileActions} and {@link FXProjectConverter}.
  */
 public class FXProject implements IProject {
     public static int VERSION = 10;
-    public static final ProjectType TYPE = ProjectType.of(PhotonIcons.PHOTON_PROJECT, "fx_project", ".fxproj", FXProject::new);
+    public static final ProjectType TYPE = new ProjectType(PhotonIcons.PHOTON_PROJECT, "fx_project", ".fxproj", FXProject::new) {
+        @Override
+        public void openProject(Editor editor, File file) throws Exception {
+            FXDocuments.openLoaded(editor, file);
+        }
 
+        @Override
+        public void appendFileMenu(Editor editor, File file, TreeBuilder.Menu menu) {
+            FXDocuments.appendOwnWindowEntry(editor, file, menu);
+        }
+
+        @Override
+        public IProject loadProjectFromFile(File file) throws Exception {
+            var project = (FXProject) super.loadProjectFromFile(file);
+            project.markSaved(file);
+            return project;
+        }
+
+        @Override
+        public void saveProjectToFile(IProject project, File file) throws Exception {
+            var fxProject = (FXProject) project;
+            // a copy of the project is another effect: exporting it must not go over the first one's .fx
+            if (fxProject.savedIn != null && !FXDocuments.isSame(fxProject.savedIn, file)) fxProject.exportFile = null;
+            super.saveProjectToFile(project, file);
+            fxProject.markSaved(file);
+        }
+
+        @Override
+        public boolean isProjectDirty(IProject project, File file) {
+            return !AssetFiles.isFile(file) || ((FXProject) project).isEdited();
+        }
+    };
+
+    private final ProjectType type;
     @Getter
     private final Resources resources;
     @Getter
@@ -50,12 +90,33 @@ public class FXProject implements IProject {
     /** The fx ids this project was converted from or exported to: an FX instance leading back to one is a cycle. */
     @Getter
     private final Set<ResourceLocation> knownAs = new LinkedHashSet<>();
+    /** The {@code .fx} this project was last exported to, or converted from: where exporting it again goes. */
+    @Setter
+    @Getter
+    @Nullable
+    private File exportFile;
+    /**
+     * The {@link #contents} as they were read or last saved, which is what edits are told by: the file itself may be
+     * of an older version, or spell out less than saving it does.
+     */
+    @Nullable
+    private CompoundTag saved;
+    @Nullable
+    private File savedIn;
+    /** How many of the file's objects could not be read, their type not being installed: saving leaves them out. */
+    @Getter
+    private int unreadable;
     /** The editor showing this project, so an undo back to the moment it opened shows the objects it restores. */
     @Setter
     @Nullable
     private FXEditor editor;
 
     public FXProject() {
+        this(TYPE);
+    }
+
+    FXProject(ProjectType type) {
+        this.type = type;
         this.resources = Resources.of(
                 MaterialResource.INSTANCE,
                 VFXGraphResource.INSTANCE,
@@ -78,7 +139,7 @@ public class FXProject implements IProject {
 
     @Override
     public ProjectType getProjectType() {
-        return TYPE;
+        return type;
     }
 
     @Override
@@ -89,6 +150,9 @@ public class FXProject implements IProject {
             var ids = new ListTag();
             knownAs.forEach(id -> ids.add(StringTag.valueOf(id.toString())));
             data.put("knownAs", ids);
+        }
+        if (exportFile != null) {
+            data.putString("exportFile", FilePath.toGameRelative(exportFile.getPath()));
         }
         return data;
     }
@@ -101,11 +165,61 @@ public class FXProject implements IProject {
             var id = ResourceLocation.tryParse(ids.getString(i));
             if (id != null) knownAs.add(id);
         }
-        fx.deserializeNBT(provider, nbt.getCompound("fx"), knownAs);
+        exportFile = nbt.contains("exportFile", Tag.TAG_STRING) ? FilePath.resolveFile(nbt.getString("exportFile")) : null;
+        readFx(provider, nbt.getCompound("fx"));
+    }
+
+    void readFx(HolderLookup.Provider provider, CompoundTag tag) {
+        fx.deserializeNBT(provider, tag, knownAs);
+        var objects = fx.getFxData().objects();
+        var read = new HashSet<UUID>();
+        objects.forEach(object -> read.add(object.id()));
+        unreadable = (int) InstanceTags.objects(tag.getCompound("fxData")).stream()
+                .map(InstanceTags::id).filter(id -> id != null && !read.contains(id)).count();
+        // what opening it does anyway (FXRuntime parents every object whose parent it can't find to its root):
+        // left for then, it would read as modified once it is opened
+        read.add(FXRuntime.ROOT_UUID);
+        for (var object : objects) {
+            if (!read.contains(object.transform()._getInternalParentID())) {
+                object.transform()._setInternalParentID(FXRuntime.ROOT_UUID);
+            }
+        }
     }
 
     public void addKnownAs(ResourceLocation id) {
         knownAs.add(id);
+    }
+
+    void markSaved(File file) {
+        saved = contents();
+        savedIn = file;
+    }
+
+    boolean isEdited() {
+        return saved == null || !withoutPlayedPoses(contents()).equals(withoutPlayedPoses(saved));
+    }
+
+    /** What its file holds. */
+    private CompoundTag contents() {
+        var data = serializeProject(Platform.getFrozenRegistry());
+        if (type == FXFileType.INSTANCE) {
+            data.remove("knownAs");
+            data.remove("exportFile");
+        }
+        return data;
+    }
+
+    /** {@code data} without the poses the timeline drives: they are where playing it left them, and no edit. */
+    private CompoundTag withoutPlayedPoses(CompoundTag data) {
+        var animated = fx.getFxData().animatedTransforms();
+        if (animated.isEmpty()) return data;
+        var copy = data.copy();
+        for (var object : InstanceTags.objects(copy.getCompound("fx").getCompound("fxData"))) {
+            for (var path : animated.getOrDefault(InstanceTags.id(object), Set.of())) {
+                InstanceTags.transform(object).remove(path.getLast());
+            }
+        }
+        return copy;
     }
 
     @Override
@@ -124,11 +238,14 @@ public class FXProject implements IProject {
             // an undo back to the moment the project opened restores the whole of it: when that is what it
             // already is, the objects the editor shows (and the history refers to) must stay the same ones.
             // What it was exported as since is no edit, so it is neither compared nor forgotten.
-            var current = serializeProject(provider);
-            if (withRootParents(fixedData).getCompound("fx").equals(withRootParents(current).getCompound("fx"))) return;
+            var current = withoutPlayedPoses(withRootParents(serializeProject(provider)));
+            var opened = withoutPlayedPoses(withRootParents(fixedData));
+            if (opened.getCompound("fx").equals(current.getCompound("fx"))) return;
             var exportedAs = new LinkedHashSet<>(knownAs);
+            var exportedTo = exportFile;
             deserializeProject(provider, fixedData);
             knownAs.addAll(exportedAs);
+            exportFile = exportedTo;
             editor.showReloadedProject();
             return;
         }

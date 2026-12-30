@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.gameobject.particle;
 
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
@@ -338,5 +339,68 @@ class TrailSampleClockTest {
         // a sample closer than the min distance to the last one is dropped, at any time
         history.record(at(3.01f), 1.5f, 0.1f, 10f);
         assertEquals(3, history.size());
+    }
+
+    private static Matrix4f place(float x) {
+        return new Matrix4f().translation(x, 0, 0);
+    }
+
+    @Test
+    void aTickThatSeesTheLastFramesPoseWaitsForTheNextFrame() {
+        var clock = new TrailSampleClock();
+        assertFalse(clock.holdsTick(place(0), true, 0, 0, at(1)), "nothing drawn yet");
+        clock.beginFrame(place(1));
+        assertTrue(clock.holdsTick(place(1), false, 1, 1, at(1)), "where the frame left it");
+        assertEquals(1, clock.heldTime());
+        clock.translate(4, 0, 0);
+        assertEquals(at(5), clock.heldPosition());
+        clock.beginFrame(place(2));
+        assertNull(clock.heldPosition(), "the frame records it");
+        assertFalse(clock.holdsTick(place(3), false, 2, 2, at(1)), "the tick moved it");
+        assertNull(clock.heldPosition());
+        clock.beginFrame(place(4));
+        assertTrue(clock.holdsTick(place(5), true, 3, 3, at(1)), "the tick moved it, but not all that carries it");
+        clock.beginFrame(place(6));
+        assertFalse(clock.holdsTick(null, true, 4, 4, at(1)), "a head nothing carries");
+    }
+
+    @Test
+    void aTickRecordsWhileNothingMoves() {
+        var clock = new TrailSampleClock();
+        for (int tick = 0; tick < 4; tick++) {
+            assertFalse(clock.holdsTick(place(0), true, tick, tick, at(1)));
+            clock.beginFrame(place(0));
+        }
+        // the first thing it saw was a frame
+        clock = new TrailSampleClock();
+        clock.beginFrame(place(0));
+        assertFalse(clock.holdsTick(place(0), true, 1, 1, at(1)));
+    }
+
+    @Test
+    void aHitchWaitsOnButAHiddenTrailRecords() {
+        var clock = new TrailSampleClock();
+        clock.holdsTick(place(0), true, 0, 0, at(1));
+        clock.beginFrame(place(1));
+        int held = 0;
+        while (clock.holdsTick(place(1), true, 1, 1 + held, at(1))) held++;
+        assertEquals(10, held, "as many ticks as a frame runs");
+        assertFalse(clock.holdsTick(place(1), true, 1, 20, at(1)), "and not again until a frame");
+
+        clock.beginFrame(place(2));
+        assertTrue(clock.holdsTick(place(2), true, 2, 21, at(1)));
+        assertTrue(clock.holdsTick(place(2), true, 2, 22, at(1)));
+        assertFalse(clock.holdsTick(place(3), true, 3, 23, at(1)), "a frame drew others only");
+        assertFalse(clock.holdsTick(place(4), true, 4, 24, at(1)));
+    }
+
+    @Test
+    void resetForgetsThePoseLeftToAFrame() {
+        var clock = new TrailSampleClock();
+        clock.holdsTick(place(0), true, 0, 0, at(1));
+        clock.beginFrame(place(1));
+        assertTrue(clock.holdsTick(place(1), true, 1, 1, at(1)));
+        clock.reset();
+        assertNull(clock.heldPosition());
     }
 }

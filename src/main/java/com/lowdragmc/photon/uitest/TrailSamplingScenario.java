@@ -4,22 +4,33 @@ import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
+import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.lowdraglib2.utils.virtuallevel.DummyWorld;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.FXSceneOptions;
+import com.lowdragmc.photon.client.PhotonParticleManager;
 import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
 import com.lowdragmc.photon.client.fx.FX;
 import com.lowdragmc.photon.client.fx.FXHelper;
+import com.lowdragmc.photon.client.fx.FXRuntime;
+import com.lowdragmc.photon.client.fx.IEffectExecutor;
 import com.lowdragmc.photon.client.fx.VanillaParticleHost;
 import com.lowdragmc.photon.client.gameobject.CameraAnchorObject;
+import com.lowdragmc.photon.client.gameobject.FXObject;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
+import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
 import com.lowdragmc.photon.client.gameobject.emitter.aratrail.AraTrailConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.aratrail.AraTrailEmitter;
+import com.lowdragmc.photon.client.gameobject.emitter.data.ForceOverLifetimeSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.TrailsSetting;
 import com.lowdragmc.photon.client.gameobject.emitter.data.number.NumberFunction;
+import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.particle.ParticleEmitter;
 import com.lowdragmc.photon.client.gameobject.emitter.trail.TrailConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.trail.TrailEmitter;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
+import com.lowdragmc.photon.client.gameobject.particle.TileParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TrailLifetimeMode;
 import com.lowdragmc.photon.client.gameobject.particle.TrailParticle;
 import com.lowdragmc.photon.client.gameobject.particle.TrailPoseSampler;
@@ -27,21 +38,28 @@ import com.lowdragmc.photon.client.gameobject.particle.TrailSamplingMode;
 import com.lowdragmc.photon.client.gameobject.particle.aratrail.AraTrailParticle;
 import com.lowdragmc.photon.client.gameobject.particle.aratrail.AraTrailParticle.Point;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.AraTrailParticleRenderer;
+import com.lowdragmc.photon.client.gameobject.particle.renderer.CameraMotion;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.TrailParticleRenderer;
 import com.lowdragmc.photon.uitest.AraTrailFoldScenario.MeshCapture;
 import com.lowdragmc.photon.uitest.TrailReviewFixesScenario.StripCapture;
 import net.minecraft.client.Camera;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.Level;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Consumer;
+import java.util.function.DoublePredicate;
 
 /**
  * Frame / Fixed Rate trail sampling. A fast swing keeps its arc: every sample lies on it at the rate's own times, facing
@@ -138,7 +156,7 @@ public class TrailSamplingScenario implements UIScenario {
             for (var variant : Variant.values()) {
                 try (var rig = new AraRig(swing, variant.mode, variant.sampler, 1f, c -> {})) {
                     rig.run(camera, 20);
-                    rig.tick(); // the state at the tick: nothing drawn since
+                    rig.tickAndDraw(camera, true);
                     var points = rig.trail.getPoints();
                     float vertex = 0, sag = 0, timing = 0, life = 0, facing = 0, uv = 0;
                     for (int i = 0; i < points.size(); i++) {
@@ -316,7 +334,7 @@ public class TrailSamplingScenario implements UIScenario {
                     }
                     try (var rig = new AraRig(swing, TrailSamplingMode.FixedRate, false, scale, c -> {})) {
                         rig.run(camera, 8, drawn);
-                        rig.tick();
+                        rig.tickAndDraw(camera, drawn);
                         // between the poses seen (each frame's, or only each tick's), at the sample's own time
                         float step = drawn ? scale / 4 : scale, off = 0;
                         var points = rig.trail.getPoints();
@@ -484,7 +502,7 @@ public class TrailSamplingScenario implements UIScenario {
                             });
                         }
                         rig.run(camera, 8, drawn);
-                        rig.tick();
+                        rig.tickAndDraw(camera, drawn);
                         var points = rig.trail.getPoints();
                         double latest = Math.floor(rig.time(0) * 3 + 1e-6) / 3;
                         float off = 0;
@@ -740,6 +758,173 @@ public class TrailSamplingScenario implements UIScenario {
                     "< 1e-3 over " + samples.size(), trailUneven);
         })
 
+        .step("carried without a pose sampler, whatever updates first: every trail follows the poses drawn", ctx -> {
+            var camera = ctx.mc().gameRenderer.getMainCamera();
+            var swing = new Swing(camera.getPosition().toVector3f().add(0, 0, -6), RADIUS);
+            for (var host : Host.values()) {
+                for (var order : RootOrder.values()) {
+                    for (var mode : new TrailSamplingMode[]{TrailSamplingMode.FixedRate, TrailSamplingMode.Frame}) {
+                        var worst = new Worst();
+                        for (int fps : new int[]{120, 60, 45, 24, 13}) followsDrawn(camera, new CarriedRig(swing, mode, host, order), fps, 1, worst);
+                        worst.check(ctx, host + ", root " + order + ", " + mode);
+                    }
+                }
+                for (float rate : new float[]{0.5f, 2}) {
+                    var worst = new Worst();
+                    for (int fps : new int[]{60, 24}) {
+                        followsDrawn(camera, new CarriedRig(swing, TrailSamplingMode.FixedRate, host, RootOrder.FIRST), fps, rate, worst);
+                    }
+                    worst.check(ctx, host + ", effect at rate " + rate);
+                }
+            }
+        })
+
+        .step("carried without a pose sampler: what ticks still record", ctx -> {
+            var camera = ctx.mc().gameRenderer.getMainCamera();
+            var swing = new Swing(camera.getPosition().toVector3f().add(0, 0, -6), RADIUS);
+            for (int fps : new int[]{120, 45}) {
+                try (var rig = new CarriedRig(swing, TrailSamplingMode.FixedRate, Host.FRAMES, RootOrder.FIRST)) {
+                    rig.run(camera, 14, fps, t -> true);
+                    for (var kind : CarriedRig.OWN_PATH) {
+                        float off = 0;
+                        int checked = 0;
+                        for (var sample : rig.samples(kind)) {
+                            long tick = Math.round(sample.time);
+                            var at = Math.abs(sample.time - tick) < 1e-3 ? rig.particleAt.get(kind).get((int) tick) : null;
+                            if (at == null) continue;
+                            checked++;
+                            off = Math.max(off, sample.position.distance(at));
+                        }
+                        ctx.check(kind + ", " + fps + " fps: a particle on its own path keeps its pose at each tick",
+                                off < 1e-3f && checked >= 10, "< 1e-3 over >= 10", off + " over " + checked);
+                    }
+                }
+            }
+            try (var rig = new CarriedRig(swing, TrailSamplingMode.FixedRate, Host.FRAMES, RootOrder.FIRST)) {
+                rig.run(camera, 14, 60, t -> t < 6 || t >= 12);
+                // a point a tick at best, each up to a frame late: the sag of a chord of 4/3 ticks
+                float sag = (float) (RADIUS * (1 - Math.cos(TURN * 2 / 3)));
+                for (var kind : CarriedRig.ON_ROOT) {
+                    float off = 0;
+                    for (var sample : rig.samples(kind)) {
+                        var inPlane = new Vector3f(sample.position.x, sample.position.y, swing.pivot.z);
+                        if (sample.time > 6.5 && sample.time < 11.5) off = Math.max(off, swing.error(inPlane));
+                    }
+                    ctx.check(kind + ", hidden for six ticks: they keep its path", off < sag * 1.05f, "< " + sag, off);
+                }
+            }
+            try (var rig = new CarriedRig(swing, TrailSamplingMode.FixedRate, Host.TIMELINE, RootOrder.FIRST)) {
+                rig.run(camera, 6, 60, t -> true);
+                for (int i = 0; i < 4; i++) rig.tick();
+                for (var kind : CarriedRig.ON_ROOT) {
+                    float off = 0;
+                    int checked = 0;
+                    for (var sample : rig.samples(kind)) {
+                        if (sample.time < 7 - 1e-3 || Math.abs(sample.time - Math.round(sample.time)) > 1e-3) continue;
+                        checked++;
+                        off = Math.max(off, sample.position.distance(rig.drawnAt(kind, sample)));
+                    }
+                    ctx.check(kind + ", four ticks in one frame, each at its real pose: all kept", off < 1e-3f && checked == 4,
+                            "< 1e-3 over 4", off + " over " + checked);
+                }
+            }
+            try (var rig = new CarriedRig(swing, TrailSamplingMode.FixedRate, Host.TICKS_TOO, RootOrder.LAST)) {
+                rig.run(camera, 6, 60, t -> true);
+                PhotonParticleManager.setFastSimulation(true);
+                boolean kept = true;
+                try {
+                    for (int i = 0; i < 12; i++) {
+                        rig.tick();
+                        for (var kind : CarriedRig.ON_ROOT) kept &= Math.abs(rig.samples(kind).getLast().time - rig.tick) < 1e-3;
+                    }
+                } finally {
+                    PhotonParticleManager.setFastSimulation(false);
+                }
+                ctx.check("a seek, which draws nothing: every tick records", kept, true, kept);
+            }
+        })
+
+        .step("carried by frames only: the end of a trail, its speed, and a head held by Min Distance", ctx -> {
+            var camera = ctx.mc().gameRenderer.getMainCamera();
+            var swing = new Swing(camera.getPosition().toVector3f().add(0, 0, -6), RADIUS);
+            for (var order : new RootOrder[]{RootOrder.FIRST, RootOrder.LAST_IN_TICKS}) {
+                for (int rate : new int[]{20, 60}) {
+                    try (var rig = new CarriedRig(swing, TrailSamplingMode.FixedRate, Host.FRAMES, order)) {
+                        rig.ara.config.sampleRate = rate;
+                        ((TrailEmitter) rig.object("trail")).config.setSampleRate(rate);
+                        rig.run(camera, 6, 60, t -> true);
+                        rig.tick();
+                        for (var kind : List.of("ara", "trail")) {
+                            ((Emitter) rig.object(kind)).remove(false);
+                            var end = rig.samples(kind).getLast();
+                            float off = end.position.distance(rig.pose());
+                            ctx.check(kind + ", " + rate + " Hz, root " + order + ": removed in a tick, it ends where it was last drawn",
+                                    off < 1e-3f && Math.abs(end.time - rig.tick) < 1e-3, "0 at " + rig.tick, off + " at " + end.time);
+                        }
+                    }
+                }
+            }
+            try (var rig = new CarriedRig(swing, TrailSamplingMode.FixedRate, Host.FRAMES, RootOrder.FIRST)) {
+                rig.run(camera, 6, 60, t -> true);
+                rig.tick();
+                var moved = rig.pose().add(16, 0, 0);
+                for (var kind : List.of("ara", "trail")) {
+                    rig.trail(kind, IParticle.class).shiftFxSpace(16, 0, 0);
+                    ((Emitter) rig.object(kind)).remove(false);
+                    float off = rig.samples(kind).getLast().position.distance(moved);
+                    ctx.check(kind + ": the origin moves before it is removed, its end moves along", off < 1e-3f, "< 1e-3", off);
+                }
+            }
+            for (boolean drawn : new boolean[]{true, false}) {
+                try (var rig = new CarriedRig(swing, TrailSamplingMode.FixedRate, Host.FRAMES, RootOrder.FIRST)) {
+                    rig.ara.config.sampleRate = 20;
+                    CarriedRig.still(rig.ara.config);
+                    rig.run(camera, 6, 60, t -> true);
+                    rig.tick();
+                    var last = rig.pose();
+                    rig.ara.config.emit = false;
+                    if (drawn) rig.draw(camera, 0.3f, true);
+                    else rig.tick();
+                    var points = rig.araTrail(rig.ara).getPoints();
+                    float off = points.getLast().position.distance(last);
+                    ctx.check("ara, emission stopped after a tick, then a " + (drawn ? "frame" : "tick") + ": it ends where it was last drawn",
+                            off < 1e-3f, "< 1e-3", off);
+                }
+            }
+            float speed = (float) (RADIUS * TURN * 20);
+            for (var mode : new TrailSamplingMode[]{TrailSamplingMode.FixedRate, TrailSamplingMode.Frame}) {
+                try (var rig = new CarriedRig(swing, mode, Host.FRAMES, RootOrder.FIRST)) {
+                    CarriedRig.still(rig.ara.config);
+                    rig.ara.config.physicsSetting.inertia = 1;
+                    rig.ara.config.physicsSetting.velocitySmoothing = 1;
+                    rig.run(camera, 14, 60, t -> true);
+                    float fastest = 0, slowest = Float.POSITIVE_INFINITY;
+                    var points = rig.araTrail(rig.ara).getPoints();
+                    for (int i = 2; i < points.size(); i++) {
+                        fastest = Math.max(fastest, points.get(i).velocity.length());
+                        slowest = Math.min(slowest, points.get(i).velocity.length());
+                    }
+                    ctx.check("ara, " + mode + ": points leave at the blade's speed", fastest < speed * 1.05f && slowest > speed * 0.9f,
+                            "about " + speed, slowest + " to " + fastest);
+                }
+            }
+            try (var rig = new CarriedRig(swing, TrailSamplingMode.FixedRate, Host.FRAMES, RootOrder.FIRST)) {
+                CarriedRig.still(rig.ara.config);
+                rig.ara.config.minDistance = 100;
+                rig.ara.config.physicsSetting.gravity = new Vector3f(0, -10, 0);
+                rig.run(camera, 14, 60, t -> true);
+                float fall = rig.araTrail(rig.ara).getPoints().getLast().velocity.length();
+                ctx.check("ara, head held by Min Distance: gravity doesn't build up on it", fall < 0.6f, "< a tick's 0.5", fall);
+            }
+            var anchor = new CameraAnchorObject();
+            var child = new AraTrailEmitter();
+            child.transform().parent(anchor.transform());
+            boolean active = child.isPlacedByFrames();
+            anchor.setSelfActive(false);
+            ctx.check("under a camera anchor, frames place an emitter while the anchor is active", active && !child.isPlacedByFrames(),
+                    "true, false", active + ", " + child.isPlacedByFrames());
+        })
+
         .step("in an effect: the executor reports the root's pose, an emitter offset from the root carries it along", ctx -> {
             var player = ctx.mc().player;
             ctx.require("client player exists", player != null);
@@ -941,6 +1126,12 @@ public class TrailSamplingScenario implements UIScenario {
             step(scale);
         }
 
+        /** A tick with, when {@code drawn}, a frame at its very time: what a tick owes is left to the frame after it. */
+        void tickAndDraw(Camera camera, boolean drawn) {
+            tick();
+            if (drawn) draw(camera, 0);
+        }
+
         /** A game tick at {@code timeScale}; the rig's own scale stays the clock {@link #time} runs on. */
         void step(float timeScale) {
             emitter.setSelfTimeScale(timeScale);
@@ -1045,6 +1236,322 @@ public class TrailSamplingScenario implements UIScenario {
         @Override
         public void close() {
             renderer.dispose();
+        }
+    }
+
+    /** A point a trail kept: when it was recorded for, on the executor's clock, and where. */
+    private record Kept(double time, Vector3f position) {
+    }
+
+    /** Who places what, and when: {@code FRAMES} is an executor following an entity or a bone. */
+    private enum Host {
+        FRAMES, TICKS_TOO, TIMELINE, FRAMES_AND_TIMELINE
+    }
+
+    /** When the root updates among the emitters, which differs between launches; opaque trails can draw before it too. */
+    private enum RootOrder {
+        FIRST, LAST_IN_TICKS, LAST
+    }
+
+    /** The farthest any trail of several rigs strayed, and which. */
+    private static final class Worst {
+        float off, spacing;
+        String offAt = "", spacingAt = "", short_ = "";
+
+        void check(TestContext ctx, String label) {
+            Photon.LOGGER.info("[trail_sampling] {}: off the poses drawn {} ({}), spacing off {}", label, off, offAt, spacing);
+            ctx.check(label + ": every point where the emitter was drawn at its time", off < 2e-3f, "< 2e-3", off + " " + offAt);
+            ctx.check(label + ": evenly timed, none missing", spacing < 1e-3f && short_.isEmpty(), "< 1e-3", spacing + " " + spacingAt + short_);
+        }
+    }
+
+    private static void followsDrawn(Camera camera, CarriedRig rig, int fps, float rate, Worst worst) {
+        try (rig) {
+            rig.setRate(rate);
+            rig.run(camera, 14, fps, t -> true);
+            boolean fixed = rig.mode == TrailSamplingMode.FixedRate;
+            double step = 1 / (3.0 * rate);
+            for (var kind : CarriedRig.ON_ROOT) {
+                var at = kind + " at " + fps + " fps";
+                var samples = rig.samples(kind);
+                // one born at a tick saw no frame before it: right from its first frame on
+                double settled = samples.getFirst().time + 20.0 / fps - 1e-3;
+                int checked = 0;
+                for (int i = 1; i < samples.size(); i++) {
+                    var sample = samples.get(i);
+                    if (sample.time > rig.poses.lastKey() || sample.time < settled) continue;
+                    checked++;
+                    float off = sample.position.distance(rig.drawnAt(kind, sample));
+                    if (off > worst.off) {
+                        worst.off = off;
+                        worst.offAt = at + ", t " + sample.time;
+                    }
+                    // the oldest is the first pose seen, off the 60 Hz steps
+                    float spacing = fixed && i > 1 ? (float) Math.abs(sample.time - samples.get(i - 1).time - step) : 0;
+                    if (spacing > worst.spacing) {
+                        worst.spacing = spacing;
+                        worst.spacingAt = at + ", t " + sample.time;
+                    }
+                }
+                if (checked < (int) (10 * (fixed ? 3 * rate : fps / 20.0)) - 2) worst.short_ += ", " + at + " kept " + checked;
+            }
+        }
+    }
+
+    /** A real effect whose root and emitters are ticked, placed and drawn by hand, in any order. */
+    private static final class CarriedRig implements IEffectExecutor, AutoCloseable {
+        static final List<String> ON_ROOT = List.of("ara", "trail", "particle ara", "particle trail");
+        static final List<String> OWN_PATH = List.of("world particle ara", "world particle trail", "own space particle ara",
+                "own space particle trail");
+        private static final Vector3f DRIFT = new Vector3f(0, 0, 2), SHIFT = new Vector3f(0, 0.3f, 0.4f);
+
+        final DummyWorld world = new DummyWorld();
+        final PhotonParticleManager manager = new PhotonParticleManager(FXSceneOptions.DEFAULT);
+        final RandomSource random = RandomSource.create(7);
+        final Path path;
+        final TrailSamplingMode mode;
+        final Host host;
+        final RootOrder order;
+        final FXRuntime runtime;
+        final FXObject root;
+        final AraTrailEmitter ara;
+        /** Where the emitters were when a trail could see them right: at each frame drawn, and at the ticks that place them in time. */
+        final TreeMap<Double, Vector3f> poses = new TreeMap<>();
+        final Map<String, Map<Integer, Vector3f>> particleAt = new HashMap<>();
+        private final AraTrailParticleRenderer araRenderer = new AraTrailParticleRenderer(new AraTrailConfig());
+        private final TrailParticleRenderer trailRenderer = new TrailParticleRenderer(new TrailConfig());
+        private float rate = 1;
+        int tick;
+
+        CarriedRig(Path path, TrailSamplingMode mode, Host host, RootOrder order) {
+            this.path = path;
+            this.mode = mode;
+            this.host = host;
+            this.order = order;
+            manager.play();
+            world.setParticleManager(manager);
+            var fx = new FX();
+            var ara = new AraTrailEmitter();
+            ara.setName("ara");
+            sample(ara.config, mode);
+            ara.config.time = 5;
+            drift(ara.config, DRIFT);
+            var trail = new TrailEmitter(new TrailConfig());
+            trail.setName("trail");
+            sample(trail.config, mode);
+            trail.config.setLifetimeMode(TrailLifetimeMode.Window);
+            trail.config.setTime(100);
+            fx.getFxData().objects().addAll(List.of(ara, trail));
+            for (var name : particles()) fx.getFxData().objects().add(particle(name, mode));
+            runtime = fx.createRuntime();
+            root = (FXObject) runtime.root;
+            place(0, true, true);
+            runtime.emit(this);
+            var onTick = root.getOnUpdateTick();
+            root.setOnUpdateTick(() -> {
+                onTick.run();
+                place(tick, false, true);
+            });
+            root.setOnUpdateFrame(partialTicks -> place(tick + (double) partialTicks, false, true));
+            this.ara = (AraTrailEmitter) object("ara");
+            for (var name : particles()) ((ParticleEmitter) object(name)).emit(1);
+        }
+
+        private static List<String> particles() {
+            var out = new ArrayList<>(List.of("particle ara", "particle trail"));
+            out.addAll(OWN_PATH);
+            return out;
+        }
+
+        private static ParticleEmitter particle(String name, TrailSamplingMode mode) {
+            var emitter = TrailReviewFixesScenario.movingEmitter(100f, NumberFunction.constant(1f), 0.01f, true, TrailLifetimeMode.Window);
+            emitter.setName(name);
+            boolean ownSpace = name.startsWith("own space");
+            emitter.config.setSimulationSpace(name.startsWith("world") ? ParticleConfig.Space.World : ParticleConfig.Space.Local);
+            // on its own path it speeds up, turning a corner at each tick; else it sits still on the root
+            emitter.config.forceOverLifetime.setEnable(OWN_PATH.contains(name));
+            emitter.config.forceOverLifetime.setMode(ForceOverLifetimeSetting.Mode.Acceleration);
+            var trails = emitter.config.trails;
+            trails.setWorldSpace(!ownSpace);
+            trails.araConfig.space = ownSpace ? AraTrailConfig.TrailSpace.Local : AraTrailConfig.TrailSpace.World;
+            trails.setTrailType(name.endsWith("ara") ? TrailsSetting.TrailType.ARA_TRAIL : TrailsSetting.TrailType.TRAIL);
+            sample(trails.araConfig, mode);
+            sample(trails.config, mode);
+            return emitter;
+        }
+
+        private static void sample(AraTrailConfig config, TrailSamplingMode mode) {
+            config.samplingMode = mode;
+            config.minDistance = 0.001f;
+        }
+
+        private static void sample(TrailConfig config, TrailSamplingMode mode) {
+            config.setSamplingMode(mode);
+            config.setMinVertexDistance(0.001f);
+        }
+
+        static void still(AraTrailConfig config) {
+            config.initialVelocity.zero();
+        }
+
+        void setRate(float rate) {
+            this.rate = rate;
+            runtime.setRate(rate);
+        }
+
+        IFXObject object(String name) {
+            for (var object : runtime.objects.values()) if (name.equals(object.getName())) return object;
+            throw new IllegalStateException("no " + name);
+        }
+
+        @Override
+        public Level getLevel() {
+            return world;
+        }
+
+        @Override
+        public RandomSource getRandomSource() {
+            return random;
+        }
+
+        private void place(double time, boolean executor, boolean timeline) {
+            boolean children = host == Host.TIMELINE || host == Host.FRAMES_AND_TIMELINE;
+            if (executor && host == Host.FRAMES_AND_TIMELINE) {
+                root.updatePos(new Vector3f(SHIFT).mul((float) time));
+            } else if (executor && !children) {
+                root.updatePos(path.position(time));
+                root.updateRotation(path.rotation(time));
+            }
+            if (!timeline || !children) return;
+            for (var object : runtime.objects.values()) {
+                if (object == root) continue;
+                object.transform().localPosition(path.position(time));
+                object.transform().localRotation(path.rotation(time));
+            }
+        }
+
+        Vector3f pose() {
+            return object("trail").transform().position();
+        }
+
+        @Override
+        public void updateFXObjectTick(IFXObject object) {
+            if (host == Host.TICKS_TOO && object == root) place(tick, true, false);
+        }
+
+        @Override
+        public void updateFXObjectFrame(IFXObject object, float partialTicks) {
+            if (object == root) place(tick + (double) partialTicks, true, false);
+        }
+
+        private List<FXObject> objects(boolean rootFirst) {
+            var out = new ArrayList<FXObject>();
+            for (var object : runtime.objects.values()) if (object != root) out.add((FXObject) object);
+            out.add(rootFirst ? 0 : out.size(), root);
+            return out;
+        }
+
+        void tick() {
+            tick++;
+            for (var object : objects(order == RootOrder.FIRST)) object.tick();
+            if (order == RootOrder.FIRST && (host == Host.TICKS_TOO || host == Host.TIMELINE)) poses.put((double) tick, pose());
+            for (var kind : OWN_PATH) {
+                var tile = firstOf((ParticleEmitter) object(kind), TileParticle.class);
+                if (tile == null) continue;
+                particleAt.computeIfAbsent(kind, k -> new HashMap<>())
+                        .put(tick, new Vector3f(kind.startsWith("own space") ? tile.getRawSimPos(0) : tile.getFxPos(0)));
+            }
+        }
+
+        void draw(Camera camera, float partialTicks, boolean shown) {
+            CameraMotion.beginFrame();
+            boolean rootDrawsLast = order == RootOrder.LAST;
+            if (!rootDrawsLast) for (var object : objects(true)) object.updateFrame(partialTicks);
+            if (shown) {
+                poses.put(tick + (double) partialTicks, pose());
+                araRenderer.renderQueue(new MeshCapture(), trails("ara", AraTrailParticle.class), camera, partialTicks);
+                trailRenderer.renderQueue(new StripCapture(), trails("trail", TrailParticle.class), camera, partialTicks);
+            }
+            if (rootDrawsLast) for (var object : objects(false)) object.updateFrame(partialTicks);
+        }
+
+        /**
+         * {@code ticks} ticks with a frame every 1/{@code fps} s, the first 1 ms after a tick, where the pose the tick saw is
+         * a whole frame old; {@code shown}: trails drawn then.
+         */
+        void run(Camera camera, int ticks, int fps, DoublePredicate shown) {
+            int frame = 0;
+            while (tick < ticks) {
+                tick();
+                for (double time; (time = 1.02 + frame * 20.0 / fps) < tick + 1; frame++) draw(camera, (float) (time - tick), shown.test(time));
+            }
+        }
+
+        private List<IParticle> trails(String suffix, Class<? extends IParticle> type) {
+            var out = new ArrayList<IParticle>();
+            for (var object : runtime.objects.values()) {
+                if (object == root || !object.getName().endsWith(suffix)) continue;
+                var trail = trail(object.getName(), type);
+                if (trail != null) out.add(trail);
+            }
+            return out;
+        }
+
+        private <T extends IParticle> T trail(String kind, Class<T> type) {
+            var emitter = object(kind);
+            return emitter instanceof ParticleEmitter particles ? firstOf(particles, type)
+                    : type.cast(trailOf(emitter instanceof AraTrailEmitter ? AraTrailEmitter.class : TrailEmitter.class, emitter));
+        }
+
+        AraTrailParticle araTrail(AraTrailEmitter emitter) {
+            return (AraTrailParticle) trailOf(AraTrailEmitter.class, emitter);
+        }
+
+        /** What a trail kept, oldest first. */
+        List<Kept> samples(String kind) {
+            var out = new ArrayList<Kept>();
+            if (kind.endsWith("ara")) {
+                var trail = trail(kind, AraTrailParticle.class);
+                for (var point : trail.getPoints()) {
+                    out.add(new Kept(tick + (point.life - trail.getLifeTime()) * 20 / rate, new Vector3f(point.position)));
+                }
+            } else {
+                var history = trail(kind, TrailParticle.class).getHistory();
+                for (int i = 0; i < history.size(); i++) {
+                    out.add(new Kept(tick + 1 + (history.sampleTime(i) - history.clock()) / rate, history.samplePosition(i, new Vector3f())));
+                }
+            }
+            return out;
+        }
+
+        /** Where the poses seen put {@code sample}; the ara trail's points have drifted since. */
+        Vector3f drawnAt(String kind, Kept sample) {
+            var from = poses.floorEntry(sample.time + 1e-6);
+            var to = poses.ceilingEntry(sample.time - 1e-6);
+            if (from == null) from = to;
+            if (to == null) to = from;
+            var at = new Vector3f(from.getValue());
+            if (to.getKey() > from.getKey()) at.lerp(to.getValue(), (float) ((sample.time - from.getKey()) / (to.getKey() - from.getKey())));
+            if (kind.equals("ara")) at.add(new Vector3f(DRIFT).mul((float) (Math.max(0, tick - sample.time) * rate / 20)));
+            return at;
+        }
+
+        @Override
+        public void close() {
+            araRenderer.dispose();
+            trailRenderer.dispose();
+            runtime.destroy(true);
+            manager.clear();
+        }
+    }
+
+    private static Object trailOf(Class<?> type, Object emitter) {
+        try {
+            var field = type.getDeclaredField("trailParticle");
+            field.setAccessible(true);
+            return field.get(emitter);
+        } catch (ReflectiveOperationException ex) {
+            throw new IllegalStateException(ex);
         }
     }
 
@@ -1166,13 +1673,7 @@ public class TrailSamplingScenario implements UIScenario {
     }
 
     private AraTrailParticle runningTrail(String name) {
-        try {
-            var field = AraTrailEmitter.class.getDeclaredField("trailParticle");
-            field.setAccessible(true);
-            return (AraTrailParticle) field.get(runningEmitter(name));
-        } catch (ReflectiveOperationException ex) {
-            throw new IllegalStateException(ex);
-        }
+        return (AraTrailParticle) trailOf(AraTrailEmitter.class, runningEmitter(name));
     }
 
     private AraTrailEmitter runningEmitter(String name) {

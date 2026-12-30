@@ -2,9 +2,6 @@ package com.lowdragmc.photon.client;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.Platform;
-import com.lowdragmc.lowdraglib2.editor.ui.EditorWindow;
-import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
-import com.lowdragmc.lowdraglib2.gui.ui.*;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
@@ -19,7 +16,7 @@ import com.lowdragmc.photon.client.fx.FXHelper;
 import com.lowdragmc.photon.client.fx.VanillaParticleHost;
 import com.lowdragmc.photon.client.postfx.PhotonPostFX;
 import com.lowdragmc.photon.core.mixins.accessor.ParticleEngineAccessor;
-import com.lowdragmc.photon.gui.editor.FXEditor;
+import com.lowdragmc.photon.gui.editor.FXDocuments;
 import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -52,14 +49,8 @@ public class ClientCommands {
                         context.getSource().sendFailure(Component.literal("This command can only be used in singleplayer"));
                         return 0;
                     }
-                    var minecraft = Minecraft.getInstance();
-                    var entityPlayer = minecraft.player;
-                    if (entityPlayer == null) return 0;
-                    var ui = new ModularUI(UI.of(EditorWindow.open(FXEditor.WINDOW_ID, FXEditor::new).setId("fx_editor")))
-                            .shouldCloseOnEsc(false)
-                            .shouldCloseOnKeyInventory(false);
-                    var screen = new ModularUIScreen(ui, Component.empty());
-                    minecraft.setScreen(screen);
+                    if (Minecraft.getInstance().player == null) return 0;
+                    FXDocuments.show();
                     return 1;
                 }),
                 // post-effect smoke test: keeps requesting the effect every frame until "clear".

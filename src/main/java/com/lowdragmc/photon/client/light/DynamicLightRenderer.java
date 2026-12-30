@@ -6,6 +6,7 @@ import com.lowdragmc.photon.PhotonConfig;
 import com.lowdragmc.photon.client.PhotonShaders;
 import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
+import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.StackedDistortion;
 import com.lowdragmc.photon.client.gpu.GpuTexture;
 import com.lowdragmc.photon.client.postfx.graph.TargetFormat;
 import com.lowdragmc.photon.client.postfx.runtime.FormatTarget;
@@ -25,6 +26,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.IntSupplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
@@ -40,6 +42,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
@@ -108,8 +111,8 @@ public final class DynamicLightRenderer {
     private static float[] importance = new float[64];
     private static int[] order = new int[64];
 
-    /** A frame's haze, waiting for the frame's particles before it goes on. */
-    private record Haze(Frame frame, Matrix4f inverseProjection, float scale, boolean afterPack) {
+    /** What a frame's lights came to, in the buffers of its scene. */
+    private record Lighting(Frame frame, Matrix4f inverseProjection, float scale, boolean afterPack, boolean haze, boolean absorbing) {
     }
 
     /** What a frame lights and where: {@code x, y, width, height} is the viewport inside {@code target}. */
@@ -124,8 +127,12 @@ public final class DynamicLightRenderer {
     private static int fogTexture = -1;
     @Nullable
     private static Frame prepared;
+    /** Of {@link #prepared}, from the first time something is lit by it. */
     @Nullable
-    private static Haze pendingHaze;
+    private static Lighting lighting;
+    /** Waits for the frame's particles before it goes on. */
+    @Nullable
+    private static Lighting pendingHaze;
     private static int lightCount;
     private static int shadowedCount;
     private static int volumeCount;
@@ -210,6 +217,50 @@ public final class DynamicLightRenderer {
     }
 
     /**
+     * Before the effects go into a shader pack's picture, which {@code picture} gives in the colours it will show as: works
+     * out the lights that {@link #onLevelRendered()} is to add to what is seen past those effects.
+     *
+     * @param read whether some of the effects read the picture
+     * @return what they are to read, with those lights on it; 0 where none do
+     */
+    public static int lightPackPicture(IntSupplier picture, boolean read) {
+        var frame = prepared;
+        boolean lit = canApply(frame);
+        if (!read && !(lit && lightCount > 0)) return 0;
+        int shown = picture.getAsInt();
+        if (!lit) return shown;
+        long start = System.nanoTime();
+        int framebuffer = GlStateManager.getBoundFramebuffer();
+        int viewportX = GlStateManager.Viewport.x();
+        int viewportY = GlStateManager.Viewport.y();
+        int viewportWidth = GlStateManager.Viewport.width();
+        int viewportHeight = GlStateManager.Viewport.height();
+        LightPassTimer.start();
+        lighting = light(frame, true);
+        var scene = frame.scene();
+        if (lightCount > 0) {
+            scene.packPicture = allocate(scene.packPicture, frame.width(), frame.height(), TargetFormat.RGBA8, false);
+            scene.packPicture.bindWrite(true);
+            var shader = LDLibShaders.getBlitShader();
+            shader.setSampler("DiffuseSampler", shown);
+            draw(shader, true);
+        } else {
+            scene.packPicture = free(scene.packPicture);
+        }
+        int result = read ? shown : 0;
+        if (read && (lightCount > 0 || lighting.absorbing())) {
+            scene.litPicture = allocate(scene.litPicture, frame.width(), frame.height(), TargetFormat.RGBA16F, false);
+            composite(lighting, shown, scene.litPicture, 0, 0);
+            result = scene.litPicture.getColorTextureId();
+        } else {
+            scene.litPicture = free(scene.litPicture);
+        }
+        restore(framebuffer, viewportX, viewportY, viewportWidth, viewportHeight);
+        LightPassTimer.cpu((System.nanoTime() - start) / 1e6);
+        return result;
+    }
+
+    /**
      * An editor scene, after its blocks and before its particles: lights {@code level} through the scene's
      * camera into the viewport set on the target being drawn into. The lights stay bound for the scene's
      * particles until {@link #endScene()}.
@@ -223,8 +274,7 @@ public final class DynamicLightRenderer {
     }
 
     public static void endScene() {
-        compositeHaze();
-        prepared = null;
+        finish();
     }
 
     /**
@@ -232,8 +282,13 @@ public final class DynamicLightRenderer {
      * lights let go of, as effects may have been drawn since {@link #onLevelRendered()}.
      */
     public static void onFrameComposited() {
+        finish();
+    }
+
+    private static void finish() {
         compositeHaze();
         prepared = null;
+        lighting = null;
     }
 
     /** Client tick: frees what scenes left unlit for a while are holding. */
@@ -258,6 +313,7 @@ public final class DynamicLightRenderer {
     private static void prepare(Frame frame) {
         LightPassTimer.frame();
         prepared = null;
+        lighting = null;
         pendingHaze = null;
         lightCount = 0;
         shadowedCount = 0;
@@ -688,34 +744,55 @@ public final class DynamicLightRenderer {
         LightClusters.bind(shader, originX, originY);
     }
 
+    @Contract("null -> false")
+    private static boolean canApply(@Nullable Frame frame) {
+        return frame != null && (lightCount > 0 || fogCount > 0) && PhotonShaders.getDynamicLightPassShader() != null
+                && PhotonShaders.getDynamicLightBlurShader() != null && PhotonShaders.getDynamicLightCompositeShader() != null;
+    }
+
     private static void apply(boolean afterPack) {
         var frame = prepared;
-        var passShader = PhotonShaders.getDynamicLightPassShader();
-        var blurShader = PhotonShaders.getDynamicLightBlurShader();
-        var compositeShader = PhotonShaders.getDynamicLightCompositeShader();
-        if (frame == null || lightCount == 0 && fogCount == 0 || passShader == null || blurShader == null || compositeShader == null) {
-            return;
-        }
+        if (!canApply(frame)) return;
         long start = System.nanoTime();
-        var config = PhotonConfig.INSTANCE;
         var scene = frame.scene();
-        var level = frame.level();
-        boolean soft = config.lightSoftShadows.get();
         int framebuffer = GlStateManager.getBoundFramebuffer();
         int viewportX = GlStateManager.Viewport.x();
         int viewportY = GlStateManager.Viewport.y();
         int viewportWidth = GlStateManager.Viewport.width();
         int viewportHeight = GlStateManager.Viewport.height();
+        LightPassTimer.start();
+        if (lighting == null) {
+            scene.packPicture = free(scene.packPicture);
+            scene.litPicture = free(scene.litPicture);
+            lighting = light(frame, afterPack);
+        } else {
+            // the light is there from the pack's picture, and what was drawn since is no surface of the world
+            takeSnapshot(frame, 1f, false);
+            LightPassTimer.mark(LightPassTimer.Stage.COPY);
+        }
+        if (PackScene.drawnLayers().isEmpty()) scene.layers = free(scene.layers);
+        composite(lighting, scene.snapshot.getColorTextureId(), frame.target(), frame.x(), frame.y());
+        // the other debug views show the surfaces alone
+        if (lighting.haze() && (LightDebug.view == 0 || LightDebug.view == 6)) pendingHaze = lighting;
+        restore(framebuffer, viewportX, viewportY, viewportWidth, viewportHeight);
+        LightPassTimer.cpu((System.nanoTime() - start) / 1e6);
+    }
+
+    /** Works out the light on what the frame has drawn, and in the air before it. */
+    private static Lighting light(Frame frame, boolean afterPack) {
+        var passShader = PhotonShaders.getDynamicLightPassShader();
+        var blurShader = PhotonShaders.getDynamicLightBlurShader();
+        var config = PhotonConfig.INSTANCE;
+        var scene = frame.scene();
+        boolean soft = config.lightSoftShadows.get();
         int width = frame.width(), height = frame.height();
         float scale = config.lightResolution.get().floatValue();
         int lightWidth = Math.max(1, Math.round(width * scale));
         int lightHeight = Math.max(1, Math.round(height * scale));
 
-        LightPassTimer.start();
         var snapshot = scene.snapshot = allocate(scene.snapshot, width, height, TargetFormat.RGBA8, true);
         var lightBuffer = scene.lightBuffer = allocate(scene.lightBuffer, lightWidth, lightHeight, TargetFormat.RGBA16F, false);
-        copyRegion(frame.target(), frame.x(), frame.y(), snapshot, afterPack ? IrisCompat.gbufferRenderScale() : 1f);
-        scene.layers = layersOver(scene.layers, width, height);
+        takeSnapshot(frame, afterPack ? IrisCompat.gbufferRenderScale() : 1f, true);
         LightPassTimer.mark(LightPassTimer.Stage.COPY);
 
         var projection = frame.projection();
@@ -725,7 +802,7 @@ public final class DynamicLightRenderer {
         int blockX = Mth.floor(camera.x), blockY = Mth.floor(camera.y), blockZ = Mth.floor(camera.z);
         var voxels = scene.voxels;
 
-        // fog alone lights no surface: no light pass, no composite
+        // fog alone lights no surface
         boolean surfaces = lightCount > 0;
         if (surfaces) {
             lightBuffer.bindWrite(true);
@@ -745,6 +822,9 @@ public final class DynamicLightRenderer {
             passShader.safeGetUniform("VoxelOrigin").set(voxels.originBlockX() - blockX, voxels.originBlockY() - blockY,
                     voxels.originBlockZ() - blockZ);
             draw(passShader, true);
+        } else {
+            lightBuffer.setClearColor(0f, 0f, 0f, 0f);
+            lightBuffer.clear(Minecraft.ON_OSX);
         }
         LightPassTimer.mark(LightPassTimer.Stage.LIGHT);
 
@@ -806,23 +886,43 @@ public final class DynamicLightRenderer {
             }
             LightPassTimer.mark(LightPassTimer.Stage.VOLUME_BLUR);
         }
+        return new Lighting(frame, new Matrix4f(INVERSE_PROJECTION), scale, afterPack, volumeBuffer != null, absorbing);
+    }
 
-        // the volume debug view shows black under the haze without reading the light buffer
-        if (surfaces || LightDebug.view == 6) {
+    /**
+     * {@code picture} with the light on its surfaces, into the viewport at {@code x, y} of {@code target}. Between a shader
+     * pack's passes it has only some of the pack's layers, see {@link PackScene#drawnLayers()}.
+     */
+    private static void composite(Lighting lighting, int picture, RenderTarget target, int x, int y) {
+        var compositeShader = PhotonShaders.getDynamicLightCompositeShader();
+        var config = PhotonConfig.INSTANCE;
+        var frame = lighting.frame();
+        var scene = frame.scene();
+        var level = frame.level();
+        boolean afterPack = lighting.afterPack();
+        int width = frame.width(), height = frame.height();
+        var layers = layersOver(scene, width, height);
+        boolean finished = target == frame.target();
+        // the volume debug view shows black under the haze
+        if (lightCount > 0 || !finished || LightDebug.view == 6) {
+            var before = finished ? scene.packPicture : null;
             int ownLight = ownLight(scene, width, height);
-            frame.target().bindWrite(false);
-            RenderSystem.viewport(frame.x(), frame.y(), width, height);
-            bindCommon(compositeShader, width, height, scale);
-            compositeShader.safeGetUniform("ViewportOrigin").set(frame.x(), frame.y());
+            target.bindWrite(false);
+            RenderSystem.viewport(x, y, width, height);
+            bindCommon(compositeShader, width, height, lighting.scale());
+            compositeShader.safeGetUniform("ViewportOrigin").set(x, y);
             compositeShader.safeGetUniform("PackParams").set(afterPack ? 1f : 0f, config.lightShaderPackAmbient.get().floatValue(),
-                    scene.layers == null ? 0f : 1f, ownLight == 0 ? 0f : 1f);
-            bindLayers(compositeShader, scene);
+                    layers == null ? 0f : before == null ? 1f : 2f, ownLight == 0 ? 0f : 1f);
+            compositeShader.safeGetUniform("LayersOver").set(PackScene.drawnOver());
+            bindTarget(compositeShader, "LayersSampler", layers);
+            bindTarget(compositeShader, "PackPictureSampler", before);
+            StackedDistortion.bindBent(compositeShader, true);
             // null is what ShaderInstance.apply skips
             //noinspection DataFlowIssue
             compositeShader.setSampler("OwnLightSampler", ownLight == 0 ? null : ownLight);
-            compositeShader.setSampler("SceneColorSampler", snapshot.getColorTextureId());
-            compositeShader.setSampler("SceneDepthSampler", snapshot.getDepthTextureId());
-            compositeShader.setSampler("IrradianceSampler", lightBuffer.getColorTextureId());
+            compositeShader.setSampler("SceneColorSampler", picture);
+            compositeShader.setSampler("SceneDepthSampler", scene.snapshot.getDepthTextureId());
+            compositeShader.setSampler("IrradianceSampler", scene.lightBuffer.getColorTextureId());
             compositeShader.safeGetUniform("FogStart").set(RenderSystem.getShaderFogStart());
             compositeShader.safeGetUniform("FogEnd").set(RenderSystem.getShaderFogEnd());
             var fog = RenderSystem.getShaderFogColor();
@@ -834,22 +934,14 @@ public final class DynamicLightRenderer {
             compositeShader.safeGetUniform("FaceShade").set(level.getShade(Direction.DOWN, true), level.getShade(Direction.UP, true),
                     level.getShade(Direction.NORTH, true), level.getShade(Direction.EAST, true));
             compositeShader.safeGetUniform("AlbedoMax").set(config.lightAlbedoMax.get().floatValue());
-            draw(compositeShader, false);
+            draw(compositeShader, !finished);
         }
         LightPassTimer.mark(LightPassTimer.Stage.COMPOSITE);
-        // the other debug views show the surfaces alone
-        if (volumeBuffer != null && (LightDebug.view == 0 || LightDebug.view == 6)) {
-            var haze = new Haze(frame, new Matrix4f(INVERSE_PROJECTION), scale, afterPack);
-            // what the fog hides goes dark now, before the particles: a flame in front of a fog bank stays bright
-            if (absorbing) {
-                drawHaze(haze, 1);
-                LightPassTimer.mark(LightPassTimer.Stage.HAZE);
-            }
-            pendingHaze = haze;
+        // what the fog hides goes dark now, before the particles: a flame in front of a fog bank stays bright
+        if (lighting.absorbing() && (LightDebug.view == 0 || LightDebug.view == 6)) {
+            drawHaze(lighting, 1, target, x, y, layers);
+            LightPassTimer.mark(LightPassTimer.Stage.HAZE);
         }
-
-        restore(framebuffer, viewportX, viewportY, viewportWidth, viewportHeight);
-        LightPassTimer.cpu((System.nanoTime() - start) / 1e6);
     }
 
     private static void compositeHaze() {
@@ -862,29 +954,32 @@ public final class DynamicLightRenderer {
         int viewportWidth = GlStateManager.Viewport.width();
         int viewportHeight = GlStateManager.Viewport.height();
         LightPassTimer.start();
-        drawHaze(haze, 0);
+        var frame = haze.frame();
+        drawHaze(haze, 0, frame.target(), frame.x(), frame.y(), null);
         LightPassTimer.mark(LightPassTimer.Stage.HAZE);
         restore(framebuffer, viewportX, viewportY, viewportWidth, viewportHeight);
     }
 
     /**
-     * The volume buffer over the frame's target. Mode 0 adds the haze as a soft add without reading the frame back,
-     * src + dst * (1 - src); mode 1 multiplies the frame by the fog's transmittance.
+     * The volume buffer over the viewport at {@code x, y} of {@code target}. Mode 0 adds the haze as a soft add without
+     * reading the frame back, src + dst * (1 - src); mode 1 multiplies the frame by the fog's transmittance.
      */
-    private static void drawHaze(Haze haze, int mode) {
+    private static void drawHaze(Lighting haze, int mode, RenderTarget target, int x, int y, @Nullable FormatTarget layers) {
         var shader = PhotonShaders.getDynamicLightHazeShader();
         var frame = haze.frame();
         var scene = frame.scene();
         if (shader == null || scene.snapshot == null || scene.volumeBuffer == null) return;
-        frame.target().bindWrite(false);
-        RenderSystem.viewport(frame.x(), frame.y(), frame.width(), frame.height());
+        target.bindWrite(false);
+        RenderSystem.viewport(x, y, frame.width(), frame.height());
         shader.safeGetUniform("IProjMat").set(haze.inverseProjection());
         shader.safeGetUniform("ScreenSize").set((float) frame.width(), (float) frame.height());
         shader.safeGetUniform("ResolutionScale").set(haze.scale());
-        shader.safeGetUniform("PackParams").set(haze.afterPack() ? 1f : 0f, 0f, scene.layers == null ? 0f : 1f, 0f);
-        shader.safeGetUniform("ViewportOrigin").set(frame.x(), frame.y());
+        shader.safeGetUniform("PackParams").set(haze.afterPack() ? 1f : 0f, 0f, layers == null ? 0f : 1f, 0f);
+        shader.safeGetUniform("ViewportOrigin").set(x, y);
         shader.safeGetUniform("HazeMode").set(mode);
-        bindLayers(shader, scene);
+        shader.safeGetUniform("LayersOver").set(PackScene.drawnOver());
+        bindTarget(shader, "LayersSampler", layers);
+        StackedDistortion.bindBent(shader, mode == 1);
         shader.setSampler("SceneDepthSampler", scene.snapshot.getDepthTextureId());
         shader.setSampler("VolumeSampler", scene.volumeBuffer.getColorTextureId());
         if (mode == 0) {
@@ -906,19 +1001,22 @@ public final class DynamicLightRenderer {
     }
 
     /**
-     * The frame's viewport of {@code from}, colour and depth, into the whole of {@code to}. Below 1, {@code depthScale}
-     * is the corner of the depth a shader pack drew its world into: only its colour was upscaled to the screen.
+     * The frame's viewport of its target into its scene's snapshot. Below 1, {@code depthScale} is the corner of the depth
+     * a shader pack drew its world into: only its colour was upscaled to the screen.
      */
-    private static void copyRegion(RenderTarget from, int x, int y, FormatTarget to, float depthScale) {
+    private static void takeSnapshot(Frame frame, float depthScale, boolean withDepth) {
+        var from = frame.target();
+        var to = frame.scene().snapshot;
+        int x = frame.x(), y = frame.y();
         // a depth blit needs matching formats, and a stencil turns the source's depth into DEPTH32F_STENCIL8
-        if (from.isStencilEnabled() && !to.isStencilEnabled()) {
+        if (withDepth && from.isStencilEnabled() && !to.isStencilEnabled()) {
             to.enableStencil();
         }
         boolean scaled = depthScale < 1f;
         GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, from.frameBufferId);
         GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, to.frameBufferId);
         GlStateManager._glBlitFrameBuffer(x, y, x + to.width, y + to.height, 0, 0, to.width, to.height,
-                scaled ? GL11.GL_COLOR_BUFFER_BIT : GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
+                scaled || !withDepth ? GL11.GL_COLOR_BUFFER_BIT : GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST);
         if (scaled) {
             to.bindWrite(true);
             SceneBlit.fillDepth(from.getDepthTextureId(), depthScale, GL11.GL_ALWAYS);
@@ -931,9 +1029,9 @@ public final class DynamicLightRenderer {
      * them; in alpha how much is seen through them all. Null without any.
      */
     @Nullable
-    private static FormatTarget layersOver(@Nullable FormatTarget target, int width, int height) {
+    private static FormatTarget layersOver(LightScene scene, int width, int height) {
         var layers = PackScene.drawnLayers();
-        return layers.isEmpty() ? free(target) : inOne(target, TargetFormat.RGBA8, layers, width, height);
+        return layers.isEmpty() ? null : (scene.layers = inOne(scene.layers, TargetFormat.RGBA8, layers, width, height));
     }
 
     /**
@@ -967,10 +1065,10 @@ public final class DynamicLightRenderer {
         return target;
     }
 
-    private static void bindLayers(ShaderInstance shader, LightScene scene) {
+    private static void bindTarget(ShaderInstance shader, String sampler, @Nullable FormatTarget target) {
         // null is what ShaderInstance.apply skips
         //noinspection DataFlowIssue
-        shader.setSampler("LayersSampler", scene.layers == null ? null : scene.layers.getColorTextureId());
+        shader.setSampler(sampler, target == null ? null : target.getColorTextureId());
     }
 
     private static void bindCommon(ShaderInstance shader, int width, int height, float scale) {

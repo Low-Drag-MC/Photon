@@ -52,6 +52,9 @@ public final class StackedDistortion {
     private static boolean fringePending;
     private static boolean fringeDraw;
     private static int fringeIdleFrames;
+    /** The offsets have bent the shader pack's picture of this level, with this depth, and are still the same. */
+    private static boolean inPackPicture;
+    private static int pictureDepth;
     /** the frame's colour alone: the bend samples the frame's depth, which must not be attached where it draws */
     private static int bendFramebuffer;
 
@@ -83,6 +86,7 @@ public final class StackedDistortion {
             GlStateManager._clearColor(0f, 0f, 0f, FAR);
             GlStateManager._clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
             pending = true;
+            inPackPicture = false;
         }
         fringeDraw = fringed;
         if (fringed) attachFringe(offsets);
@@ -196,6 +200,28 @@ public final class StackedDistortion {
         if (!pending || offsets == null || shader == null) return;
         useOffsets(shader, scene.copy(), depthTexture);
         scene.draw(shader);
+        inPackPicture = true;
+        pictureDepth = depthTexture;
+    }
+
+    /**
+     * For {@code dynamic_light_bent.glsl}, in what is drawn over a shader pack's finished frame by where things were in the
+     * world: {@code follows} what this has bent of the pack's picture, if it has bent any.
+     */
+    public static void bindBent(ShaderInstance shader, boolean follows) {
+        boolean bent = follows && inPackPicture && offsets != null;
+        // null is what ShaderInstance.apply skips
+        //noinspection DataFlowIssue
+        shader.setSampler("OffsetSampler", bent ? offsets.getColorTextureId() : null);
+        //noinspection DataFlowIssue
+        shader.setSampler("DepthSampler", bent ? pictureDepth : null);
+        if (bent) shader.safeGetUniform("U_InverseProjectionMatrix").set(DRAW_PROJECTION.invert(INVERSE_PROJECTION));
+        shader.safeGetUniform("KilaStackParams").set(bent ? 1f : 0f, 0f, bent ? 1f : 0f, 0f);
+    }
+
+    /** The next level has a picture of its own. */
+    static void endLevel() {
+        inPackPicture = false;
     }
 
     private static void useOffsets(ShaderInstance shader, int picture, int depthTexture) {
@@ -219,6 +245,7 @@ public final class StackedDistortion {
     /** Frame boundary: offsets a frame never bent must not land on the next one. */
     public static void endFrame() {
         pending = false;
+        inPackPicture = false;
         fringePending = false;
         if (fringe != 0 && ++fringeIdleFrames > FRINGE_IDLE_FRAMES) releaseFringe();
     }
@@ -233,6 +260,7 @@ public final class StackedDistortion {
         offsets = null;
         frameCopy = null;
         pending = false;
+        inPackPicture = false;
     }
 
     /** The offsets' framebuffer, 0 while none is made: attachment 0 holds the summed push, 1 the fringe while attached. */

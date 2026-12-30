@@ -182,7 +182,8 @@ final class PackScreen implements AutoCloseable {
     }
 
     private boolean isReady() {
-        return stage == Stage.MEASURING && meter.ready() && PackStep.fits() && PhotonShaders.canDrawIntoPacks()
+        return stage == Stage.MEASURING && meter.ready() && !(meter.fade().isThick() && isFadedAtCut())
+                && PackStep.fits() && PhotonShaders.canDrawIntoPacks()
                 && PhotonConfig.INSTANCE.fxInShaderPack.get();
     }
 
@@ -319,11 +320,13 @@ final class PackScreen implements AutoCloseable {
         isChanged = !steps.isEmpty();
         int done = 0;
         try {
-            // a pack that brightens what is far only behind the cut will do that to the layers as well
-            if (isChanged && meter.fade().matters() && gain != PicturePlacement.Gain.AFTER_CUT) bringNear();
+            if (isChanged && meter.fade().matters() && isFadedAtCut()) bringNear();
             for (var step : steps) {
                 switch (step) {
-                    case PackScene.Layer layer -> CutLayer.draw(layer, canvas, over);
+                    case PackScene.Layer layer -> {
+                        CutLayer.draw(layer, canvas, over);
+                        PackScene.drew(layer, over);
+                    }
                     case PackScene.Drawing drawing -> draw(drawing);
                 }
                 done++;
@@ -340,6 +343,11 @@ final class PackScreen implements AutoCloseable {
         if (over > 0) PackScene.drawOver(Integer.MIN_VALUE, () -> fade(layers, over));
         var light = guard.putIn();
         look(layers, pixels -> guard.readBack(light, CutLayer.glow(pixels, over), Util.getMillis()));
+    }
+
+    /** A pack that brightens what is far only behind the cut will do that to the layers as well. */
+    private boolean isFadedAtCut() {
+        return gain != PicturePlacement.Gain.AFTER_CUT;
     }
 
     /** From here on the {@link #canvas} is the picture as if all of it was near. */

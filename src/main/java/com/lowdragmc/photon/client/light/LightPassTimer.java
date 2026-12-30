@@ -12,10 +12,10 @@ import org.lwjgl.opengl.GL33;
 import java.util.Arrays;
 
 /**
- * GPU timestamps around the stages of the light pass, in a dev environment only. A frame's stages run in three places
- * (the visibility maps with the light list, the pass, the haze after the particles), each run starting with a timestamp
- * of its own. Results arrive a few frames late, so each frame owns a ring slot that is reused only after its timestamps
- * were read back.
+ * GPU timestamps around the stages of the light pass, in a dev environment only. A frame's stages run in up to four places
+ * (the visibility maps with the light list, the pass, once more its composite where effects read a shader pack's
+ * picture, the haze after the particles), each run starting with a timestamp of its own. Results arrive a few frames
+ * late, so each frame owns a ring slot that is reused only after its timestamps were read back.
  */
 @OnlyIn(Dist.CLIENT)
 public final class LightPassTimer {
@@ -23,7 +23,7 @@ public final class LightPassTimer {
 
     private static final boolean ENABLED = Platform.isDevEnv();
     private static final int RING = 8;
-    private static final int MARKS = 16;
+    private static final int MARKS = 24;
     private static int[] queries;
     private static final boolean[] PENDING = new boolean[RING];
     // per slot and timestamp: the stage ending there, or -1 where a run starts
