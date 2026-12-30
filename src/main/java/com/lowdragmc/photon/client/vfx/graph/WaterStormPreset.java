@@ -422,7 +422,7 @@ final class WaterStormPreset extends WaterPreset {
         stands(column, ground(0));
         var thin = lerp(1f, 0.1f, smoothstep(GATHERS - 0.5f, THROWS - 0.35f, effectTime()));
         var wide = sum(times(thin, easedOut(smoothstep(0f, 0.12f, get("age")))), times(smoothstep(THROWS - 0.03f, THROWS + 0.04f, effectTime()), 0.95f)).called("How wide");
-        var gone = minus(1f, smoothstep(THROWS + 0.2f, THROWS + 0.5f, effectTime()));
+        var gone = minus(1f, smoothstep(THROWS + 0.14f, THROWS + 0.42f, effectTime()));
         for (int i = 0; i < 2; i++) {
             var material = soft(picture("trail_soft"), 1);
             material.main.texture.rotation = 90;
@@ -531,16 +531,16 @@ final class WaterStormPreset extends WaterPreset {
             var sheet = shaded(mesh(wall, "vfx/ring", glassy, COVERS), 1).called(i == 0 ? "wall" : "behind it");
             aims(sheet, UP);
             large(sheet, 1f);
-            var out = times(radius(i == 0 ? 2 : 1.6f), lerp(0.72f, 1.25f, easedOut(lived())));
+            var out = times(radius(i == 0 ? 2 : 1.6f), lerp(0.95f, 1.35f, easedOut(lived())));
             var up = times(sine(times(least(sum(times(lived(), 1.1f), 0.12f), 1f), 3.1416f)), i == 0 ? 4.4f : 5.6f);
             scaled(sheet, vec3(out, out, up));
-            data(sheet, lerp(-0.1f, 1.02f, smoothstep(0.25f, 1f, lived())), 0f);
+            data(sheet, lerp(-0.1f, 1.02f, smoothstep(0.15f, 0.9f, lived())), 0f);
         }
         var crown = burst("pieces of the crown", 256, 80, THROWS);
         shaped(crown, VFXShapes.CIRCLE, "radius", 1f, "thickness", 0.3f);
         change(crown.starter(), "direction", Composition.OVERWRITE, unit(sum(times(get("position"), vec3(1f, 0f, 1f)), times(UP, random(0.25f, 1.7f)))));
-        change(crown.starter(), SetAttributeBlock.Position.class, Composition.OVERWRITE, sum(times(get("position"), radius(0.34f)), ground(0)));
-        lives(crown, 0.4f, 0.95f);
+        change(crown.starter(), SetAttributeBlock.Position.class, Composition.OVERWRITE, sum(times(get("position"), radius(0.55f)), ground(0)));
+        lives(crown, 0.35f, 0.8f);
         shaded(torn(crown, shades(oneOf(picture("water_shreds"), 4, 1), DEEP, 0xFF457C8D, LIGHT, 0xFFD6EFF7, CREST), random(1f, 2.6f), random(2.2f, 5.4f), 0.75f, 2.6f), 1);
 
         var flash = burst("flash", 1, 1, THROWS);
@@ -573,9 +573,9 @@ final class WaterStormPreset extends WaterPreset {
             material.dissolve.directionWeight = 0.72f;
             material.dissolve.softness = i == 0 ? 0.5f : 0.22f;
             var output = shaded(painted(sheet, material, COVERS, 1.2f, i == 0 ? runs : times(runs, 0.86f)), 0.95f).called(i == 0 ? "water" : "lace");
-            data(output, i == 0 ? lerp(-0.2f, 1.02f, smoothstep(0.32f, 0.74f, lived())) : lerp(0.2f, 1.02f, smoothstep(0.35f, 1f, lived())), 0f);
-            change(output, "alpha", Composition.MULTIPLY, i == 0 ? 0.95f : smoothstep(0.34f, 0.52f, lived()));
-            if (i == 0) brighten(output, lerp(1.05f, 0.7f, smoothstep(0.25f, 0.45f, lived())));
+            data(output, i == 0 ? lerp(-0.2f, 1.02f, smoothstep(0.22f, 0.62f, lived())) : lerp(0.2f, 1.02f, smoothstep(0.24f, 0.95f, lived())), 0f);
+            change(output, "alpha", Composition.MULTIPLY, i == 0 ? 0.95f : smoothstep(0.24f, 0.42f, lived()));
+            if (i == 0) brighten(output, lerp(1.05f, 0.7f, smoothstep(0.14f, 0.34f, lived())));
         }
 
         var drops = burst("drops of it", 2048, 1200, THROWS);
