@@ -104,23 +104,27 @@ public class FxErrorsScenario implements UIScenario {
                     ctx.check("softened it is as bright and keeps its hue", (soft >> 16 & 255) > 200 && Math.abs(green(soft) - (soft >> 16 & 255) / 2) < 14,
                             "half as much green as red", Integer.toHexString(soft));
                 });
-        IrisPackSceneScenario.packs(s).stream().limit(2).forEach(pack -> {
+        var packs = IrisPackSceneScenario.packs(s);
+        for (int i = 0; i < Math.min(packs.size(), 2); i++) {
+            var pack = packs.get(i);
+            // the name of a pack may have what the name of a file has not
+            String cutPicture = "highlights_cut_" + i, softPicture = "highlights_soft_" + i;
             s.step("under " + pack, ctx -> {
                         NeoForge.EVENT_BUS.unregister(SOFTEN);
                         LightTestConfig.set(PhotonConfig.INSTANCE.fxInShaderPack, false);
                         LightTestConfig.selectShaderPack(pack);
                     })
                     .timeoutMs(60_000).waitUntil(pack + " is there", ctx -> IrisCompat.isUsingShaderPack())
-                    .ticks(60).screenshot("highlights_cut_" + pack)
+                    .ticks(60).screenshot(cutPicture)
                     .step("softened over " + pack, ctx -> NeoForge.EVENT_BUS.addListener(SOFTEN))
-                    .frames(3).screenshot("highlights_soft_" + pack)
+                    .frames(3).screenshot(softPicture)
                     .step("it stays orange over " + pack, ctx -> {
-                        int cut = middle(ctx, "highlights_cut_" + pack), soft = middle(ctx, "highlights_soft_" + pack);
+                        int cut = middle(ctx, cutPicture), soft = middle(ctx, softPicture);
                         ctx.check("cut off it is yellow over " + pack, green(cut) > 240, "> 240", Integer.toHexString(cut));
                         ctx.check("softened it keeps its hue over " + pack, (soft >> 16 & 255) > 200 && Math.abs(green(soft) - (soft >> 16 & 255) / 2) < 14,
                                 "half as much green as red", Integer.toHexString(soft));
                     });
-        });
+        }
         s.step("no OpenGL error", ctx -> ctx.check("none", VfxTest.glError() == 0))
                 .teardown("stop", ctx -> {
                     NeoForge.EVENT_BUS.unregister(SOFTEN);
