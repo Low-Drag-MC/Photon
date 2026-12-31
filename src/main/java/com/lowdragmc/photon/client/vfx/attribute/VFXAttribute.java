@@ -39,7 +39,7 @@ public record VFXAttribute(String name, GlslType type, String initial, Meaning m
     public static VFXAttribute custom(String name, GlslType type) {
         var body = name.replaceAll("[^A-Za-z0-9]+", "_").replaceAll("^_+|_+$", "");
         // a name GLSL cannot spell still has to be its own
-        if (!body.equals(name)) body += "_" + Integer.toHexString(name.hashCode());
+        if (!body.equals(name)) body = (body.isEmpty() ? "" : body + "_") + Integer.toHexString(name.hashCode());
         return new VFXAttribute("custom_" + body, type, zero(type), Meaning.PLAIN, null);
     }
 

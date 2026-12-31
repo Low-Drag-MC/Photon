@@ -54,6 +54,7 @@ class AttributeLayoutTest {
         assertNotEquals(a.variable(), b.variable());
         assertTrue(a.variable().matches("\\w+"), a.variable());
         assertFalse(a.variable().contains("__"), "GLSL keeps those for itself");
+        assertFalse(VFXAttribute.custom("\u70ed\u5ea6", GlslType.FLOAT).variable().contains("__"));
     }
 
     @Test
