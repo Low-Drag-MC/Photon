@@ -231,7 +231,7 @@ public class VfxHandlesScenario implements UIScenario {
     }
 
     /** Where a point of the room is on the screen; the scene itself only knows that while it is being drawn. */
-    private static Vector2f aim(Scene scene, Vector3f world) {
+    static Vector2f aim(Scene scene, Vector3f world) {
         var camera = scene.getRenderer();
         var forward = new Vector3f(camera.getLookAt()).sub(camera.getEyePos()).normalize();
         var right = forward.cross(camera.getWorldUp(), new Vector3f()).normalize();
