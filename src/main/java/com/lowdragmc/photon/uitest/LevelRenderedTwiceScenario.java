@@ -38,8 +38,12 @@ public class LevelRenderedTwiceScenario implements UIScenario {
         s.step("no shader pack, effects composited late", ctx -> {
                     LightTestConfig.selectShaderPack(null);
                     LightTestConfig.set(PhotonConfig.INSTANCE.fxCompositeMode, FXCompositeMode.LATE);
+                    var server = ctx.mc().getSingleplayerServer();
+                    server.execute(() -> server.overworld().setWeatherParameters(1_000_000, 0, false, false));
                 })
-                .frames(20)
+                // rain is blue
+                .timeoutMs(20_000).waitUntil("the sky is clear", ctx -> ctx.mc().level.getRainLevel(1) == 0)
+                .ticks(40)
                 .step("a red quad ahead, a blue one behind", ctx -> {
                     var ahead = ctx.requirePlayer().getDirection();
                     look(ctx, ahead);

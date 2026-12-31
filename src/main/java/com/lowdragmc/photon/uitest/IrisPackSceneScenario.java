@@ -323,7 +323,6 @@ public class IrisPackSceneScenario implements UIScenario {
             var level = ctx.mc().getSingleplayerServer().overworld();
             level.getServer().execute(() -> {
                 BlockPos.betweenClosed(home.offset(-9, 0, 4), home.offset(8, 6, 9)).forEach(pos -> level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState()));
-                level.setRainLevel(0);
             });
         });
     }
