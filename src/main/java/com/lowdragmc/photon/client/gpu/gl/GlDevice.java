@@ -206,6 +206,7 @@ public final class GlDevice implements GpuDevice {
             try {
                 run(list);
             } finally {
+                readbacks.fence();
                 saved.restore();
             }
         } finally {

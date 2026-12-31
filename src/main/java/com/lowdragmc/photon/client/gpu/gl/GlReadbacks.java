@@ -57,10 +57,17 @@ final class GlReadbacks {
         }
     }
 
-    private record Pending(Staging staging, int size, long fence, Consumer<ByteBuffer> receiver) {
+    private record Copy(Staging staging, int size, Consumer<ByteBuffer> receiver) {
     }
 
+    /** @param last whether it is the last one behind this fence */
+    private record Pending(Copy copy, long fence, boolean last) {
+    }
+
+    private final List<Copy> unfenced = new ArrayList<>();
     private final ArrayDeque<Pending> pending = new ArrayDeque<>();
+    /** The fence the GPU is known to have passed while some behind it are still to be delivered, or 0. */
+    private long passed;
     private final List<Staging> free = new ArrayList<>();
 
     void request(GpuSlice source, Consumer<ByteBuffer> receiver) {
@@ -71,7 +78,7 @@ final class GlReadbacks {
         glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, source.offset(), 0, size);
         glBindBuffer(GL_COPY_READ_BUFFER, 0);
         glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
-        pending.add(new Pending(staging, size, glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0), receiver));
+        unfenced.add(new Copy(staging, size, receiver));
     }
 
     void request(int x, int y, int width, int height, Consumer<ByteBuffer> receiver) {
@@ -89,7 +96,16 @@ final class GlReadbacks {
         glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, read);
         for (int i = 0; i < saved.length; i++) glPixelStorei(PACKING[i], saved[i]);
-        pending.add(new Pending(staging, size, glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0), receiver));
+        unfenced.add(new Copy(staging, size, receiver));
+        fence();
+    }
+
+    /** One fence for all that were asked for since the last: drivers take their time for each. */
+    void fence() {
+        if (unfenced.isEmpty()) return;
+        long fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        for (int i = 0; i < unfenced.size(); i++) pending.add(new Pending(unfenced.get(i), fence, i == unfenced.size() - 1));
+        unfenced.clear();
     }
 
     void poll() {
@@ -104,15 +120,22 @@ final class GlReadbacks {
     private void deliver(long wait) {
         while (!pending.isEmpty()) {
             var next = pending.peek();
-            int status = glClientWaitSync(next.fence, wait > 0 ? GL_SYNC_FLUSH_COMMANDS_BIT : 0, wait);
-            if (status != GL_ALREADY_SIGNALED && status != GL_CONDITION_SATISFIED) return;
+            if (next.fence != passed) {
+                int status = glClientWaitSync(next.fence, wait > 0 ? GL_SYNC_FLUSH_COMMANDS_BIT : 0, wait);
+                if (status != GL_ALREADY_SIGNALED && status != GL_CONDITION_SATISFIED) return;
+                passed = next.fence;
+            }
             pending.poll();
-            glDeleteSync(next.fence);
-            var data = MemoryUtil.memAlloc(next.size);
+            if (next.last) {
+                glDeleteSync(next.fence);
+                passed = 0;
+            }
+            var copy = next.copy;
+            var data = MemoryUtil.memAlloc(copy.size);
             try {
-                next.staging.read(data);
-                giveBack(next.staging);
-                next.receiver.accept(data);
+                copy.staging.read(data);
+                giveBack(copy.staging);
+                copy.receiver.accept(data);
             } catch (RuntimeException e) {
                 Photon.LOGGER.error("A GPU readback failed", e);
             } finally {
