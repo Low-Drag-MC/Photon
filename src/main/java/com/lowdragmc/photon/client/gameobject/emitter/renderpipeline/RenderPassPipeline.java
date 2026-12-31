@@ -1201,6 +1201,16 @@ public class RenderPassPipeline extends BufferBuilder {
         StackedDistortion.bend(frame, depthTexture);
     }
 
+    /** Whether effects are all that is still to come over a shader pack's finished frame. */
+    public static boolean isPackLayerPending() {
+        return PackLayer.isAloneOverFrame();
+    }
+
+    /** @param copy as for {@link #compositePendingLateLayer} */
+    public static void redirectPackLayer(@Nullable RenderTarget copy) {
+        PackLayer.redirect(copy);
+    }
+
     /** After a level was rendered, once every layer of it is in the frame. */
     public static void endLevel() {
         PackLayer.endLevel();

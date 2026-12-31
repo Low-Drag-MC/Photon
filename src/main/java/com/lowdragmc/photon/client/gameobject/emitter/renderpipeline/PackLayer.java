@@ -9,6 +9,7 @@ import com.lowdragmc.photon.client.compat.iris.IrisFrameTarget;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
 import com.lowdragmc.photon.client.light.DynamicLightRenderer;
 import com.lowdragmc.photon.client.postfx.runtime.SceneBlit;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
@@ -53,6 +54,7 @@ final class PackLayer {
     private static boolean bloomOverFrame;
     private static boolean failureReported;
     private static int packDepth;
+    private static @Nullable RenderTarget onto;
     private static final List<ObjIntConsumer<HDRTarget>> HELD = new ArrayList<>();
 
     private PackLayer() {
@@ -175,7 +177,17 @@ final class PackLayer {
     private static void drawOverFrame() {
         if (target == null) return;
         drawHeld(() -> UISurface.currentTarget().getColorTextureId());
-        RenderPassPipeline.drawOverFrame(target, UISurface.currentTarget(), target.getDepthTextureId(), bloomOverFrame);
+        RenderPassPipeline.drawOverFrame(target, onto == null ? UISurface.currentTarget() : onto, target.getDepthTextureId(), bloomOverFrame);
+    }
+
+    /** Whether it goes over the finished frame and nobody else draws there. */
+    static boolean isAloneOverFrame() {
+        return submitted && !inside && PackScene.waiting() == 1;
+    }
+
+    /** @param copy of the finished frame, for it to go there instead */
+    static void redirect(@Nullable RenderTarget copy) {
+        onto = copy;
     }
 
     /** The level is rendered, or was broken off: the next one starts a layer of its own. */
@@ -183,6 +195,7 @@ final class PackLayer {
         started = false;
         submitted = false;
         packDepth = 0;
+        onto = null;
         HELD.clear();
         StackedDistortion.endLevel();
     }

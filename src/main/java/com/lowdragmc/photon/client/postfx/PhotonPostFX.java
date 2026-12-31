@@ -130,12 +130,14 @@ public final class PhotonPostFX {
         var stack = PostEffectStack.GLOBAL;
         // the frame has 8 bits: what is brighter than white would be cut off before the effects see it
         HDRTarget bright = null;
-        if (!shaderPack && hadPendingLayer && stack.hasPending() && !stack.isConsumedThisFrame()) {
+        boolean brightLayer = shaderPack ? RenderPassPipeline.isPackLayerPending() && PhotonConfig.INSTANCE.enableCustomEffectsWithShaderPack.get() : hadPendingLayer;
+        if (brightLayer && stack.hasPending() && !stack.isConsumedThisFrame()) {
             var frame = UISurface.currentTarget();
             bright = PostFXTargetPool.acquire(frame.width, frame.height);
             bright.copyColorFrom(frame);
         }
         RenderPassPipeline.compositePendingLateLayer(bright);
+        RenderPassPipeline.redirectPackLayer(shaderPack ? bright : null);
         PackScene.onLevelRendered();
         RenderPassPipeline.endLevel();
         if (shaderPack) {
