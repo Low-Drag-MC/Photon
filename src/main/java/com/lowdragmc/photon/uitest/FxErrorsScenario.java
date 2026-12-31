@@ -33,12 +33,12 @@ import net.minecraft.core.BlockPos;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
-/** Effects that cannot be drawn say why, once; those far brighter than white keep their colour when they are asked to. */
+/** Effects that cannot be drawn say why, once; post effects see how much brighter than white one is. */
 @LDLRegisterClient(name = "fx_errors", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class FxErrorsScenario implements UIScenario {
-    private static final Consumer<RenderFrameEvent.Pre> SOFTEN =
-            event -> PhotonPostFX.submit(PhotonPostFX.parsePath("soft_highlights"), Map.of("Whitening", 0f), 1);
+    private static final Consumer<RenderFrameEvent.Pre> DIM =
+            event -> PhotonPostFX.submit(PhotonPostFX.parsePath("tint"), Map.of("TintColor", 0xFF404040), 1);
 
     @Override
     public void define(ScenarioBuilder s) {
@@ -93,41 +93,44 @@ public class FxErrorsScenario implements UIScenario {
                     said(ctx, "", "one * nobody");
                     FXErrors.forget();
                 })
-                .step("a light four times as bright as white", ctx -> VfxTest.play(ctx, place(ctx), VfxTest.emitter(VfxTest.graph("bright", graph -> light(graph, 4)))))
-                .ticks(12).screenshot("highlights_cut")
-                .step("softened", ctx -> NeoForge.EVENT_BUS.addListener(SOFTEN))
+                .step("a light four times as bright as white", ctx -> {
+                    LightTestConfig.set(PhotonConfig.INSTANCE.enableBloom, false);
+                    VfxTest.play(ctx, place(ctx), VfxTest.emitter(VfxTest.graph("bright", graph -> light(graph, 4))));
+                })
+                .ticks(12).screenshot("bright_cut")
+                .step("a quarter of it", ctx -> NeoForge.EVENT_BUS.addListener(DIM))
                 .frames(3)
-                .screenshot("highlights_soft")
-                .step("the orange stays orange", ctx -> {
-                    int cut = middle(ctx, "highlights_cut"), soft = middle(ctx, "highlights_soft");
+                .screenshot("bright_dimmed")
+                .step("post effects see more than white", ctx -> {
+                    int cut = middle(ctx, "bright_cut"), dimmed = middle(ctx, "bright_dimmed");
                     ctx.check("cut off it is yellow", green(cut) > 240, "> 240", Integer.toHexString(cut));
-                    ctx.check("softened it is as bright and keeps its hue", (soft >> 16 & 255) > 200 && Math.abs(green(soft) - (soft >> 16 & 255) / 2) < 14,
-                            "half as much green as red", Integer.toHexString(soft));
+                    ctx.check("a quarter of it is as bright as white, and orange", (dimmed >> 16 & 255) > 200 && Math.abs(green(dimmed) - (dimmed >> 16 & 255) / 2) < 14,
+                            "half as much green as red", Integer.toHexString(dimmed));
                 });
         var packs = IrisPackSceneScenario.packs(s);
         for (int i = 0; i < Math.min(packs.size(), 2); i++) {
             var pack = packs.get(i);
             // the name of a pack may have what the name of a file has not
-            String cutPicture = "highlights_cut_" + i, softPicture = "highlights_soft_" + i;
+            String cutPicture = "bright_cut_" + i, dimmedPicture = "bright_dimmed_" + i;
             s.step("under " + pack, ctx -> {
-                        NeoForge.EVENT_BUS.unregister(SOFTEN);
+                        NeoForge.EVENT_BUS.unregister(DIM);
                         LightTestConfig.set(PhotonConfig.INSTANCE.fxInShaderPack, false);
                         LightTestConfig.selectShaderPack(pack);
                     })
                     .timeoutMs(60_000).waitUntil(pack + " is there", ctx -> IrisCompat.isUsingShaderPack())
                     .ticks(60).screenshot(cutPicture)
-                    .step("softened over " + pack, ctx -> NeoForge.EVENT_BUS.addListener(SOFTEN))
-                    .frames(3).screenshot(softPicture)
-                    .step("it stays orange over " + pack, ctx -> {
-                        int cut = middle(ctx, cutPicture), soft = middle(ctx, softPicture);
+                    .step("a quarter of it over " + pack, ctx -> NeoForge.EVENT_BUS.addListener(DIM))
+                    .frames(3).screenshot(dimmedPicture)
+                    .step("post effects see more than white over " + pack, ctx -> {
+                        int cut = middle(ctx, cutPicture), dimmed = middle(ctx, dimmedPicture);
                         ctx.check("cut off it is yellow over " + pack, green(cut) > 240, "> 240", Integer.toHexString(cut));
-                        ctx.check("softened it keeps its hue over " + pack, (soft >> 16 & 255) > 200 && Math.abs(green(soft) - (soft >> 16 & 255) / 2) < 14,
-                                "half as much green as red", Integer.toHexString(soft));
+                        ctx.check("a quarter of it is orange over " + pack, (dimmed >> 16 & 255) > 200 && Math.abs(green(dimmed) - (dimmed >> 16 & 255) / 2) < 14,
+                                "half as much green as red", Integer.toHexString(dimmed));
                     });
         }
         s.step("no OpenGL error", ctx -> ctx.check("none", VfxTest.glError() == 0))
                 .teardown("stop", ctx -> {
-                    NeoForge.EVENT_BUS.unregister(SOFTEN);
+                    NeoForge.EVENT_BUS.unregister(DIM);
                     VfxTest.clean();
                     LightTestConfig.restore();
                 });

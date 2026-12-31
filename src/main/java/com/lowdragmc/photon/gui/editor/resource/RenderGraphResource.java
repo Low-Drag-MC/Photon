@@ -68,7 +68,6 @@ public class RenderGraphResource extends GraphResource<RenderGraph> {
         addVerified(provider, "grayscale", () -> buildShaderEffect("photon:postfx/grayscale"));
         addVerified(provider, "sepia", () -> buildShaderEffect("photon:postfx/sepia"));
         addVerified(provider, "brightness_contrast", () -> buildShaderEffect("photon:postfx/brightness_contrast"));
-        addVerified(provider, "soft_highlights", () -> buildShaderEffect("photon:postfx/soft_highlights"));
         addVerified(provider, "hue_saturation", () -> buildShaderEffect("photon:postfx/hue_saturation"));
         addVerified(provider, "vignette", () -> buildShaderEffect("photon:postfx/vignette"));
         addVerified(provider, "edge_glow", () -> buildShaderEffect("photon:postfx/edge_glow"));

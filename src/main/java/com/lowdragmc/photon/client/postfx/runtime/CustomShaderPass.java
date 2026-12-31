@@ -48,7 +48,6 @@ public final class CustomShaderPass {
             "photon:postfx/grayscale",
             "photon:postfx/sepia",
             "photon:postfx/brightness_contrast",
-            "photon:postfx/soft_highlights",
             "photon:postfx/hue_saturation",
             "photon:postfx/vignette",
             "photon:postfx/edge_glow",
