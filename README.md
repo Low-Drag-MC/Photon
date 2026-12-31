@@ -9,7 +9,7 @@
 [![Modrinth downloads](https://img.shields.io/modrinth/dt/photon-editor?style=for-the-badge&logo=modrinth&label=Modrinth)](https://modrinth.com/mod/photon-editor)
 [![Latest Maven version](https://img.shields.io/maven-metadata/v?style=for-the-badge&label=latest&metadataUrl=https%3A%2F%2Fmaven.firstdark.dev%2Fsnapshots%2Fcom%2Flowdragmc%2Fphoton%2Fphoton-neoforge-1.21.1%2Fmaven-metadata.xml)](https://maven.firstdark.dev/#/snapshots/com/lowdragmc/photon/photon-neoforge-1.21.1)
 [![NeoForge](https://img.shields.io/badge/NeoForge-21.1+-E04E14?style=for-the-badge)](https://neoforged.net/)
-[![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/license-CC%20BY--NC--SA%204.0-EF9421?style=for-the-badge)](LICENSE)
+[![License: LGPL v3](https://img.shields.io/badge/license-LGPL%20v3-3DA639?style=for-the-badge)](LICENSE)
 
 [Documentation](https://low-drag-mc.github.io/LowDragMC-Doc/en/photon2/) |
 [Getting Started](https://low-drag-mc.github.io/LowDragMC-Doc/en/photon2/getting-started.html) |
@@ -192,24 +192,11 @@ For custom lifecycles, implement `IEffectExecutor` and drive an `FXRuntime` your
 
 ## License
 
-> **Please read [LICENSE](./LICENSE) before redistributing, forking, or porting Photon.**
-> Using the mod is free. Redistributing or building on the *mod itself* comes with conditions, and they are enforced.
+From V3 on, Photon by KilaBash is licensed under the [GNU Lesser General Public License v3.0](./LICENSE), which builds on the [GNU GPL v3.0](./LICENSE.GPL). Versions released before V3 stay under the license they came with (CC BY-NC-SA 4.0).
 
-Photon by KilaBash is licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
-
-**What you can do freely:**
-
-- Use Photon in single-player, on servers, and in non-commercial modpacks.
-- Bundle it in your mod via jar-in-jar, as long as your mod is not sold or directly monetized.
-- Share and adapt the mod, with attribution, a link to the license, and a note of what you changed.
+- **Use it anywhere**: in single-player, on servers, in modpacks and in videos, commercial or not.
+- **Depend on it or bundle it** (jar-in-jar) in a mod under any license, as long as you say that Photon is in it and under the LGPL.
+- **Change it, fork it, port it** to any Minecraft version. If you distribute a modified Photon, it stays under the LGPL v3, with its source code available.
 - **Own everything you make with it.** Content created using Photon — `.fx` files, FX Packs, shader and effect graphs, configs, data packs, videos — is *not* covered by this license. License and sell your creations however you like.
 
-**What needs permission or is not allowed:**
-
-- Commercial use of the mod (paid downloads, paid access, monetized redistribution) requires explicit written permission.
-- Forks and modified versions must stay under CC BY-NC-SA 4.0 and credit the original author.
-- **Ports to Minecraft versions other than 1.21.x** need prior written consent from KilaBash, must be fully open source under the same license, must credit the original project, and may not be monetized in any form — including donations, sponsorships, and crowdfunding.
-
-Licensing inquiries (commercial use, port permissions): **yefancy@foxmail.com**
-
-See [LICENSE](./LICENSE) for the authoritative and complete terms.
+This is a summary; [LICENSE](./LICENSE) has the complete terms. Questions about licensing: **yefancy@foxmail.com**
