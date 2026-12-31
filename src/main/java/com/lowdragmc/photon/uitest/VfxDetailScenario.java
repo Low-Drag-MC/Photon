@@ -308,7 +308,7 @@ public class VfxDetailScenario implements UIScenario {
             // each changes over somewhere between two thirds and twice the distance
             bitByBit(ctx, "with distance", p -> 13 / away(ctx, p), drawn(ctx, 4, 0));
             near(ctx, "each has one of the meshes", COUNT, IntStream.range(0, 4).map(mesh -> drawn(ctx, 6, mesh)).sum(), 0);
-            bitByBit(ctx, "to the next mesh", p -> share(ctx, p) / SIZES.get(0), drawn(ctx, 6, 0));
+            bitByBit(ctx, "to the next mesh", p -> share(ctx, p) / SIZES.get(1), drawn(ctx, 6, 0) + drawn(ctx, 6, 1));
             output(ctx, 3).renderer().model.set(new MeshData(meshes(2)));
         }).frames(4).step("with two of them", ctx -> {
             near(ctx, "the first", expected(ctx, 0), drawn(ctx, 3, 0), 3);
@@ -345,6 +345,7 @@ public class VfxDetailScenario implements UIScenario {
         double off = 4 * Math.sqrt(Arrays.stream(chances).map(p -> p * (1 - p)).sum());
         near(ctx, "as luck has it " + what, Arrays.stream(chances).sum(), drawn, off);
         long atOnce = particles.stream().filter(p -> inside.applyAsDouble(p) > 1).count();
+        ctx.log(what + ": %.0f expected, %d at once, %d drawn, +- %.0f".formatted(Arrays.stream(chances).sum(), atOnce, drawn, off));
         ctx.check("not all at once " + what, Math.abs(atOnce - drawn) > off, "other than " + atOnce + " +- " + off, drawn);
     }
 

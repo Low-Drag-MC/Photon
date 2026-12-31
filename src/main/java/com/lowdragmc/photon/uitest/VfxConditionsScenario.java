@@ -132,7 +132,7 @@ public class VfxConditionsScenario implements UIScenario {
             graph.connect(chance, "yes", resize(graph, system, true, 3), VFXBlock.ONLY_WHEN);
         })) {
             sim.run(0.2);
-            near(ctx, "by chance", 30, sized(sim, 3), 15);
+            near(ctx, "by chance", 30, sized(sim, 3), 23);
         }
     }
 

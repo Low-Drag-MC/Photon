@@ -184,7 +184,7 @@ public class VfxWorldScenario implements UIScenario {
                         continue;
                     }
                     if (Math.abs(p.get("size") - expected) > 0.01) {
-                        if (grazes(level, from.add(way.scale(expected)), from.add(way.scale(p.get("size"))))) {
+                        if (grazes(level, from, from.add(way.scale(expected)), from.add(way.scale(p.get("size"))))) {
                             grazing++;
                             continue;
                         }
