@@ -1,25 +1,27 @@
 #version 150
 
+// What of a picture glows, by its brightest channel: by luminance a pure blue would have to be fourteen times as bright.
+
 uniform sampler2D inputSampler;
-uniform float Threshold;      // luma threhold
-uniform float Knee;     // [0,1]：soft-knee
+uniform float Threshold;
 
 in vec2 texCoord;
 out vec4 fragColor;
 
-const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+const float SOFTNESS = 0.1;
+const float BRIGHTEST = 12.0;
+const float TAMED = 0.12;
 
-void main(){
-    vec3 c = texture(inputSampler, texCoord).rgb;
-    float br = dot(c, LUMA);
-    // one pixel that is no number would become a black square as large as the bloom reaches
-    if (!(br >= 0.0 && br < 1e7)) {
-        c = vec3(0.0);
-        br = 0.0;
+void main() {
+    vec3 light = max(texture(inputSampler, texCoord).rgb, 0.0);
+    float brightness = max(light.r, max(light.g, light.b));
+    // one pixel that is no number would become a black square as large as the glow reaches
+    if (!(brightness > 0.0 && brightness < 1e7)) {
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
     }
-    // soft-knee
-    float knee = Threshold * Knee;
-    float soft = clamp((br - Threshold + knee) / (2.0 * knee), 0.0, 1.0);
-    float bright = max(br - Threshold, 0.0) + soft * soft * 2.0 * knee;
-    fragColor = vec4(c * (bright / max(br, 1e-5)), 1.0);  // 仅保留亮区
+    float above = max(brightness - Threshold, 0.0);
+    // a single spark, however bright, is not to light up all around it
+    float kept = min(above * above / (above + SOFTNESS), BRIGHTEST);
+    fragColor = vec4(light * (kept / (1.0 + TAMED * kept) / brightness), 1.0);
 }

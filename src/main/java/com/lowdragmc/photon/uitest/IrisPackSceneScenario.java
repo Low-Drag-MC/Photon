@@ -197,7 +197,7 @@ public class IrisPackSceneScenario implements UIScenario {
         PackScene.submit(PackScene.EFFECTS, LAYERS[0].getColorTextureId(), PackScene.LayerAlpha.COVERAGE, () -> {
             misses++;
             int layer = LAYERS[0].getColorTextureId();
-            if (large != null) SceneBlit.compositePremultipliedToBound(layer, layer, false);
+            if (large != null) SceneBlit.compositePremultipliedToBound(layer, false);
         });
         PackScene.drawInto(PackScene.EFFECTS - 1, picture -> disturb());
         boolean[] isInside = {false};
@@ -316,7 +316,15 @@ public class IrisPackSceneScenario implements UIScenario {
             ctx.mc().options.hideGui = hideGui != null && hideGui;
             LightTestConfig.restore();
             rain(ctx, false);
-            if (ctx.get("home") != null) goBack(ctx);
+            if (ctx.get("home") == null) return;
+            goBack(ctx);
+            // the next scenario may count colours in the same place
+            BlockPos home = ctx.get("home");
+            var level = ctx.mc().getSingleplayerServer().overworld();
+            level.getServer().execute(() -> {
+                BlockPos.betweenClosed(home.offset(-9, 0, 4), home.offset(8, 6, 9)).forEach(pos -> level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState()));
+                level.setRainLevel(0);
+            });
         });
     }
 

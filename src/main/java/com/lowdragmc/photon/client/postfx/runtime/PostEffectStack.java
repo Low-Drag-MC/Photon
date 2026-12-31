@@ -158,38 +158,44 @@ public final class PostEffectStack {
         return consumedFrame == PostFXTargetPool.currentFrame();
     }
 
-    public RenderTarget consumeAndExecute(HDRTarget chainInput, boolean doBuiltinBloom) {
-        return consumeAndExecute(chainInput, doBuiltinBloom,
-                chainInput.hasOtherAttachedDepthTexture() ? chainInput.getAttachedDepthTexture() : chainInput.getDepthTextureId());
+    /**
+     * The chain over a picture with Photon's effects still as bright as they were drawn: they are finished at priority 0,
+     * see {@link PhotonPostProcessing#finish}.
+     */
+    public RenderTarget consumeAndExecute(HDRTarget unfinished, boolean bloom) {
+        return consumeAndExecute(unfinished, false, bloom,
+                unfinished.hasOtherAttachedDepthTexture() ? unfinished.getAttachedDepthTexture() : unfinished.getDepthTextureId());
     }
 
     /**
-     * Run this frame's blended effect chain over {@code chainInput} and return the final target (==
+     * Run this frame's blended effect chain over a finished picture and return the final target (==
      * {@code chainInput} when there is nothing to do, or on the second pipeline build of the frame).
-     * The builtin bloom keeps its exact previous conditions and slots in at priority 0.
      *
      * @param sceneDepthTexture the depth texture SCENE_DEPTH inputs read — passed explicitly because
-     *                          the standalone (no-particle) path's chain copy carries no depth
+     *                          the chain copy carries no depth
      */
-    public RenderTarget consumeAndExecute(HDRTarget chainInput, boolean doBuiltinBloom, int sceneDepthTexture) {
+    public RenderTarget consumeAndExecute(HDRTarget chainInput, int sceneDepthTexture) {
+        return consumeAndExecute(chainInput, true, false, sceneDepthTexture);
+    }
+
+    private RenderTarget consumeAndExecute(HDRTarget chainInput, boolean finished, boolean bloom, int sceneDepthTexture) {
         long frame = PostFXTargetPool.currentFrame();
-        if (consumedFrame == frame) return chainInput;
+        if (consumedFrame == frame) return finished ? chainInput : retire(PhotonPostProcessing.finish(chainInput, bloom));
         consumedFrame = frame;
         PostFXPreview.captureIfRequested(chainInput); // editors preview against the clean scene
 
         if (!effectsEnabled || !com.lowdragmc.photon.PhotonConfig.INSTANCE.enableCustomEffects.get()) {
             requests.clear();
-            return doBuiltinBloom ? PhotonPostProcessing.postTarget(chainInput) : chainInput;
+            return finished ? chainInput : retire(PhotonPostProcessing.finish(chainInput, bloom));
         }
         var invocations = blendRequests();
         requests.clear();
         if (invocations.isEmpty()) {
-            return doBuiltinBloom ? PhotonPostProcessing.postTarget(chainInput) : chainInput;
+            return finished ? chainInput : retire(PhotonPostProcessing.finish(chainInput, bloom));
         }
 
         RenderTarget chain = chainInput;
         HDRTarget pooledChain = null;
-        boolean bloomDone = !doBuiltinBloom;
         if (wantsMask && invocations.stream().anyMatch(each -> each.maskGroups() != null || each.effect().usesCustomMask())) {
             EntityMask.draw(masked, this, chainInput.width, chainInput.height, sceneDepthTexture);
         }
@@ -197,14 +203,10 @@ public final class PostEffectStack {
         try {
             for (var invocation : invocations) {
                 if (invocation.effect().passes().isEmpty()) continue; // no-op (scene passthrough) effect
-                if (!bloomDone && invocation.effect().priority() >= 0) {
-                    chain = PhotonPostProcessing.postTarget(chain);
-                    if (pooledChain != null) {
-                        PostFXTargetPool.release(pooledChain);
-                        pooledChain = null;
-                    }
-                    bloomDone = true;
-                    setPostRenderState(); // renderBloom restores world state at its end
+                if (!finished && invocation.effect().priority() >= 0) {
+                    chain = pooledChain = finish(chain, pooledChain, bloom);
+                    finished = true;
+                    setPostRenderState(); // finishing restores world state at its end
                 }
 
                 // CustomMask/CustomDepth ride the pipeline's frame statics (-1 on maskless frames,
@@ -284,20 +286,25 @@ public final class PostEffectStack {
                 pooledChain = result;
                 chain = result;
             }
-            if (!bloomDone) {
-                chain = PhotonPostProcessing.postTarget(chain);
-                if (pooledChain != null) {
-                    PostFXTargetPool.release(pooledChain);
-                    pooledChain = null;
-                }
-            }
+            if (!finished) chain = pooledChain = finish(chain, pooledChain, bloom);
         } finally {
             restorePostRenderState();
         }
-        // the caller blits this target to the main/Iris framebuffer right after we return, so a pooled
-        // final target stays out of the pool until the frame boundary
-        retiredOutput = pooledChain;
-        return chain;
+        return pooledChain == null ? chain : retire(pooledChain);
+    }
+
+    /** @param pooled the chain itself, if it is from the pool: it goes back there */
+    private static HDRTarget finish(RenderTarget chain, @Nullable HDRTarget pooled, boolean bloom) {
+        var finished = PhotonPostProcessing.finish(chain, bloom);
+        if (pooled != null) PostFXTargetPool.release(pooled);
+        return finished;
+    }
+
+    /** The caller blits it right after we return, so it stays out of the pool until the frame boundary. */
+    private RenderTarget retire(HDRTarget output) {
+        if (retiredOutput != null) PostFXTargetPool.release(retiredOutput);
+        retiredOutput = output;
+        return output;
     }
 
     /** Frame boundary: recycle the displayed output and drop unconsumed (stale) requests. */
@@ -479,7 +486,7 @@ public final class PostEffectStack {
 
     // ---- render state ----------------------------------------------------------------------------
 
-    /** The chain-wide state every fullscreen pass runs under (mirrors renderBloom's setup).
+    /** The chain-wide state every fullscreen pass runs under.
      *  Public: the editor preview runs the executor outside the stack and needs the same state. */
     public static void setPostRenderState() {
         RenderSystem.colorMask(true, true, true, true);

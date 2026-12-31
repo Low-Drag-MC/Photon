@@ -20,17 +20,12 @@ public class PhotonConfig {
         CONFIG_SPEC = pair.getRight();
     }
 
-    public enum BloomMode {
-        ADD,
-        SCATTER
-    }
-
-
     public final ModConfigSpec.ConfigValue<Boolean> enableBloom;
     public final ModConfigSpec.ConfigValue<Integer> bloomMipLevel;
-//    public final ModConfigSpec.ConfigValue<BloomMode> bloomMode;
     public final ModConfigSpec.ConfigValue<Double> bloomThreshold;
     public final ModConfigSpec.ConfigValue<Double> bloomIntensity;
+    /** How fast effects brighter than white turn white. */
+    public final ModConfigSpec.ConfigValue<Double> whiteHeat;
     public final ModConfigSpec.ConfigValue<Boolean> enableBloomWithIrisShader;
     /** How Photon hands its FX image back to a shader pack — see {@code IrisCompositeMode}.
      *  AUTO picks per pack; the others are escape hatches for a pack we get wrong. */
@@ -97,9 +92,9 @@ public class PhotonConfig {
     private PhotonConfig(ModConfigSpec.Builder builder) {
         enableBloom = builder.define("enable_bloom", true);
         bloomMipLevel = builder.defineInRange("bloom_mip_level", 5, 2, 10);
-//        bloomMode = builder.defineEnum("bloom_mode", BloomMode.SCATTER, BloomMode.values());
         bloomThreshold = builder.defineInRange("bloom_threshold", 1.001, 0, 10d);
-        bloomIntensity = builder.defineInRange("bloom_intensity", 0.7, 0, 1);
+        bloomIntensity = builder.defineInRange("bloom_intensity", 0.7, 0, 3);
+        whiteHeat = builder.defineInRange("white_heat", 2.0, 0, 10);
 
         // Only consulted when the FX layer is composited into the pack's own colour target, where
         // the pack's bloom chain will also process it — leaving this on means both apply. It is

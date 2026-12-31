@@ -1,16 +1,16 @@
 #version 150
 
 uniform sampler2D inputSampler;
-uniform float filterRadius;
+// of the glow added to the level below
+uniform float Share;
 
 in vec2 texCoord;
 out vec4 fragColor;
 
 void main() {
-    // The filter kernel is applied with a radius, specified in texture
-    // coordinates, so that the radius will vary across mip resolutions.
-    float x = filterRadius;
-    float y = filterRadius;
+    vec2 texel = 1.0 / vec2(textureSize(inputSampler, 0));
+    float x = texel.x;
+    float y = texel.y;
 
     // Take 9 samples around current texel:
     // a - b - c
@@ -37,5 +37,5 @@ void main() {
     upsample += (b+d+f+h)*2.0;
     upsample += (a+c+g+i);
     upsample *= 1.0 / 16.0;
-    fragColor = vec4(upsample, 1.);
+    fragColor = vec4(upsample * Share, 1.0);
 }

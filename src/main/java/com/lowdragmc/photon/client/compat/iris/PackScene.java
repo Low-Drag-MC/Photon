@@ -245,12 +245,6 @@ public final class PackScene {
         return drawnOver;
     }
 
-    /** How many are left for the finished frame, of any mod. */
-    @ApiStatus.Internal
-    public static int waiting() {
-        return STEPS.size();
-    }
-
     /** The pack is done with the level, and nothing was drawn over what it made of it yet. */
     @ApiStatus.Internal
     public static void onPackDone() {

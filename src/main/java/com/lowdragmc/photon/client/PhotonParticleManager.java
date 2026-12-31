@@ -5,6 +5,7 @@ import com.lowdragmc.photon.client.fx.ParticleTickHost;
 import com.lowdragmc.photon.client.fx.ScreenEffects;
 import com.lowdragmc.photon.client.light.DynamicLightRenderer;
 import com.lowdragmc.photon.client.postfx.runtime.PostFXCamera;
+import com.lowdragmc.photon.client.postfx.runtime.PostFXPreview;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
 import com.lowdragmc.photon.gui.editor.view.scene.SceneView;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -180,7 +181,7 @@ public class PhotonParticleManager extends ParticleManager implements ParticleTi
                     RenderSystem.getProjectionMatrix(), pActiveRenderInfo.getPosition(), isPlaying ? pPartialTicks : 0);
         }
         super.render(pMatrixStack, pActiveRenderInfo, isPlaying ? pPartialTicks : 0, renderTypeFilter);
-        consumeEditorEffectsWithoutParticles(renderTypeFilter);
+        consumeEditorEffects(renderTypeFilter);
         if (translucentPass) sceneBegun = false;
         if (translucentPass && sceneLit) {
             sceneLit = false;
@@ -201,20 +202,18 @@ public class PhotonParticleManager extends ParticleManager implements ParticleTi
     }
 
     /**
-     * Editor-scene standalone fallback: when the scene has pending post effects but no Photon
-     * particle rendered this frame, the pipeline seam ({@code RenderPassPipeline.afterRendering})
-     * never ran — run the chain here over a copy of the main target so scene effects don't require
-     * particles on screen (mirrors {@code PhotonPostFX.onLevelStageAfterParticles} for the world,
-     * plus the sub-viewport scissor dance from {@code afterRendering}).
+     * The scene's post effects, over a copy of the main target once its particles are in that, or when
+     * it has none (mirrors {@code PhotonPostFX} for the world, plus the sub-viewport scissor dance from
+     * {@code RenderPassPipeline.afterRendering}).
      */
-    private void consumeEditorEffectsWithoutParticles(Predicate<ParticleRenderType> renderTypeFilter) {
+    private void consumeEditorEffects(Predicate<ParticleRenderType> renderTypeFilter) {
         // render() runs TWICE per scene frame (WorldSceneRenderer: opaque filter then translucent).
-        // Only the translucent (last) call may consume standalone — running on the first call
-        // preempted the pipeline: consumedFrame got marked with doBloom=false, so the real
-        // particle build passed through and silently dropped BLOOM and all effects.
+        // Only the last one has everything in the picture.
         if (!renderTypeFilter.test(ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT)) return;
         var stack = com.lowdragmc.photon.client.postfx.runtime.PostEffectStack.EDITOR_SCENE;
-        if (!stack.hasPending() || stack.isConsumedThisFrame()) return;
+        if (stack.isConsumedThisFrame()) return;
+        PostFXPreview.captureIfRequested(UISurface.currentTarget());
+        if (!stack.hasPending()) return;
         int viewportX = GlStateManager.Viewport.x();
         int viewportY = GlStateManager.Viewport.y();
         int viewportWidth = GlStateManager.Viewport.width();
@@ -223,7 +222,7 @@ public class PhotonParticleManager extends ParticleManager implements ParticleTi
         var chain = com.lowdragmc.photon.client.postfx.runtime.PostFXTargetPool
                 .acquire(mainTarget.width, mainTarget.height);
         chain.copyColorFrom(mainTarget);
-        var output = stack.consumeAndExecute(chain, false, mainTarget.getDepthTextureId());
+        var output = stack.consumeAndExecute(chain, mainTarget.getDepthTextureId());
         if (output != chain) {
             // the scene lives in a sub-viewport — the write-back must not touch the UI around it
             int[] scissorBox = new int[4];

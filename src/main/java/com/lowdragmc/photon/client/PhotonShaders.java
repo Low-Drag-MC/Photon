@@ -35,14 +35,8 @@ public class PhotonShaders {
     private static ShaderInstance downSamplingShader;
     @Getter
     private static ShaderInstance upSamplingShader;
-//    @Getter
-//    private static ShaderInstance separableBlurShader;
-//    @Getter
-//    private static ShaderInstance bloomAddPassShader;
-//    @Getter
-//    private static ShaderInstance bloomScatterPassShader;
     @Getter
-    private static ShaderInstance bloomFinalScatterPassShader;
+    private static ShaderInstance finishShader;
     @Getter
     private static ShaderInstance weightMixShader;
     @Getter
@@ -162,18 +156,9 @@ public class PhotonShaders {
             registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
                             Photon.id("up_sampling"), DefaultVertexFormat.POSITION),
                     shaderInstance -> upSamplingShader = shaderInstance);
-//            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
-//                            Photon.id("separable_blur"), DefaultVertexFormat.POSITION),
-//                    shaderInstance -> separableBlurShader = shaderInstance);
-//            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
-//                            Photon.id("bloom_add_pass"), DefaultVertexFormat.POSITION),
-//                    shaderInstance -> bloomAddPassShader = shaderInstance);
-//            registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
-//                            Photon.id("bloom_scatter_pass"), DefaultVertexFormat.POSITION),
-//                    shaderInstance -> bloomScatterPassShader = shaderInstance);
             registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
-                            Photon.id("bloom_final_scatter_pass"), DefaultVertexFormat.POSITION),
-                    shaderInstance -> bloomFinalScatterPassShader = shaderInstance);
+                            Photon.id("finish"), DefaultVertexFormat.POSITION),
+                    shaderInstance -> finishShader = shaderInstance);
             registerShadersEvent.registerShader(new ShaderInstance(resourceProvider,
                             Photon.id("weight_mix"), DefaultVertexFormat.POSITION),
                     shaderInstance -> weightMixShader = shaderInstance);

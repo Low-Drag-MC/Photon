@@ -5,7 +5,6 @@
         { "name": "inputSampler" }
     ],
     "uniforms": [
-        { "name": "Threshold",     "type": "float",     "count": 1,  "values": [ 1 ] },
-        { "name": "Knee",      "type": "float",     "count": 1,  "values": [ 0.1 ] }
+        { "name": "Threshold",     "type": "float",     "count": 1,  "values": [ 1 ] }
     ]
 }

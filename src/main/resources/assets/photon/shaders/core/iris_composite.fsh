@@ -9,10 +9,9 @@
 // pack composites our FX the same way it composites water.
 uniform sampler2D DiffuseSampler;
 
-// Coverage source, kept separate from the colour source so bloom can run in between: the bloom
-// chain ends on an opaque alpha, which would destroy the coverage the composite depends on. When
-// no bloom runs the caller binds the same texture to both and this is a no-op.
-uniform sampler2D AlphaSampler;
+// what the FX glow, of any size
+uniform sampler2D GlowSampler;
+uniform float GlowStrength;
 
 // rgb = colour-space / tint correction, a = exposure. Identity by default; the seam for a per-pack
 // profile (packs do not agree on a working colour space — Photon/SixthSurge is linear Rec.2020).
@@ -25,7 +24,9 @@ void main() {
     // construction, so this stays 1:1 regardless of the viewport the pack left set (render scale,
     // TAAU, or the editor's sub-viewport).
     ivec2 texel = ivec2(gl_FragCoord.xy);
-    vec3 color = texelFetch(DiffuseSampler, texel, 0).rgb;
-    float coverage = texelFetch(AlphaSampler, texel, 0).a;
-    fragColor = vec4(color * ColorModulate.rgb * ColorModulate.a, coverage);
+    vec4 layer = texelFetch(DiffuseSampler, texel, 0);
+    if (GlowStrength > 0.0) {
+        layer.rgb += GlowStrength * texture(GlowSampler, gl_FragCoord.xy / vec2(textureSize(DiffuseSampler, 0))).rgb;
+    }
+    fragColor = vec4(layer.rgb * ColorModulate.rgb * ColorModulate.a, layer.a);
 }

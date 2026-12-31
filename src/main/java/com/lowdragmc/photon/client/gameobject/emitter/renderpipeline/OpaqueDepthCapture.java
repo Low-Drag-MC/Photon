@@ -134,7 +134,7 @@ public final class OpaqueDepthCapture {
     /**
      * The captured depth texture, or {@code 0} when this frame has no valid snapshot — the level
      * render never reached {@code AFTER_BLOCK_ENTITIES} (another mod cancelled the stage, or we are
-     * drawing outside a level render at all, e.g. in the editor scene). Callers must fall back to
+     * drawing outside a level render at all). Callers must fall back to
      * {@link FXCompositeMode#VANILLA} rather than depth-test against a stale frame.
      */
     public static int depthTexture() {

@@ -16,6 +16,7 @@ import com.lowdragmc.photon.client.gameobject.particle.renderer.ParticleSorter;
 import com.lowdragmc.photon.client.postfx.graph.TargetFormat;
 import com.lowdragmc.photon.client.postfx.runtime.FormatTarget;
 import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
+import com.lowdragmc.photon.client.postfx.runtime.PostFXTargetPool;
 import com.lowdragmc.photon.client.postfx.runtime.SceneBlit;
 import com.lowdragmc.photon.client.postprocessing.PhotonPostProcessing;
 import com.lowdragmc.photon.client.vfx.data.VFXScene;
@@ -453,10 +454,10 @@ public class RenderPassPipeline extends BufferBuilder {
         // Something wants the layer, so keep the snapshot coming even when the global default is
         // VANILLA. Recorded BEFORE the availability check on purpose: that is what arms the capture
         // for an emitter-level override, which would otherwise never get a snapshot to route into.
-        OpaqueDepthCapture.demand();
+        if (!inScene()) OpaqueDepthCapture.demand();
         // No snapshot this frame means no depth to test against — anything drawn into the layer
         // would float in front of the terrain. Fall back rather than render something visibly broken.
-        if (!OpaqueDepthCapture.hasCaptureThisFrame()) return sortedAll;
+        if (!inScene() && !OpaqueDepthCapture.hasCaptureThisFrame()) return sortedAll;
         if (!anyInline) {
             lateGroup = sortedAll;
             return List.of();
@@ -478,13 +479,16 @@ public class RenderPassPipeline extends BufferBuilder {
         return lateGroup != null || isLateLayerPending();
     }
 
+    /** Whether this is a scene in a screen, such as the editor's, rather than the world. */
+    private static boolean inScene() {
+        return PhotonParticleManager.getRenderingManager() != null;
+    }
+
     /** Whether a late layer is structurally possible for this pipeline (ignoring whether a snapshot
      *  actually exists this frame — {@link #routePasses()} checks that after recording demand). */
     private boolean isLateCapablePipeline() {
-        // The editor scene draws into a sub-viewport of a screen: it has no clouds and no water to
-        // be wrecked by, and no after-renderLevel seam to composite from, so the layer would simply
-        // never land. Keep it on the path it has always used.
-        if (PhotonParticleManager.getRenderingManager() != null) return false;
+        // the lines of a wireframe are the inverse of what they are drawn onto
+        if (drawMode != SceneView.DrawMode.DRAW) return false;
         // Opaque-layer FX render in the "solid particles" slot, BEFORE the translucent chunk layer
         // (NeoForge moved them there for MC-161917), so their ordering against water is already
         // right and they write depth like vanilla's opaque particle sheets do.
@@ -831,9 +835,6 @@ public class RenderPassPipeline extends BufferBuilder {
         boolean packSized = irisTarget != null && !packLayer;
         int width = packSized ? irisTarget.width() : mainTarget.width;
         int height = packSized ? irisTarget.height() : mainTarget.height;
-        if (!packLayer && (irisTarget == null || wantsBloom())) {
-            PhotonPostProcessing.prepareTarget(width, height);
-        }
         prepareTarget(width, height); // ends bound to DRAW_TARGET
     }
 
@@ -847,8 +848,8 @@ public class RenderPassPipeline extends BufferBuilder {
      *
      * <p>That guarantee is the whole point of routing allocation through here: creating or resizing an
      * {@link HDRTarget} binds it and sets the viewport to its own size (ctor → {@code createBuffers} →
-     * {@code clear} → {@code bindWrite(true)}). Callers allocate in the middle of a draw — the bloom
-     * pyramid mid-frame, the scene sampler mid particle pass, the editor preview inside a sub-viewport —
+     * {@code clear} → {@code bindWrite(true)}). Callers allocate in the middle of a draw — the scene
+     * sampler mid particle pass, the editor preview inside a sub-viewport —
      * and a leaked binding or a leaked mip-sized viewport silently redirects everything drawn after it
      * (that is how the clouds ended up in the backbuffer). Only allocation frames pay for the restore.
      */
@@ -879,7 +880,7 @@ public class RenderPassPipeline extends BufferBuilder {
 
     private void prepareTarget(int width, int height) {
         if (irisTarget != null) IrisCompat.settleBlendFunc();
-        if (lateLayer) {
+        if (lateLayer && !inScene()) {
             LATE_TARGET = resize(LATE_TARGET, width, height, true, IS_LATE_TARGET_DIRTY);
             IS_LATE_TARGET_DIRTY = false;
             DRAW_TARGET = LATE_TARGET;
@@ -898,14 +899,16 @@ public class RenderPassPipeline extends BufferBuilder {
             prepareIrisAccumulator();
             return;
         }
-        // No shader pack: DRAW_TARGET is a working copy of the frame, so the write-back can replace.
+        // No shader pack: DRAW_TARGET is a working copy of the frame, so the write-back can replace. Or the layer of a
+        // scene in a screen, which goes onto that right after the build.
         var mainTarget = UISurface.currentTarget();
-        DRAW_TARGET.copyColorFrom(mainTarget);
+        if (!lateLayer) DRAW_TARGET.copyColorFrom(mainTarget);
         // always: the name of a freed texture is given out again, so the same name does not mean the same depth
         DRAW_TARGET.attachDepthBuffer(mainTarget);
         // this path owns the attachment now; the pack path must re-attach when it takes over again
         attachedDepthTexture = -1;
         DRAW_TARGET.bindWrite(false);
+        if (lateLayer) clearLayer();
     }
 
     /**
@@ -938,13 +941,15 @@ public class RenderPassPipeline extends BufferBuilder {
         DRAW_TARGET.bindWrite(false);
         // Colour only — RenderTarget.clear would wipe the depth attachment, i.e. the opaque snapshot
         // we are about to test against. One clear per frame: both queues share the pending layer.
-        if (!lateLayerStarted) {
-            GlStateManager._colorMask(true, true, true, true);
-            GlStateManager._clearColor(0f, 0f, 0f, 0f);
-            GlStateManager._clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
-            lateLayerDrawn = false;
-        }
+        if (!lateLayerStarted) clearLayer();
         lateLayerStarted = true;
+    }
+
+    private static void clearLayer() {
+        GlStateManager._colorMask(true, true, true, true);
+        GlStateManager._clearColor(0f, 0f, 0f, 0f);
+        GlStateManager._clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
+        lateLayerDrawn = false;
     }
 
     /**
@@ -978,9 +983,7 @@ public class RenderPassPipeline extends BufferBuilder {
         DRAW_TARGET.bindWrite(false);
         RenderSystem.viewport(entryViewport.position.x, entryViewport.position.y,
                 entryViewport.size.width, entryViewport.size.height);
-        GlStateManager._colorMask(true, true, true, true);
-        GlStateManager._clearColor(0f, 0f, 0f, 0f);
-        GlStateManager._clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
+        clearLayer();
     }
 
     private void afterRendering() {
@@ -989,65 +992,33 @@ public class RenderPassPipeline extends BufferBuilder {
             return;
         }
         if (lateLayer) {
-            parkLateLayer();
+            if (inScene()) {
+                layOver(DRAW_TARGET, depthOf(DRAW_TARGET), wantsBloom());
+                RenderSystem.setShader(GameRenderer::getParticleShader);
+            } else {
+                parkLateLayer();
+            }
             return;
         }
         var mainTarget = UISurface.currentTarget();
-        var lastViewport = PositionedRect.of(GlStateManager.Viewport.x(), GlStateManager.Viewport.y(), GlStateManager.Viewport.width(), GlStateManager.Viewport.height());
-        var background = UISurface.currentTarget();
-        var hasDifferentViewPort = lastViewport.position.x != 0 ||
-                lastViewport.position.y != 0 ||
-                lastViewport.size.width != background.width ||
-                lastViewport.size.height != background.height;
-        // setup view port
-        if (hasDifferentViewPort) {
-            RenderSystem.viewport(0, 0, background.width, background.height);
-        }
-
-        var doBloom = wantsBloom();
-        // Bloom and the custom effect chain want DIFFERENT timing, and the opaque/translucent queues
-        // own separate pipelines that may both build in one frame:
-        //
-        //  - BLOOM must run on EVERY build. It is an HDR effect, and DRAW_TARGET (RGBA16F) is the only
-        //    place this build's overbright exists: writing back to the main target (RGBA8) clamps it to
-        //    1, and the bright pass keeps only luma > Threshold (1 by default). So a build that skips
-        //    bloom can never get it back — its highlights are already gone by the next build.
-        //  - THE EFFECT CHAIN must run once, on the LAST build. Effects are whole-frame image
-        //    operations; running them per build applies them twice.
-        //
-        // Treating both the same is what broke this: whichever queue built first consumed the frame,
-        // so a single opaque particle could take the bloom away from every translucent one.
-        //
-        // A late layer moves the chain again: it is composited after renderLevel returns, so
-        // consuming here would post-process a frame that does not contain those FX yet.
-        RenderTarget outputTarget = isLastBuildThisFrame() && !deferChainToComposite()
-                ? PostEffectStack.currentSink().consumeAndExecute(DRAW_TARGET, doBloom)
-                : (doBloom ? PhotonPostProcessing.postTarget(DRAW_TARGET) : DRAW_TARGET);
-
-        // a sub-viewport means this scene is embedded inside a larger frame (the editor scene view):
-        // the chain processed the whole frame, but the write-back must not touch pixels outside the
-        // viewport — UI drawn before the scene would get post-processed too
-        int[] uiScissorBox = null;
-        if (hasDifferentViewPort) {
-            uiScissorBox = new int[4];
+        var stack = PostEffectStack.currentSink();
+        if (isLastBuildThisFrame() && !deferChainToComposite() && stack.hasPending() && !stack.isConsumedThisFrame()) {
+            var viewport = PositionedRect.of(GlStateManager.Viewport.x(), GlStateManager.Viewport.y(),
+                    GlStateManager.Viewport.width(), GlStateManager.Viewport.height());
+            var output = stack.consumeAndExecute(DRAW_TARGET, wantsBloom());
+            // the scene of a screen is a part of the frame, all of which the effects have gone over
+            int[] uiScissorBox = new int[4];
             GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, uiScissorBox);
-            RenderSystem.enableScissor(lastViewport.position.x, lastViewport.position.y,
-                    lastViewport.size.width, lastViewport.size.height);
-        }
-
-        SceneBlit.writeBack(outputTarget, mainTarget);
-
-        // restore the UI clip state the scene render suspended (the box outlives the disabled test)
-        if (uiScissorBox != null) {
+            RenderSystem.enableScissor(viewport.position.x, viewport.position.y, viewport.size.width, viewport.size.height);
+            SceneBlit.writeBack(output, mainTarget);
+            // the box outlives the disabled test
             RenderSystem.disableScissor();
             GlStateManager._scissorBox(uiScissorBox[0], uiScissorBox[1], uiScissorBox[2], uiScissorBox[3]);
+            RenderSystem.viewport(viewport.position.x, viewport.position.y, viewport.size.width, viewport.size.height);
+        } else {
+            // Every build, not the last alone: the frame keeps nothing that is brighter than white.
+            PhotonPostProcessing.show(DRAW_TARGET, mainTarget, wantsBloom());
         }
-
-        // restore view port
-        if (hasDifferentViewPort){
-            RenderSystem.viewport(lastViewport.position.x, lastViewport.position.y, lastViewport.size.width, lastViewport.size.height);
-        }
-
         RenderSystem.setShader(GameRenderer::getParticleShader);
     }
 
@@ -1106,33 +1077,26 @@ public class RenderPassPipeline extends BufferBuilder {
 
         int compositeFramebuffer = IrisCompat.compositeFramebuffer(irisTarget);
         if (compositeFramebuffer != 0) {
-            int colorTexture = bloomedColorOf(DRAW_TARGET, wantsBloom());
+            // binds its own targets, so before the pack's framebuffer
+            var glow = wantsBloom() ? PhotonPostProcessing.glow(DRAW_TARGET) : null;
             GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, compositeFramebuffer);
             RenderSystem.viewport(entryViewport.position.x, entryViewport.position.y,
                     entryViewport.size.width, entryViewport.size.height);
             // Write alpha only into a translucent accumulator, whose alpha IS the coverage the pack
             // blends with. A scene-colour target's alpha is either absent or the pack's own data.
-            SceneBlit.compositePremultipliedToBound(colorTexture, DRAW_TARGET.getColorTextureId(),
-                    !irisTarget.primaryIsSceneColor());
+            boolean writeAlpha = !irisTarget.primaryIsSceneColor();
+            if (glow == null) {
+                SceneBlit.compositePremultipliedToBound(DRAW_TARGET.getColorTextureId(), writeAlpha);
+            } else {
+                SceneBlit.compositePremultipliedToBound(DRAW_TARGET.getColorTextureId(), glow.getColorTextureId(),
+                        PhotonPostProcessing.glowStrength(DRAW_TARGET), writeAlpha);
+                PostFXTargetPool.release(glow);
+            }
         }
 
         restoreEntryState();
         irisTarget = null;
         current = null;
-    }
-
-    /**
-     * The texture the composite should read <b>colour</b> from: the bloom result when bloom is on,
-     * the layer itself otherwise. Coverage always stays with the layer — the bloom chain ends on an
-     * opaque alpha, which would destroy the coverage the premultiplied composite depends on.
-     *
-     * <p>Must be called <b>before</b> the destination framebuffer is bound: the bloom chain binds
-     * its own targets and would otherwise leave the wrong one active for the composite.
-     */
-    private static int bloomedColorOf(RenderTarget layer, boolean bloom) {
-        return bloom
-                ? PhotonPostProcessing.postTarget(layer).getColorTextureId()
-                : layer.getColorTextureId();
     }
 
     /**
@@ -1174,41 +1138,28 @@ public class RenderPassPipeline extends BufferBuilder {
      * participated in that chain (its FX went into the main/opaque target and were then painted over
      * by water, clouds and weather alike), so Fabulous is fixed by the same code path rather than by
      * a mode of its own.
-     *
-     * @param onto a copy of the frame with more than 8 bits, for what follows to see how bright the effects are; null for
-     *             the frame itself
      */
-    public static void compositePendingLateLayer(@Nullable RenderTarget onto) {
+    public static void compositePendingLateLayer() {
         var layer = pendingLateLayer;
         if (layer == null) return;
         pendingLateLayer = null;
         // the level may be rendered again this frame, and starts a layer of its own
         lateLayerStarted = false;
-        var frame = UISurface.currentTarget();
-        drawOverFrame(layer, onto == null ? frame : onto, frame.getDepthTextureId(), pendingLateBloom);
+        drawOverFrame(layer, UISurface.currentTarget().getDepthTextureId(), pendingLateBloom);
     }
 
     /** Lays a layer of effects, and whatever they distort, over the finished frame. */
-    static void drawOverFrame(RenderTarget layer, RenderTarget frame, int depthTexture, boolean bloom) {
-        // Nothing else will ever see these pixels, so no other bloom can reach them — ours is the
-        // only one they can get. It runs here, once, on the layer both queues finished accumulating.
-        if (bloom) PhotonPostProcessing.prepareTarget(layer.width, layer.height);
-        int colorTexture = bloomedColorOf(layer, bloom);
-        // bindWrite(true) also restores the full-frame viewport that the bloom chain left mip-sized
-        frame.bindWrite(true);
-        SceneBlit.compositePremultipliedToBound(colorTexture, layer.getColorTextureId(), false);
-        // after the composite, so the stacked distortions bend the layer together with the frame
+    static void drawOverFrame(RenderTarget layer, int depthTexture, boolean bloom) {
+        UISurface.currentTarget().bindWrite(true);
+        layOver(layer, depthTexture, bloom);
+    }
+
+    /** The same in the current viewport. */
+    private static void layOver(RenderTarget layer, int depthTexture, boolean bloom) {
+        var frame = UISurface.currentTarget();
+        PhotonPostProcessing.layOver(layer, frame, bloom);
+        // after that, so that the stacked distortions bend the layer together with the frame
         StackedDistortion.bend(frame, depthTexture);
-    }
-
-    /** Whether effects are all that is still to come over a shader pack's finished frame. */
-    public static boolean isPackLayerPending() {
-        return PackLayer.isAloneOverFrame();
-    }
-
-    /** @param copy as for {@link #compositePendingLateLayer} */
-    public static void redirectPackLayer(@Nullable RenderTarget copy) {
-        PackLayer.redirect(copy);
     }
 
     /** After a level was rendered, once every layer of it is in the frame. */
@@ -1321,7 +1272,7 @@ public class RenderPassPipeline extends BufferBuilder {
         var viewport = PositionedRect.of(GlStateManager.Viewport.x(), GlStateManager.Viewport.y(), GlStateManager.Viewport.width(), GlStateManager.Viewport.height());
         var sampler = getLateSceneSampler();
         sampler.bindWrite(true);
-        SceneBlit.compositePremultipliedToBound(DRAW_TARGET.getColorTextureId(), DRAW_TARGET.getColorTextureId(), false);
+        SceneBlit.compositePremultipliedToBound(DRAW_TARGET.getColorTextureId(), false);
         // the others get the frame alone
         IS_SCENE_SAMPLER_DIRTY = true;
         bindDrawing();
@@ -1418,7 +1369,7 @@ public class RenderPassPipeline extends BufferBuilder {
         GlStateManager._clearColor(0f, 0f, 0f, 1f);
         GlStateManager._clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
         SceneBlit.writeBackToBound(heldScene);
-        SceneBlit.compositePremultipliedToBound(DRAW_TARGET.getColorTextureId(), DRAW_TARGET.getColorTextureId(), false);
+        SceneBlit.compositePremultipliedToBound(DRAW_TARGET.getColorTextureId(), false);
         IS_SCENE_SAMPLER_DIRTY = false;
         heldSceneStale = false;
         sceneSamplerCopies++;

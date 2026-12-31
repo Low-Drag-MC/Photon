@@ -16,7 +16,7 @@ import org.lwjgl.opengl.GL14;
 /**
  * Writing a finished composite back into the frame.
  *
- * <p>What the pipeline hands us — {@code DRAW_TARGET}, or the post-effect chain's final target — is a
+ * <p>What the pipeline hands us — the post-effect chain's final target — is a
  * COMPLETE picture: a copy of the frame plus everything Photon drew onto it. So the write-back must
  * REPLACE the destination's color, never blend against it. Blending weights the result by the source's
  * alpha, and that alpha is not a coverage value: the authored particle blend modes store their own
@@ -24,10 +24,6 @@ import org.lwjgl.opengl.GL14;
  * and a post-effect graph may output anything at all. Wherever that alpha lands near 0, an
  * alpha-blended write-back resurrects the pre-Photon frame and erases every particle already
  * composited into it — a quad-shaped hole showing the bare scene through it.
- *
- * <p>The builtin bloom hid this: its final pass ends on {@code alpha = 1}, which makes
- * {@code SRC_ALPHA/ONE_MINUS_SRC_ALPHA} degenerate into exactly the replace done here. Turn bloom off
- * (or let a custom effect run last) and the holes appear.
  *
  * <p>Alpha is masked out of the write so the destination keeps its own — Iris gbuffers carry meaning
  * in that channel, and MC's main target is already opaque. Render thread only.
@@ -109,12 +105,10 @@ public final class SceneBlit {
     /**
      * Composite Photon's premultiplied FX accumulator into whatever framebuffer the caller bound.
      *
-     * <p>This is the deferred counterpart of {@link #writeBack}: there, Photon owns a complete
-     * picture and must replace the destination; here it owns only the FX <i>layer</i>, and something
-     * else owns the picture — a shader pack's translucent target, or (on the {@code
-     * FXCompositeMode.LATE} path) MC's main target once the clouds and weather are already on it.
-     * Blending {@code ONE / ONE_MINUS_SRC_ALPHA} is exactly what a pack's own translucent program
-     * does, so the FX are composited the same way water is.
+     * <p>For a picture that goes on being worked on in high range: a shader pack's translucent target,
+     * or the scene that later effects read. What is shown as it is goes through {@code
+     * PhotonPostProcessing.layOver}. Blending {@code ONE / ONE_MINUS_SRC_ALPHA} is exactly what a
+     * pack's own translucent program does, so the FX are composited the same way water is.
      *
      * <p>The caller must bind a framebuffer with a single colour attachment. Binding the pack's own
      * gbuffer framebuffer instead would leave its other draw buffers undefined across the whole
@@ -127,16 +121,15 @@ public final class SceneBlit {
      * <p>Same ordering contract as {@link #writeBackToBound}: apply the shader first, set render
      * state second.
      *
-     * @param alphaTexture where coverage comes from — the un-bloomed accumulator when {@code
-     *                     colorTexture} is a bloom result, since the bloom chain ends on an opaque
-     *                     alpha that would destroy it. Pass the same texture when no bloom ran.
+     * @param glowTexture what the layer glows, {@code glowStrength} times of which is added
      */
-    public static void compositePremultipliedToBound(int colorTexture, int alphaTexture, boolean writeAlpha) {
+    public static void compositePremultipliedToBound(int layerTexture, int glowTexture, float glowStrength, boolean writeAlpha) {
         RenderSystem.assertOnRenderThread();
         var shader = PhotonShaders.getIrisCompositeShader();
         if (shader == null) return;
-        shader.setSampler("DiffuseSampler", colorTexture);
-        shader.setSampler("AlphaSampler", alphaTexture);
+        shader.setSampler("DiffuseSampler", layerTexture);
+        shader.setSampler("GlowSampler", glowTexture);
+        shader.safeGetUniform("GlowStrength").set(glowStrength);
         shader.apply();
 
         GlStateManager._enableBlend();
@@ -153,6 +146,10 @@ public final class SceneBlit {
         GlStateManager._depthMask(true);
         GlStateManager._enableDepthTest();
         RenderSystem.defaultBlendFunc();
+    }
+
+    public static void compositePremultipliedToBound(int layerTexture, boolean writeAlpha) {
+        compositePremultipliedToBound(layerTexture, layerTexture, 0, writeAlpha);
     }
 
     /**

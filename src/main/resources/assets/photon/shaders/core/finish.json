@@ -1,0 +1,14 @@
+{
+    "vertex": "ldlib2:fast_blit",
+    "fragment": "photon:finish",
+    "samplers": [
+        { "name": "LightSampler" },
+        { "name": "GlowSampler" },
+        { "name": "BehindSampler" }
+    ],
+    "uniforms": [
+        { "name": "GlowStrength", "type": "float", "count": 1, "values": [ 0.0 ] },
+        { "name": "WhiteHeat", "type": "float", "count": 1, "values": [ 2.0 ] },
+        { "name": "Over", "type": "float", "count": 1, "values": [ 0.0 ] }
+    ]
+}
