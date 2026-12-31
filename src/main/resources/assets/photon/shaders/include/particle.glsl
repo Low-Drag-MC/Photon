@@ -82,6 +82,13 @@ uniform int PhotonUvAnimMask;
 
 #elif defined(TRAIL_INSTANCE)
 
+#ifdef PHOTON_PARALLEL_VIEW
+uniform vec3 ViewWay;
+#define PHOTON_FROM_EYE(p) ViewWay
+#else
+#define PHOTON_FROM_EYE(p) (p)
+#endif
+
 // one instance per trail segment; aPos.x in {0,1} selects curr/next, aPos.y in {-1,+1} the ribbon
 // side. Point data is pulled from the PhotonPoints buffer texture (3 texels per point:
 // pos+width / premultiplied color / u+side reach); each trail's block is padded with bitwise copies of its
@@ -454,9 +461,9 @@ ParticleData getParticleData() {
     vec3 pPrev = texelFetch(PhotonPoints, (c - 1) * 3).xyz;
     vec3 pNext2 = texelFetch(PhotonPoints, (c + 2) * 3).xyz;
     vec3 seg = pN.xyz - pC.xyz;
-    vec3 sCurr = cross(seg, pC.xyz);
-    vec3 sPrev = (pPrev == pC.xyz) ? sCurr : cross(pC.xyz - pPrev, pPrev);
-    vec3 sNext = (pNext2 == pN.xyz) ? sCurr : cross(pNext2 - pN.xyz, pN.xyz);
+    vec3 sCurr = cross(seg, PHOTON_FROM_EYE(pC.xyz));
+    vec3 sPrev = (pPrev == pC.xyz) ? sCurr : cross(pC.xyz - pPrev, PHOTON_FROM_EYE(pPrev));
+    vec3 sNext = (pNext2 == pN.xyz) ? sCurr : cross(pNext2 - pN.xyz, PHOTON_FROM_EYE(pN.xyz));
     // a segment pointing straight at the camera has no side of its own: it borrows a neighbour's, as the CPU strip does
     vec3 nCurr = dot(sCurr, sCurr) > 1.0e-30 ? normalize(sCurr)
             : dot(sPrev, sPrev) > 1.0e-30 ? normalize(sPrev)

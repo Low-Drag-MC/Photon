@@ -240,7 +240,7 @@ public final class VFXBox {
     /** From places counted in cells to coordinates counted from the camera, for an effect shown at {@code pose}. */
     public Matrix4f toCamera(VFXPose pose, Camera camera) {
         if (space == VFXSpace.LOCAL) {
-            return VFXScheduler.toCamera(space, pose, camera).translate((float) corner.x, (float) corner.y, (float) corner.z).scale(cell);
+            return VFXScheduler.toCamera(space, pose, camera.getPosition()).translate((float) corner.x, (float) corner.y, (float) corner.z).scale(cell);
         }
         var eye = camera.getPosition();
         return toWorld(pose.localToWorld(), new Vector3d(eye.x, eye.y, eye.z));

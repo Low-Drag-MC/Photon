@@ -97,6 +97,12 @@ public final class UIResourceMaterial implements IMaterial {
     }
 
     @Override
+    @Nullable
+    public Silhouette silhouette() {
+        return getInternalMaterial().silhouette();
+    }
+
+    @Override
     public boolean usesMeshAttributes() {
         return getInternalMaterial().usesMeshAttributes();
     }

@@ -25,6 +25,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.IMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialContext;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.MaterialRenderState;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.ShaderInstanceMaterial;
+import com.lowdragmc.photon.client.gameobject.emitter.data.material.Silhouette;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.TextureMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
 import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.StackedDistortion;
@@ -594,6 +595,15 @@ public class KilaMaterial extends ShaderInstanceMaterial {
             if (texture.texture() != null && location.equals(texture.texture().getTexture())) return true;
         }
         return false;
+    }
+
+    /** Of the main texture, as it lies there when nothing moves. */
+    @Override
+    @Nullable
+    public Silhouette silhouette() {
+        var texture = main.texture;
+        if (texture.isProcedural()) return null;
+        return new Silhouette(texture.getTexture(), texture.offset.x, texture.offset.y, texture.offset.x + texture.tiling.x, texture.offset.y + texture.tiling.y);
     }
 
     @Override

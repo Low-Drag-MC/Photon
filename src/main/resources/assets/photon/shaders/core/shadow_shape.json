@@ -1,0 +1,10 @@
+{
+    "vertex": "photon:shadow_shape",
+    "fragment": "photon:shadow_shape",
+    "samplers": [],
+    "uniforms": [
+        { "name": "Shift", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
+        { "name": "ViewWay", "type": "float", "count": 3, "values": [ 0.0, 0.0, -1.0 ] },
+        { "name": "Region", "type": "float", "count": 4, "values": [ 0.0, 0.0, 1.0, 1.0 ] }
+    ]
+}

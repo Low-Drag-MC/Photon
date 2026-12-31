@@ -32,6 +32,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -527,8 +528,7 @@ public final class VFXScheduler {
     }
 
     /** From the space a system simulates in to coordinates counted from the camera. */
-    public static Matrix4f toCamera(VFXSpace space, VFXPose pose, Camera camera) {
-        var eye = camera.getPosition();
+    public static Matrix4f toCamera(VFXSpace space, VFXPose pose, Vec3 eye) {
         var origin = pose.origin();
         var offset = new Matrix4f().translation((float) (origin.x - eye.x), (float) (origin.y - eye.y), (float) (origin.z - eye.z));
         return space == VFXSpace.LOCAL ? offset.mul(pose.localToWorld()) : offset;

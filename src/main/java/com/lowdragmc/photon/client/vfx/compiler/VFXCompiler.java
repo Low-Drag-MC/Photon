@@ -830,7 +830,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
                 OutputGlsl.prologue(glsl.loads()) + ParticleKernels.keepStart(emission), OutputGlsl.EXPANSION);
         return new CompiledVFX.Output(step.model().getUid(), context.name(), context.shape(), kernel, Set.copyOf(all), context.lighting(),
                 context.sort(), context.culls(), places, context.range(), context.spread(), sheet.x, sheet.y,
-                context instanceof MeshOutputContext meshes ? meshes.sizes() : null, context instanceof MeshOutputContext meshes && meshes.showsPieces(), ribbon, context.shape() == CompiledVFX.Shape.SURFACE ? draft.grid() : null, light, smoke, liquid, emission.feeds, context.fills(), emission.mesh, context.look());
+                context instanceof MeshOutputContext meshes ? meshes.sizes() : null, context instanceof MeshOutputContext meshes && meshes.showsPieces(), ribbon, context.shape() == CompiledVFX.Shape.SURFACE ? draft.grid() : null, light, smoke, liquid, emission.feeds, context.fills(), emission.mesh, context.castsShadow(), context.look());
     }
 
     private SharedInputs shared(NodeModel node, List<String> names, int depth) {

@@ -199,8 +199,8 @@ public final class VFXProgram {
             segmentsOf(output, variant);
         }
 
-        public void prepareOrder(CompiledVFX.Output output, String sort, OutputGlsl.Pick pick) {
-            order(Order.of(output, sort, pick));
+        public void prepareOrder(CompiledVFX.Output output, String sort, boolean culls, OutputGlsl.Pick pick) {
+            order(Order.of(output, sort, culls, pick));
         }
 
         private Later outputOf(CompiledVFX.Output output, OutputGlsl.Variant variant) {
@@ -244,8 +244,8 @@ public final class VFXProgram {
         }
 
         @Nullable
-        public ComputePipeline order(CompiledVFX.Output output, String sort, OutputGlsl.Pick pick) {
-            return order(Order.of(output, sort, pick)).getIfReady();
+        public ComputePipeline order(CompiledVFX.Output output, String sort, boolean culls, OutputGlsl.Pick pick) {
+            return order(Order.of(output, sort, culls, pick)).getIfReady();
         }
 
         private Later order(Order order) {
@@ -283,8 +283,8 @@ public final class VFXProgram {
 
     /** @param own null for one that any output of the system can use */
     private record Order(@Nullable CompiledVFX.Output own, String sort, boolean culls, OutputGlsl.Pick pick) {
-        static Order of(CompiledVFX.Output output, String sort, OutputGlsl.Pick pick) {
-            return new Order(output.places() ? output : null, sort, output.culls(), pick);
+        static Order of(CompiledVFX.Output output, String sort, boolean culls, OutputGlsl.Pick pick) {
+            return new Order(output.places() ? output : null, sort, culls, pick);
         }
 
         @Override

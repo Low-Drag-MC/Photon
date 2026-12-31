@@ -127,6 +127,12 @@ public interface IMaterial extends IConfigurable, IPersistedSerializable, ILDLRe
         return false;
     }
 
+    /** What the alpha of a texture leaves of a particle, for the shadows it casts. Null when all of it is there. */
+    @Nullable
+    default Silhouette silhouette() {
+        return null;
+    }
+
     default boolean usesTexture(ResourceLocation location) {
         return false;
     }

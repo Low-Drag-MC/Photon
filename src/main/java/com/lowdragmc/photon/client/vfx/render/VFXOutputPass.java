@@ -67,6 +67,10 @@ public final class VFXOutputPass extends PhotonFXRenderPass {
         return modelContext(renderRuntime.isTangent(), renderRuntime.getModelSource().vertexAnimation() != null);
     }
 
+    MaterialContext context(VFXOutputPart part) {
+        return shape == CompiledVFX.Shape.MESH ? modelContext(renderRuntime.isTangent(), part.usesVertexAnimation()) : instancedContext();
+    }
+
     private static MaterialContext modelContext(boolean tangent, boolean animated) {
         if (animated) {
             return tangent ? MaterialContext.PARTICLE_MODEL_INSTANCE_VAT_TANGENT
@@ -113,10 +117,8 @@ public final class VFXOutputPass extends PhotonFXRenderPass {
             if (!(particle instanceof VFXOutputDraw draw)) continue;
             for (var part : draw.parts()) {
                 if (!part.isReady()) continue;
-                var context = shape == CompiledVFX.Shape.MESH
-                        ? modelContext(renderRuntime.isTangent(), part.usesVertexAnimation()) : instancedContext();
                 var material = materialSetting.getMaterial();
-                context = part.context(context, material);
+                var context = part.context(context(part), material);
                 OwnTexture.show(part.ownTexture());
                 var shader = material.begin(context);
                 RenderSystem.setShader(() -> shader);

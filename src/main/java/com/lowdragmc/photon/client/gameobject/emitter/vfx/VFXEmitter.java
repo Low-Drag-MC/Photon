@@ -9,6 +9,7 @@ import com.lowdragmc.lowdraglib2.utils.virtuallevel.DummyWorld;
 import com.lowdragmc.photon.PhotonConfig;
 import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.PhotonParticleManager;
+import com.lowdragmc.photon.client.compat.iris.IrisCompat;
 import com.lowdragmc.photon.client.fx.FXRuntime;
 import com.lowdragmc.photon.client.fx.PreloadContext;
 import com.lowdragmc.photon.client.fx.timeline.AnimatedPropertyType;
@@ -25,8 +26,10 @@ import com.lowdragmc.photon.client.light.DynamicLightManager;
 import com.lowdragmc.photon.client.light.LightProvider;
 import com.lowdragmc.photon.client.light.LightSink;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
+import com.lowdragmc.photon.client.vfx.render.Eye;
 import com.lowdragmc.photon.client.vfx.render.Measured;
 import com.lowdragmc.photon.client.vfx.render.ObjectFrame;
+import com.lowdragmc.photon.client.vfx.render.ShadowCaster;
 import com.lowdragmc.photon.client.vfx.render.VFXBounds;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputDraw;
 import com.lowdragmc.photon.client.vfx.render.VFXOutputPass;
@@ -80,6 +83,8 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
     private static final int LONGEST_WAIT = 40;
     /** Milliseconds a preload that has to be done at once waits for a volume. */
     private static final int LONGEST_AWAITED = 10_000;
+    /** An effect that begins outside of the shadow map, by that many blocks at the most, may reach into it. */
+    private static final float LARGEST_CASTER = 64;
     /** Those with an instance. By identity. */
     private static final Set<VFXEmitter> PLAYING = Collections.newSetFromMap(new MapMaker().weakKeys().makeMap());
 
@@ -174,6 +179,7 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
     @Nullable
     private Vector3d origin;
     private final List<VFXOutputDraw> draws = new ArrayList<>();
+    private final List<ShadowCaster> casters = new ArrayList<>();
     private final List<VFXOutputLights> lights = new ArrayList<>();
     private final List<VFXOutputLights> hazes = new ArrayList<>();
     private final List<VFXOutputSmoke> smokes = new ArrayList<>();
@@ -272,6 +278,7 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
             draw.pass().preload(context, false, false);
             draw.preload(context);
         }
+        if (IrisCompat.isUsingShaderPack()) for (var caster : casters) caster.preload(context);
         for (var light : lights) context.onRenderThread(light::preload);
         for (var haze : hazes) context.onRenderThread(haze::preload);
         for (var smoke : smokes) context.onRenderThread(smoke::preload);
@@ -456,7 +463,10 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
                     case LIGHT, FEED, HAZE -> { }
                     case SMOKE -> smokes.add(new VFXOutputSmoke(instance, i, output, runtime.output(output), this));
                     case LIQUID -> liquids.add(new VFXOutputLiquid(instance, i, output, runtime.output(output), this));
-                    default -> draws.add(new VFXOutputDraw(instance, i, output, runtime.output(output), this));
+                    default -> {
+                        draws.add(new VFXOutputDraw(instance, i, output, runtime.output(output), this));
+                        if (output.shadow()) casters.add(new ShadowCaster(instance, i, output, runtime.output(output), this));
+                    }
                 }
             }
         }
@@ -468,6 +478,8 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
     private void closeDraws() {
         draws.forEach(VFXOutputDraw::close);
         draws.clear();
+        casters.forEach(ShadowCaster::close);
+        casters.clear();
         liquids.forEach(VFXOutputLiquid::close);
         liquids.clear();
         smokes.clear();
@@ -847,9 +859,7 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
     public void prepareRenderPass(RenderPassPipeline buffer) {
         if (drawsSolid) solidAt = VFXScheduler.frames();
         if (!isVisible() || !hasBegun() || isBeyond() || draws.isEmpty() && smokes.isEmpty() && liquids.isEmpty()) return;
-        var position = getWorldPosition(new Vector3d());
-        var frame = new ObjectFrame(pose(), new Quaternionf(transform().rotation()), new Vector3f(transform().scale()),
-                getLightColor(BlockPos.containing(position.x, position.y, position.z)), getT(shownPartialTicks), ageF + shownPartialTicks);
+        var frame = objectFrame();
         for (var draw : draws) {
             boolean here = draw.renderer().drawsTranslucent() ? !drawsSolid : drawsSolid || solidAt != VFXScheduler.frames();
             if (!here) continue;
@@ -864,6 +874,26 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
         for (var smoke : smokes) {
             smoke.frame(frame);
             buffer.pipeQueue(smoke.getRenderType(), Collections.singleton(smoke), this);
+        }
+    }
+
+    private ObjectFrame objectFrame() {
+        var position = getWorldPosition(new Vector3d());
+        return new ObjectFrame(pose(), new Quaternionf(transform().rotation()), new Vector3f(transform().scale()),
+                getLightColor(BlockPos.containing(position.x, position.y, position.z)), getT(shownPartialTicks), ageF + shownPartialTicks);
+    }
+
+    /**
+     * Has all that plays in {@code level} cast its shadows.
+     *
+     * @param reach how far around the camera the shadow map goes
+     */
+    public static void castShadows(Level level, Eye light, float reach, ShadowCaster.Map map) {
+        for (var emitter : List.copyOf(PLAYING)) {
+            if (emitter.casters.isEmpty() || emitter.getLevel() != level || !emitter.isVisible() || !emitter.isActive() || !emitter.hasBegun() || emitter.isBeyond()) continue;
+            var at = emitter.getWorldPosition(new Vector3d());
+            if (at.distance(light.position().x, light.position().y, light.position().z) > reach + LARGEST_CASTER) continue;
+            for (var caster : emitter.casters) caster.draw(light, emitter::objectFrame, map);
         }
     }
 

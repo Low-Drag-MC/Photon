@@ -132,7 +132,7 @@ public final class VFXOutputLiquid implements IParticle, VFXScheduler.FrameWork,
 
     double distance(Camera camera) {
         var pose = Objects.requireNonNull(frame).pose();
-        return VFXScheduler.toCamera(VFXSpace.LOCAL, pose, camera).getTranslation(new Vector3f()).length();
+        return VFXScheduler.toCamera(VFXSpace.LOCAL, pose, camera.getPosition()).getTranslation(new Vector3f()).length();
     }
 
     @Nullable
@@ -185,7 +185,9 @@ public final class VFXOutputLiquid implements IParticle, VFXScheduler.FrameWork,
             commands.upload(buffers.arguments.all(), data);
         }
         var frame = this.frame;
-        dispatch.uniform(VIEW_BINDING, commands.uniforms(VIEW.size(), (buffer, base) -> VFXOutputPart.writeView(buffer, base, recorder, this, frame, clip)))
+        var camera = Objects.requireNonNull(recorder.camera());
+        var eye = new Eye(camera.getPosition(), camera.rotation());
+        dispatch.uniform(VIEW_BINDING, commands.uniforms(VIEW.size(), (buffer, base) -> VFXOutputPart.writeView(buffer, base, eye, this, frame, clip)))
                 .storage(ATTRIBUTES, state().attributes().all(), GpuAccess.READ)
                 .storage(LISTS, state().lists().all(), GpuAccess.READ)
                 .storage(STATE, state().state().all(), GpuAccess.READ)

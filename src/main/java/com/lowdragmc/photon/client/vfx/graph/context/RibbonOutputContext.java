@@ -58,6 +58,7 @@ public class RibbonOutputContext extends OutputContext {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         nameAndLight(context);
+        shadowOption(context);
         choices.add(context, CONNECT, CONNECTS);
         choices.add(context, TEXTURE, TEXTURES);
         choices.add(context, SECTION, List.of(PLANE, CROSSED, TUBE));

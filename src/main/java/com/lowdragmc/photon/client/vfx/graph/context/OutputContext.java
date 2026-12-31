@@ -26,6 +26,8 @@ public abstract class OutputContext extends VFXContext {
     public static final String LIGHTING = "lighting";
     public static final String SORT = "sort";
     public static final String CULL = "cull";
+    /** Whether they are in the shadow map of a shader pack. */
+    public static final String SHADOW = "castsShadow";
     /** Particles are drawn from here on, in blocks from the camera. */
     public static final String NEAREST = "minDistance";
     /** Up to here; 0 for however far. */
@@ -62,6 +64,10 @@ public abstract class OutputContext extends VFXContext {
                 .withConfigurable((value, type) -> SourceValueConfigurators.look(value, shape(), isGivenMesh())).build();
     }
 
+    protected final void shadowOption(IOptionDefinitionContext context) {
+        context.addOption(SHADOW, TypeHandles.BOOL).withDefaultValue(false).build();
+    }
+
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         nameAndLight(context);
@@ -70,6 +76,7 @@ public abstract class OutputContext extends VFXContext {
         context.addOption(NEAREST, TypeHandles.FLOAT).withDefaultValue(0f).build();
         context.addOption(FARTHEST, TypeHandles.FLOAT).withDefaultValue(0f).build();
         context.addOption(SPREAD, TypeHandles.FLOAT).withDefaultValue(0f).build();
+        shadowOption(context);
     }
 
     @Override
@@ -141,6 +148,10 @@ public abstract class OutputContext extends VFXContext {
 
     public boolean culls() {
         return option(CULL, Boolean.class, false);
+    }
+
+    public boolean castsShadow() {
+        return option(SHADOW, Boolean.class, false);
     }
 
     /** {@link #SPREAD}, from 0 to 1. */

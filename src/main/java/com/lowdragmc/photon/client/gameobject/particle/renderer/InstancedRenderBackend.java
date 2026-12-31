@@ -700,24 +700,20 @@ abstract class InstancedRenderBackend {
         drawRange(shader, 0, instanceCount);
     }
 
-    void drawIndirect(ShaderInstance shader, int arguments, long offset) {
+    /** @param count how many draws, each with five uints of its own */
+    void drawIndirect(ShaderInstance shader, int arguments, int count, @Nullable VertexCapture capture) {
         if (resource == null || modelEboSize == 0) return;
         prepareDraw(shader, 0);
         glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, arguments);
-        GL40.glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, offset);
-        glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, 0);
-        drawCalls++;
-    }
-
-    void drawIndirect(ShaderInstance shader, int arguments, int count) {
-        if (resource == null || modelEboSize == 0) return;
-        prepareDraw(shader, 0);
-        glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, arguments);
-        if (GL.getCapabilities().glMultiDrawElementsIndirect != 0) {
+        if (capture != null) capture.begin();
+        if (count == 1) {
+            GL40.glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, 0);
+        } else if (GL.getCapabilities().glMultiDrawElementsIndirect != 0) {
             GL43.glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, 0, count, 0);
         } else {
             for (int i = 0; i < count; i++) GL40.glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, i * 20L);
         }
+        if (capture != null) capture.end();
         glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, 0);
         drawCalls++;
     }

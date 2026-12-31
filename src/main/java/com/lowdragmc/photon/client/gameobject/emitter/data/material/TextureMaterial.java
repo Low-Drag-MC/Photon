@@ -165,6 +165,11 @@ public class TextureMaterial extends ShaderInstanceMaterial {
     }
 
     @Override
+    public Silhouette silhouette() {
+        return new Silhouette(texture);
+    }
+
+    @Override
     public void preload(MaterialContext context, PreloadContext preload) {
         preload.texture(texture);
         preload.shader(() -> getShader(context));

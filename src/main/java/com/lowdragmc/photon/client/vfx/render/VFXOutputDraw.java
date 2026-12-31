@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import net.minecraft.util.RandomSource;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -35,8 +36,11 @@ public final class VFXOutputDraw implements IParticle, Measured, AutoCloseable {
     private final List<VFXOutputPart> parts = new ArrayList<>();
     private int asked;
 
+    /** The light it is drawn for; null when that is the camera. */
     @Nullable
-    private ObjectFrame frame;
+    private Eye eye;
+    @Nullable
+    private Supplier<ObjectFrame> frame;
     private final Matrix4f clip = new Matrix4f();
 
     /** @param owner answers for its age and randomness where the pipeline asks a particle */
@@ -86,12 +90,23 @@ public final class VFXOutputDraw implements IParticle, Measured, AutoCloseable {
 
     /** What the coming frame shows; before the draw is queued. */
     public void frame(ObjectFrame frame) {
+        this.frame = () -> frame;
+    }
+
+    /** The same as a light sees it: all of it there is, and what faces the camera faces the light. */
+    void light(Eye eye, Supplier<ObjectFrame> frame) {
+        this.eye = eye;
         this.frame = frame;
     }
 
     @Nullable
+    Eye eye() {
+        return eye;
+    }
+
+    @Nullable
     ObjectFrame frame() {
-        return frame;
+        return frame == null ? null : frame.get();
     }
 
     Matrix4f clip() {

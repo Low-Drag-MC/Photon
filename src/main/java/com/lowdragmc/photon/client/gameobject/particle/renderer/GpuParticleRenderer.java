@@ -81,14 +81,12 @@ public final class GpuParticleRenderer {
         return tiles != null && tiles.vertexAnimation() != null;
     }
 
-    /** @param arguments a buffer object with five uints for the draw at {@code offset} */
-    public void draw(ShaderInstance shader, int arguments, long offset) {
-        backend.drawIndirect(shader, arguments, offset);
-    }
-
-    /** That many draws, each with its own five uints, all of them given to the driver at once. */
-    public void draw(ShaderInstance shader, int arguments, int count) {
-        backend.drawIndirect(shader, arguments, count);
+    /**
+     * @param arguments a buffer object with five uints for each of {@code count} draws, all given to the driver at once
+     * @param capture   takes what the vertex shader makes, and nothing is drawn; null to draw
+     */
+    public void draw(ShaderInstance shader, int arguments, int count, @Nullable VertexCapture capture) {
+        backend.drawIndirect(shader, arguments, count, capture);
     }
 
     public void dispose() {

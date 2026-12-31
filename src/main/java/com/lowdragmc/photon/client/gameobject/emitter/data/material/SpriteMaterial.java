@@ -96,6 +96,15 @@ public class SpriteMaterial extends ShaderInstanceMaterial {
     }
 
     @Override
+    @Nullable
+    public Silhouette silhouette() {
+        var sprites = getSpriteSet();
+        if (sprites == null) return null;
+        var sprite = sprites.get(0, 1);
+        return new Silhouette(sprite.atlasLocation(), sprite.getU0(), sprite.getV0(), sprite.getU1(), sprite.getV1());
+    }
+
+    @Override
     public void setupUniform(MaterialContext context) {
         var shader = getShader(context);
         var sprite = getSpriteSet();

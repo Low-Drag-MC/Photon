@@ -14,6 +14,7 @@ public class SurfaceOutputContext extends OutputContext {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         nameAndLight(context);
+        shadowOption(context);
     }
 
     @Override

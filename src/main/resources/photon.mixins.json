@@ -34,7 +34,8 @@
     "iris.FullScreenQuadRendererAccessor",
     "iris.IrisRenderingPipelineAccessor",
     "iris.IrisRenderingPipelineMixin",
-    "iris.LevelRendererMixin"
+    "iris.LevelRendererMixin",
+    "iris.ShadowRendererMixin"
   ],
   "mixins": [
   ],

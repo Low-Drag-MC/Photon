@@ -10,6 +10,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.MeshPieces;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMesh;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.GpuParticleRenderer;
+import com.lowdragmc.photon.client.gameobject.particle.renderer.VertexCapture;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.ParticleInstanceSource;
 import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.ComputePipeline;
@@ -128,7 +129,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     void preload() {
         settleVariant();
         system.prepareOutput(output, variant);
-        if (output.ribbon() == null && variant.ordered()) system.prepareOrder(output, sort(), pick());
+        if (output.ribbon() == null && variant.ordered()) system.prepareOrder(output, sort(), culls(), pick());
     }
 
     boolean isReady() {
@@ -192,14 +193,22 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     }
 
     void draw(ShaderInstance shader) {
+        draw(shader, null);
+    }
+
+    /** @param capture see {@link GpuParticleRenderer#draw} */
+    void draw(ShaderInstance shader, @Nullable VertexCapture capture) {
         if (buffers.geometry == null || buffers.arguments == null) return;
-        Runnable drawing = () -> {
-            if (output.pieces()) buffers.geometry.draw(shader, GlDevice.idOf(buffers.arguments), draws());
-            else buffers.geometry.draw(shader, GlDevice.idOf(buffers.arguments), 0L);
-        };
+        Runnable drawing = () -> buffers.geometry.draw(shader, GlDevice.idOf(buffers.arguments), draws(), capture);
         var meter = draw.state().meter();
         if (meter == null) drawing.run();
         else meter.draw(device(), drawing);
+    }
+
+    /** How many vertices {@code particles} of them are at the most. */
+    long vertices(int particles) {
+        if (buffers.geometry == null) return 0;
+        return (long) buffers.geometry.indexCount() * Math.min(particles, system.system().capacity());
     }
 
     private int draws() {
@@ -212,7 +221,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
 
     @Nullable
     private ComputePipeline orderKernel() {
-        return system.order(output, sort(), pick());
+        return system.order(output, sort(), culls(), pick());
     }
 
     @Override
@@ -366,16 +375,21 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
             custom |= material.usesCustomData();
             meshAttributes |= material.usesMeshAttributes();
         }
+        if (draw.eye() != null) {
+            // none of the materials is there, and none of what they do
+            channels = 0;
+            custom = animation != null && animation.usesCustomPhase();
+        }
         if (animation != null) channels |= ANIMATION_CHANNELS;
         long supported = PhotonGpuChannels.supportedMask(kind);
-        framed = own != null && output.written().contains(VFXAttributes.TEX_INDEX) && (supported & FRAME_CHANNELS) == FRAME_CHANNELS;
+        framed = own != null && draw.eye() == null && output.written().contains(VFXAttributes.TEX_INDEX) && (supported & FRAME_CHANNELS) == FRAME_CHANNELS;
         if (framed) channels |= FRAME_CHANNELS;
         if (own == null) sheet.set(output.columns(), output.rows());
-        else if (framed) sheet.set(own);
+        else if (framed || draw.eye() != null) sheet.set(own);
         else sheet.set(1);
         channels &= supported;
         variant = new OutputGlsl.Variant(channels, custom,
-                output.ribbon() != null || output.culls() || output.range() != null || !share.isAll() || !sort().equals(OutputContext.SORT_OFF));
+                output.ribbon() != null || culls() || output.range() != null || !share.isAll() || !sort().equals(OutputContext.SORT_OFF));
         source.dataTexels = OutputGlsl.recordTexels(output, channels);
         source.customTexels = custom ? 4 : 0;
         return meshAttributes;
@@ -433,7 +447,9 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     }
 
     private void writeView(ByteBuffer buffer, int base, VFXScheduler.Recorder recorder) {
-        writeView(buffer, base, recorder, draw, Objects.requireNonNull(draw.frame()), draw.clip());
+        var camera = recorder.camera();
+        var eye = draw.eye() != null ? draw.eye() : new Eye(Objects.requireNonNull(camera).getPosition(), camera.rotation());
+        writeView(buffer, base, eye, draw, Objects.requireNonNull(draw.frame()), draw.clip());
         put(buffer, base, "pv_modelPivot", isMesh() ? renderer.getModelPivot() : new Vector3f());
         VIEW.put(buffer, base, "pv_modelReach", isMesh() ? reach(source.modelSource()) : HALF_DIAGONAL);
         VIEW.putInts(buffer, base, "pv_columns", sheet.x);
@@ -448,16 +464,15 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     }
 
     /** All of it that is the same for every kind of output. */
-    static void writeView(ByteBuffer buffer, int base, VFXScheduler.Recorder recorder, Measured shown, ObjectFrame frame, Matrix4f clip) {
-        var camera = Objects.requireNonNull(recorder.camera());
+    static void writeView(ByteBuffer buffer, int base, Eye camera, Measured shown, ObjectFrame frame, Matrix4f clip) {
         var space = shown.system().system().space();
         boolean local = space == VFXSpace.LOCAL;
         // world positions count from the origin of the last step, wherever the object is by now
         var pose = local ? frame.pose() : Objects.requireNonNull(shown.instance().latestPose());
-        var eye = camera.getPosition();
+        var eye = camera.position();
         var origin = frame.pose().origin();
         var at = frame.pose().localToWorld().getTranslation(new Vector3f());
-        put(buffer, base, "pv_toCamera", VFXScheduler.toCamera(space, pose, camera));
+        put(buffer, base, "pv_toCamera", VFXScheduler.toCamera(space, pose, eye));
         put(buffer, base, "pv_clip", clip);
         put(buffer, base, "pv_cameraRotation", camera.rotation());
         put(buffer, base, "pv_spaceRotation", local ? frame.rotation() : new Quaternionf());
@@ -505,11 +520,16 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
 
     /** The output's order, with Auto decided by how the materials blend. */
     private String sort() {
+        if (draw.eye() != null) return OutputContext.SORT_OFF;
         if (!output.sort().equals(OutputContext.SORT_AUTO)) return output.sort();
         for (var material : renderer.getMaterials()) {
             if (dependsOnOrder(material)) return OutputContext.SORT_FAR_FIRST;
         }
         return OutputContext.SORT_OFF;
+    }
+
+    private boolean culls() {
+        return output.culls() && draw.eye() == null;
     }
 
     private static boolean dependsOnOrder(MaterialSetting material) {
