@@ -11,6 +11,7 @@ import com.lowdragmc.photon.client.vfx.cache.CacheLibrary;
 import com.lowdragmc.photon.client.vfx.data.points.PointClouds;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeCache;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.ShapeTextureCache;
+import com.lowdragmc.photon.client.vfx.data.sound.SoundTap;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
 import com.lowdragmc.photon.gui.editor.resource.MeshResource;
@@ -28,6 +29,7 @@ import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
+import net.neoforged.neoforge.client.event.sound.SoundEngineLoadEvent;
 
 
 @OnlyIn(Dist.CLIENT)
@@ -36,6 +38,7 @@ public class PhotonClientProxy extends PhotonCommonProxy {
     public PhotonClientProxy(IEventBus eventBus) {
         super(eventBus);
         eventBus.addListener(this::clientSetup);
+        eventBus.addListener((SoundEngineLoadEvent event) -> SoundTap.onReload());
         eventBus.addListener(this::shaderRegistry);
         eventBus.addListener(this::registerModels);
         eventBus.addListener(this::registerReloadListeners);

@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "plugin": "com.lowdragmc.photon.core.mixins.PhotonMixinPlugin",
   "client": [
+    "ChannelMixin",
     "ClientLevelMixin",
     "EntityRenderDispatcherMixin",
     "GameRendererMixin",
@@ -22,6 +23,7 @@
     "accessor.RenderTypeAccessors$Texture",
     "accessor.RenderTypeAccessors$Type",
     "accessor.SharedZipFileAccessAccessor",
+    "accessor.SoundEngineAccessor",
     "accessor.WalkAnimationStateAccessor",
     "iris.BlendOverrideAccessors$BlendModeOverrideAccessor",
     "iris.BlendOverrideAccessors$BufferBlendOverrideAccessor",

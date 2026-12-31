@@ -23,6 +23,7 @@ import com.lowdragmc.photon.client.light.VoxelWorld;
 import com.lowdragmc.photon.client.light.dev.LightCommands;
 import com.lowdragmc.photon.client.postfx.PhotonPostFX;
 import com.lowdragmc.photon.client.postfx.runtime.PostFXCamera;
+import com.lowdragmc.photon.client.vfx.data.sound.SoundTap;
 import com.lowdragmc.photon.client.vfx.data.world.SectionCache;
 import com.lowdragmc.photon.client.vfx.render.WorldHaze;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
@@ -42,6 +43,8 @@ import net.neoforged.neoforge.client.event.RenderGuiEvent;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
+import net.neoforged.neoforge.client.event.sound.PlaySoundSourceEvent;
+import net.neoforged.neoforge.client.event.sound.PlayStreamingSourceEvent;
 import net.neoforged.neoforge.event.TagsUpdatedEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -58,6 +61,16 @@ public class PhotonClientListeners {
         if (Platform.isDevEnv()) {
             dispatcher.register(LightCommands.create());
         }
+    }
+
+    @SubscribeEvent
+    public static void onPlaySound(PlaySoundSourceEvent event) {
+        SoundTap.onPlay(event.getEngine(), event.getSound(), event.getChannel());
+    }
+
+    @SubscribeEvent
+    public static void onPlayStream(PlayStreamingSourceEvent event) {
+        SoundTap.onPlay(event.getEngine(), event.getSound(), event.getChannel());
     }
 
     @SubscribeEvent

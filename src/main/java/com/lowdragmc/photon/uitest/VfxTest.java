@@ -191,6 +191,11 @@ final class VfxTest {
         return arguments == null ? 0 : VfxSim.read(arguments).getInt(4);
     }
 
+    /** The emitters of all that plays, in the order they were played. */
+    static List<VFXEmitter> all() {
+        return PLAYING.stream().map(VfxTest::playing).toList();
+    }
+
     static VFXEmitter playing(BlockEffectExecutor executor) {
         for (var object : executor.getRuntime().objects.values()) {
             if (object instanceof VFXEmitter emitter) return emitter;
