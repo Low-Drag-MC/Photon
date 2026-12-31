@@ -10,30 +10,51 @@ import com.lowdragmc.photon.client.gpu.GpuVolume;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.VFXDataContext;
 import com.lowdragmc.photon.client.vfx.data.VFXInput;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 
 /**
  * A volume in its own box. {@code pd_<name>At} is what is at a place of it, {@code pd_<name>Distance},
  * {@code pd_<name>Slope} and {@code pd_<name>Point} take it for the distance to a surface.
+ *
+ * @param space where it is when it is around an entity; any other is where it is put
  */
-public record VolumeData(VFXInput volume, boolean repeats) implements VFXData {
+public record VolumeData(VFXInput volume, VFXSpace space, boolean repeats) implements VFXData {
     // by identity; a volume never changes
     private static final Map<Volume, GpuVolume> TEXTURES = new MapMaker().weakKeys().makeMap();
 
-    public VolumeData(VFXInput volume) {
-        this(volume, false);
+    public VolumeData(VFXInput volume, VFXSpace space) {
+        this(volume, space, false);
     }
 
     public String name() {
-        return (repeats ? "tiled" : "volume") + Integer.toUnsignedString(volume.hashCode(), 36);
+        return (repeats ? "tiled" : "volume") + Integer.toUnsignedString(volume.hashCode(), 36) + (space == VFXSpace.WORLD ? "w" : "");
     }
 
     @Override
     public int uniforms() {
         return 1;
+    }
+
+    @Override
+    public boolean isReady(Function<String, Object> values) {
+        var source = VolumeValue.of(volume, values);
+        return source.moving() == null ? !source.isUnderWay() : MovingVolume.isReady();
+    }
+
+    @Override
+    public int preparations() {
+        return 1;
+    }
+
+    @Override
+    public void prepare(int round, VFXDataContext context, CommandList commands) {
+        var moving = VolumeValue.of(volume, context.instance()).moving();
+        if (moving != null) context.system().extra(this, MovingVolume::new).update(moving, context, space, commands);
     }
 
     @Override
@@ -121,7 +142,12 @@ public record VolumeData(VFXInput volume, boolean repeats) implements VFXData {
 
     @Override
     public void bind(VFXDataContext context, CommandList commands, CommandList.DispatchBuilder kernel, Slots slots) {
-        var shown = volume.of(context.instance(), VolumeValue.class, VolumeValue.defaultValue()).source().get();
+        var source = VolumeValue.of(volume, context.instance());
+        if (source.moving() != null) {
+            bind(context.system().extra(this, MovingVolume::new), commands, kernel, slots);
+            return;
+        }
+        var shown = source.get();
         var block = block();
         kernel.uniform(slots.uniform(), commands.uniforms(block.size(), (buffer, base) -> {
             if (shown == null) return;
@@ -133,6 +159,20 @@ public record VolumeData(VFXInput volume, boolean repeats) implements VFXData {
             block.putInts(buffer, base, "pd_" + name() + "There", 1);
         }));
         if (shown != null) kernel.texture(slots.texture(), TEXTURES.computeIfAbsent(shown, VolumeData::upload).sampled(true, repeats));
+    }
+
+    private void bind(MovingVolume moving, CommandList commands, CommandList.DispatchBuilder kernel, Slots slots) {
+        var block = block();
+        var texture = moving.texture();
+        kernel.uniform(slots.uniform(), commands.uniforms(block.size(), (buffer, base) -> {
+            if (texture == null) return;
+            block.put(buffer, base, "pd_" + name() + "Min", moving.min.x, moving.min.y, moving.min.z);
+            block.put(buffer, base, "pd_" + name() + "Max", moving.max.x, moving.max.y, moving.max.z);
+            block.put(buffer, base, "pd_" + name() + "Lowest", moving.lowest);
+            block.put(buffer, base, "pd_" + name() + "Step", moving.cell, moving.cell, moving.cell);
+            block.putInts(buffer, base, "pd_" + name() + "There", 1);
+        }));
+        if (texture != null) kernel.volume(slots.texture(), texture, true);
     }
 
     private static GpuVolume upload(Volume volume) {

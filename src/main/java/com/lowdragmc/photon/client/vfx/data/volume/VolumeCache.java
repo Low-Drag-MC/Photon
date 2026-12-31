@@ -47,6 +47,12 @@ public final class VolumeCache implements ResourceManagerReloadListener {
         }, Util.backgroundExecutor())).getNow(null);
     }
 
+    /** Whether it has been asked for, and is still being made. */
+    public synchronized boolean isUnderWay(Object key) {
+        var made = volumes.get(key);
+        return made != null && !made.isDone();
+    }
+
     public synchronized void invalidate(Object key) {
         volumes.remove(key);
     }

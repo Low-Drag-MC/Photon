@@ -1,24 +1,12 @@
 package com.lowdragmc.photon.client.vfx.data.mesh;
 
-import com.lowdragmc.photon.client.gameobject.emitter.data.model.EntityForm;
-import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
-import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMesh;
 import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.GpuAccess;
-import com.lowdragmc.photon.client.gpu.GpuBuffer;
-import com.lowdragmc.photon.client.gpu.GpuDevice;
-import com.lowdragmc.photon.client.gpu.gl.GlDevice;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.VFXDataContext;
 import com.lowdragmc.photon.client.vfx.data.VFXInput;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import java.util.List;
-import java.util.Objects;
-import org.jetbrains.annotations.Nullable;
-import org.joml.Matrix3f;
-import org.joml.Matrix4f;
-import org.joml.Vector3d;
-import org.joml.Vector3f;
 
 /**
  * The surface of a mesh, in the pose it is in. {@code pd_<name>Surface}, {@code pd_<name>Edge} and
@@ -68,108 +56,6 @@ public record MeshSurfaceData(VFXInput mesh, VFXSpace space, int across) impleme
     /** Blocks squared, when nothing makes it larger. */
     public String area() {
         return "pd_" + name() + "Area";
-    }
-
-    /** The buffer that was bound last, and for a mesh that moves one of its own. */
-    private static final class Held implements AutoCloseable {
-        @Nullable
-        private GpuBuffer shown;
-        @Nullable
-        private GpuBuffer own;
-        @Nullable
-        private PhotonMesh topology;
-        @Nullable
-        private PhotonMesh pose;
-        /** What the pose with that {@link #revision} came from. */
-        @Nullable
-        private Object posedBy;
-        private long revision;
-        private final Matrix4f placed = new Matrix4f();
-        private final Vector3f from = new Vector3f();
-        private final int across;
-
-        private Held(int across) {
-            this.across = across;
-        }
-
-        /** @param from what {@code place} counts from */
-        private void update(@Nullable EntityForm form, Matrix4f place, Vector3f from, CommandList commands) {
-            if (form == null) {
-                shown = MeshSurfaces.of(PhotonMesh.EMPTY, false, across, commands);
-                return;
-            }
-            var mesh = form.mesh();
-            if (own == null || topology != mesh) {
-                if (own != null) commands.closeAfter(own);
-                own = MeshSurfaces.create(mesh, form.textures()::get, across, commands);
-                topology = mesh;
-                posedBy = null;
-            }
-            shown = own;
-            if (mesh.isEmpty() || posedBy == form && revision == form.pose() && placed.equals(place) && this.from.equals(from)) return;
-            var geometry = form.geometry().clone();
-            var normals = place.normal(new Matrix3f());
-            var at = new Vector3f();
-            for (int i = 0; i < geometry.length; i += PhotonMesh.FLOATS_PER_GEOMETRY) {
-                place.transformPosition(at.set(geometry[i], geometry[i + 1], geometry[i + 2]));
-                geometry[i] = at.x;
-                geometry[i + 1] = at.y;
-                geometry[i + 2] = at.z;
-                normals.transform(at.set(geometry[i + 3], geometry[i + 4], geometry[i + 5]));
-                geometry[i + 3] = at.x;
-                geometry[i + 4] = at.y;
-                geometry[i + 5] = at.z;
-            }
-            MeshSurfaces.pose(commands, own, mesh, geometry, from);
-            posedBy = form;
-            revision = form.pose();
-            placed.set(place);
-            this.from.set(from);
-            pose = null;
-        }
-
-        private void update(IModelSource source, CommandList commands) {
-            var mesh = source.getMesh();
-            var whole = MeshSurfaces.of(mesh.topology(), source.hasAtlasUV(), across, commands);
-            var moving = source.asDynamic();
-            // its pose may be on the GPU alone, and then in the very form it is needed in
-            boolean there = moving != null && moving.glBuffer() != 0 && !moving.glPackedNormals();
-            if (moving != null) moving.onDrawn();
-            if (mesh == mesh.topology() && !there) {
-                shown = whole;
-                return;
-            }
-            if (own == null || topology != mesh.topology()) {
-                if (own != null) commands.closeAfter(own);
-                own = Objects.requireNonNull(GpuDevice.get()).createBuffer("vfx posed mesh", whole.size());
-                commands.copy(whole.all(), own.all());
-                topology = mesh.topology();
-                pose = null;
-                posedBy = null;
-            }
-            if (there) {
-                if (posedBy != moving || revision != moving.revision()) {
-                    var target = MeshSurfaces.geometry(own, mesh);
-                    var given = ((GlDevice) Objects.requireNonNull(GpuDevice.get())).wrap("vfx given pose", moving.glBuffer(),
-                            moving.glByteOffset() + target.size());
-                    commands.copy(given.slice(moving.glByteOffset(), target.size()), target);
-                    revision = moving.revision();
-                    posedBy = moving;
-                    pose = null;
-                }
-            } else if (pose != mesh) {
-                MeshSurfaces.pose(commands, own, mesh, mesh.geometry(), new Vector3f());
-                pose = mesh;
-                posedBy = null;
-            }
-            shown = own;
-        }
-
-        @Override
-        public void close() {
-            if (own != null) own.close();
-            own = null;
-        }
     }
 
     public String name() {
@@ -351,39 +237,17 @@ public record MeshSurfaceData(VFXInput mesh, VFXSpace space, int across) impleme
                     }
                     surface.color *= vec4(all.rgb / max(all.a, 1.0), 1.0);""";
 
-    private Held held(VFXDataContext context) {
-        return context.system().extra(this, () -> new Held(across));
+    private PosedMesh posed(VFXDataContext context) {
+        return context.system().extra(this, () -> new PosedMesh(across));
     }
 
     @Override
     public void prepare(int round, VFXDataContext context, CommandList commands) {
-        var source = MeshValue.of(mesh, context.instance());
-        var entity = source.asEntityModel();
-        if (entity == null) {
-            held(context).update(context.instance().taken(source), commands);
-            return;
-        }
-        context.instance().hides(entity);
-        // the numbers of a far away place in the world are too coarse
-        var from = space == VFXSpace.WORLD ? new Vector3f().set(context.origin()) : new Vector3f();
-        var form = entity.find(context.level(), context.host().owner(), context.place(), context.instance().clock(), context.instance());
-        if (form != null) {
-            held(context).update(form, place(context, form.place()), from, commands);
-        } else {
-            held(context).update(entity.figure(), space == VFXSpace.LOCAL ? new Matrix4f() : context.localToWorld(), from, commands);
-        }
-    }
-
-    /** From an entity's own frame, which is that of the world but for where it is, to the {@link #space}, there counted from the effect. */
-    private Matrix4f place(VFXDataContext context, Vector3d entity) {
-        var fromOrigin = new Matrix4f().translation(new Vector3f().set(entity.sub(context.origin(), new Vector3d())));
-        if (space == VFXSpace.WORLD) return fromOrigin;
-        // an effect scaled down to nothing has no inside to be put in
-        return context.localToWorld().determinant() == 0 ? fromOrigin : context.localToWorld().invert(new Matrix4f()).mul(fromOrigin);
+        posed(context).update(MeshValue.of(mesh, context.instance()), context, space, commands);
     }
 
     @Override
     public void bind(VFXDataContext context, CommandList commands, CommandList.DispatchBuilder kernel, Slots slots) {
-        kernel.storage(slots.storage(), Objects.requireNonNull(held(context).shown).all(), GpuAccess.READ);
+        kernel.storage(slots.storage(), posed(context).buffer().all(), GpuAccess.READ);
     }
 }

@@ -50,6 +50,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import lombok.Getter;
 import net.minecraft.client.Camera;
@@ -57,6 +58,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.Util;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -76,6 +78,8 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
     private static final int UNSEEN = 3;
     /** Ticks it waits for a frame at most. */
     private static final int LONGEST_WAIT = 40;
+    /** Milliseconds a preload that has to be done at once waits for a volume. */
+    private static final int LONGEST_AWAITED = 10_000;
     /** Those with an instance. By identity. */
     private static final Set<VFXEmitter> PLAYING = Collections.newSetFromMap(new MapMaker().weakKeys().makeMap());
 
@@ -245,6 +249,7 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
                 for (var event : toldEvents()) for (var reaction : event.reactions().source()) reaction.getAction().preload(context);
             });
             context.whenReady(this::isBuilt, () -> preloadOutputs(context));
+            context.whenReady(this::hasData, this::awaitData);
         });
         for (var reaction : config.getReactions()) reaction.getAction().preload(context);
         context.afterwards(() -> config.setWarm(program()));
@@ -353,7 +358,7 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
     }
 
     private boolean isPlayable(@Nullable VFXPrograms.Entry current) {
-        return current == null || current.program().isReady() & config.isWarm(current, this::shallowCopy);
+        return current == null || current.program().isReady() & config.isWarm(current, this::shallowCopy) & current.program().compiled().hasData(runtime::value);
     }
 
     private boolean isRead() {
@@ -364,6 +369,17 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
     private boolean isBuilt() {
         var current = program();
         return current == null || current.program().isReady();
+    }
+
+    private boolean hasData() {
+        var current = program();
+        return current == null || !current.isUnderWay() && current.program().compiled().hasData(runtime::value);
+    }
+
+    /** Does nothing unless nobody has waited so far. */
+    private void awaitData() {
+        long since = Util.getMillis();
+        while (!hasData() && Util.getMillis() - since < LONGEST_AWAITED) LockSupport.parkNanos(200_000);
     }
 
     /** Whether it has been removed before it began, and would never come to an end. */

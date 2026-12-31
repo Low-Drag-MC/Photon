@@ -6,6 +6,7 @@ import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeData;
 import com.lowdragmc.photon.client.vfx.data.volume.VolumeValue;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.VFXTypes;
 import java.util.List;
 import org.joml.Vector3f;
@@ -37,8 +38,8 @@ final class VolumeShape implements VFXShape {
     }
 
     @Override
-    public Functions functions(ShaderCompileContext ctx, VFXScope vfx) {
-        var data = new VolumeData(vfx.object(VOLUME));
+    public Functions functions(ShaderCompileContext ctx, VFXScope vfx, VFXSpace space) {
+        var data = new VolumeData(vfx.object(VOLUME), space);
         vfx.use(data);
         var size = ctx.temp(GlslType.VEC3, "pv_nonzero(" + ctx.input(SIZE) + ")");
         var name = "pd_" + data.name();

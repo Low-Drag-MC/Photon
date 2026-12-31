@@ -22,6 +22,17 @@ public interface IVolumeSource extends IConfigurable, IPersistedSerializable, IL
     @Nullable
     Volume get();
 
+    /** Whether {@link #get} has nothing to give yet, which it is asked for by this as well. False when it never will. */
+    default boolean isUnderWay() {
+        return false;
+    }
+
+    /** The source this one is, or stands for, when it is around something that moves: that is measured on the GPU instead. */
+    @Nullable
+    default MeshVolumeSource moving() {
+        return null;
+    }
+
     default CompoundTag save() {
         return (CompoundTag) CODEC.encodeStart(NbtOps.INSTANCE, this).result().orElse(new CompoundTag());
     }

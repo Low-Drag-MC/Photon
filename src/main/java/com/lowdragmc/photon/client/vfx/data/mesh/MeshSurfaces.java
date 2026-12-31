@@ -40,19 +40,25 @@ final class MeshSurfaces {
     private MeshSurfaces() {
     }
 
-    /** Has the mesh in {@code buffer} be where {@code geometry} says, as {@link PhotonMesh#geometry()} would, counted from {@code from}. */
-    static void pose(CommandList commands, GpuBuffer buffer, PhotonMesh mesh, float[] geometry, Vector3f from) {
-        if (geometry.length == 0) return;
+    /**
+     * Has the mesh in {@code buffer} be where {@code geometry} says, as {@link PhotonMesh#geometry()} would, counted from {@code from}.
+     *
+     * @return the lower corner of the box around it and the upper one, each with a number to spare
+     */
+    static float[] pose(CommandList commands, GpuBuffer buffer, PhotonMesh mesh, float[] geometry, Vector3f from) {
+        var corners = bounds(geometry);
+        if (geometry.length == 0) return corners;
         var data = ByteBuffer.allocateDirect(geometry.length * 4).order(ByteOrder.nativeOrder());
         data.asFloatBuffer().put(geometry);
         commands.upload(geometry(buffer, mesh), data);
         var bounds = ByteBuffer.allocateDirect(12 * 4).order(ByteOrder.nativeOrder());
-        for (float edge : bounds(geometry)) bounds.putFloat(edge);
+        for (float edge : corners) bounds.putFloat(edge);
         bounds.putFloat(from.x).putFloat(from.y).putFloat(from.z).putFloat(0);
         commands.upload(buffer.slice(BOUNDS_WORD * 4L, 12 * 4), bounds.flip());
+        return corners;
     }
 
-    private static float[] bounds(float[] geometry) {
+    static float[] bounds(float[] geometry) {
         if (geometry.length == 0) return new float[8];
         var low = new Vector3f(Float.MAX_VALUE);
         var high = new Vector3f(-Float.MAX_VALUE);

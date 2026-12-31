@@ -8,6 +8,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDe
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.Choices;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import java.util.List;
 import org.jetbrains.annotations.Nullable;
@@ -41,8 +42,9 @@ public final class ShapePorts {
         context.addInputPort(ANGLES, RenderTypeGraphTypes.VEC3).withDefaultValue(new Vector3f());
     }
 
-    public static Placed read(ShaderCompileContext ctx, VFXScope vfx, VFXShape shape) {
-        var functions = shape.functions(ctx, vfx);
+    /** @param space that its inputs are in */
+    public static Placed read(ShaderCompileContext ctx, VFXScope vfx, VFXShape shape, VFXSpace space) {
+        var functions = shape.functions(ctx, vfx, space);
         var center = ctx.temp(GlslType.VEC3, ctx.input(CENTER).code());
         var turn = ctx.temp(GlslType.VEC4, "pv_euler(" + ctx.input(ANGLES) + ")");
         return new Placed(functions, center.code(), turn.code());

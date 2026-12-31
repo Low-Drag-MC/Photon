@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.vfx.data;
 
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
+import java.util.function.Function;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -11,7 +12,12 @@ import org.jetbrains.annotations.Nullable;
 public record VFXInput(@Nullable String variable, @Nullable Object fallback) {
 
     public <T> T of(@Nullable VFXInstance instance, Class<T> type, T otherwise) {
-        var own = variable == null || instance == null ? null : instance.value(variable);
+        return of(instance == null ? any -> null : instance::value, type, otherwise);
+    }
+
+    /** @param values what the variables of that name are set to, null for one that is not */
+    public <T> T of(Function<String, Object> values, Class<T> type, T otherwise) {
+        var own = variable == null ? null : values.apply(variable);
         return type.isInstance(own) ? type.cast(own) : type.isInstance(fallback) ? type.cast(fallback) : otherwise;
     }
 }

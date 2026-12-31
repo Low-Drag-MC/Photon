@@ -35,7 +35,7 @@ public class ConformBlock extends AbstractForceBlock {
 
     @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        var shape = ShapePorts.read(ctx, vfx, ShapePorts.of(getNodeModel()));
+        var shape = ShapePorts.read(ctx, vfx, ShapePorts.of(getNodeModel()), space());
         var local = ctx.temp(GlslType.VEC3, shape.inside(vfx.fromSimulation(vfx.read(VFXAttributes.POSITION),
                 Meaning.POSITION, space()).code()));
         var distance = ctx.temp(GlslType.FLOAT, shape.distance(local.code()) + scale(vfx));

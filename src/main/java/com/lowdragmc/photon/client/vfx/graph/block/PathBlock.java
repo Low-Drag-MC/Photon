@@ -191,7 +191,7 @@ public class PathBlock extends VFXBlock {
     }
 
     private ShaderExpr around(ShaderCompileContext ctx, VFXScope vfx, ShaderExpr share, ShaderExpr way) {
-        var shape = ShapePorts.read(ctx, vfx, shape());
+        var shape = ShapePorts.read(ctx, vfx, shape(), space());
         var place = at(ctx, shape, share.code());
         // on a way that ends, both sides of the end are on it
         var before = at(ctx, shape, share + " - 1e-3");

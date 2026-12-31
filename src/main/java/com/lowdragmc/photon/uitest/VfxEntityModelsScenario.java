@@ -64,7 +64,7 @@ import static com.lowdragmc.photon.uitest.VfxSim.max;
 @LDLRegisterClient(name = "vfx_entity_models", group = "photon", registry = UIScenario.REGISTRY,
         environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxEntityModelsScenario implements UIScenario {
-    private static final Vector3d ORIGIN = new Vector3d(1000.5, 80, -2000.25);
+    static final Vector3d ORIGIN = new Vector3d(1000.5, 80, -2000.25);
     private static final Matrix4f TURNED = new Matrix4f().translate(3, 1, -2).rotateY(0.7f).rotateX(0.3f).scale(2, 2, 2);
 
     @Override
@@ -94,7 +94,7 @@ public class VfxEntityModelsScenario implements UIScenario {
         ctx.check(what, Math.abs(expected - got) <= within, expected, got);
     }
 
-    private static <E extends Entity> E create(TestContext ctx, EntityType<E> type, double x, double y, double z, float turned) {
+    static <E extends Entity> E create(TestContext ctx, EntityType<E> type, double x, double y, double z, float turned) {
         var entity = type.create(ctx.level());
         if (entity == null) throw new IllegalStateException("No " + type);
         entity.moveTo(ORIGIN.x + x, ORIGIN.y + y, ORIGIN.z + z, turned, 0);
@@ -158,7 +158,7 @@ public class VfxEntityModelsScenario implements UIScenario {
         });
     }
 
-    private static Vector3f[][] faces(EntityForm form) {
+    static Vector3f[][] faces(EntityForm form) {
         var mesh = form.mesh();
         var faces = new Vector3f[mesh.triangleCount()][3];
         for (int i = 0; i < mesh.indices().length; i++) {
@@ -168,7 +168,7 @@ public class VfxEntityModelsScenario implements UIScenario {
         return faces;
     }
 
-    private static double distance(Vector3f p, Vector3f[] face) {
+    static double distance(Vector3f p, Vector3f[] face) {
         var nearest = new Vector3d();
         Intersectiond.findClosestPointOnTriangle(new Vector3d(face[0]), new Vector3d(face[1]), new Vector3d(face[2]), new Vector3d(p), nearest);
         return nearest.distance(p.x, p.y, p.z);

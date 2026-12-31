@@ -31,7 +31,7 @@ public class ShapeDistanceNode extends VFXOperator {
 
     @Override
     protected void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        var shape = ShapePorts.read(ctx, vfx, ShapePorts.of(getNodeModel()));
+        var shape = ShapePorts.read(ctx, vfx, ShapePorts.of(getNodeModel()), VFXSpace.LOCAL);
         var local = ctx.temp(GlslType.VEC3, shape.inside(own(ctx, vfx, "position", VFXSpace.LOCAL).code()));
         ctx.output("distance", new ShaderExpr(shape.distance(local.code()), GlslType.FLOAT));
         ctx.output("away", new ShaderExpr(shape.outside(shape.slope(ctx, local.code())), GlslType.VEC3));

@@ -7,6 +7,7 @@ import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.syncdata.annotation.Persisted;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.JsonModelSource;
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMesh;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshData;
 import com.lowdragmc.photon.client.gameobject.emitter.data.shape.MeshDataConfigurator;
 import com.lowdragmc.photon.client.vfx.graph.gui.SourceValueConfigurators;
@@ -52,14 +53,32 @@ public final class MeshVolumeSource implements IVolumeSource {
 
     @Nullable
     @Override
+    public MeshVolumeSource moving() {
+        return getMesh().asEntityModel() != null || getMesh().asDynamic() != null ? this : null;
+    }
+
+    /** Of one that moves, in the pose it was built in. */
+    @Nullable
+    @Override
     public Volume get() {
-        // in the pose it was built in: one that moves would never be done
-        var shape = getMesh().getMesh().topology();
+        return of(getMesh().getMesh());
+    }
+
+    @Override
+    public boolean isUnderWay() {
+        return get() == null && volumes(getMesh().getMesh().topology()).isUnderWay(new Settings(resolution, shell));
+    }
+
+    @Nullable
+    Volume of(PhotonMesh mesh) {
+        var shape = mesh.topology();
         if (shape.isEmpty()) return null;
-        int resolution = Math.clamp(this.resolution, 8, 128);
-        float shell = this.shell;
-        return shape.keep(VolumeCache.class, () -> new VolumeCache(MOST))
-                .get(new Settings(resolution, shell), () -> DistanceBaker.bake(shape, resolution, shell));
+        var settings = new Settings(resolution, shell);
+        return volumes(shape).get(settings, () -> DistanceBaker.bake(shape, Math.clamp(settings.resolution, 8, 128), settings.shell));
+    }
+
+    private static VolumeCache volumes(PhotonMesh topology) {
+        return topology.keep(VolumeCache.class, () -> new VolumeCache(MOST));
     }
 
     @Override

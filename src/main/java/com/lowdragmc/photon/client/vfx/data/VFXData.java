@@ -1,6 +1,7 @@
 package com.lowdragmc.photon.client.vfx.data;
 
 import com.lowdragmc.photon.client.gpu.CommandList;
+import java.util.function.Function;
 
 /**
  * Something outside a particle system that its kernels read: the blocks around, the scene's depth, a mesh, a volume.
@@ -30,6 +31,16 @@ public interface VFXData {
 
     default int textures() {
         return 0;
+    }
+
+    /**
+     * Whether all it gives is there, or never will be: an effect does not begin before. Asked for as long as one waits,
+     * which has to be what it is begun with.
+     *
+     * @param values what the variables of the graph are set to, null for one that is not
+     */
+    default boolean isReady(Function<String, Object> values) {
+        return true;
     }
 
     /** How many rounds of its own work come before every dispatch that uses it. */

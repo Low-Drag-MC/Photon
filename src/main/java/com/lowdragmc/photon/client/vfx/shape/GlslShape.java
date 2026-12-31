@@ -2,6 +2,7 @@ package com.lowdragmc.photon.client.vfx.shape;
 
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import java.util.List;
 import java.util.function.Consumer;
 import org.jetbrains.annotations.Nullable;
@@ -23,7 +24,7 @@ public record GlslShape(String id, String library, String distance, String point
     }
 
     @Override
-    public Functions functions(ShaderCompileContext ctx, VFXScope vfx) {
+    public Functions functions(ShaderCompileContext ctx, VFXScope vfx, VFXSpace space) {
         vfx.include(library);
         var arguments = new StringBuilder();
         for (var parameter : parameters) {

@@ -36,7 +36,7 @@ public class VolumeNode extends VFXOperator {
 
     @Override
     protected void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        var volume = new VolumeData(vfx.object("volume"), option(REPEAT, Boolean.class, false));
+        var volume = new VolumeData(vfx.object("volume"), space(SPACE), option(REPEAT, Boolean.class, false));
         vfx.use(volume);
         var position = own(ctx, vfx, "position", space(SPACE));
         var local = ctx.temp(GlslType.VEC3, Placement.read(ctx).inside(position.code()));

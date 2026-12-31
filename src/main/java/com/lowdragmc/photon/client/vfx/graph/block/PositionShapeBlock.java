@@ -42,7 +42,7 @@ public class PositionShapeBlock extends VFXBlock {
 
     @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        var shape = ShapePorts.read(ctx, vfx, ShapePorts.of(getNodeModel()));
+        var shape = ShapePorts.read(ctx, vfx, ShapePorts.of(getNodeModel()), space());
         var numbers = Sampling.numbers(this, ctx, vfx);
         var sample = shape.point(ctx, numbers.code(), "clamp(" + ctx.input("thickness") + ", 0.0, 1.0)");
         Composition.write(ctx, vfx, VFXAttributes.POSITION, composition(), new ShaderExpr(sample.position(), GlslType.VEC3), space());

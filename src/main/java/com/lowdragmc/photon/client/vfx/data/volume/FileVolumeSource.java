@@ -56,6 +56,11 @@ public final class FileVolumeSource implements IVolumeSource {
         });
     }
 
+    @Override
+    public boolean isUnderWay() {
+        return get() == null && VolumeCache.INSTANCE.isUnderWay(new Key(file, zUp));
+    }
+
     /** x, y, z to x, z, -y */
     private static Volume turned(Volume from) {
         var values = new float[from.values.length];

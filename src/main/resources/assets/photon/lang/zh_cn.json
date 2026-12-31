@@ -2982,7 +2982,7 @@
   "FileVolumeSource.zUp": "Z 轴朝上",
   "photon.volume_source.volume_file.zUp.tips": "文件以 Z 轴为上方时打开。",
   "MeshVolumeSource.resolution": "分辨率",
-  "photon.volume_source.mesh_distance.resolution.tips": "最长边上的格子数。加倍时内存是原来的八倍。",
+  "photon.volume_source.mesh_distance.resolution.tips": "最长边上的格子数。加倍时内存是原来的八倍。生物和带动画的模型每换一个姿态都会在显卡上重新计算一遍。",
   "MeshVolumeSource.shell": "壳厚度",
   "photon.volume_source.mesh_distance.shell.tips": "把表面当作多厚。网格不封闭时需要设置，封闭网格填 0。",
   "photon.gui.editor.tips.select_volume": "选择体积文件",

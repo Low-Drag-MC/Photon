@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.vfx.shape;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandle;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
+import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import java.util.List;
 import org.jetbrains.annotations.Nullable;
 
@@ -20,8 +21,12 @@ public interface VFXShape {
 
     List<Parameter> parameters();
 
-    /** Reads its parameters and makes what it is to a kernel callable. */
-    Functions functions(ShaderCompileContext ctx, VFXScope vfx);
+    /**
+     * Reads its parameters and makes what it is to a kernel callable.
+     *
+     * @param space that its place is given in
+     */
+    Functions functions(ShaderCompileContext ctx, VFXScope vfx, VFXSpace space);
 
     record Parameter(String port, TypeHandle type, Object initial) {
     }

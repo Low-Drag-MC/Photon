@@ -45,7 +45,7 @@ public class VectorFieldBlock extends AbstractForceBlock {
     @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
         var beyond = option(BEYOND, String.class, NOTHING);
-        var volume = new VolumeData(vfx.object("volume"), REPEAT.equals(beyond));
+        var volume = new VolumeData(vfx.object("volume"), space(), REPEAT.equals(beyond));
         vfx.use(volume);
         var placement = Placement.read(ctx);
         var local = ctx.temp(GlslType.VEC3, placement.inside(vfx.fromSimulation(vfx.read(VFXAttributes.POSITION), Meaning.POSITION, space()).code()));

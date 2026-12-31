@@ -37,7 +37,7 @@ public class CollideShapeBlock extends VFXBlock {
     @Override
     public void emit(ShaderCompileContext ctx, VFXScope vfx) {
         vfx.include("photon:vfx/sweep.glsl");
-        var shape = ShapePorts.read(ctx, vfx, ShapePorts.of(getNodeModel()));
+        var shape = ShapePorts.read(ctx, vfx, ShapePorts.of(getNodeModel()), space());
         var side = option(INSIDE, Boolean.class, false) ? "-" : "";
         var scale = ctx.temp(GlslType.FLOAT, "length(" + world(vfx, "vec3(0.0, 1.0, 0.0)") + ")");
         Contact.sweep(this, ctx, vfx, (from, to, radius, rest) -> {

@@ -2982,7 +2982,7 @@
   "FileVolumeSource.zUp": "Z Is Up",
   "photon.volume_source.volume_file.zUp.tips": "Turn this on for files whose z axis points up.",
   "MeshVolumeSource.resolution": "Resolution",
-  "photon.volume_source.mesh_distance.resolution.tips": "Cells along the longest side. Twice as many take eight times the memory.",
+  "photon.volume_source.mesh_distance.resolution.tips": "Cells along the longest side. Twice as many take eight times the memory. Around a creature or an animated model they are measured again on the GPU for every pose.",
   "MeshVolumeSource.shell": "Shell",
   "photon.volume_source.mesh_distance.shell.tips": "How thick the surface is taken to be. Needed for a mesh that is not closed, 0 for one that is.",
   "photon.gui.editor.tips.select_volume": "Select a volume file",

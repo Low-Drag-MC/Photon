@@ -24,6 +24,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiPredicate;
+import java.util.function.Function;
+import java.util.stream.Stream;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector4f;
 
@@ -67,6 +69,13 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
         return true;
     }
 
+    /** Whether all that its kernels read is there: {@link VFXData#isReady}. */
+    public boolean hasData(Function<String, Object> values) {
+        // every one of them, so that all are under way
+        return systems.stream().flatMap(ParticleSystem::kernels).flatMap(kernel -> kernel.data.stream()).distinct()
+                .filter(each -> !each.data.isReady(values)).count() == 0;
+    }
+
     /** What the driver refused, as a node of this graph. */
     public Problem problem(ComputeCompileException refused) {
         var problem = Problem.of(refused);
@@ -96,6 +105,11 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
     public record ParticleSystem(UUID id, int capacity, VFXSpace space, @Nullable GridShape grid, AttributeLayout layout, int slots, boolean particlesDie,
                                  int level, int queue, boolean looped, Kernel spawn, Kernel initialize, List<Pass> passes,
                                  List<Output> outputs) {
+        private Stream<Kernel> kernels() {
+            return Stream.of(Stream.of(spawn, initialize), passes.stream().map(Pass::kernel), outputs.stream().map(Output::kernel))
+                    .flatMap(some -> some).filter(Objects::nonNull);
+        }
+
         private boolean isLike(ParticleSystem other) {
             return id.equals(other.id) && capacity == other.capacity && space == other.space && Objects.equals(grid, other.grid)
                     && layout.equals(other.layout) && slots == other.slots && particlesDie == other.particlesDie && level == other.level

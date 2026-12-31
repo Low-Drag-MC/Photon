@@ -14,13 +14,28 @@ public final class FixedKernels {
 
     /** @param defines the first says which part of the file it is */
     public static ComputePipeline get(String file, String... defines) {
+        var pipeline = start(file, defines);
+        try {
+            pipeline.require();
+        } catch (ComputeCompileException e) {
+            throw broken(file, defines[0], e);
+        }
+        return pipeline;
+    }
+
+    /** Has it built beside the game, for what will need it. */
+    public static ComputePipeline start(String file, String... defines) {
         return BUILT.computeIfAbsent(file + String.join(";", defines), key -> {
             try {
-                return Objects.requireNonNull(GpuDevice.get()).createPipeline(defines[0], ShaderSource.kernel(Photon.id(file), defines));
+                return Objects.requireNonNull(GpuDevice.get()).startPipeline(defines[0], ShaderSource.kernel(Photon.id(file), defines));
             } catch (ComputeCompileException e) {
-                throw new IllegalStateException("The kernel " + key + " does not build", e);
+                throw broken(file, defines[0], e);
             }
         });
+    }
+
+    private static IllegalStateException broken(String file, String part, ComputeCompileException e) {
+        return new IllegalStateException("The kernel " + part + " of " + file + " does not build", e);
     }
 
     /** Their shader files may be others now. */

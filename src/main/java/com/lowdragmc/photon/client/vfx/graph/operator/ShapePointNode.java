@@ -30,7 +30,7 @@ public class ShapePointNode extends VFXOperator {
 
     @Override
     protected void emit(ShaderCompileContext ctx, VFXScope vfx) {
-        var shape = ShapePorts.read(ctx, vfx, ShapePorts.of(getNodeModel()));
+        var shape = ShapePorts.read(ctx, vfx, ShapePorts.of(getNodeModel()), space(SPACE));
         var sample = shape.point(ctx, ctx.input("numbers").code(), "clamp(" + ctx.input("thickness") + ", 0.0, 1.0)");
         ctx.output("position", new ShaderExpr(sample.position(), GlslType.VEC3));
         ctx.output("away", new ShaderExpr(sample.away(), GlslType.VEC3));

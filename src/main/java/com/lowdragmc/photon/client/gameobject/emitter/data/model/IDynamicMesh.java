@@ -3,6 +3,7 @@ package com.lowdragmc.photon.client.gameobject.emitter.data.model;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3f;
 
 /**
  * Geometry that changes while it is being drawn — a skinned model mid-animation, a mesh another mod
@@ -66,6 +67,16 @@ public interface IDynamicMesh {
     /** Whether {@link #glBuffer()} packs each normal as four signed bytes (16B a vertex) rather than
      *  three floats. Only the attribute pointer changes; the shader sees a vec3 either way. */
     default boolean glPackedNormals() {
+        return false;
+    }
+
+    /**
+     * Tells how far this revision reaches: the corners of a box around it. What measures distances to a mesh posed on
+     * the GPU needs them, and otherwise takes the rest pose's box with half its size more on every side.
+     *
+     * @return whether they were set
+     */
+    default boolean bounds(Vector3f low, Vector3f high) {
         return false;
     }
 

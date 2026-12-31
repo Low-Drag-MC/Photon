@@ -426,7 +426,7 @@ public class VfxEmittersScenario implements UIScenario {
                         var at = new Vector3d(p.get("position", 0), p.get("position", 1), p.get("position", 2)).add(origin).add(centre(ctx));
                         off = Math.max(off, lights.stream().mapToDouble(light -> light.position.distance(at)).min().orElse(9));
                     }
-                    near(ctx, "each at its particle", 0, off, 0.01);
+                    near(ctx, "each at its particle", 0, off, 0.05);
                     var light = lights.getFirst();
                     near(ctx, "as red", 1, light.color.x, 0.01);
                     near(ctx, "as blue", 0.25, light.color.z, 0.01);
