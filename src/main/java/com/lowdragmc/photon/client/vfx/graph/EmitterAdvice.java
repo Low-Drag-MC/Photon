@@ -17,6 +17,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.UIResourceMa
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.BrokenModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.IModelSource;
+import com.lowdragmc.photon.client.physics.RigidBodies;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
@@ -27,6 +28,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.AttributeOverLifeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.FlipbookBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.PositionPieceBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.RigidBodyOptions;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
@@ -71,6 +73,16 @@ final class EmitterAdvice {
         var advice = new EmitterAdvice(graph, logger);
         for (var emitter : VFXOutline.of(graph).emitters()) {
             if (isOn(emitter.initialize())) advice.look(emitter);
+        }
+        if (!RigidBodies.isSupported()) advice.rigidBodies();
+    }
+
+    /** Who asks for some where there never are any. */
+    private void rigidBodies() {
+        for (var node : graph.graphModel.getNodeModels()) {
+            if (!isOn(node)) continue;
+            var asking = node instanceof ContextNodeModel section ? Stream.concat(Stream.of(section), blocks(section).stream()) : Stream.of(node);
+            asking.filter(RigidBodyOptions::areIn).forEach(each -> logger.warning(Component.translatable("vfx.warn.no_rigid_bodies"), each));
         }
     }
 

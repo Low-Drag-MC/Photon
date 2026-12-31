@@ -28,7 +28,7 @@ public class CrawlBlock extends VFXBlock {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         for (var kind : RaycastWorldNode.kinds()) flag(context, kind, kind.equals(RaycastWorldNode.BLOCKS));
-        if (on(RaycastWorldNode.ENTITIES)) EntityOptions.define(context, this::choice);
+        RaycastWorldNode.which(context, this::on, this::choice);
     }
 
     @Override

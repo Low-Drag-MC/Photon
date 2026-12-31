@@ -153,6 +153,9 @@ dependencies {
     localImplementation("maven.modrinth:sodium:${sodium_version}")
     localImplementation("maven.modrinth:iris:${iris_version}")
 
+    // MineBox3D
+    localImplementation("com.lowdragmc.minebox3d:minebox3d-${minecraft_version}:${minebox3d_version}")
+
     // Unit tests (JUnit 5). Only for MC-free logic such as the Timeline evaluation core.
     testImplementation(platform("org.junit:junit-bom:5.11.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
@@ -176,7 +179,8 @@ tasks.withType(ProcessResources).configureEach {
             "mod_description": mod_description,
             "mod_url": mod_url,
             "ldlib2_version_range": ldlib2_version_range,
-            "kilagraph_version_range": kilagraph_version_range
+            "kilagraph_version_range": kilagraph_version_range,
+            "minebox3d_version_range": minebox3d_version_range
     ]
     inputs.properties replaceProperties
 

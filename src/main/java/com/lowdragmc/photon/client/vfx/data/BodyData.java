@@ -2,34 +2,45 @@ package com.lowdragmc.photon.client.vfx.data;
 
 import com.lowdragmc.photon.client.collision.ColliderTarget;
 import com.lowdragmc.photon.client.collision.CollisionScene;
+import com.lowdragmc.photon.client.collision.HullSurface;
+import com.lowdragmc.photon.client.collision.Surface;
 import com.lowdragmc.photon.client.gameobject.collider.ColliderObject;
 import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.GpuAccess;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
+import com.lowdragmc.photon.client.physics.RigidBodies;
+import com.lowdragmc.photon.client.physics.RigidShape;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 /**
- * Solid things that move: the colliders of the effect, or the entities around it. {@code vfx/sweep.glsl} says what
- * they are to a kernel; with {@link #name()} {@code entities} it finds them in {@code pd_entities[pd_entitiesCount]}.
+ * Solid things that move: the colliders of the effect, or the entities or rigid bodies around it. {@code vfx/sweep.glsl}
+ * says what they are to a kernel; with {@link #name()} {@code entities} it finds them in
+ * {@code pd_entities[pd_entitiesCount]}, and asks {@code pd_entitiesDistance} and the like about them by their number,
+ * as only those know the surface of every shape.
  *
- * @param range how far from the effect entities are looked for, in blocks
+ * @param range how far from the effect they are looked for, in blocks
  * @param mine  whether the entity the effect belongs to is one of them
  * @param order what entities are sorted by
  * @param parts what of each entity
@@ -40,9 +51,13 @@ public record BodyData(Source source, float range, boolean mine, Order order, Pa
     public static final int MOST = 64;
     private static final int HEADER = 16;
     private static final int BYTES = 96;
+    /** Of all the surfaces that are no simple shapes together. */
+    private static final int MOST_SURFACE_BYTES = 64 << 20;
 
     public enum Source {
-        COLLIDERS, ENTITIES, LIVING, MOBS, PLAYERS
+        COLLIDERS, ENTITIES, LIVING, MOBS, PLAYERS,
+        /** There are some only with MineBox3D, see {@link RigidBodies}. */
+        RIGID_BODIES
     }
 
     public enum Order {
@@ -87,14 +102,49 @@ public record BodyData(Source source, float range, boolean mine, Order order, Pa
         return new BodyData(source, range, mine, order, parts);
     }
 
-    private record Body(Vector3f center, int shape, Quaternionf turn, Vector3f extent, float radius, Vector3f velocity, int kind, Vector3f spin, Vector3f end) {
+    private record Body(Vector3f center, int shape, Quaternionf turn, Vector3f extent, float radius, Vector3f velocity, int kind, Vector3f spin, Vector3f end, int first, int count) {
         private Body(Vector3f center, int shape, Quaternionf turn, Vector3f extent, float radius, Vector3f velocity, int kind) {
-            this(center, shape, turn, extent, radius, velocity, kind, new Vector3f(), center);
+            this(center, shape, turn, extent, radius, velocity, kind, new Vector3f(), center, 0, 0);
         }
     }
 
     private static final class Bodies implements AutoCloseable {
-        private final GpuBuffer buffer = Objects.requireNonNull(GpuDevice.get()).createBuffer("vfx bodies", HEADER + MOST * (long) BYTES);
+        private static final long SURFACES = HEADER + MOST * (long) BYTES;
+
+        private GpuBuffer buffer = create(SURFACES);
+        /** Where in the buffer the surfaces are that are there, in words from the first. */
+        private final Map<Surface, Integer> places = new IdentityHashMap<>();
+        private Set<Surface> asked = Set.of();
+
+        private static GpuBuffer create(long size) {
+            return Objects.requireNonNull(GpuDevice.get()).createBuffer("vfx bodies", size);
+        }
+
+        /** Null for one that there is no room for. */
+        @Nullable
+        private Integer placeOf(Surface surface) {
+            return places.get(surface);
+        }
+
+        private void hold(List<Surface> wanted, CommandList commands) {
+            var all = new HashSet<>(wanted);
+            if (places.keySet().containsAll(all) || all.equals(asked)) return;
+            asked = all;
+            places.clear();
+            int size = 0;
+            for (var surface : wanted) {
+                if (places.containsKey(surface) || size + surface.bytes() > MOST_SURFACE_BYTES) continue;
+                places.put(surface, size / 4);
+                size += surface.bytes();
+            }
+            var data = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder());
+            places.forEach((surface, place) -> surface.write(data.position(place * 4)));
+            if (SURFACES + size > buffer.size()) {
+                commands.closeAfter(buffer);
+                buffer = create(SURFACES + Math.min(MOST_SURFACE_BYTES, size * 2L));
+            }
+            if (size > 0) commands.upload(buffer.slice(SURFACES, size), data.rewind());
+        }
 
         @Override
         public void close() {
@@ -104,7 +154,11 @@ public record BodyData(Source source, float range, boolean mine, Order order, Pa
 
     /** Two of different settings can be in one kernel. */
     public String name() {
-        return source == Source.COLLIDERS ? "colliders" : "entities" + Integer.toUnsignedString(hashCode(), 36);
+        return switch (source) {
+            case COLLIDERS -> "colliders";
+            case RIGID_BODIES -> "rigid" + Integer.toUnsignedString(hashCode(), 36);
+            default -> "entities" + Integer.toUnsignedString(hashCode(), 36);
+        };
     }
 
     @Override
@@ -124,12 +178,15 @@ public record BodyData(Source source, float range, boolean mine, Order order, Pa
 
     @Override
     public String declare(Slots slots) {
-        return """
-                #moj_import <photon:vfx/sweep.glsl>
+        return ("#moj_import <photon:vfx/sweep.glsl>\n" + (source == Source.RIGID_BODIES ? SurfaceGlsl.BODIES : """
                 layout(std430, binding = @binding) readonly buffer PD_@name { int pd_@nameCount; int pd_@nameUnused[3]; PD_Body pd_@name[]; };
+                void pd_@nameMeet(int i, vec3 from, vec3 to, float radius, float dt, inout PD_Hit hit) { pd_sweepBody(pd_@name[i], from, to, radius, dt, hit); }
+                float pd_@nameDistance(int i, vec3 point) { return pd_bodyDistance(pd_@name[i], point); }
+                bool pd_@nameHolds(int i, vec3 point) { return pd_bodyDistance(pd_@name[i], point) < 0.0; }
+                """) + """
                 PD_Hit pd_@nameSweep(vec3 from, vec3 to, float radius, float dt) {
                     PD_Hit hit = PD_MISS;
-                    for (int i = 0; i < pd_@nameCount; i++) pd_sweepBody(pd_@name[i], from, to, radius, dt, hit);
+                    for (int i = 0; i < pd_@nameCount; i++) pd_@nameMeet(i, from, to, radius, dt, hit);
                     return hit;
                 }
                 // the one whose surface is closest, or -1
@@ -137,7 +194,7 @@ public record BodyData(Source source, float range, boolean mine, Order order, Pa
                     int nearest = -1;
                     distance = 1e9;
                     for (int i = 0; i < pd_@nameCount; i++) {
-                        float d = pd_bodyDistance(pd_@name[i], point);
+                        float d = pd_@nameDistance(i, point);
                         if (d < distance) {
                             distance = d;
                             nearest = i;
@@ -145,7 +202,7 @@ public record BodyData(Source source, float range, boolean mine, Order order, Pa
                     }
                     return nearest;
                 }
-                """.replace("@binding", "" + slots.storage()).replace("@name", name());
+                """).replace("@binding", "" + slots.storage()).replace("@name", name());
     }
 
     private Bodies of(VFXDataContext context) {
@@ -156,7 +213,11 @@ public record BodyData(Source source, float range, boolean mine, Order order, Pa
     public void prepare(int round, VFXDataContext context, CommandList commands) {
         // colliders move with the frames; entities are where the last tick put them, and shown on their way there
         float ahead = context.scene() == null ? 1 : Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
-        var bodies = source == Source.COLLIDERS ? colliders(context) : entities(context, ahead);
+        var bodies = switch (source) {
+            case COLLIDERS -> colliders(context);
+            case RIGID_BODIES -> rigid(context, ahead, commands);
+            default -> entities(context, ahead);
+        };
         var data = ByteBuffer.allocateDirect(HEADER + bodies.size() * BYTES).order(ByteOrder.nativeOrder());
         data.putInt(bodies.size()).position(HEADER);
         for (var body : bodies) {
@@ -164,8 +225,8 @@ public record BodyData(Source source, float range, boolean mine, Order order, Pa
             data.putFloat(body.turn.x).putFloat(body.turn.y).putFloat(body.turn.z).putFloat(body.turn.w);
             put(data, body.extent).putFloat(body.radius);
             put(data, body.velocity).putInt(body.kind);
-            put(data, body.spin).putInt(0);
-            put(data, body.end).putInt(0);
+            put(data, body.spin).putInt(body.first);
+            put(data, body.end).putInt(body.count);
         }
         commands.upload(of(context).buffer.slice(0, data.capacity()), data.rewind());
     }
@@ -209,7 +270,25 @@ public record BodyData(Source source, float range, boolean mine, Order order, Pa
 
     private static Body body(EntityLimbs.Limb limb, Vector3d origin, int entity) {
         var center = new Vector3f().set(limb.center().sub(origin, new Vector3d()));
-        return new Body(center, 0, limb.turn(), limb.extent(), 0, limb.velocity(), entity, limb.spin(), limb.end().add(center, new Vector3f()));
+        return new Body(center, 0, limb.turn(), limb.extent(), 0, limb.velocity(), entity, limb.spin(), limb.end().add(center, new Vector3f()), 0, 0);
+    }
+
+    private List<Body> rigid(VFXDataContext context, float ahead, CommandList commands) {
+        var place = context.place();
+        var shapes = RigidBodies.within(context.level(), new AABB(place.x, place.y, place.z, place.x, place.y, place.z).inflate(range), ahead);
+        var held = of(context);
+        held.hold(shapes.stream().map(RigidShape::surface).filter(Objects::nonNull).toList(), commands);
+        var bodies = new ArrayList<Body>();
+        for (var shape : shapes) {
+            var surface = shape.surface();
+            var first = surface == null ? Integer.valueOf(0) : held.placeOf(surface);
+            if (first == null) continue;
+            var center = new Vector3f().set(shape.center().sub(context.origin(), new Vector3d()));
+            int kind = surface instanceof HullSurface ? 3 : surface != null ? 4 : shape.radius() > 0 ? 1 : 0;
+            bodies.add(new Body(center, kind, shape.turn(), shape.extent(), shape.radius(), shape.velocity(), 0, shape.spin(), center, first,
+                    surface instanceof HullSurface hull ? hull.sideCount() : 0));
+        }
+        return bodies;
     }
 
     private static Vector3f between(double x, double y, double z, double mx, double my, double mz, Vector3d origin, float ahead) {

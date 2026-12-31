@@ -46,6 +46,7 @@ public class LiquidBlock extends VFXBlock {
     public static final String BLOCKS = "liquidBlocks";
     public static final String BODIES = "liquidBodies";
     public static final String LIMBS = "liquidLimbs";
+    public static final String RIGID = "liquidRigid";
     public static final String FRICTION = "liquidFriction";
     /** The same for what is not a liquid, which holds on to the ground far more. */
     public static final String GRIP = "grip";
@@ -72,6 +73,7 @@ public class LiquidBlock extends VFXBlock {
         flag(context, BLOCKS, true);
         flag(context, BODIES, true);
         flag(context, LIMBS, false);
+        flag(context, RIGID, false);
         choice(context, BoxTurns.OPTION, List.of(BoxTurns.WHOLLY, BoxTurns.UPRIGHT));
         if (material() == Material.LIQUID) number(context, FRICTION, 0.1f);
         else number(context, GRIP, 0.6f);
@@ -139,7 +141,7 @@ public class LiquidBlock extends VFXBlock {
         var usual = usual();
         var box = new BoxSettings(usual.vector(null, BOX_SIZE), usual.vector(null, BOX_CENTER), Mth.clamp(option(RESOLUTION, Integer.class, 48), 4, MOST_CELLS),
                 STAY.equals(option(OUTSIDE, String.class, END)), option(BLOCKS, Boolean.class, true), option(BODIES, Boolean.class, true),
-                option(LIMBS, Boolean.class, false), BoxTurns.UPRIGHT.equals(option(BoxTurns.OPTION, String.class, BoxTurns.WHOLLY)));
+                option(LIMBS, Boolean.class, false), option(RIGID, Boolean.class, false), BoxTurns.UPRIGHT.equals(option(BoxTurns.OPTION, String.class, BoxTurns.WHOLLY)));
         var outside = switch (option(OUTSIDE, String.class, END)) {
             case STAY -> Outside.STAYS;
             case FLY -> Outside.FLIES;

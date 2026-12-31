@@ -36,7 +36,7 @@ public class SteerClearBlock extends VFXBlock {
     public void onDefineOptions(IOptionDefinitionContext context) {
         choice(context, WAYS, List.of(ANY_WAY, ON_THE_LEVEL));
         for (var kind : RaycastWorldNode.kinds()) flag(context, kind, kind.equals(RaycastWorldNode.BLOCKS));
-        if (avoids(RaycastWorldNode.ENTITIES)) EntityOptions.define(context, this::choice);
+        RaycastWorldNode.which(context, this::avoids, this::choice);
     }
 
     @Override

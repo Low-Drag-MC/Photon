@@ -24,13 +24,18 @@ public class TakeAlongBlock extends AbstractForceBlock {
 
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
-        choice(context, BY, List.of(ENTITIES, POINT));
+        choice(context, BY, List.of(ENTITIES, RigidBodyOptions.RIGID_BODIES, POINT));
         if (isPoint()) spaceOption(context);
+        else if (isRigid()) RigidBodyOptions.define(context);
         else EntityOptions.define(context, this::choice);
     }
 
     private boolean isPoint() {
         return option(BY, String.class, ENTITIES).equals(POINT);
+    }
+
+    private boolean isRigid() {
+        return option(BY, String.class, ENTITIES).equals(RigidBodyOptions.RIGID_BODIES);
     }
 
     @Override
@@ -65,12 +70,12 @@ public class TakeAlongBlock extends AbstractForceBlock {
             ctx.line("vec3 moves = " + world(vfx, "velocity", Meaning.DIRECTION, ctx) + ";");
             ctx.line("float away = distance(" + at + ", center) - " + ctx.input("radius") + length + ";");
         } else {
-            var bodies = EntityOptions.read(getNodeModel());
+            var bodies = isRigid() ? RigidBodyOptions.read(getNodeModel()) : EntityOptions.read(getNodeModel());
             vfx.use(bodies);
             ctx.line("for (int i = 0; i < pd_" + bodies.name() + "Count; i++) {");
             ctx.line("vec3 center = pd_" + bodies.name() + "[i].center;");
             ctx.line("vec3 moves = pd_bodyVelocity(pd_" + bodies.name() + "[i], " + at + ");");
-            ctx.line("float away = pd_bodyDistance(pd_" + bodies.name() + "[i], " + at + ");");
+            ctx.line("float away = pd_" + bodies.name() + "Distance(i, " + at + ");");
         }
         ctx.line("float near = clamp(1.0 - max(away, 0.0) / " + reach + ", 0.0, 1.0);");
         ctx.line("near *= near;");

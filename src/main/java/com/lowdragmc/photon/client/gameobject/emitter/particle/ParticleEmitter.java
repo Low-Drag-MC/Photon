@@ -56,6 +56,7 @@ import com.lowdragmc.photon.client.gameobject.collider.CollisionGizmos;
 import com.lowdragmc.photon.client.light.DynamicLightManager;
 import com.lowdragmc.photon.client.light.LightProvider;
 import com.lowdragmc.photon.client.light.LightSink;
+import com.lowdragmc.photon.client.physics.RigidBodies;
 import com.lowdragmc.photon.gui.editor.view.scene.SceneView;
 import com.mojang.blaze3d.vertex.PoseStack;
 import lombok.Getter;
@@ -211,6 +212,8 @@ public class ParticleEmitter extends Emitter {
                     o -> ((ParticleEmitter) o).runtime().physics.collision.entities),
             new RuntimeBinding("physics.collision.colliders", "CollisionSetting.colliders", ConfigValueType.BOOL,
                     o -> ((ParticleEmitter) o).runtime().physics.collision.colliders),
+            new RuntimeBinding("physics.collision.rigidBodies", "CollisionSetting.rigidBodies", ConfigValueType.BOOL,
+                    o -> ((ParticleEmitter) o).runtime().physics.collision.rigidBodies),
             new RuntimeBinding("physics.collision.response.dampen", "CollisionSetting.dampen", ConfigValueType.NUMBER_FUNCTION,
                     o -> ((ParticleEmitter) o).runtime().physics.collision.dampen),
             new RuntimeBinding("physics.collision.response.lifetimeLoss", "CollisionSetting.lifetimeLoss", ConfigValueType.NUMBER_FUNCTION,
@@ -1532,6 +1535,7 @@ public class ParticleEmitter extends Emitter {
         int mask = (collision.blocks.get() ? BlockBoxSource.BLOCKS : 0) | (collision.fluids.get() ? BlockBoxSource.FLUIDS : 0);
         var entities = collision.entities.get() ? gatherEntities(level, collision) : CollisionScene.NO_ENTITIES;
         var colliders = collision.colliders.get() ? gatherColliders(collision) : CollisionScene.NO_COLLIDERS;
+        if (collision.rigidBodies.get()) colliders = withRigidBodies(level, colliders);
         return new CollisionScene(mask == 0 ? null : collisionWorld, mask, mask == 0 ? null : collision.blockFilter(),
                 entities, colliders, collisionStats);
     }
@@ -1622,6 +1626,17 @@ public class ParticleEmitter extends Emitter {
             }
         }
         return list == null ? CollisionScene.NO_COLLIDERS : list.toArray(new ColliderTarget[0]);
+    }
+
+    private ColliderTarget[] withRigidBodies(Level level, ColliderTarget[] colliders) {
+        if (!RigidBodies.isSupported()) return colliders;
+        var shapes = RigidBodies.within(level, particleBounds(), 1);
+        if (shapes.isEmpty()) return colliders;
+        var all = Arrays.copyOf(colliders, colliders.length + shapes.size());
+        for (int i = 0; i < shapes.size(); i++) {
+            all[colliders.length + i] = shapes.get(i).target().relativeTo(simMotionX, simMotionY, simMotionZ, targetMotionScale);
+        }
+        return all;
     }
 
     private void drawCollisionDebug() {

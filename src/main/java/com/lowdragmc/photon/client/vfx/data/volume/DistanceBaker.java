@@ -1,14 +1,20 @@
 package com.lowdragmc.photon.client.vfx.data.volume;
 
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.PhotonMesh;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.stream.IntStream;
 import org.joml.Vector3f;
+import org.joml.Vector3i;
 
-final class DistanceBaker {
+public final class DistanceBaker {
     /** Triangles that are looked at one by one rather than split up further. */
     private static final int LEAF = 4;
     /** How many times its own size away a group of triangles is as good as a single one. */
     private static final float FAR = 2.3f;
+    /** How many places a sheet goes on behind its front. */
+    private static final float BEHIND = 2.5f;
 
     private final float[] corners;
     private final int[] order;
@@ -23,17 +29,13 @@ final class DistanceBaker {
     private int nodes;
 
     private DistanceBaker(PhotonMesh mesh) {
-        var geometry = mesh.geometry();
-        var indices = mesh.indices();
-        int triangles = 0;
-        corners = new float[mesh.triangleCount() * 9];
-        for (int i = 0; i + 2 < indices.length; i += 3) {
-            if (Math.max(indices[i], Math.max(indices[i + 1], indices[i + 2])) >= mesh.vertexCount()) continue;
-            for (int c = 0; c < 3; c++) {
-                System.arraycopy(geometry, PhotonMesh.geometryOffset(indices[i + c]), corners, triangles * 9 + c * 3, 3);
-            }
-            triangles++;
-        }
+        this(corners(mesh));
+    }
+
+    /** @param corners x, y and z of each corner of each triangle */
+    private DistanceBaker(float[] corners) {
+        this.corners = corners;
+        int triangles = corners.length / 9;
         order = new int[triangles];
         for (int i = 0; i < triangles; i++) order[i] = i;
         int most = Math.max(1, triangles * 2);
@@ -47,10 +49,63 @@ final class DistanceBaker {
         build(0, 0, triangles);
     }
 
+    private static float[] corners(PhotonMesh mesh) {
+        var geometry = mesh.geometry();
+        var indices = mesh.indices();
+        int triangles = 0;
+        var corners = new float[mesh.triangleCount() * 9];
+        for (int i = 0; i + 2 < indices.length; i += 3) {
+            if (Math.max(indices[i], Math.max(indices[i + 1], indices[i + 2])) >= mesh.vertexCount()) continue;
+            for (int c = 0; c < 3; c++) {
+                System.arraycopy(geometry, PhotonMesh.geometryOffset(indices[i + c]), corners, triangles * 9 + c * 3, 3);
+            }
+            triangles++;
+        }
+        return triangles * 9 == corners.length ? corners : Arrays.copyOf(corners, triangles * 9);
+    }
+
     static Volume bake(PhotonMesh mesh, int resolution, float shell) {
         var baker = new DistanceBaker(mesh);
-        var min = new Vector3f(baker.boxes[0], baker.boxes[1], baker.boxes[2]).sub(shell, shell, shell);
-        var max = new Vector3f(baker.boxes[3], baker.boxes[4], baker.boxes[5]).add(shell, shell, shell);
+        return baker.fill(resolution, shell, (x, y, z, stack) -> {
+            float distance = baker.nearest(x, y, z, stack);
+            return shell > 0 ? distance - shell : Math.abs(baker.winding(x, y, z, stack)) > 0.5 ? -distance : distance;
+        });
+    }
+
+    /**
+     * For things to land on: a closed mesh is solid, however thin it is, and one with an open edge a little thick behind
+     * the side its triangles are counter-clockwise from.
+     *
+     * @param corners x, y and z of each corner of each triangle
+     * @param resolution at least 16
+     */
+    public static Volume bakeSolid(float[] corners, int resolution) {
+        var baker = new DistanceBaker(corners);
+        if (baker.isClosed()) {
+            var volume = baker.fill(resolution, 0, (x, y, z, stack) -> {
+                float distance = baker.nearest(x, y, z, stack);
+                return Math.abs(baker.winding(x, y, z, stack)) > 0.5 ? -distance : distance;
+            });
+            baker.thicken(volume);
+            return new Volume(volume.width, volume.height, volume.depth, 1, volume.values, volume.min, volume.max);
+        }
+        var box = baker.boxes;
+        float behind = BEHIND * Math.max(box[3] - box[0], Math.max(box[4] - box[1], box[5] - box[2])) / (resolution - 4 - 2 * BEHIND);
+        return baker.fill(resolution, behind, (x, y, z, stack) -> {
+            float distance = baker.nearest(x, y, z, stack);
+            // right behind a sheet it is a half, less towards its edge, and below zero before it
+            return baker.winding(x, y, z, stack) > 0.1 ? Math.max(-distance, distance - behind) : distance;
+        });
+    }
+
+    private interface Distance {
+        float at(float x, float y, float z, int[] stack);
+    }
+
+    /** @param margin of the box around the triangles */
+    private Volume fill(int resolution, float margin, Distance distance) {
+        var min = new Vector3f(boxes[0], boxes[1], boxes[2]).sub(margin, margin, margin);
+        var max = new Vector3f(boxes[3], boxes[4], boxes[5]).add(margin, margin, margin);
         var size = new Vector3f(max).sub(min);
         // two places of room on each side, so that the surface has an outside everywhere
         float step = Math.max(Math.max(size.x, Math.max(size.y, size.z)) / (resolution - 4), 1e-5f);
@@ -63,12 +118,93 @@ final class DistanceBaker {
             var stack = new int[256];
             for (int x = 0; x < width; x++) {
                 float px = from.x + (x + 0.5f) * step, py = from.y + (row % height + 0.5f) * step, pz = from.z + (row / height + 0.5f) * step;
-                float distance = (float) Math.sqrt(baker.nearest(px, py, pz, stack));
-                boolean inside = shell <= 0 && Math.abs(baker.winding(px, py, pz, stack)) > 0.5;
-                values[row * width + x] = shell > 0 ? distance - shell : inside ? -distance : distance;
+                values[row * width + x] = distance.at(px, py, pz, stack);
             }
         });
         return new Volume(width, height, depth, 1, values, from, middle.add(half, new Vector3f()));
+    }
+
+    /** Whether each edge has as many triangles on one side as on the other, corners in nearly the same place being one. */
+    private boolean isClosed() {
+        double grid = 1e-5 * Math.max(1e-5, Math.max(boxes[3] - boxes[0], Math.max(boxes[4] - boxes[1], boxes[5] - boxes[2])));
+        var places = new HashMap<Vector3i, Integer>();
+        var numbers = new int[corners.length / 3];
+        for (int i = 0; i < numbers.length; i++) {
+            var place = new Vector3i((int) Math.round((corners[i * 3] - boxes[0]) / grid), (int) Math.round((corners[i * 3 + 1] - boxes[1]) / grid), (int) Math.round((corners[i * 3 + 2] - boxes[2]) / grid));
+            numbers[i] = places.computeIfAbsent(place, any -> places.size());
+        }
+        var edges = new Long2IntOpenHashMap();
+        for (int i = 0; i < numbers.length; i += 3) {
+            for (int c = 0; c < 3; c++) {
+                int a = numbers[i + c], b = numbers[i + (c + 1) % 3];
+                if (a != b) edges.addTo((long) Math.min(a, b) << 32 | Math.max(a, b), a < b ? 1 : -1);
+            }
+        }
+        for (int open : edges.values()) if (open != 0) return false;
+        return numbers.length > 0;
+    }
+
+    /** What is so thin that it lies between two places would be missing, and with only one in it hardly there: it gets as thick as it takes. */
+    private void thicken(Volume volume) {
+        float step = (volume.max.x - volume.min.x) / volume.width;
+        var values = volume.values;
+        var before = values.clone();
+        var steps = new int[]{1, volume.width, volume.width * volume.height};
+        for (int z = 0; z < volume.depth; z++) {
+            for (int y = 0; y < volume.height; y++) {
+                for (int x = 0; x < volume.width; x++) {
+                    int at = (z * volume.height + y) * volume.width + x;
+                    if (Math.abs(before[at]) > step) continue;
+                    for (int axis = 0; axis < 3; axis++) {
+                        // there is room around everything, so what is close to it has one on either side
+                        if ((axis == 0 ? x + 1 == volume.width : axis == 1 ? y + 1 == volume.height : z + 1 == volume.depth)) continue;
+                        int next = at + steps[axis];
+                        if (before[at] < 0) {
+                            if (before[next] >= 0 && before[at - steps[axis]] >= 0) values[at] = Math.min(values[at], -step / 2);
+                            continue;
+                        }
+                        if (before[next] < 0 || before[at] + before[next] > step * 1.001f) continue;
+                        if (!isBetween(volume.min.x + (x + 0.5f) * step, volume.min.y + (y + 0.5f) * step, volume.min.z + (z + 0.5f) * step, axis, step)) continue;
+                        float half = (before[at] - before[next]) / 2;
+                        values[at] = Math.min(values[at], half - step / 4);
+                        values[next] = Math.min(values[next], -half - step / 4);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Whether a triangle is in the way from a place along an axis. */
+    private boolean isBetween(float x, float y, float z, int axis, float length) {
+        float[] from = {x, y, z};
+        int b = (axis + 1) % 3, c = (axis + 2) % 3;
+        var stack = new int[256];
+        int depth = 0;
+        stack[depth++] = 0;
+        while (depth > 0) {
+            int node = stack[--depth], box = node * 6;
+            if (from[axis] > boxes[box + 3 + axis] || from[axis] + length < boxes[box + axis] || from[b] < boxes[box + b] || from[b] > boxes[box + 3 + b]
+                    || from[c] < boxes[box + c] || from[c] > boxes[box + 3 + c]) continue;
+            if (count[node] == 0 && nodes > 1) {
+                stack[depth++] = first[node];
+                stack[depth++] = first[node] + 1;
+                continue;
+            }
+            for (int i = first[node]; i < first[node] + count[node]; i++) {
+                int t = order[i] * 9;
+                // how much of the triangle is on which side of the line, seen along it
+                double u = side(t + 3, t + 6, from, b, c), v = side(t + 6, t, from, b, c), w = side(t, t + 3, from, b, c), all = u + v + w;
+                if (all == 0 || !(u >= 0 && v >= 0 && w >= 0 || u <= 0 && v <= 0 && w <= 0)) continue;
+                double met = (u * corners[t + axis] + v * corners[t + 3 + axis] + w * corners[t + 6 + axis]) / all - from[axis];
+                if (met >= 0 && met <= length) return true;
+            }
+        }
+        return false;
+    }
+
+    private double side(int p, int q, float[] from, int b, int c) {
+        double pb = (double) corners[p + b] - from[b], pc = (double) corners[p + c] - from[c], qb = (double) corners[q + b] - from[b], qc = (double) corners[q + c] - from[c];
+        return pb * qc - pc * qb;
     }
 
     private static int places(float size, float step) {
@@ -140,7 +276,7 @@ final class DistanceBaker {
         return dx * dx + dy * dy + dz * dz;
     }
 
-    /** The square of the distance to the closest triangle. */
+    /** The distance to the closest triangle. */
     private float nearest(float x, float y, float z, int[] stack) {
         float best = Float.MAX_VALUE;
         int depth = 0;
@@ -160,7 +296,7 @@ final class DistanceBaker {
             stack[depth++] = other;
             stack[depth++] = near;
         }
-        return best;
+        return (float) Math.sqrt(best);
     }
 
     /** The square of the distance to one triangle. */

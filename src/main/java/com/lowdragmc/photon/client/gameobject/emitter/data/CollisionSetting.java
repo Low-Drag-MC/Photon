@@ -100,6 +100,8 @@ public class CollisionSetting implements IConfigurable, IPersistedSerializable {
     protected boolean entities = false;
     @Configurable(name = "CollisionSetting.colliders", tips = "photon.emitter.config.physics.collision.colliders")
     protected boolean colliders = true;
+    @Configurable(name = "CollisionSetting.rigidBodies", tips = "photon.emitter.config.physics.collision.rigidBodies")
+    protected boolean rigidBodies = false;
     @Configurable(name = "CollisionSetting.shape", tips = "photon.emitter.config.physics.collision.shape")
     protected Shape shape = Shape.Box;
     @Configurable(name = "CollisionSetting.radiusScale", tips = "photon.emitter.config.physics.collision.radiusScale")
@@ -312,6 +314,7 @@ public class CollisionSetting implements IConfigurable, IPersistedSerializable {
         public final RuntimeValue<Boolean> fluids;
         public final RuntimeValue<Boolean> entities;
         public final RuntimeValue<Boolean> colliders;
+        public final RuntimeValue<Boolean> rigidBodies;
         public final RuntimeValue<NumberFunction> dampen;
         public final RuntimeValue<NumberFunction> lifetimeLoss;
         @Nullable
@@ -333,6 +336,7 @@ public class CollisionSetting implements IConfigurable, IPersistedSerializable {
             this.fluids = new RuntimeValue<>(() -> config.fluids);
             this.entities = new RuntimeValue<>(() -> config.entities);
             this.colliders = new RuntimeValue<>(() -> config.colliders);
+            this.rigidBodies = new RuntimeValue<>(() -> config.rigidBodies);
             this.dampen = new RuntimeValue<>(() -> config.response.dampen);
             this.lifetimeLoss = new RuntimeValue<>(() -> config.response.lifetimeLoss);
         }
@@ -411,6 +415,7 @@ public class CollisionSetting implements IConfigurable, IPersistedSerializable {
             fluids.clear();
             entities.clear();
             colliders.clear();
+            rigidBodies.clear();
             dampen.clear();
             lifetimeLoss.clear();
         }

@@ -56,4 +56,19 @@ public abstract class CollideBodiesBlock extends VFXBlock {
             return EntityOptions.read(getNodeModel());
         }
     }
+
+    @UseWithContext(UpdateContext.class)
+    @NodeAttribute(name = "vfx_collide_rigid", group = "vfx_block/vfx_collision", graphTypes = VFXGraph.class, priority = 19)
+    public static class Rigid extends CollideBodiesBlock {
+        @Override
+        public void onDefineOptions(IOptionDefinitionContext context) {
+            RigidBodyOptions.define(context);
+            super.onDefineOptions(context);
+        }
+
+        @Override
+        protected BodyData bodies() {
+            return RigidBodyOptions.read(getNodeModel());
+        }
+    }
 }

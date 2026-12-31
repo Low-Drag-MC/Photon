@@ -13,19 +13,21 @@ import com.lowdragmc.photon.client.vfx.data.BodyData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideBlocksBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.EntityOptions;
+import com.lowdragmc.photon.client.vfx.graph.block.RigidBodyOptions;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import org.jetbrains.annotations.Nullable;
 
-/** Whatever comes first on the way: blocks, fluids, entities or the colliders of the effect. */
+/** Whatever comes first on the way: blocks, fluids, entities, the colliders of the effect or rigid bodies. */
 @NodeAttribute(name = "vfx_raycast_world", group = "vfx_operator/vfx_world", graphTypes = VFXGraph.class, priority = 7)
 public class RaycastWorldNode extends RaycastNode {
     public static final String BLOCKS = "blocks";
     public static final String FLUIDS = "fluids";
     public static final String ENTITIES = "entities";
     public static final String COLLIDERS = "colliders";
+    public static final String RIGID_BODIES = "rigidBodies";
     /** In the order {@code kind} counts them from 1 on, with what is hit unless told otherwise. */
     private static final Map<String, Boolean> KINDS = new LinkedHashMap<>();
 
@@ -34,6 +36,7 @@ public class RaycastWorldNode extends RaycastNode {
         KINDS.put(FLUIDS, false);
         KINDS.put(ENTITIES, true);
         KINDS.put(COLLIDERS, false);
+        KINDS.put(RIGID_BODIES, false);
     }
 
     private ShaderExpr kind;
@@ -50,7 +53,7 @@ public class RaycastWorldNode extends RaycastNode {
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
         KINDS.forEach((kind, initial) -> context.addOption(kind, TypeHandles.BOOL).withDefaultValue(initial).build());
-        if (hits(ENTITIES)) EntityOptions.define(context, this::choice);
+        which(context, this::hits, this::choice);
         super.onDefineOptions(context);
     }
 
@@ -78,6 +81,12 @@ public class RaycastWorldNode extends RaycastNode {
         return KINDS.keySet();
     }
 
+    /** Which entities, and how far around the effect it looks for what is not everywhere. */
+    public static void which(IOptionDefinitionContext context, Predicate<String> hits, EntityOptions.Choice choice) {
+        if (hits.test(ENTITIES)) EntityOptions.define(context, choice);
+        else if (hits.test(RIGID_BODIES)) RigidBodyOptions.define(context);
+    }
+
     /** @param node has the options which entities; {@code kind} is told what it was when it is asked for */
     public static void first(ShaderCompileContext ctx, VFXScope vfx, String hit, Predicate<String> hits, AbstractNodeModel node, ShaderExpr from, ShaderExpr to,
                              ShaderExpr radius, @Nullable ShaderExpr kind) {
@@ -92,6 +101,7 @@ public class RaycastWorldNode extends RaycastNode {
         }
         if (hits.test(ENTITIES)) nearer(ctx, vfx, hit, kind, 3, EntityOptions.read(node), from, to, radius);
         if (hits.test(COLLIDERS)) nearer(ctx, vfx, hit, kind, 4, BodyData.COLLIDERS, from, to, radius);
+        if (hits.test(RIGID_BODIES)) nearer(ctx, vfx, hit, kind, 5, RigidBodyOptions.read(node), from, to, radius);
     }
 
     private static void nearer(ShaderCompileContext ctx, VFXScope vfx, String hit, @Nullable ShaderExpr kind, int number, BodyData bodies, ShaderExpr from, ShaderExpr to,

@@ -43,6 +43,7 @@ public class SmokeOutputContext extends OutputContext {
     public static final String BLOCKS = "smokeBlocks";
     public static final String BODIES = "smokeBodies";
     public static final String LIMBS = "smokeLimbs";
+    public static final String RIGID = "smokeRigid";
     public static final String DISSIPATION = "dissipation";
     public static final String COOLING = "cooling";
     public static final String BUOYANCY = "buoyancy";
@@ -93,6 +94,7 @@ public class SmokeOutputContext extends OutputContext {
         flag(context, "box", BLOCKS, true);
         flag(context, "box", BODIES, true);
         flag(context, "box", LIMBS, false);
+        flag(context, "box", RIGID, false);
         choices.add(context, in("box", BoxTurns.OPTION), List.of(BoxTurns.UPRIGHT, BoxTurns.WHOLLY));
         choices.add(context, in("gas", WIND_SPACE), VFXSpace.IDS, VFXSpace::label);
         context.addOption(in("detail", ROUNDS), TypeHandles.INT).withDefaultValue(20).build();
@@ -195,7 +197,7 @@ public class SmokeOutputContext extends OutputContext {
     public SmokeSettings.Source settings(SharedInputs inputs) {
         var box = new BoxSettings(new Vector3f(), new Vector3f(), Mth.clamp(option(RESOLUTION, Integer.class, 64), 16, MOST_CELLS),
                 option(WALLS, Boolean.class, false), option(BLOCKS, Boolean.class, true), option(BODIES, Boolean.class, true), option(LIMBS, Boolean.class, false),
-                BoxTurns.UPRIGHT.equals(option(BoxTurns.OPTION, String.class, BoxTurns.UPRIGHT)));
+                option(RIGID, Boolean.class, false),                 BoxTurns.UPRIGHT.equals(option(BoxTurns.OPTION, String.class, BoxTurns.UPRIGHT)));
         return new SmokeSettings.Source(box, VFXSpace.of(option(WIND_SPACE, String.class, VFXSpace.LOCAL.id())), Mth.clamp(option(ROUNDS, Integer.class, 20), 4, 200), Mth.clamp(option(STRIDE, Float.class, 1f), 0.25f, 4),
                 Mth.clamp(option(LAMP_SHADOWS, Integer.class, 4), 0, SmokeSettings.Lights.MOST_SHADOWS), lighting().equals(LIGHT_WORLD), inputs);
     }

@@ -14,7 +14,9 @@ public final class ColliderTarget {
         BOX,
         SPHERE,
         /** capsule: {@code center}, unit axis in {@code axes[3..5]}, half segment length in {@code ex}, radius in {@code radius} */
-        CAPSULE
+        CAPSULE,
+        /** whatever {@code surface} is around {@code center}, turned by {@code axes} */
+        SURFACE
     }
 
     public final Shape shape;
@@ -33,11 +35,14 @@ public final class ColliderTarget {
     /** Its local x, y and z axes as they reach the world, scale included; null: none, for what is stuck to it. */
     @Nullable
     private final double[] frame;
+    /** Null for all but a {@link Shape#SURFACE}. */
+    @Nullable
+    public final Surface surface;
 
     private ColliderTarget(Shape shape, boolean trigger, long index, @Nullable Object source,
                            double cx, double cy, double cz, double[] axes,
                            double ex, double ey, double ez, double radius, double mx, double my, double mz,
-                           @Nullable double[] frame) {
+                           @Nullable double[] frame, @Nullable Surface surface) {
         this.shape = shape;
         this.trigger = trigger;
         this.index = index;
@@ -54,16 +59,17 @@ public final class ColliderTarget {
         this.my = my;
         this.mz = mz;
         this.frame = frame;
+        this.surface = surface;
     }
 
     /** This collider, having moved by {@code m} during the tick to where it is now. */
     public ColliderTarget moving(double mx, double my, double mz) {
-        return new ColliderTarget(shape, trigger, index, source, cx, cy, cz, axes, ex, ey, ez, radius, mx, my, mz, frame);
+        return new ColliderTarget(shape, trigger, index, source, cx, cy, cz, axes, ex, ey, ez, radius, mx, my, mz, frame, surface);
     }
 
     /** This collider with its local frame: x, y and z axes in world units (see {@link #toLocal}). */
     public ColliderTarget framed(double[] frame) {
-        return new ColliderTarget(shape, trigger, index, source, cx, cy, cz, axes, ex, ey, ez, radius, mx, my, mz, frame);
+        return new ColliderTarget(shape, trigger, index, source, cx, cy, cz, axes, ex, ey, ez, radius, mx, my, mz, frame, surface);
     }
 
     /** A world point in its local frame, so it can follow the collider's moves, turns and scaling; false if that has collapsed. */
@@ -117,13 +123,13 @@ public final class ColliderTarget {
             length = 1;
         }
         return new ColliderTarget(Shape.PLANE, trigger, index, source, px, py, pz,
-                new double[]{0, 0, 0, nx / length, ny / length, nz / length, 0, 0, 0}, 0, 0, 0, 0, 0, 0, 0, null);
+                new double[]{0, 0, 0, nx / length, ny / length, nz / length, 0, 0, 0}, 0, 0, 0, 0, 0, 0, 0, null, null);
     }
 
     public static ColliderTarget sphere(long index, @Nullable Object source, boolean trigger,
                                         double cx, double cy, double cz, double radius) {
         return new ColliderTarget(Shape.SPHERE, trigger, index, source, cx, cy, cz, new double[9], 0, 0, 0,
-                radius > 0 ? radius : 0, 0, 0, 0, null);
+                radius > 0 ? radius : 0, 0, 0, 0, null, null);
     }
 
     /**
@@ -146,7 +152,7 @@ public final class ColliderTarget {
         }
         return new ColliderTarget(Shape.CAPSULE, trigger, index, source, cx, cy, cz,
                 new double[]{0, 0, 0, ax / length, ay / length, az / length, 0, 0, 0},
-                hl, 0, 0, radius > 0 && Double.isFinite(radius) ? radius : 0, 0, 0, 0, null);
+                hl, 0, 0, radius > 0 && Double.isFinite(radius) ? radius : 0, 0, 0, 0, null, null);
     }
 
     /**
@@ -160,7 +166,14 @@ public final class ColliderTarget {
         var unit = orthonormal(axes);
         if (unit == null) return null;
         return new ColliderTarget(Shape.BOX, trigger, index, source, cx, cy, cz, unit,
-                extent(ex), extent(ey), extent(ez), 0, 0, 0, 0, null);
+                extent(ex), extent(ey), extent(ez), 0, 0, 0, 0, null, null);
+    }
+
+    /** @param axes unit and perpendicular already */
+    public static ColliderTarget surface(long index, @Nullable Object source, boolean trigger,
+                                         double cx, double cy, double cz, double[] axes, Surface surface) {
+        var half = surface.half();
+        return new ColliderTarget(Shape.SURFACE, trigger, index, source, cx, cy, cz, axes, half.x, half.y, half.z, 0, 0, 0, 0, null, surface);
     }
 
     private static double extent(double e) {
@@ -212,14 +225,30 @@ public final class ColliderTarget {
                 double lx = dot(0, ox, oy, oz), ly = dot(1, ox, oy, oz), lz = dot(2, ox, oy, oz);
                 double mx = dot(0, dx, dy, dz), my = dot(1, dx, dy, dz), mz = dot(2, dx, dy, dz);
                 if (!BoxCast.boxVsBox(lx, ly, lz, r, r, r, mx, my, mz, -ex, -ey, -ez, ex, ey, ez, tol, tol, tol, out)) yield false;
-                double nx = out.nx, ny = out.ny, nz = out.nz;
-                out.set(out.t,
-                        nx * axes[0] + ny * axes[3] + nz * axes[6],
-                        nx * axes[1] + ny * axes[4] + nz * axes[7],
-                        nx * axes[2] + ny * axes[5] + nz * axes[8]);
+                turn(out);
+                yield true;
+            }
+            case SURFACE -> {
+                double ox = px - cx, oy = py - cy, oz = pz - cz;
+                double lx = dot(0, ox, oy, oz), ly = dot(1, ox, oy, oz), lz = dot(2, ox, oy, oz);
+                double mx = dot(0, dx, dy, dz), my = dot(1, dx, dy, dz), mz = dot(2, dx, dy, dz);
+                if (passes(lx, mx, ex + r + tol) || passes(ly, my, ey + r + tol) || passes(lz, mz, ez + r + tol)) yield false;
+                if (!surface.cast(lx, ly, lz, r, mx, my, mz, tol, out)) yield false;
+                turn(out);
                 yield true;
             }
         };
+    }
+
+    /** Whether a way along an axis stays out of what is around 0. */
+    private static boolean passes(double from, double way, double reach) {
+        return Math.min(from, from + way) > reach || Math.max(from, from + way) < -reach;
+    }
+
+    /** From its own axes to those of the world. */
+    private void turn(BoxCast.Hit hit) {
+        double nx = hit.nx, ny = hit.ny, nz = hit.nz;
+        hit.set(hit.t, nx * axes[0] + ny * axes[3] + nz * axes[6], nx * axes[1] + ny * axes[4] + nz * axes[7], nx * axes[2] + ny * axes[5] + nz * axes[8]);
     }
 
     /**
@@ -264,6 +293,13 @@ public final class ColliderTarget {
                 }
                 return depth;
             }
+            case SURFACE -> {
+                double lx = dot(0, ox, oy, oz), ly = dot(1, ox, oy, oz), lz = dot(2, ox, oy, oz);
+                if (Math.abs(lx) >= ex + r || Math.abs(ly) >= ey + r || Math.abs(lz) >= ez + r) return 0;
+                double depth = surface.separation(lx, ly, lz, r, tol, out);
+                if (depth > 0) turn(out);
+                return depth;
+            }
             default -> {
                 double best = Double.POSITIVE_INFINITY;
                 int axis = 0;
@@ -298,6 +334,7 @@ public final class ColliderTarget {
             }
             case BOX -> Math.abs(dot(0, ox, oy, oz)) < ex + r && Math.abs(dot(1, ox, oy, oz)) < ey + r
                     && Math.abs(dot(2, ox, oy, oz)) < ez + r;
+            case SURFACE -> surface.distance(dot(0, ox, oy, oz), dot(1, ox, oy, oz), dot(2, ox, oy, oz)) < r;
         };
     }
 
@@ -332,6 +369,13 @@ public final class ColliderTarget {
                 double lx = CollisionQuery.clamp(dot(0, ox, oy, oz), -ex, ex);
                 double ly = CollisionQuery.clamp(dot(1, ox, oy, oz), -ey, ey);
                 double lz = CollisionQuery.clamp(dot(2, ox, oy, oz), -ez, ez);
+                out[0] = cx + lx * axes[0] + ly * axes[3] + lz * axes[6];
+                out[1] = cy + lx * axes[1] + ly * axes[4] + lz * axes[7];
+                out[2] = cz + lx * axes[2] + ly * axes[5] + lz * axes[8];
+            }
+            case SURFACE -> {
+                surface.closestPoint(dot(0, ox, oy, oz), dot(1, ox, oy, oz), dot(2, ox, oy, oz), out);
+                double lx = out[0], ly = out[1], lz = out[2];
                 out[0] = cx + lx * axes[0] + ly * axes[3] + lz * axes[6];
                 out[1] = cy + lx * axes[1] + ly * axes[4] + lz * axes[7];
                 out[2] = cz + lx * axes[2] + ly * axes[5] + lz * axes[8];
@@ -371,6 +415,8 @@ public final class ColliderTarget {
                     dot(0, sax, say, saz), dot(1, sax, say, saz), dot(2, sax, say, saz),
                     dot(0, sbx, sby, sbz), dot(1, sbx, sby, sbz), dot(2, sbx, sby, sbz),
                     ex, ey, ez, r);
+            case SURFACE -> contains(ax, ay, az, r) || contains(bx, by, bz, r)
+                    || cast(ax, ay, az, r, bx - ax, by - ay, bz - az, BoxCast.tolerance(0), new BoxCast.Hit());
         };
     }
 

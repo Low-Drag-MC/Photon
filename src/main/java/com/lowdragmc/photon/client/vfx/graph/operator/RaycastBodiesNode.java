@@ -8,6 +8,7 @@ import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.data.BodyData;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.block.EntityOptions;
+import com.lowdragmc.photon.client.vfx.graph.block.RigidBodyOptions;
 
 public abstract class RaycastBodiesNode extends RaycastNode {
     protected abstract BodyData bodies();
@@ -42,6 +43,20 @@ public abstract class RaycastBodiesNode extends RaycastNode {
         @Override
         protected BodyData bodies() {
             return BodyData.COLLIDERS;
+        }
+    }
+
+    @NodeAttribute(name = "vfx_raycast_rigid", group = "vfx_operator/vfx_world", graphTypes = VFXGraph.class, priority = 7)
+    public static class Rigid extends RaycastBodiesNode {
+        @Override
+        public void onDefineOptions(IOptionDefinitionContext context) {
+            RigidBodyOptions.define(context);
+            super.onDefineOptions(context);
+        }
+
+        @Override
+        protected BodyData bodies() {
+            return RigidBodyOptions.read(getNodeModel());
         }
     }
 }

@@ -33,8 +33,9 @@ public class StirBlock extends GridBlock {
 
     @Override
     public void onDefineOptions(IOptionDefinitionContext context) {
-        choice(context, BY, List.of(ENTITIES, COLLIDERS, POINT));
+        choice(context, BY, List.of(ENTITIES, COLLIDERS, RigidBodyOptions.RIGID_BODIES, POINT));
         if (by().equals(ENTITIES)) EntityOptions.define(context, this::choice);
+        if (by().equals(RigidBodyOptions.RIGID_BODIES)) RigidBodyOptions.define(context);
         flag(context, WHEN_STILL, true);
         if (by().equals(POINT)) spaceOption(context);
     }
@@ -66,6 +67,7 @@ public class StirBlock extends GridBlock {
         for (int axis = 0; axis < 3; axis++) if (shape.spans(axis)) widest = Math.max(widest, shape.cell(axis));
         // narrower than a cell, and it could slip through between their middles
         ctx.line("float soft = max(max(" + ctx.input("softness") + ", " + widest + ") * " + vfx.worldLength() + ", 1e-4);");
+        var away = "pd_bodyDistance(body, at)";
         if (by().equals(POINT)) {
             var at = vfx.simulationToWorld(vfx.toSimulation(ctx.input("position"), Meaning.POSITION, space()), Meaning.POSITION);
             var way = vfx.simulationToWorld(vfx.toSimulation(ctx.input("velocity"), Meaning.DIRECTION, space()), Meaning.DIRECTION);
@@ -73,14 +75,19 @@ public class StirBlock extends GridBlock {
             ctx.line("PD_Body body = PD_Body(" + at + ", 1, vec4(0.0, 0.0, 0.0, 1.0), vec3(0.0), max(" + ctx.input("radius") + scale(vfx) + ", 0.0) * "
                     + vfx.worldLength() + ", " + way + ", 0, vec3(0.0), 0, vec3(0.0), 0);");
         } else {
-            var bodies = by().equals(COLLIDERS) ? BodyData.COLLIDERS : EntityOptions.read(getNodeModel());
+            var bodies = switch (by()) {
+                case COLLIDERS -> BodyData.COLLIDERS;
+                case RigidBodyOptions.RIGID_BODIES -> RigidBodyOptions.read(getNodeModel());
+                default -> EntityOptions.read(getNodeModel());
+            };
             vfx.use(bodies);
+            away = "pd_" + bodies.name() + "Distance(i, at)";
             ctx.line("for (int i = 0; i < pd_" + bodies.name() + "Count; i++) {");
             ctx.line("PD_Body body = pd_" + bodies.name() + "[i];");
         }
         ctx.line("vec3 at = low + column * clamp(dot(body.center - low, column) / max(dot(column, column), 1e-9), 0.0, 1.0);");
         ctx.line("vec3 moves = pd_bodyVelocity(body, at);");
-        ctx.line("float speed = length(moves), inside = 1.0 - smoothstep(-0.5 * soft, 0.5 * soft, pd_bodyDistance(body, at));");
+        ctx.line("float speed = length(moves), inside = 1.0 - smoothstep(-0.5 * soft, 0.5 * soft, " + away + ");");
         if (!option(WHEN_STILL, Boolean.class, true)) ctx.line("inside *= smoothstep(0.3, 1.5, speed);");
         if (shallow) ctx.line("if (" + vfx.read(ShallowWaterBlock.DEPTH) + " <= 0.0) inside = 0.0;");
         ctx.line("if (inside > 0.0) {");

@@ -13,9 +13,14 @@ import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.FIRST_DAT
 /** What is in the way in a box, and what the kernels that work in it need of it. */
 public record Obstacles(boolean blocks, List<BodyData> bodies) {
     public static Obstacles of(BoxSettings box) {
-        return new Obstacles(box.blocks(), box.bodies()
-                ? List.of(BodyData.COLLIDERS, new BodyData(BodyData.Source.ENTITIES, (float) Math.ceil(box.reach()), true)
-                .of(box.limbs() ? BodyData.Parts.LIMBS : BodyData.Parts.WHOLE)) : List.of());
+        var bodies = new ArrayList<BodyData>();
+        float range = (float) Math.ceil(box.reach());
+        if (box.bodies()) {
+            bodies.add(BodyData.COLLIDERS);
+            bodies.add(new BodyData(BodyData.Source.ENTITIES, range, true).of(box.limbs() ? BodyData.Parts.LIMBS : BodyData.Parts.WHOLE));
+        }
+        if (box.rigid()) bodies.add(new BodyData(BodyData.Source.RIGID_BODIES, range, true));
+        return new Obstacles(box.blocks(), bodies);
     }
 
     /** The same for kernels that serve boxes of any size. */
@@ -50,11 +55,11 @@ public record Obstacles(boolean blocks, List<BodyData> bodies) {
         sb.append("int ps_bodyAt(vec3 world) {\n");
         for (int i = 0; i < bodies.size(); i++) {
             var name = "pd_" + bodies.get(i).name();
-            sb.append("    for (int i = 0; i < ").append(name).append("Count; i++) if (pd_bodyDistance(").append(name)
-                    .append("[i], world) < 0.0) return ").append(i * BodyData.MOST).append(" + i;\n");
+            sb.append("    for (int i = 0; i < ").append(name).append("Count; i++) if (").append(name).append("Holds(i, world)) return ")
+                    .append(i * BodyData.MOST).append(" + i;\n");
         }
         sb.append("    return -1;\n}\n");
-        each(sb, "float ps_solidDistance(int solid, vec3 world)", "1e9", (name, index) -> "pd_bodyDistance(" + name + "[" + index + "], world)");
+        each(sb, "float ps_solidDistance(int solid, vec3 world)", "1e9", (name, index) -> name + "Distance(" + index + ", world)");
         each(sb, "vec3 ps_solidVelocity(int solid, vec3 world)", "vec3(0.0)", (name, index) -> "mat3(ps_fromWorld) * pd_bodyVelocity(" + name + "[" + index + "], world)");
         if (all) sb.append("bool ps_isBlocked(vec3 world) {\n").append(blocks ? """
                     bool blocked = pd_insideBlock(world);
