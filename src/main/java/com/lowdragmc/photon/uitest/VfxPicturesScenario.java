@@ -26,10 +26,14 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 
 /**
  * Makes the pictures of what comes with Photon, for {@code textures/vfx_graph}. It checks nothing; -Dphoton.vfx.pictures
@@ -81,6 +85,11 @@ public class VfxPicturesScenario implements UIScenario {
                 moments.put(key, one.contains(":") ? Float.parseFloat(one.split(":")[1]) : 0);
             }
         }
+        s.step("something to dance to, nearly mute", ctx -> {
+            for (var source : List.of(SoundSource.MASTER, SoundSource.MUSIC)) LightTestConfig.set(ctx.mc().options.getSoundSourceOptionInstance(source), 0.1);
+            ctx.mc().getSoundManager().stop();
+            ctx.mc().getSoundManager().play(SimpleSoundInstance.forMusic(SoundEvents.MUSIC_DISC_PIGSTEP.value()));
+        });
         var names = new ArrayList<>(graphs.keySet());
         for (int i = 0; i < names.size(); i += AT_ONCE) {
             var some = names.subList(i, Math.min(names.size(), i + AT_ONCE));
@@ -122,7 +131,10 @@ public class VfxPicturesScenario implements UIScenario {
                         }
                     });
         }
-        s.teardown("close it", ctx -> ctx.mc().setScreen(null));
+        s.teardown("close it", ctx -> {
+            ctx.mc().setScreen(null);
+            ctx.mc().getSoundManager().stop();
+        });
     }
 
     private static Map<String, VFXPreviewTool> tools(TestContext ctx) {

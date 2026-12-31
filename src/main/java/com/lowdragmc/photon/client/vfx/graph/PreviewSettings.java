@@ -76,6 +76,7 @@ public final class PreviewSettings {
         of("reactive_smoke").from(1.6f, 6.5f, 20, 8);
         of("laser_smoke").from(1, 9, 25, 18);
         of("sandstorm").from(4, 30, 30, 12);
+        of("music_ring").from(1.6f, 4.6f, 30, 20);
     }
 
     private final CompoundTag tag = new CompoundTag();

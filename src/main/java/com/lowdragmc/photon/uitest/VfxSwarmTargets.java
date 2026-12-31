@@ -12,9 +12,12 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.RemotePlayer;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -48,6 +51,7 @@ final class VfxSwarmTargets {
         scenes.put("cells", VfxSwarmTargets::cells);
         scenes.put("scans", VfxSwarmTargets::scans);
         scenes.put("ribbons", VfxSwarmTargets::ribbons);
+        scenes.put("music", VfxSwarmTargets::music);
     }
 
     private static void play(ScenarioBuilder s, String name) {
@@ -106,6 +110,31 @@ final class VfxSwarmTargets {
             walks(t, "picture_walk", 3.6f, 8, way -> at(-5 + way * 10, 0.9, 0.1));
             for (int i = 1; i <= 4; i++) t.ticks(30).screenshot("picture_after_" + i);
             t.step("stop", ctx -> VfxTest.stop());
+        });
+    }
+
+    private static void music(ScenarioBuilder s) {
+        build(s, "a dance floor", level -> {
+            for (int x = -WIDE; x <= WIDE; x++) for (int z = -WIDE; z <= WIDE; z++) {
+                set(level, ORIGIN.get().offset(x, -1, z), Blocks.POLISHED_BLACKSTONE.defaultBlockState());
+            }
+            set(level, ORIGIN.get(), Blocks.JUKEBOX.defaultBlockState());
+        }, new Vec3(0.3, 2.3, 3.9), new Vec3(0, 0.55, 0));
+        builds(s, "music_ring");
+        film(s, "music", t -> {
+            t.step("play it, nearly mute", ctx -> {
+                VfxTest.glError();
+                LightTestConfig.set(ctx.mc().options.getSoundSourceOptionInstance(SoundSource.MASTER), 0.05);
+                ctx.mc().getSoundManager().stop();
+                VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VFXPresets.path("music_ring")));
+            });
+            shots(t, "music_silence", 2);
+            t.step("a disc", ctx -> ctx.mc().getSoundManager().play(SimpleSoundInstance.forJukeboxSong(SoundEvents.MUSIC_DISC_PIGSTEP.value(), Vec3.atCenterOf(ORIGIN.get()))));
+            shots(t, "music", 5, 8, 11, 14, 17, 20);
+            t.step("stop", ctx -> {
+                VfxTest.stop();
+                ctx.mc().getSoundManager().stop();
+            });
         });
     }
 

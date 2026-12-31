@@ -155,6 +155,7 @@ public final class VFXPresets {
         tech.put("scan_morph", PointsPreset::build);
         tech.put("strand_curtain", RopesPreset::curtain);
         tech.put("living_picture", SwarmPresets::livingPicture);
+        tech.put("music_ring", MusicPreset::build);
         PATHS.put(FIRST, new BuiltinPath(BASICS + ":" + FIRST));
         GROUPS.forEach((group, graphs) -> graphs.keySet().forEach(name -> PATHS.put(name, new BuiltinPath(group + ":" + name))));
     }
