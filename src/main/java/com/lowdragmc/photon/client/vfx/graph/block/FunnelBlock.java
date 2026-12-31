@@ -5,6 +5,7 @@ import com.lowdragmc.kilagraph.rendertype.compiler.ShaderCompileContext;
 import com.lowdragmc.kilagraph.rendertype.compiler.ShaderExpr;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.NodeAttribute;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.api.node.UseWithContext;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.type.TypeHandles;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IOptionDefinitionContext;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.definition.IPortDefinitionContext;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute.Meaning;
@@ -13,6 +14,7 @@ import com.lowdragmc.photon.client.vfx.compiler.SystemValue;
 import com.lowdragmc.photon.client.vfx.compiler.VFXScope;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.context.UpdateContext;
+import net.minecraft.network.chat.Component;
 
 /** A tornado or a whirl of fire. */
 @UseWithContext(UpdateContext.class)
@@ -31,7 +33,7 @@ public class FunnelBlock extends AbstractForceBlock {
         number(context, "radius", 0.5f);
         number(context, "topRadius", 1.5f);
         number(context, "around", 7f);
-        number(context, "rise", 4f);
+        context.addInputPort("rise", TypeHandles.FLOAT).withDisplayName(Component.translatable("vfx.port.riseSpeed")).withDefaultValue(4f);
         number(context, "pull", 3f);
         number(context, "sway", 0.3f);
         number(context, "drag", 6f);

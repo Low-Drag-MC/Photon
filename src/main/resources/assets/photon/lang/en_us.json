@@ -4788,6 +4788,7 @@
   "vfx.port.until": "Until",
   "vfx.port.begins": "Begins",
   "vfx.port.rise": "Rise",
+  "vfx.port.riseSpeed": "Rise Speed",
   "vfx.port.ends": "Ends",
   "vfx.port.fall": "Fall",
   "vfx.port.eased": "Eased",
