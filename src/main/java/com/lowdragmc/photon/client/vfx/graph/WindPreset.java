@@ -196,7 +196,8 @@ final class WindPreset extends WiredPreset {
         var ground = ground();
         var flat = compare(part(out(ground, "normal"), "g"), "greater", 0.5f);
         give(grass.start(KillBlock.class).called("Only on the ground"), "condition", not(both(out(ground, "hit"), flat)));
-        give(own(grass.start(SetAttributeBlock.Any.class), ROOT, "Vec3"), "value", out(ground, "point"));
+        // a bit above the block, inside it there is no light
+        give(own(grass.start(SetAttributeBlock.Any.class), ROOT, "Vec3"), "value", add(out(ground, "point"), up(0.02f)));
         // thick in some places, bare in others
         var root = get(ROOT, "Vec3");
         var patches = give(graph.node(NoiseNode.class), "position", root).input("frequency", 0.28f);
