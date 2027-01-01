@@ -263,7 +263,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
         for (var draft : drafts) {
             systems.add(finish(draft, layouts.get(draft.index)));
             for (var event : draft.queue < 0 ? List.<Step<EventContext>>of() : draft.chain.events()) {
-                inputEvents.add(new CompiledVFX.InputEvent(event.context().name(), draft.queue));
+                inputEvents.add(new CompiledVFX.InputEvent(event.context().name(), draft.queue, event.model().getUid()));
             }
         }
         return new CompiledVFX(inputs(), Set.copyOf(objects), List.copyOf(systems), List.copyOf(queues), List.copyOf(inputEvents), outputEvents,
@@ -463,7 +463,7 @@ public final class VFXCompiler extends ComputeGraphCompiler implements VFXScope 
     }
 
     private static Component clash(VFXAttribute attribute, GlslType type) {
-        return Component.translatable("vfx.error.attribute_type", attribute.name().replaceFirst("^custom_", ""), attribute.type().glsl(), type.glsl());
+        return Component.translatable("vfx.error.attribute_type", attribute.title(), attribute.type().glsl(), type.glsl());
     }
 
     /** One more than the highest of those that feed into it. A way back to a system being looked at does not count. */

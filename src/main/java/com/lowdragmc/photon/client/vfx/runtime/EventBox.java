@@ -125,9 +125,13 @@ final class EventBox implements AutoCloseable {
             var near = VFXPose.offset(event.position, pose.origin());
             return components(space == VFXSpace.WORLD ? near : pose.localToWorld().invert(new Matrix4f()).transformPosition(near));
         }
-        var given = event.values.get(attribute.name());
-        if (given == null) return attribute.initialValue();
-        var value = GlslFormat.components(given, attribute.type());
+        var given = event.values.get(attribute.key());
+        var value = given == null ? attribute.initialValue() : GlslFormat.components(given, attribute.type());
+        for (var part : VFXAttributes.all()) {
+            if (part.stored() != attribute || part == attribute || !event.values.containsKey(part.key())) continue;
+            var own = GlslFormat.components(event.values.get(part.key()), part.type());
+            for (int i = 0; i < own.length; i++) value["xyzw".indexOf(part.alias().swizzle().charAt(i))] = own[i];
+        }
         if (attribute.meaning() != Meaning.DIRECTION || space == VFXSpace.WORLD) return value;
         return components(pose.localToWorld().invert(new Matrix4f()).transformDirection(new Vector3f(value)));
     }

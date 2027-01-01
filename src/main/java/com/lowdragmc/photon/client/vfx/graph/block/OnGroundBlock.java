@@ -45,7 +45,7 @@ public class OnGroundBlock extends VFXBlock {
     public void onDefineOptions(IOptionDefinitionContext context) {
         choice(context, WHAT, List.of(CollideBlocksBlock.BLOCKS, CollideBlocksBlock.FLUIDS, CollideBlocksBlock.BOTH));
         choice(context, SETS, List.of(POSITION, HEIGHT));
-        if (remembers()) context.addOption(NAME, TypeHandles.STRING).withDefaultValue(ShallowWaterBlock.GROUND.name().replaceFirst("^custom_", "")).build();
+        if (remembers()) context.addOption(NAME, TypeHandles.STRING).withDefaultValue(ShallowWaterBlock.GROUND.title()).build();
         choice(context, WITHOUT, List.of(LEAVE, KILL, AT_HEIGHT));
     }
 

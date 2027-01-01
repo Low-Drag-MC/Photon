@@ -54,7 +54,7 @@ public final class AttributeOption {
     /** Those that a graph has for itself are called what the graph calls them. */
     public static Component nameOf(VFXAttribute attribute) {
         var key = label(attribute.name());
-        return I18n.exists(key) ? Component.translatable(key) : Component.literal(attribute.name().replaceFirst("^custom_", ""));
+        return I18n.exists(key) ? Component.translatable(key) : Component.literal(attribute.title());
     }
 
     private static String label(String name) {

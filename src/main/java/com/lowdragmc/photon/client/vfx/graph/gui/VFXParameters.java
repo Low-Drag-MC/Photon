@@ -131,11 +131,11 @@ final class VFXParameters {
         var emitter = view.emitterOf(node);
         var sections = emitter != null && emitter.initialize() == node ? emitter.sections()
                 : node instanceof ContextNodeModel section ? List.of(section) : List.<ContextNodeModel>of();
-        if (sections.isEmpty()) SettingRows.shape(node, shape);
+        if (sections.isEmpty()) settings.shape(node, shape);
         if (emitter != null && emitter.initialize() == node) shape.add(EmitterParents.isFollowing(emitter));
         for (var section : sections) {
-            SettingRows.shape(section, shape);
-            for (var block : section.getBlocks()) SettingRows.shape(block, shape);
+            settings.shape(section, shape);
+            for (var block : section.getBlocks()) settings.shape(block, shape);
         }
         return shape;
     }

@@ -49,7 +49,7 @@ public class FollowTrailBlock extends VFXBlock implements SystemReference {
         var grid = GridChoices.find(ctx, vfx, system());
         if (grid == null) return;
         if (attribute.type() != GlslType.FLOAT) {
-            ctx.error(Component.translatable("vfx.error.grid_takes", attribute.name().replaceFirst("^custom_", "")));
+            ctx.error(Component.translatable("vfx.error.grid_takes", attribute.title()));
             return;
         }
         var angle = ctx.temp(GlslType.FLOAT, ctx.input("sensorAngle").code());

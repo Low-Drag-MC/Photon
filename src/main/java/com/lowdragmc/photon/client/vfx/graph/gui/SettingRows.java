@@ -14,8 +14,10 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeOption;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.PortModel;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wire.WireModel;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.TriggerBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.VFXBlock;
+import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.MeshOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputContext;
@@ -51,8 +53,9 @@ final class SettingRows {
     }
 
     /** What decides which rows there are; values change in the rows themselves. */
-    static void shape(AbstractNodeModel node, List<Object> shape) {
+    void shape(AbstractNodeModel node, List<Object> shape) {
         shape(node, shape, 0);
+        if (VFXContext.of(node) instanceof EventContext) shape.add(view.parametersOf(node));
     }
 
     private static void shape(AbstractNodeModel node, List<Object> shape, int depth) {
@@ -113,8 +116,30 @@ final class SettingRows {
             if (section == null) input(group, input, depth);
             else sections.get(section).add(inner -> input(inner, input, depth));
         }
+        if (context instanceof EventContext) parameters(group, node);
         sections.forEach((name, rows) -> group.addConfigurators(fold(Component.translatable("vfx.section." + name), node, name, false,
                 inner -> rows.forEach(row -> row.accept(inner)))));
+    }
+
+    /** What can be sent along, called what it has to be called there. */
+    private void parameters(ConfiguratorGroup group, NodeModel event) {
+        var parameters = view.parametersOf(event);
+        var rows = fold(Component.translatable("photon.vfx.editor.parameters"), event, "parameters", true, inner -> {
+            for (var parameter : parameters) {
+                var row = new Configurator();
+                row.setLabel(Component.literal(parameter.key()));
+                var type = Component.translatable("vfx.choice." + parameter.type().glsl());
+                var text = parameter.key().equals(parameter.name()) ? Component.empty().append(AttributeOption.nameOf(parameter)).append(" · ").append(type) : type;
+                row.addInlineChild(EditorParts.filling(text, ValueText.VALUE, Horizontal.LEFT));
+                inner.addConfigurator(row);
+            }
+            if (!parameters.isEmpty()) return;
+            var none = new Configurator();
+            none.addInlineChild(EditorParts.filling(Component.translatable("photon.vfx.editor.parameters.none"), EditorParts.FAINT, Horizontal.LEFT));
+            inner.addConfigurator(none);
+        });
+        rows.setTips("photon.vfx.editor.parameters.tips");
+        group.addConfigurator(rows);
     }
 
     private void targets(ConfiguratorGroup group, NodeModel trigger) {

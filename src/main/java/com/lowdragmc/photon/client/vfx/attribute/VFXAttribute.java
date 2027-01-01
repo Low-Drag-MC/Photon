@@ -10,8 +10,9 @@ import org.jetbrains.annotations.Nullable;
  * @param initial the GLSL a new particle starts with
  * @param meaning how it follows a change of space
  * @param alias   the part of another attribute this is a name for, null for one of its own
+ * @param title   what a graph calls it
  */
-public record VFXAttribute(String name, GlslType type, String initial, Meaning meaning, @Nullable Alias alias) {
+public record VFXAttribute(String name, GlslType type, String initial, Meaning meaning, @Nullable Alias alias, String title) {
 
     public enum Meaning {
         PLAIN,
@@ -31,16 +32,26 @@ public record VFXAttribute(String name, GlslType type, String initial, Meaning m
         if (words(type) == 0) throw new IllegalArgumentException("A particle cannot carry a " + type);
     }
 
+    public VFXAttribute(String name, GlslType type, String initial, Meaning meaning, @Nullable Alias alias) {
+        this(name, type, initial, meaning, alias, name);
+    }
+
     public static VFXAttribute of(String name, GlslType type, String initial) {
         return new VFXAttribute(name, type, initial, Meaning.PLAIN, null);
     }
 
     /** Its name lives apart from the built-in ones. */
     public static VFXAttribute custom(String name, GlslType type) {
-        var body = name.replaceAll("[^A-Za-z0-9]+", "_").replaceAll("^_+|_+$", "");
+        var title = name.strip();
+        var body = title.replaceAll("[^A-Za-z0-9]+", "_").replaceAll("^_+|_+$", "");
         // a name GLSL cannot spell still has to be its own
-        if (!body.equals(name)) body = (body.isEmpty() ? "" : body + "_") + Integer.toHexString(name.hashCode());
-        return new VFXAttribute("custom_" + body, type, zero(type), Meaning.PLAIN, null);
+        if (!body.equals(title)) body = (body.isEmpty() ? "" : body + "_") + Integer.toHexString(title.hashCode());
+        return new VFXAttribute("custom_" + body, type, zero(type), Meaning.PLAIN, null, title);
+    }
+
+    /** What an event calls it: as the graph does, unless a built-in one has that name. */
+    public String key() {
+        return VFXAttributes.byName(title) == null ? title : name;
     }
 
     public VFXAttribute stored() {

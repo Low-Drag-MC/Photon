@@ -56,6 +56,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.wire.WireReroutePointMode
 import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXConfig;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.EmitterTemplates;
 import com.lowdragmc.photon.client.vfx.graph.VFXArrangement;
@@ -2031,7 +2032,17 @@ public class VFXGraphView extends KGGraphView {
         graph.setBuildProblems(works || !entry.program().compiled().errors().isEmpty() ? List.of() : entry.program().problems());
         refreshGraphLogger();
         building = -1;
-        if (works) previewTool.show(entry, config());
+        if (!works) return;
+        previewTool.show(entry, config());
+        refreshRows();
+    }
+
+    /** What {@code event} can bring its particles, in what was built last. */
+    List<VFXAttribute> parametersOf(AbstractNodeModel event) {
+        var shown = previewTool.getShown();
+        if (shown == null) return List.of();
+        var compiled = shown.program().compiled();
+        return compiled.inputEvents().stream().filter(input -> input.stage().equals(event.getUid())).flatMap(input -> compiled.parameters(input).stream()).distinct().toList();
     }
 
     /** That of the object playing the saved graph in the open project, for its materials and values. */

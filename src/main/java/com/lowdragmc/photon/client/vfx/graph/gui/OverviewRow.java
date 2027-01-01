@@ -257,7 +257,7 @@ abstract class OverviewRow<T extends AbstractNodeModel> extends GraphElement<T> 
 
     private List<Object> shape() {
         var shape = new ArrayList<>();
-        SettingRows.shape(getModel(), shape);
+        view.cardSettings.shape(getModel(), shape);
         return shape;
     }
 

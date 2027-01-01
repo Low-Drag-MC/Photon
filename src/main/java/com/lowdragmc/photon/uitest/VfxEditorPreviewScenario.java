@@ -1,7 +1,10 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.lowdraglib2.gui.ui.UIElement;
+import com.lowdragmc.lowdraglib2.gui.ui.elements.TextElement;
 import com.lowdragmc.lowdraglib2.gui.ui.style.StylesheetManager;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ElementBounds;
@@ -11,6 +14,8 @@ import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
+import com.lowdragmc.photon.client.vfx.graph.block.InheritBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.gui.VFXPreviewTool;
@@ -125,6 +130,29 @@ public class VfxEditorPreviewScenario implements UIScenario {
         s.ticks(8)
                 .screenshot("sent")
                 .step("it was heard", ctx -> ctx.check("some", alive(ctx) > 0, "> 0", alive(ctx)));
+        s.step("what can be sent along", ctx -> {
+                    view(ctx).setUnfolded(event(ctx), true);
+                    view(ctx).rebuildGraphUI();
+                    select(ctx, List.of(event(ctx)));
+                })
+                .frames(10)
+                .step("nothing so far", ctx -> ctx.check("none", texts(card(ctx), text("photon.vfx.editor.parameters.none")).size() == 1))
+                .step("a number of its own", ctx -> view(ctx).edit(() -> {
+                    var initialize = emitters(ctx).getFirst().initialize();
+                    graph(ctx).addBlock(initialize, InheritBlock.class);
+                    var power = graph(ctx).addBlock(initialize, InheritBlock.class);
+                    VFXGraph.setOption(power, AttributeOption.ATTRIBUTE, AttributeOption.CUSTOM);
+                    VFXGraph.setOption(power, AttributeOption.NAME, "\u5a01\u529b");
+                }))
+                .waitUntil("is there once it is built", ctx -> !texts(card(ctx), "\u5a01\u529b").isEmpty())
+                .frames(5)
+                .screenshot("what can be sent along")
+                .step("with what it is", ctx -> {
+                    ctx.check("the place", texts(card(ctx), "position").size() == 1);
+                    ctx.check("what a graph calls that", texts(card(ctx), text("vfx.attribute.position") + " · " + text("vfx.choice.vec3")).size() == 1);
+                    ctx.check("its own", texts(card(ctx), text("vfx.choice.float")).size() == 1);
+                    ctx.check("in the inspector too", ctx.query().type(TextElement.class).visible().where(label -> ((TextElement) label).getText().getString().equals("\u5a01\u529b")).list().size() >= 2);
+                });
         s.teardown("close that", ctx -> ctx.mc().setScreen(null));
 
         VfxEditing.open(s, "chain_lightning", StylesheetManager.ORE_MERGED);
@@ -196,6 +224,14 @@ public class VfxEditorPreviewScenario implements UIScenario {
         s.click("options", ctx -> preview(ctx).getBar().getOptionsButton(), 0).frames(5);
         for (int i = 0; i < path.length; i++) path[i] = text(path[i]);
         menu(s, path);
+    }
+
+    private static AbstractNodeModel event(TestContext ctx) {
+        return graph(ctx).graphModel.getNodeModels().stream().filter(node -> VFXContext.of(node) instanceof EventContext).findFirst().orElseThrow();
+    }
+
+    private static UIElement card(TestContext ctx) {
+        return view(ctx).getModelElement(event(ctx));
     }
 
     private static void near(TestContext ctx, String what, float expected, float actual, float tolerance) {

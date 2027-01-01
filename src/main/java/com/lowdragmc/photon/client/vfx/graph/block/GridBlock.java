@@ -30,7 +30,7 @@ public abstract class GridBlock extends VFXBlock {
     /** Whether something in between two values of it makes sense. An error otherwise. */
     protected static boolean blends(ShaderCompileContext ctx, VFXAttribute attribute) {
         if (attribute.type() != GlslType.INT && attribute.type() != GlslType.BOOL) return true;
-        ctx.error(Component.translatable("vfx.error.grid_takes", attribute.name().replaceFirst("^custom_", "")));
+        ctx.error(Component.translatable("vfx.error.grid_takes", attribute.title()));
         return false;
     }
 

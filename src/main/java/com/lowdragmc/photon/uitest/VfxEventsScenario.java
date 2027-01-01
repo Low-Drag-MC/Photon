@@ -1,18 +1,22 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.NodeModel;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.graph.SystemReference;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
+import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.Composition;
 import com.lowdragmc.photon.client.vfx.graph.block.FollowSourceBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.InheritBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpinBlock;
@@ -21,6 +25,7 @@ import com.lowdragmc.photon.client.vfx.graph.context.EventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
+import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.runtime.VFXEvent;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
 import com.lowdragmc.photon.uitest.VfxSim.Particle;
@@ -54,6 +59,7 @@ public class VfxEventsScenario implements UIScenario {
                 .step("after it is gone", VfxEventsScenario::released)
                 .step("only one, or named", VfxEventsScenario::whose)
                 .step("sent by code", VfxEventsScenario::sent)
+                .step("with parameters a graph makes up", VfxEventsScenario::named)
                 .step("several rounds in a step", VfxEventsScenario::stages);
         s.step("particles that report", ctx -> {
             var events = new ArrayList<VFXEvent>();
@@ -317,6 +323,58 @@ public class VfxEventsScenario implements UIScenario {
             var plain = born.stream().filter(p -> p.get("size") > 1).toList();
             near(ctx, "without a place: at the effect", 0, max(plain, p -> length(p, "position")), 1e-3);
         }
+    }
+
+    private static void named(TestContext ctx) {
+        try (var sim = new VfxSim(graph -> {
+            var system = child(graph).inherit("alpha");
+            takes(system, "power", "Float");
+            takes(system, " \u5a01\u529b", "Vec3");
+            takes(system, "size", "Float");
+            takes(system, "times", "Int");
+            takes(system, "loud", "Bool");
+            var event = graph.addContext(EventContext.class, 300, -400);
+            VFXGraph.setOption(event, EventContext.NAME, "hit");
+            graph.flow(event, system.initialize);
+        })) {
+            var compiled = sim.instance.program().compiled();
+            var parameters = compiled.parameters(compiled.inputEvents().getFirst()).stream().map(VFXAttribute::key).sorted().toList();
+            var expected = List.of("color", "custom_size", "loud", "power", "times", "\u5a01\u529b");
+            ctx.check("what it can bring", parameters.equals(expected), expected, parameters);
+
+            sim.run(0.05);
+            sim.instance.send("hit", 1, null, Map.of("power", 6f, "\u5a01\u529b", new Vector3f(1, 2, 3), "custom_size", 4f, "times", 3, "loud", true, "alpha", 0.25f));
+            sim.run(0.05);
+            var told = sim.particles();
+            ctx.check("one", told.size() == 1, 1, told.size());
+            near(ctx, "a number", 6, told.getFirst().get("custom_power"), 1e-4);
+            near(ctx, "under a name GLSL cannot spell", 3, told.getFirst().get(VFXAttribute.custom("\u5a01\u529b", GlslType.VEC3).name(), 2), 1e-4);
+            near(ctx, "one a built-in has the name of", 4, told.getFirst().get("custom_size"), 1e-4);
+            near(ctx, "a whole number", 3, told.getFirst().get("custom_times"), 1e-4);
+            near(ctx, "yes or no", 1, told.getFirst().get("custom_loud"), 1e-4);
+            near(ctx, "a part of the color", 0.25, told.getFirst().get("color", 3), 1e-4);
+            near(ctx, "and the rest of it as it was", 1, told.getFirst().get("color", 0), 1e-4);
+
+            sim.instance.send("hit", 1, null, Map.of("color", new Vector4f(0.5f, 0.5f, 0.5f, 0.5f), "alpha", 0.125f));
+            sim.run(0.05);
+            var second = sim.particles().stream().filter(p -> p.get("custom_power") == 0).toList();
+            ctx.check("what is not told is nothing", second.size() == 1, 1, second.size());
+            near(ctx, "both", 0.125, second.getFirst().get("color", 3), 1e-4);
+        }
+    }
+
+    /** Hands it on to the particles, which keep it because something reads it later. */
+    private static void takes(VfxGraphs system, String name, String type) {
+        var graph = system.graph;
+        var inherit = graph.addBlock(system.initialize, InheritBlock.class);
+        var get = graph.addNode(GetAttributeNode.class, -300, 0);
+        var keep = system.each(SetAttributeBlock.Any.class);
+        for (var node : List.of(inherit, get, keep)) {
+            VFXGraph.setOption(node, AttributeOption.ATTRIBUTE, AttributeOption.CUSTOM);
+            VFXGraph.setOption(node, AttributeOption.NAME, name);
+            VFXGraph.setOption(node, AttributeOption.TYPE, type);
+        }
+        graph.connect(get, GetAttributeNode.VALUE, keep, "value");
     }
 
     private static void stages(TestContext ctx) {

@@ -3,12 +3,12 @@ package com.lowdragmc.photon.client.vfx.compiler;
 import com.lowdragmc.kilagraph.rendertype.compiler.ComputeGraphCompiler;
 import com.lowdragmc.kilagraph.rendertype.compiler.StageError;
 import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
-import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.gameobject.emitter.vfx.reaction.Reactions;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.RibbonSection;
 import com.lowdragmc.photon.client.gpu.ComputeCompileException;
 import com.lowdragmc.photon.client.vfx.attribute.AttributeLayout;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttribute;
+import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.VFXInput;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
@@ -162,7 +162,13 @@ public record CompiledVFX(ComputeGraphCompiler.Inputs inputs, Set<String> object
         }
     }
 
-    public record InputEvent(String name, int queue) {
+    /** @param stage the node that waits for it */
+    public record InputEvent(String name, int queue, UUID stage) {
+    }
+
+    /** What may be sent along with {@code event}. */
+    public List<VFXAttribute> parameters(InputEvent event) {
+        return queues.get(event.queue).layout().attributes().stream().filter(attribute -> !VFXAttributes.isInternal(attribute)).toList();
     }
 
     /** Its queue is in world axes. */
