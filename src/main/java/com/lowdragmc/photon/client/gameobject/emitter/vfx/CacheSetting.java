@@ -26,8 +26,11 @@ import dev.vfyjxf.taffy.style.AlignContent;
 import dev.vfyjxf.taffy.style.FlexDirection;
 import lombok.Getter;
 import lombok.Setter;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /** Shows a simulation cache instead of running the simulation. */
@@ -48,6 +51,14 @@ public class CacheSetting extends ToggleGroup {
     @Override
     public boolean skipDisableSerialize() {
         return file == null || file.equals(NONE);
+    }
+
+    @Override
+    public void deserializeNBT(HolderLookup.@NotNull Provider provider, @NotNull CompoundTag tag) {
+        // one that is switched off is only read if there is a file
+        var saved = tag.contains("file") ? ResourceLocation.tryParse(tag.getString("file")) : null;
+        file = saved == null ? NONE : saved;
+        super.deserializeNBT(provider, tag);
     }
 
     /** Keeps what was preloaded, however long it takes until it is played. */
