@@ -103,6 +103,15 @@ public final class ResourceMeshSource implements IModelSource {
     }
 
     @Override
+    public IModelSource still() {
+        var still = forward(source -> {
+            var now = source.still();
+            return now == source ? null : now;
+        }, null);
+        return still == null ? this : still;
+    }
+
+    @Override
     public void shown(Moment moment) {
         forward(source -> {
             source.shown(moment);
