@@ -1,11 +1,13 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.kilagraph.rendertype.RenderTypeGraphTypes;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourceProvider;
 import com.lowdragmc.lowdraglib2.editor.ui.EditorWindow;
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
 import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
 import com.lowdragmc.lowdraglib2.gui.ui.UI;
+import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphEditorView;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.SpawnFlags;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.model.node.AbstractNodeModel;
@@ -21,6 +23,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.model.ObjModelSource;
 import com.lowdragmc.photon.client.shadergraph.PhotonShaderFunctionGraph;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
 import com.lowdragmc.photon.client.vfx.data.mesh.MeshValue;
+import com.lowdragmc.photon.client.vfx.graph.VFXFunctionBuilder;
 import com.lowdragmc.photon.client.vfx.graph.VFXFunctionGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXOutline;
@@ -35,6 +38,7 @@ import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
 import java.util.List;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
 
@@ -55,6 +59,7 @@ import static com.lowdragmc.photon.uitest.VfxEditing.view;
 /** Functions made, saved, changed and used by hand. */
 @LDLRegisterClient(name = "vfx_editor_functions", group = "photon", registry = UIScenario.REGISTRY, environment = RegistrationEnvironment.DEV_ONLY)
 public class VfxEditorFunctionsScenario implements UIScenario {
+    private static final List<IResourcePath> CIRCLE = List.of(library().createSubPath("uitest_circle_a"), library().createSubPath("uitest_circle_b"));
     private static final MeshValue SPHERE = new MeshValue(new ObjModelSource(ResourceLocation.parse("photon:models/sphere.obj")));
 
     @Override
@@ -84,7 +89,9 @@ public class VfxEditorFunctionsScenario implements UIScenario {
         brought(s);
         shader(s);
         chosen(s);
+        circle(s);
         s.teardown("close it", ctx -> {
+            CIRCLE.forEach(path -> library().removeResource(path));
             IResourcePath saved = ctx.get("saved");
             if (saved != null) library().removeResource(saved);
             KilaUiTestKit.editor(ctx).closeCurrentProject(false, null);
@@ -236,6 +243,41 @@ public class VfxEditorFunctionsScenario implements UIScenario {
                     VfxEditing.translated(ctx);
                     plays(ctx);
                 });
+    }
+
+    /** Two that use each other: either opens, and a graph finds both. */
+    private static void circle(ScenarioBuilder s) {
+        s.step("two that use each other", ctx -> {
+                    for (var path : CIRCLE) library().addResource(path, VFXFunctionGraphResource.INSTANCE.serializeGraphResource(calling(null)));
+                    for (int i = 0; i < 2; i++) library().addResource(CIRCLE.get(i), VFXFunctionGraphResource.INSTANCE.serializeGraphResource(calling(CIRCLE.get(1 - i))));
+                    var call = calls(graph(ctx), CIRCLE.getFirst());
+                    ctx.require("the graph finds the first", call.getSubgraph() instanceof VFXFunctionGraph);
+                    var within = call.getSubgraph().graphModel.getNodeModels().stream().filter(SubgraphNodeModel.class::isInstance).map(SubgraphNodeModel.class::cast).findFirst().orElseThrow();
+                    ctx.check("and that the second", within.getSubgraph() instanceof VFXFunctionGraph, "a function", within.getSubgraph());
+                    graph(ctx).graphModel.deleteNode(call, true, true);
+                    GraphLibrary.open(VFXFunctionGraphResource.INSTANCE, CIRCLE.getFirst(), KilaUiTestKit.editor(ctx));
+                })
+                .ticks(10)
+                .screenshot("one of two that use each other")
+                .step("it is open", ctx -> {
+                    var view = (GraphEditorView) ctx.query().type(GraphEditorView.class).visible().list().getLast().element();
+                    ctx.check("with its call", view.getCurrentView().getGraph() instanceof VFXFunctionGraph function && function.graphModel.getNodeModels().stream()
+                            .anyMatch(node -> node instanceof SubgraphNodeModel call && CIRCLE.getLast().equals(call.getExternalPath()) && !call.getOutputsById().isEmpty()));
+                });
+    }
+
+    private static VFXFunctionGraph calling(@Nullable IResourcePath other) {
+        var function = new VFXFunctionBuilder();
+        function.output("place", RenderTypeGraphTypes.VEC3, function.node(MeshPointNode.class, 0, 0), "position");
+        function.graph().graphModel.setReferenceResolver(path -> VFXFunctionGraphResource.INSTANCE.deserializeGraphResource(library().getResource(path), null));
+        if (other != null) calls(function.graph(), other);
+        return function.graph();
+    }
+
+    private static SubgraphNodeModel calls(Graph graph, IResourcePath function) {
+        var call = graph.graphModel.createNodeWithType(SubgraphNodeModel.class, "call", new Vector2f(-900, 0), null, made -> made.setExternalSubgraph(function), SpawnFlags.DEFAULT);
+        call.defineNode();
+        return call;
     }
 
     private static IResourceProvider<CompoundTag> library() {

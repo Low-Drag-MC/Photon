@@ -1346,7 +1346,9 @@ public class VFXGraphView extends KGGraphView {
     /** Moves a group of this graph into a graph of its own, for all graphs to use. */
     void publish(ContextNodeModel section, IResourceProvider<CompoundTag> provider) {
         var group = new Group(null, vfx(), section);
-        var path = GraphLibrary.add(provider, group.name().isEmpty() ? "group" : group.name(), VFXGraphResource.INSTANCE.serializeGraphResource(GroupEdits.alone(group)));
+        // it is found again by its name
+        if (group.name().isBlank()) VFXGraph.setOption(section, GroupContext.NAME, edits().freeGroupName(""));
+        var path = GraphLibrary.add(provider, group.name(), VFXGraphResource.INSTANCE.serializeGraphResource(GroupEdits.alone(group)));
         if (path == null) return;
         edit("photon.vfx.editor.publish", () -> new GroupEdits(vfx()).replace(group, path));
         rebuildGraphUI();
@@ -1936,7 +1938,7 @@ public class VFXGraphView extends KGGraphView {
             if (element != null) show(element);
         }
         makeRoom();
-        if (vfx() != null) model().setPreview(previewTool.save());
+        if (vfx() != null && !isReadOnly()) model().setPreview(previewTool.save());
         layHint();
         previewTool.showHandles(handles());
         beginning.setDisplay(vfx() != null && !isReadOnly() && getPlace() == null && outline().emitters().isEmpty());

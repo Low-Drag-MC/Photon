@@ -126,6 +126,18 @@ public final class VFXGroups {
         return named;
     }
 
+    /** The graphs of the library that {@code graph} has groups from, whether they are there or not. */
+    public static Set<IResourcePath> librariesOf(VFXGraph graph) {
+        var libraries = new HashSet<IResourcePath>();
+        for (var node : graph.graphModel.getNodeModels()) {
+            if (!(node instanceof ContextNodeModel section)) continue;
+            for (var module : section.getBlocks()) {
+                if (VFXGraph.nodeOf(module) instanceof GroupBlock block && block.ref().vfxGraph() != null) libraries.add(block.ref().vfxGraph());
+            }
+        }
+        return libraries;
+    }
+
     /** @param libraries every library graph one of them is in, or should be: null for one that is missing */
     public record Used(Set<ContextNodeModel> groups, Map<IResourcePath, VFXLibrary.Saved> libraries) {
     }

@@ -5,6 +5,8 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.api.graph.Graph;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResource;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.IGraphReferenceResolver;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.vfx.graph.group.GroupEdits;
+import com.lowdragmc.photon.client.vfx.graph.group.VFXGroups;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import com.lowdragmc.photon.gui.editor.resource.VFXFunctionGraphResource;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
@@ -22,7 +24,7 @@ public final class VFXLibrary {
     /**
      * @param source    what it was read from; the library hands out another tag once it is saved again
      * @param functions the functions in it the same way, null for one that is missing
-     * @param followed  the graphs with emitters that some of it follow, null for one that is missing
+     * @param followed  the graphs with emitters that some of it follow or with groups it uses, null for one that is missing
      * @param problem   why it does not load; the graph is empty then
      */
     public record Saved(CompoundTag source, Map<IResourcePath, CompoundTag> functions, Map<IResourcePath, Saved> followed, VFXGraph graph, @Nullable String problem) {
@@ -103,6 +105,10 @@ public final class VFXLibrary {
                 if (!open.contains(parent)) followed.put(parent, find(parent));
             }
             if (!followed.isEmpty()) new Inheritance(graph).sync();
+            for (var library : VFXGroups.librariesOf(graph)) {
+                if (!open.contains(library)) followed.put(library, find(library));
+            }
+            new GroupEdits(graph).sync();
             saved = new Saved(tag, functions.used, followed, graph, null);
         } catch (RuntimeException e) {
             Photon.LOGGER.error("VFX graph {} does not load", path, e);

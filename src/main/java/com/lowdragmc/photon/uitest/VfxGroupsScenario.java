@@ -87,6 +87,7 @@ public class VfxGroupsScenario implements UIScenario {
                 .step("out of the library", VfxGroupsScenario::library)
                 .step("code from elsewhere that does not build", VfxGroupsScenario::foreignCode)
                 .step("packed and unpacked", VfxGroupsScenario::packing)
+                .step("packed within another", VfxGroupsScenario::packedWithin)
                 .step("unpacked with what it is given", VfxGroupsScenario::unpacking)
                 .step("copies bring their groups along", VfxGroupsScenario::copies)
                 .step("into the library and back", VfxGroupsScenario::publishing)
@@ -407,9 +408,14 @@ public class VfxGroupsScenario implements UIScenario {
     // ---- the library -------------------------------------------------------------------------
 
     private static IResourcePath growing(float amount) {
+        return growing(amount, "amount");
+    }
+
+    private static IResourcePath growing(float amount, String input) {
         return VfxTest.graph("groups_library", graph -> {
             var group = grow(graph);
-            VFXGraph.setInput(group.inputs().get("amount"), GroupInputNode.DEFAULT, amount);
+            VFXGraph.setOption(group.inputs().get("amount"), GroupInputNode.NAME, input);
+            VFXGraph.setInput(group.inputs().get(input), GroupInputNode.DEFAULT, amount);
             // nobody can set this from another graph
             graph.expose("wind", TypeHandles.FLOAT, 0.5f, adding(graph, group.model()), "value");
             // and one of its own, in the group that is used
@@ -447,6 +453,11 @@ public class VfxGroupsScenario implements UIScenario {
         growing(4f);
         ctx.check("built anew once it is saved", VFXPrograms.get(path) != entry);
         near(ctx, "a value that was set stays", 1 + 0.25 + 2 + 2 * (0.5 + 0.125), size(path));
+
+        growing(0.25f, "more");
+        near(ctx, "the input has another name, and who uses it was not saved since", 1 + 0.25 + 2 + 2 * (0.5 + 0.125), size(path));
+        growing(4f);
+        near(ctx, "and back", 1 + 0.25 + 2 + 2 * (0.5 + 0.125), size(path));
 
         // under a new id, as one made anew has
         VfxTest.graph("groups_library", graph -> VFXGraph.setInput(adding(graph, new GroupEdits(graph).create("grow", new Vector2f()).model()), "value", 0.0625f));
@@ -506,6 +517,36 @@ public class VfxGroupsScenario implements UIScenario {
     private static String shown(List<VfxSim.Particle> particles) {
         var it = particles.getFirst();
         return Arrays.toString(it.values().get("position")) + Arrays.toString(it.values().get("velocity")) + it.get("size");
+    }
+
+    /** Within a group: what that is asked for stays its own. */
+    private static void packedWithin(TestContext ctx) {
+        var graph = new VFXGraph(false);
+        var system = one(graph);
+        var outer = new GroupEdits(graph).create("outer", new Vector2f());
+        var twice = graph.addNode(MultiplyNode.class, 0, 0);
+        var amount = input(graph, "amount", "Float", 0.25f);
+        graph.connect(amount, GroupInputNode.VALUE, twice, "a");
+        VFXGraph.setInput(twice, "b", 2f);
+        // what it starts from is worked out, from something another module takes as well
+        var shared = graph.addNode(MultiplyNode.class, 0, 0);
+        VFXGraph.setInput(shared, "a", 0.5f);
+        VFXGraph.setInput(shared, "b", 0.5f);
+        var start = graph.addNode(MultiplyNode.class, 0, 0);
+        graph.connect(shared, "out", start, "a");
+        VFXGraph.setInput(start, "b", 1f);
+        graph.connect(start, "out", amount, GroupInputNode.DEFAULT);
+        var module = (BlockNodeModel) adding(graph, outer.model());
+        graph.connect(twice, "out", module, "value");
+        graph.connect(shared, "out", adding(graph, outer.model()), "value");
+        VFXGraph.setInput(use(outer, system.initialize), "amount", 3f);
+        near(ctx, "before", 1 + 6 + 0.25, size(VfxTest.save("groups_within", graph)));
+        var use = new GroupEdits(graph).pack(List.of(module), "inner", new Vector2f());
+        new GroupEdits(graph).sync();
+        equal(ctx, "the outer one is asked for it", List.of("amount"), new ArrayList<>(outer.inputs().keySet()));
+        equal(ctx, "and asks the other", List.of("amount"), new ArrayList<>(VFXGroups.of(use).inputs().keySet()));
+        equal(ctx, "no errors", List.of(), errors(graph));
+        near(ctx, "after", 1 + 6 + 0.25, size(VfxTest.save("groups_within", graph)));
     }
 
     private static void packing(TestContext ctx) {

@@ -147,6 +147,7 @@ public final class GroupEdits {
     public BlockNodeModel pack(Collection<BlockNodeModel> chosen, String name, Vector2f at) {
         var modules = new ArrayList<>(chosen);
         var section = modules.getFirst().getContextNodeModel();
+        boolean grouped = VFXContext.of(section) instanceof GroupContext;
         modules.sort(Comparator.comparingInt(section::indexOf));
         int index = section.indexOf(modules.getFirst());
         record Joint(PortModel from, String name, List<PortModel> to) {
@@ -155,16 +156,18 @@ public final class GroupEdits {
         var outline = VFXOutline.of(graph);
         var users = outline.users();
         var names = new LinkedHashSet<String>();
-        for (var port : inputsOf(outline, modules)) {
+        for (var port : inputsOf(outline, modules, grouped)) {
             var from = VFXOutline.sourceOf(port);
             if (from == null) continue;
+            var asked = grouped && VFXGraph.nodeOf((AbstractNodeModel) from.getNodeModel()) instanceof GroupInputNode input ? input.name() : null;
             var place = outline.placeOf((AbstractNodeModel) from.getNodeModel());
-            if (!VFXOutline.computes(place) || modules.containsAll(users.getOrDefault(place, Set.of()))) continue;
+            if (asked == null && (!VFXOutline.computes(place) || modules.containsAll(users.getOrDefault(place, Set.of())))) continue;
             var joint = joints.stream().filter(other -> other.from == from).findFirst().orElse(null);
             if (joint == null) {
                 if (!GroupInputNode.isInput(from.getDataTypeHandle())) continue;
                 var node = (AbstractNodeModel) from.getNodeModel();
-                joint = new Joint(from, free(node.getName().isBlank() ? node.getTitle().getString() : node.getName(), names), new ArrayList<>());
+                var wanted = asked != null ? asked : node.getName().isBlank() ? node.getTitle().getString() : node.getName();
+                joint = new Joint(from, free(wanted, names), new ArrayList<>());
                 joints.add(joint);
             }
             joint.to.add(port);
@@ -180,8 +183,12 @@ public final class GroupEdits {
         return block;
     }
 
-    /** Those of the modules and of everything only they use. */
-    private static List<PortModel> inputsOf(VFXOutline outline, Collection<BlockNodeModel> modules) {
+    /**
+     * Those of the modules and of everything only they use.
+     *
+     * @param grouped whether they are in a group: what that asks for stays there, and what it is asked with
+     */
+    private static List<PortModel> inputsOf(VFXOutline outline, Collection<BlockNodeModel> modules, boolean grouped) {
         var ports = new ArrayList<PortModel>();
         var nodes = new LinkedHashSet<AbstractNodeModel>(modules);
         for (var module : modules) nodes.addAll(outline.nodesOf(module));
@@ -190,10 +197,21 @@ public final class GroupEdits {
             nodes.add(place);
             nodes.addAll(outline.nodesOf(place));
         });
+        if (grouped) {
+            var own = new LinkedHashSet<AbstractNodeModel>(modules);
+            modules.forEach(module -> collectOwn(module, own));
+            nodes.retainAll(own);
+        }
         for (var node : nodes) {
             if (node instanceof NodeModel model) ports.addAll(model.getInputsByDisplayOrder());
         }
         return ports;
+    }
+
+    private static void collectOwn(AbstractNodeModel node, Set<AbstractNodeModel> nodes) {
+        for (var source : VFXOutline.sources(node)) {
+            if (!(VFXGraph.nodeOf(source) instanceof GroupInputNode) && nodes.add(source)) collectOwn(source, nodes);
+        }
     }
 
     private static String free(String wanted, Set<String> taken) {
