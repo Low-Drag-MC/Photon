@@ -200,7 +200,7 @@ final class CardElement extends NodeElement {
     @Override
     public void updateUIFromModel(ModelUpdateVisitor visitor) {
         super.updateUIFromModel(visitor);
-        if (name != null) refresh();
+        if (name != null && !view.isAssembling()) refresh();
     }
 
     @Override

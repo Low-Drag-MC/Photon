@@ -11,16 +11,24 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResource;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.GraphResourceProviderContainer;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.editor.IGraphReferenceResolver;
 import com.lowdragmc.lowdraglib2.nodegraphtookit.gui.GraphView;
+import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.PhotonIcons;
 import com.lowdragmc.photon.client.vfx.graph.StableIds;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
+import com.lowdragmc.photon.client.vfx.graph.VFXLibrary;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.group.CommonGroups;
 import com.lowdragmc.photon.client.vfx.graph.gui.GraphPicture;
 import com.lowdragmc.photon.client.vfx.graph.gui.VFXGraphView;
+import com.lowdragmc.photon.client.vfx.runtime.VFXProgram;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import org.apache.commons.lang3.StringUtils;
@@ -92,9 +100,49 @@ public class VFXGraphResource extends GraphResource<VFXGraph> {
     @Override
     public ResourceProviderContainer<CompoundTag> createResourceProviderContainer(IResourceProvider<CompoundTag> provider) {
         return new GraphResourceProviderContainer<>(this, provider) {
+            private final Set<IResourcePath> beingRead = new HashSet<>();
+            /** What the library is to open now. */
+            @Nullable
+            private VFXLibrary.Editable read;
+
             {
                 nameSupplier = path -> nameOf(path).getString();
                 setUiSupplier(path -> GraphPicture.of(path, () -> provider.getResource(path)));
+            }
+
+            /** One that comes with Photon is only made now, which takes as long as reading it. */
+            @Override
+            protected void openGraphForEdit(ResourceProviderContainer<CompoundTag> container, IResourcePath path) {
+                if (VFXProgram.waits()) {
+                    super.openGraphForEdit(container, path);
+                    return;
+                }
+                if (!beingRead.add(path)) return;
+                var resolver = createReferenceResolver(container);
+                CompletableFuture.supplyAsync(() -> VFXLibrary.edit(resourceProvider.getResource(path), resolver), Util.backgroundExecutor()).whenCompleteAsync((graph, problem) -> {
+                    beingRead.remove(path);
+                    if (problem != null) Photon.LOGGER.error("VFX graph {} does not load", path, problem);
+                    // someone may have left the editor by now
+                    if (graph == null || container.getEditor() == null || container.getEditor().getModularUI() == null) return;
+                    VFXLibrary.adopt(graph.others());
+                    read = graph;
+                    try {
+                        super.openGraphForEdit(container, path);
+                    } finally {
+                        read = null;
+                    }
+                }, Minecraft.getInstance());
+            }
+
+            @Override
+            protected VFXGraph loadGraphForEdit(CompoundTag tag, IGraphReferenceResolver resolver) {
+                return read != null && read.source() == tag ? read.graph() : super.loadGraphForEdit(tag, resolver);
+            }
+
+            @Override
+            public void screenTick() {
+                super.screenTick();
+                if (!VFXProgram.waits()) VFXLibrary.readAhead();
             }
 
             @Override

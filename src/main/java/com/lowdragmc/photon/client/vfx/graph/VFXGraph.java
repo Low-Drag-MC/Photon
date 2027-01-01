@@ -150,8 +150,11 @@ public class VFXGraph extends Graph {
     /** What the driver refused of the kernels last built from it, which compiling alone cannot tell. */
     private List<Problem> buildProblems = List.of();
 
-    public void setBuildProblems(List<Problem> problems) {
+    /** Whether those are others than before. */
+    public boolean setBuildProblems(List<Problem> problems) {
+        boolean others = !problems.equals(buildProblems);
         buildProblems = problems;
+        return others;
     }
 
     @Override

@@ -13,6 +13,7 @@ import net.minecraft.client.renderer.ShaderInstance;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.opengl.ARBParallelShaderCompile;
 import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.opengl.KHRParallelShaderCompile;
 
 import static org.lwjgl.opengl.GL20C.*;
@@ -78,13 +79,16 @@ public final class ShaderBuild {
 
     /** Whether the driver compiles on threads of its own, which are all allowed to it then, and tells when it is done. */
     public static boolean tellsWhenBuilt() {
-        if (parallel == null) {
-            var caps = GL.getCapabilities();
-            parallel = caps.GL_KHR_parallel_shader_compile || caps.GL_ARB_parallel_shader_compile;
-            if (caps.GL_KHR_parallel_shader_compile) KHRParallelShaderCompile.glMaxShaderCompilerThreadsKHR(-1);
-            else if (parallel) ARBParallelShaderCompile.glMaxShaderCompilerThreadsARB(-1);
-        }
+        if (parallel == null) parallel = tellsWhenBuilt(GL.getCapabilities());
         return parallel;
+    }
+
+    /** The same for the context of another thread. */
+    public static boolean tellsWhenBuilt(GLCapabilities caps) {
+        if (caps.GL_KHR_parallel_shader_compile) KHRParallelShaderCompile.glMaxShaderCompilerThreadsKHR(-1);
+        else if (caps.GL_ARB_parallel_shader_compile) ARBParallelShaderCompile.glMaxShaderCompilerThreadsARB(-1);
+        else return false;
+        return true;
     }
 
     public boolean isReady() {

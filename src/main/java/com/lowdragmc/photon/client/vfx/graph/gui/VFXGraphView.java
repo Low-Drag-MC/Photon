@@ -94,6 +94,7 @@ import com.lowdragmc.photon.client.vfx.graph.gui.handle.Handles;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance.Parent;
 import com.lowdragmc.photon.client.vfx.graph.inherit.Inheritance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
+import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
 import com.lowdragmc.photon.gui.editor.FXEditor;
 import com.lowdragmc.photon.gui.editor.resource.GraphLibrary;
 import com.lowdragmc.photon.gui.editor.resource.VFXGraphResource;
@@ -224,6 +225,14 @@ public class VFXGraphView extends KGGraphView {
     /** Whether something may have changed since then, and in which gesture. */
     private boolean touched;
     private long gesture;
+    /** Loaded before this was on a screen. The editor loads it once more as soon as it is, all of it in the same frame. */
+    @Nullable
+    private Graph loadedApart;
+    /** Until the frame after it was loaded, which looks for what is wrong with it: the one that shows it is long enough. */
+    private boolean opening;
+    private boolean assembling;
+    /** The frame of the last tick. */
+    private int lastWork;
     /** What was built last. */
     @Nullable
     private CompoundTag played;
@@ -345,6 +354,9 @@ public class VFXGraphView extends KGGraphView {
 
     @Override
     public GraphView loadGraph(@Nullable Graph graph) {
+        boolean there = getModularUI() != null, same = there && graph != null && graph == loadedApart;
+        loadedApart = there ? null : graph;
+        if (same) return this;
         outline = null;
         place = null;
         alone = null;
@@ -354,6 +366,8 @@ public class VFXGraphView extends KGGraphView {
         tuned = false;
         previewTool.setBuilding(false);
         recorded = null;
+        opening = graph instanceof VFXGraph;
+        lastWork = VFXScheduler.frames();
         if (graph instanceof VFXGraph loaded) {
             new Inheritance(loaded).sync();
             new GroupEdits(loaded).sync();
@@ -372,7 +386,6 @@ public class VFXGraphView extends KGGraphView {
         building = plays ? 0 : -1;
         fitting = plays;
         sought = null;
-        recorded = plays ? state() : null;
         showTools();
         arrangePanels();
         return this;
@@ -491,6 +504,7 @@ public class VFXGraphView extends KGGraphView {
 
     @Override
     public void refreshGraphLogger() {
+        if (opening) return;
         told = vfx() == null ? null : VFXOutline.of(vfx());
         super.refreshGraphLogger();
         touched = true;
@@ -528,11 +542,21 @@ public class VFXGraphView extends KGGraphView {
             place = null;
             restoreSight();
         }
-        if (place == null) showEmitters();
-        else showComputation(getPlace());
+        assembling = true;
+        try {
+            if (place == null) showEmitters();
+            else showComputation(getPlace());
+        } finally {
+            assembling = false;
+        }
         shape = shape();
         refreshRows();
         blackboard.doCompleteUpdate();
+    }
+
+    /** All rows are brought up to date once everything is there. */
+    boolean isAssembling() {
+        return assembling;
     }
 
     private void put(ModelElement element) {
@@ -1914,6 +1938,16 @@ public class VFXGraphView extends KGGraphView {
     @Override
     public void screenTick() {
         super.screenTick();
+        loadedApart = null;
+        // after a long frame there are several ticks in the next
+        boolean laterFrame = lastWork != (lastWork = VFXScheduler.frames());
+        if (opening && laterFrame) {
+            opening = false;
+            recorded = state();
+            refreshGraphLogger();
+            touched = false;
+            building = 1;
+        }
         path.tick();
         for (var element : getLayer(CardElement.NODE_LAYER).getChildren()) {
             if (element instanceof CardElement card) card.count();
@@ -1949,7 +1983,8 @@ public class VFXGraphView extends KGGraphView {
         play();
         var graph = vfx();
         if (building > 0 && graph != null) tune();
-        if (building < 0 || building-- > 0 || graph == null) return;
+        if (building < 0 || building > 0 && building-- > 0 || graph == null || !laterFrame) return;
+        building = -1;
         if (touched) record();
         untilTuned = 0;
         var next = played();
@@ -2031,8 +2066,7 @@ public class VFXGraphView extends KGGraphView {
         underWay = null;
         // a node's mistake is on the canvas already; what the driver has to say only comes out here
         boolean works = entry.program().problems().isEmpty();
-        graph.setBuildProblems(works || !entry.program().compiled().errors().isEmpty() ? List.of() : entry.program().problems());
-        refreshGraphLogger();
+        if (graph.setBuildProblems(works || !entry.program().compiled().errors().isEmpty() ? List.of() : entry.program().problems())) refreshGraphLogger();
         building = -1;
         if (!works) return;
         previewTool.show(entry, config());

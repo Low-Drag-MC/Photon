@@ -174,12 +174,12 @@ abstract class OverviewRow<T extends AbstractNodeModel> extends GraphElement<T> 
         addChild(line);
         settings = null;
         if (canUnfold() && view.isUnfolded(getModel())) showSettings();
-        refresh();
+        if (!view.isAssembling()) refresh();
     }
 
     @Override
     public void updateUIFromModel(ModelUpdateVisitor visitor) {
-        refresh();
+        if (!view.isAssembling()) refresh();
     }
 
     void refresh() {

@@ -14,7 +14,9 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
+import net.minecraft.Util;
 import net.minecraft.nbt.CompoundTag;
 import org.jetbrains.annotations.Nullable;
 
@@ -40,6 +42,8 @@ public final class VFXLibrary {
     private static final VFXLibrary SHARED = new VFXLibrary();
     private static final ThreadLocal<VFXLibrary> OWN = new ThreadLocal<>();
     private static final Set<IResourcePath> READ_AHEAD = new HashSet<>();
+    @Nullable
+    private static CompletableFuture<Map<IResourcePath, Saved>> readingAhead;
 
     private final Map<IResourcePath, Saved> cache = new HashMap<>();
     /** Being read: emitters that follow each other in a circle stop here. */
@@ -77,6 +81,26 @@ public final class VFXLibrary {
         } finally {
             OWN.remove();
         }
+    }
+
+    /**
+     * A graph to be changed, for whoever gets it.
+     *
+     * @param source what it was read from
+     * @param others those it has something of, to be {@link #adopt}ed
+     */
+    public record Editable(CompoundTag source, VFXGraph graph, Map<IResourcePath, Saved> others) {
+    }
+
+    /** Reads {@code source} on any thread. Null when there is none. */
+    @Nullable
+    public static Editable edit(@Nullable CompoundTag source, IGraphReferenceResolver resolver) {
+        return source == null ? null : apart(others -> {
+            var graph = VFXGraphResource.INSTANCE.deserializeGraphResource(source, resolver);
+            new Inheritance(graph).sync();
+            new GroupEdits(graph).sync();
+            return new Editable(source, graph, others);
+        });
     }
 
     public static void adopt(Map<IResourcePath, Saved> read) {
@@ -121,11 +145,26 @@ public final class VFXLibrary {
         return saved;
     }
 
-    /** Reads one more of the graphs, so that whoever wants to list what is in all of them does not have to wait. */
+    /**
+     * Goes on reading the graphs beside the game, one after the other, so that whoever wants to list what is in all of
+     * them does not have to wait. To be called every now and then.
+     */
     public static void readAhead() {
+        if (readingAhead != null) {
+            if (!readingAhead.isDone()) return;
+            adopt(readingAhead.join());
+            readingAhead = null;
+        }
         for (var entry : VFXGraphResource.INSTANCE.getResourceInstance().listAllResourceEntries()) {
-            if (!READ_AHEAD.add(entry.path()) || SHARED.cache.containsKey(entry.path())) continue;
-            get(entry.path());
+            var path = entry.path();
+            if (!READ_AHEAD.add(path) || SHARED.cache.containsKey(path)) continue;
+            readingAhead = CompletableFuture.supplyAsync(() -> apart(graphs -> {
+                get(path);
+                return graphs;
+            }), Util.backgroundExecutor()).exceptionally(e -> {
+                Photon.LOGGER.error("VFX graph {} does not load", path, e);
+                return Map.of();
+            });
             return;
         }
     }
@@ -139,6 +178,7 @@ public final class VFXLibrary {
     public static void clear() {
         SHARED.cache.clear();
         READ_AHEAD.clear();
+        readingAhead = null;
     }
 
     /** Finds the functions a graph uses outside of the editor, and remembers which. */

@@ -197,7 +197,7 @@ public class VfxEditorLibraryScenario implements UIScenario {
                     editor(ctx).resourceView.getAssetBrowser().openDirectory(ctx.get("folder"));
                 }).ticks(5).screenshot("graphs without a project");
         twice(s, "one of them", ctx -> texts(editor(ctx).resourceView.getAssetBrowser(), "drizzle.vfx_graph.nbt").getFirst());
-        s.ticks(10)
+        s.timeoutMs(30_000).ticks(10)
                 .check("in a new effect", ctx -> editor(ctx).getCurrentProject() instanceof FXProject)
                 .check("where it can be edited", ctx -> ctx.query().type(VFXGraphView.class).visible().count() == 1)
                 .screenshot("a graph without a project")

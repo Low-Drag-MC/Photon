@@ -67,7 +67,8 @@ final class VfxEditing {
                 })
                 .awaitScreen(ModularUIScreen.class)
                 .awaitModularUI()
-                .ticks(20);
+                // kernels the driver has never seen take it seconds
+                .timeoutMs(30_000).ticks(20);
     }
 
     // ---- hands -------------------------------------------------------------------------------
