@@ -1,6 +1,5 @@
 package com.lowdragmc.photon.client.fx.fxpack;
 
-import com.google.gson.JsonParser;
 import com.lowdragmc.lowdraglib2.editor.resource.BuiltinPath;
 import com.lowdragmc.lowdraglib2.editor.resource.FilePath;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
@@ -42,6 +41,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * Writes one FX (plus everything it references) into an {@link FXPacks .fxpack} zip, in standard
@@ -56,24 +57,24 @@ import java.util.Set;
  *       paths — identical content across any exports lands on the identical path, so effects sharing
  *       a resource dedup at the pack layer and their materials batch through ordinary path
  *       equality;</li>
- *   <li><b>raw assets</b> — any referenced {@code .png}/{@code .obj}/{@code .glb}/{@code .gltf}/{@code .vf}/{@code .fga} and {@code custom_shader}
- *       json+vsh+fsh files — are carried under their <b>original locations</b> (no rewriting), so
- *       mods and user resource packs override them naturally (user-reskinnable);</li>
+ *   <li><b>raw assets</b> — any file the fx names, the {@link ShaderFiles} of a {@code custom_shader}
+ *       and the {@link ModelFiles} of a {@code json_model} — are carried
+ *       under their <b>original locations</b> (no rewriting), so mods and user resource packs override
+ *       them naturally (user-reskinnable);</li>
  *   <li>the fx itself is written as a plain (references-only) definition at
  *       {@code assets/<ns>/fx/<name>.fx}, loaded by {@code FXHelper} under the id
  *       {@code <ns>:<name>};</li>
- *   <li>the effects its FX instances place and its particles' reactions play, at any depth, travel like raw
- *       assets: each under its own id, walked like the fx itself.</li>
+ *   <li>the effects its FX instances place and its particles play, as sub emitters or reactions, at any depth,
+ *       travel like raw assets: each under its own id, walked like the fx itself.</li>
  * </ul>
  * The exporter works on the serialized NBT (a scratch copy — the live project is never touched) with
  * one recursive walk. Assets that resolve from vanilla or a mod jar are skipped (the recipient's game
- * ships them), builtin library paths are skipped (they resolve on every install), and
- * {@code json_model} sources can't be packed (baked through the model system) and produce a warning.
+ * ships them), and builtin library paths are skipped (they resolve on every install).
  * <p>
  * CONTRACT with {@link FXPacks#gc}: gc's mark phase must be able to re-discover every packed file
- * from the fx entries ({@code file(assets/...)} strings, the location strings {@link FXPacks#isPackableAsset} knows,
- * the {@code custom_shader} json→vsh/fsh chain, and the render-graph pass-source
- * {@code CUSTOM_SHADER} json→vsh/fsh chain). When adding a new packed kind here, add the
+ * from the fx entries ({@code file(assets/...)} strings, the locations of files, the {@link ShaderFiles}
+ * of {@code custom_shader} and of the render-graph pass-source {@code CUSTOM_SHADER}, and the {@link ModelFiles} of
+ * {@code json_model}). When adding a new packed kind here, add the
  * matching mark pattern in {@code FXPacks.mark} — otherwise gc sweeps the new files right after
  * this exporter writes them. The post-processing kinds (render_graph / fullscreen_graph, incl. the
  * nested render_graph→fullscreen_graph references) travel as {@code file(assets/...)} strings and
@@ -103,6 +104,7 @@ public final class FXPackExporter {
     /** Asset locations already handled (packed or deliberately skipped). */
     private final Set<ResourceLocation> handledAssets = new HashSet<>();
     private final Set<ResourceLocation> playedEffects = new LinkedHashSet<>();
+    private final Set<String> leftAsTheyAre = new HashSet<>();
 
     private FXPackExporter(HolderLookup.Provider provider) {
         this.provider = provider;
@@ -235,13 +237,14 @@ public final class FXPackExporter {
                         packCoreShader(ResourceLocation.tryParse(data.getString("shaderLocation")));
                     }
                 }
-                case "effect" -> {
-                    var played = data.contains("effect", Tag.TAG_STRING) ? ResourceLocation.tryParse(data.getString("effect")) : null;
-                    if (played != null) playedEffects.add(played);
-                }
-                case "json_model" -> warnIfModelStays(data.getString("modelLocation"));
+                case "effect" -> plays(data.getString("effect"));
+                case "json_model" -> packModel(ResourceLocation.tryParse(data.getString("modelLocation")));
                 default -> { }
             }
+        }
+        // sub emitters; effects from before there were versions call it their emitter
+        if (tag.contains("emitProbability") && !"Hierarchy".equals(tag.getString("targetType"))) {
+            plays(tag.getString(tag.contains("fxLocation") ? "fxLocation" : "emitter"));
         }
         // graph-internal external subgraph references
         if (tag.contains("externalPathString", Tag.TAG_STRING)) {
@@ -267,12 +270,9 @@ public final class FXPackExporter {
         }
     }
 
-    private void warnIfModelStays(String model) {
-        var location = ResourceLocation.tryParse(model);
-        var resource = location == null ? null : Minecraft.getInstance().getResourceManager()
-                .getResource(location.withPath(path -> "models/" + path + ".json")).orElse(null);
-        if (resource != null && shipsWithTheGame(resource)) return;
-        warnings.add("json model '%s' cannot be packed (baked models need to ship as assets)".formatted(model));
+    private void plays(String effect) {
+        var played = effect.isEmpty() ? null : ResourceLocation.tryParse(effect);
+        if (played != null) playedEffects.add(played);
     }
 
     private void walkChild(@Nullable Tag child) {
@@ -284,14 +284,15 @@ public final class FXPackExporter {
         }
     }
 
-    /** Any string that is a raw-asset resource location ({@link FXPacks#isPackableAsset}) gets packed
-     *  under that location. */
+    /** Any string that names a file gets that packed. One of a kind nobody knows may as well be something else, and is not missed. */
     private void sweepAssetString(String value) {
-        if (FXPacks.isPackableAsset(value)) {
-            var location = ResourceLocation.tryParse(value);
-            if (location != null) {
-                packAsset(location);
-            }
+        var path = value.startsWith("file(") && !value.startsWith("file(assets/" + LIBRARY_NAMESPACE + "/") ? IResourcePath.parse(value) : null;
+        if (path != null && leftAsTheyAre.add(path.getPathWithType())) {
+            warnings.add("%s is not packed: what refers to it is not known".formatted(value));
+        }
+        var location = FXPacks.file(value);
+        if (location != null && (FXPacks.isPackableAsset(value) || Minecraft.getInstance().getResourceManager().getResource(location).isPresent())) {
+            packAsset(location);
         }
     }
 
@@ -322,6 +323,7 @@ public final class FXPackExporter {
             if (fullscreenGraphs.getResource(path) != null) {
                 rewritten = packLibraryResource(fullscreenGraphs, path);
             } else {
+                leftAsTheyAre.add(path.getPathWithType());
                 warnings.add("post-process clip effect %s not found — exported as a plain reference"
                         .formatted(path.getPathWithType()));
             }
@@ -349,11 +351,10 @@ public final class FXPackExporter {
         var path = IResourcePath.parse(subgraphNode.getString("externalPathString"));
         if (path == null) return;
         // mirror ShaderGraphRuntime.RESOLVER: function-graph library first, then shader graphs
-        boolean ofParticles = VFXFunctionGraphResource.INSTANCE.getResourceInstance().getResource(path) != null;
-        var rewritten = packLibraryResource((ofParticles ? VFXFunctionGraphResource.INSTANCE : PhotonShaderFunctionGraphResource.INSTANCE).getResourceInstance(), path);
-        if (rewritten == null) {
-            rewritten = packLibraryResource(ShaderGraphResource.INSTANCE.getResourceInstance(), path);
-        }
+        var home = Stream.of(VFXFunctionGraphResource.INSTANCE, PhotonShaderFunctionGraphResource.INSTANCE, ShaderGraphResource.INSTANCE)
+                .map(kind -> kind.getResourceInstance()).filter(library -> library.getResource(path) != null).findFirst()
+                .orElse(PhotonShaderFunctionGraphResource.INSTANCE.getResourceInstance());
+        var rewritten = packLibraryResource(home, path);
         if (rewritten != null) {
             subgraphNode.putString("externalPathString", rewritten);
         }
@@ -377,17 +378,20 @@ public final class FXPackExporter {
         var memoized = packedLibraryPaths.get(memoKey);
         if (memoized != null) return memoized;
         if (!packingInProgress.add(memoKey)) {
+            leftAsTheyAre.add(path.getPathWithType());
             warnings.add("cyclic resource reference at %s (%s) — left as a plain reference".formatted(path.getPathWithType(), kind));
             return null;
         }
         try {
             var value = instance.getResource(path);
             if (value == null) {
+                leftAsTheyAre.add(path.getPathWithType());
                 warnings.add("missing %s resource %s — exported as a plain reference".formatted(kind, path.getPathWithType()));
                 return null;
             }
             var serialized = instance.resource.serializeResource(value, provider);
             if (serialized == null) {
+                leftAsTheyAre.add(path.getPathWithType());
                 warnings.add("unserializable %s resource %s — exported as a plain reference".formatted(kind, path.getPathWithType()));
                 return null;
             }
@@ -415,7 +419,7 @@ public final class FXPackExporter {
 
     // ---- raw assets --------------------------------------------------------------------------------
 
-    /** Pack a texture/obj under its original location (mods and user packs override it naturally). */
+    /** Pack a file under its original location (mods and user packs override it naturally). */
     private void packAsset(ResourceLocation location) {
         if (!handledAssets.add(location)) return;
         var bytes = readPackableAsset(location);
@@ -439,37 +443,31 @@ public final class FXPackExporter {
         }
     }
 
-    /** Pack a custom core shader: the json plus the vsh/fsh files it names, each under its location. */
+    /** Pack a custom core shader with all its files, each under its location. */
     private void packCoreShader(@Nullable ResourceLocation shaderId) {
-        if (shaderId == null) return;
-        var jsonLocation = ResourceLocation.fromNamespaceAndPath(shaderId.getNamespace(),
-                "shaders/core/" + shaderId.getPath() + ".json");
-        if (!handledAssets.add(jsonLocation)) return;
-        var jsonBytes = readPackableAsset(jsonLocation);
-        if (jsonBytes == null) return;
-        files.put(jsonLocation, jsonBytes);
+        if (shaderId != null) packAll(ShaderFiles.json(shaderId), () -> ShaderFiles.of(shaderId, FXPackExporter::text));
+    }
 
-        // the json names the program files: "vertex"/"fragment" are shader ids like "photon:particle"
+    private void packModel(@Nullable ResourceLocation model) {
+        if (model != null) packAll(ModelFiles.json(model), () -> ModelFiles.of(model, FXPackExporter::text));
+    }
+
+    private void packAll(ResourceLocation json, Supplier<Set<ResourceLocation>> all) {
+        packAsset(json);
+        if (!files.containsKey(json)) return;
         try {
-            var json = JsonParser.parseString(new String(jsonBytes, StandardCharsets.UTF_8)).getAsJsonObject();
-            packProgramStage(json, "vertex", ".vsh");
-            packProgramStage(json, "fragment", ".fsh");
-        } catch (Exception e) {
-            warnings.add("could not parse shader json %s (%s) — packing the json only".formatted(jsonLocation, e.getMessage()));
+            all.get().forEach(this::packAsset);
+        } catch (RuntimeException e) {
+            warnings.add("could not parse %s (%s) — packing the json only".formatted(json, e.getMessage()));
         }
     }
 
-    /** Pack one program stage file when it is itself an author-local asset. */
-    private void packProgramStage(com.google.gson.JsonObject json, String jsonKey, String extension) {
-        if (!json.has(jsonKey)) return;
-        var programId = ResourceLocation.tryParse(json.get(jsonKey).getAsString());
-        if (programId == null) return;
-        var fileLocation = ResourceLocation.fromNamespaceAndPath(programId.getNamespace(),
-                "shaders/core/" + programId.getPath() + extension);
-        if (!handledAssets.add(fileLocation)) return;
-        var bytes = readPackableAsset(fileLocation);
-        if (bytes != null) { // null: provided by a mod/vanilla on the recipient, or missing (warned)
-            files.put(fileLocation, bytes);
+    @Nullable
+    private static String text(ResourceLocation file) {
+        try (var in = Minecraft.getInstance().getResourceManager().open(file)) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return null;
         }
     }
 

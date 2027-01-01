@@ -82,7 +82,8 @@ public class JsonModelSource implements IModelSource {
             return null;
         }
         var random = RandomSource.create();
-        var bakedModel = ModelFactory.getUnBakedModel(modelLocation).bake(
+        // a model nobody registered has not found its parents yet
+        var bakedModel = ModelFactory.loadUnbakedModelDynamically(modelLocation).bake(
                 ModelFactory.getModelBaker(),
                 Material::sprite,
                 BlockModelRotation.X0_Y0);

@@ -18,7 +18,6 @@ import net.neoforged.fml.ModList;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
-import com.google.gson.JsonParser;
 import com.lowdragmc.lowdraglib2.editor.resource.FilePath;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.photon.client.fx.FX;
@@ -38,7 +37,7 @@ import org.jetbrains.annotations.Nullable;
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
+import java.io.UncheckedIOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
@@ -53,7 +52,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 /**
  * FX packs ({@code .fxpack}): the distribution container for Photon effects. An {@code .fxpack} is
@@ -443,8 +445,8 @@ public final class FXPacks {
      * <p>
      * CONTRACT with {@link FXPackExporter}: gc runs right after every export, so every file the
      * exporter packs MUST be reachable through {@link #mark}'s reference patterns —
-     * {@code file(assets/...)} strings, the location strings {@link #isPackableAsset} knows, and the
-     * {@code custom_shader} json→vsh/fsh chain. A new packed kind needs a matching mark pattern
+     * {@code file(assets/...)} strings, the locations of files, the {@link ShaderFiles} of custom
+     * shaders and the {@link ModelFiles} of json models. A new packed kind needs a matching mark pattern
      * here, or its files are swept immediately after being written.
      */
     static void gc(FileSystem zip) throws IOException {
@@ -482,20 +484,18 @@ public final class FXPacks {
 
     /** Collect every in-pack location a packed NBT references (recursing into packed library files). */
     private static void mark(CompoundTag tag, FileSystem zip, Set<String> referenced, Set<String> visited) {
-        // custom shaders: the json names the vsh/fsh program files
-        if ("custom_shader".equals(tag.getString("type")) && tag.contains("data", Tag.TAG_COMPOUND)) {
-            var shaderId = ResourceLocation.tryParse(tag.getCompound("data").getString("shaderLocation"));
-            if (shaderId != null) {
-                markCoreShader(shaderId, zip, referenced);
+        if (tag.contains("data", Tag.TAG_COMPOUND)) {
+            var data = tag.getCompound("data");
+            switch (tag.getString("type")) {
+                case "custom_shader" -> markAll(data.getString("shaderLocation"), ShaderFiles::json, ShaderFiles::of, zip, referenced);
+                case "json_model" -> markAll(data.getString("modelLocation"), ModelFiles::json, ModelFiles::of, zip, referenced);
+                default -> { }
             }
         }
         // render-graph pass sources carrying a hand-written shader (PassSource.CODEC shape) —
         // the exporter packs its json+vsh+fsh under their original locations
         if ("CUSTOM_SHADER".equals(tag.getString("type")) && tag.contains("shader", Tag.TAG_STRING)) {
-            var shaderId = ResourceLocation.tryParse(tag.getString("shader"));
-            if (shaderId != null) {
-                markCoreShader(shaderId, zip, referenced);
-            }
+            markAll(tag.getString("shader"), ShaderFiles::json, ShaderFiles::of, zip, referenced);
         }
         for (var key : tag.getAllKeys()) {
             markChild(tag.get(key), zip, referenced, visited);
@@ -515,9 +515,8 @@ public final class FXPacks {
     /**
      * Whether a plain string in an fx tree is a raw asset location the pack has to carry: a texture, a volume, a
      * simulation cache or a runtime-parsed model file ({@code IModelSource}'s file-backed implementations address
-     * their file by a location that KEEPS its extension, which is exactly what makes them recognisable here). Model
-     * {@code .json} is deliberately absent — those are addressed without an extension and resolve through
-     * the bakery, so there is nothing to match on.
+     * their file by a location that KEEPS its extension, which is exactly what makes them recognisable here; json
+     * models do not, see {@link ModelFiles}).
      */
     static boolean isPackableAsset(String value) {
         return value.endsWith(".png") || value.endsWith(".obj")
@@ -525,16 +524,22 @@ public final class FXPacks {
                 || value.endsWith(".vf") || value.endsWith(".fga") || value.endsWith(".ply") || value.endsWith(CacheFile.SUFFIX);
     }
 
+    /** The file {@code value} names, if it may be the location of one. */
+    @Nullable
+    static ResourceLocation file(String value) {
+        return value.lastIndexOf('.') > value.lastIndexOf('/') ? ResourceLocation.tryParse(value) : null;
+    }
+
+    private static void markFile(ResourceLocation file, Set<String> referenced) {
+        var key = entryKey(file);
+        referenced.add(key);
+        if (key.endsWith(".png")) referenced.add(key + ".mcmeta");
+    }
+
     private static void markString(String value, FileSystem zip, Set<String> referenced, Set<String> visited) {
-        if (isPackableAsset(value)) {
-            var location = ResourceLocation.tryParse(value);
-            if (location != null) {
-                var key = entryKey(location);
-                referenced.add(key);
-                if (value.endsWith(".png")) {
-                    referenced.add(key + ".mcmeta");
-                }
-            }
+        var file = file(value);
+        if (file != null) {
+            markFile(file, referenced);
         } else if (value.startsWith("file(assets/") && value.endsWith(")")) {
             // a rewritten library reference — mark the file and recurse into it (graphs reference
             // subgraphs and textures of their own)
@@ -555,22 +560,25 @@ public final class FXPacks {
         }
     }
 
-    private static void markCoreShader(ResourceLocation shaderId, FileSystem zip, Set<String> referenced) {
-        var jsonKey = entryKey(shaderId.getNamespace(), "shaders/core/" + shaderId.getPath() + ".json");
-        referenced.add(jsonKey);
-        var jsonPath = zip.getPath(jsonKey);
-        if (!Files.isRegularFile(jsonPath)) return;
+    private static void markAll(String name, UnaryOperator<ResourceLocation> json,
+                                BiFunction<ResourceLocation, Function<ResourceLocation, String>, Set<ResourceLocation>> files,
+                                FileSystem zip, Set<String> referenced) {
+        var id = ResourceLocation.tryParse(name);
+        if (id == null) return;
+        markFile(json.apply(id), referenced);
         try {
-            var json = JsonParser.parseString(Files.readString(jsonPath, StandardCharsets.UTF_8)).getAsJsonObject();
-            for (var stage : new String[][]{{"vertex", ".vsh"}, {"fragment", ".fsh"}}) {
-                if (!json.has(stage[0])) continue;
-                var programId = ResourceLocation.tryParse(json.get(stage[0]).getAsString());
-                if (programId != null) {
-                    referenced.add(entryKey(programId.getNamespace(), "shaders/core/" + programId.getPath() + stage[1]));
-                }
-            }
-        } catch (Exception e) {
-            Photon.LOGGER.warn("fxpack gc: failed to parse shader json {}", jsonKey, e);
+            files.apply(id, file -> text(zip.getPath(entryKey(file)))).forEach(file -> markFile(file, referenced));
+        } catch (RuntimeException e) {
+            Photon.LOGGER.warn("fxpack gc: failed to parse {}", json.apply(id), e);
+        }
+    }
+
+    @Nullable
+    private static String text(Path file) {
+        try {
+            return Files.isRegularFile(file) ? Files.readString(file) : null;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 }
