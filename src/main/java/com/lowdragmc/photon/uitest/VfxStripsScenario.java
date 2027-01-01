@@ -5,6 +5,7 @@ import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
+import com.lowdragmc.photon.client.gpu.GpuSort;
 import com.lowdragmc.photon.client.gpu.gl.GlDevice;
 import com.lowdragmc.photon.client.vfx.compiler.KernelInterface;
 import com.lowdragmc.photon.client.vfx.compiler.VFXCompiler;
@@ -28,6 +29,7 @@ import com.lowdragmc.photon.client.vfx.graph.operator.OnStripNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RandomNode;
 import com.lowdragmc.photon.uitest.VfxSim.Particle;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -57,6 +59,7 @@ public class VfxStripsScenario implements UIScenario {
                 .step("random numbers of a spawner", VfxStripsScenario::drawnBySpawner)
                 .step("random numbers by number", VfxStripsScenario::numbered)
                 .step("along the strip", VfxStripsScenario::along)
+                .step("along it after a reload", VfxStripsScenario::reloaded)
                 .step("comes and goes", VfxStripsScenario::envelopes)
                 .step("goes when it is stopped", VfxStripsScenario::stopped)
                 .step("follows a value", VfxStripsScenario::approaches)
@@ -274,6 +277,29 @@ public class VfxStripsScenario implements UIScenario {
             near(ctx, "emitters agree by a seed", a.get("custom_shared"), b.get("custom_shared"), 0);
             ctx.check("another seed gives another", a.get("custom_shared") != a.get("custom_other"));
             ctx.check("without one they do not", a.get("custom_alone") != b.get("custom_alone"));
+        }
+    }
+
+    private static void reloaded(TestContext ctx) {
+        try (var sim = VfxSim.keeping(graph -> {
+            var system = graph.system();
+            system.spawn(SpawnBurstBlock.class).input("count", 40f);
+            system.start(SetAttributeBlock.Lifetime.class).input("value", 1000f);
+            any(system.start(SetAttributeBlock.Any.class), "stripPosition").option(SetAttributeBlock.RANDOM, SetAttributeBlock.UNIFORM).input("a", 0f).input("b", 1f);
+            keep(graph, graph.node(OnStripNode.class), "index", system);
+            system.output(QuadOutputContext.class);
+        })) {
+            for (var when : new String[]{"before", "after"}) {
+                sim.run(0.2);
+                var along = new ArrayList<>(sim.particles());
+                along.sort(Comparator.comparingDouble(p -> p.get("stripPosition")));
+                double off = 0;
+                for (int i = 0; i < along.size(); i++) off = Math.max(off, Math.abs(along.get(i).get("custom_index") - i));
+                ctx.check("all are there, " + when, along.size() == 40, 40, along.size());
+                near(ctx, "in order " + when, 0, off, 0);
+                GpuSort.reload();
+                sim.again();
+            }
         }
     }
 

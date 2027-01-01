@@ -39,8 +39,6 @@ public final class StripData implements VFXData {
     private static final class Links implements AutoCloseable {
         private final GpuBuffer order, links;
         @Nullable
-        private final GpuSort sort;
-        @Nullable
         private final GpuSort.Job job;
         private int life = -1, step = -1;
         private boolean within, busy;
@@ -49,7 +47,7 @@ public final class StripData implements VFXData {
             var device = Objects.requireNonNull(GpuDevice.get());
             order = device.createBuffer("vfx strip order", HEADER + capacity * 16L);
             links = device.createBuffer("vfx strips", capacity * 4L * Link.values().length);
-            sort = GpuSort.get(device);
+            var sort = GpuSort.get(device);
             job = sort == null ? null : sort.job(order.all(), capacity, GpuSort.Items.QUADS);
         }
 
@@ -118,7 +116,11 @@ public final class StripData implements VFXData {
                         .storage(1, system.attributes().all(), GpuAccess.READ).storage(2, system.lists().all(), GpuAccess.READ)
                         .storage(3, system.state().all(), GpuAccess.READ).uniform(0, settings).dispatchIndirect(system.groups());
             }
-            case 1 -> Objects.requireNonNull(links.sort).record(commands, List.of(links.job));
+            case 1 -> {
+                // another one after the resources were loaded anew
+                var sort = GpuSort.get(Objects.requireNonNull(GpuDevice.get()));
+                if (sort != null) sort.record(commands, List.of(links.job));
+            }
             default -> commands.kernel(FixedKernels.get("vfx_strips", "STRIP_LINK", "STRIP_WORDS " + Link.values().length + "u"))
                     .storage(0, links.order.all(), GpuAccess.READ).storage(1, links.links.all(), GpuAccess.WRITE)
                     .dispatchIndirect(system.groups());
