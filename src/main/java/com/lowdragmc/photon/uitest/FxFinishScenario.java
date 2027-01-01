@@ -45,7 +45,7 @@ import org.lwjgl.opengl.GL30;
 public class FxFinishScenario implements UIScenario {
     private static final int SIZE = 64;
     private static final float STEP = 1 / 255f;
-    private static final float HEAT = 2;
+    private static final float HEAT = 4;
     private static final float[] ORANGE = {4, 2, 0, 1};
     /** Changes nothing. */
     private static final Consumer<RenderFrameEvent.Pre> IDLE =

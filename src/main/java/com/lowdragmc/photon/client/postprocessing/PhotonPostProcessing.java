@@ -29,6 +29,8 @@ public final class PhotonPostProcessing {
     private static final double LEVELS_HEIGHT = 1080;
     /** Of the glow of one level, what the next wider one adds. */
     private static final float WIDER = 0.8f;
+    /** Of what is above the threshold, how much it glows at the default intensity. */
+    private static final double GLOW = 2;
 
     private PhotonPostProcessing() {
     }
@@ -142,12 +144,12 @@ public final class PhotonPostProcessing {
         return levels.getFirst();
     }
 
-    /** At the default intensity it glows as much as is above the threshold, however many levels that is spread over. */
+    /** As much in all, however many levels it is spread over. */
     public static float glowStrength(RenderTarget light) {
         var intensity = PhotonConfig.INSTANCE.bloomIntensity;
         double shares = (1 - Math.pow(WIDER, PhotonConfig.INSTANCE.bloomMipLevel.get())) / (1 - WIDER);
         double finest = Math.pow(WIDER, Math.max(-moreLevels(light), 0));
-        return (float) (intensity.get() / intensity.getDefault() * finest / shares);
+        return (float) (GLOW * intensity.get() / intensity.getDefault() * finest / shares);
     }
 
     /** How many levels more than configured, or fewer, it takes for the glow to reach as far on this screen as on any other. */

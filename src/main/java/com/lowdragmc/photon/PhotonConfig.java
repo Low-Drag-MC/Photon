@@ -94,7 +94,7 @@ public class PhotonConfig {
         bloomMipLevel = builder.defineInRange("bloom_mip_level", 5, 2, 10);
         bloomThreshold = builder.defineInRange("bloom_threshold", 1.001, 0, 10d);
         bloomIntensity = builder.defineInRange("bloom_intensity", 0.7, 0, 3);
-        whiteHeat = builder.defineInRange("white_heat", 2.0, 0, 10);
+        whiteHeat = builder.defineInRange("white_heat", 4.0, 0, 10);
 
         // Only consulted when the FX layer is composited into the pack's own colour target, where
         // the pack's bloom chain will also process it — leaving this on means both apply. It is
