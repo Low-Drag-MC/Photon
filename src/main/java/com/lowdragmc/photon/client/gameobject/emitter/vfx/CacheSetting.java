@@ -50,6 +50,14 @@ public class CacheSetting extends ToggleGroup {
         return file == null || file.equals(NONE);
     }
 
+    /** Keeps what was preloaded, however long it takes until it is played. */
+    @Nullable
+    private CacheLibrary.Loaded warm;
+
+    boolean isReady() {
+        return !enable || file == null || !CacheLibrary.INSTANCE.isReading(file);
+    }
+
     /** Null when it is to be simulated: because that is what is set, or because the file is not there. */
     @Nullable
     CacheLibrary.Loaded load() {
@@ -57,7 +65,7 @@ public class CacheSetting extends ToggleGroup {
     }
 
     void preload() {
-        var loaded = load();
+        var loaded = warm = load();
         var device = loaded == null ? null : GpuDevice.get();
         if (device != null) loaded.cache().tracks().forEach(track -> loaded.buffer(device, track));
     }
@@ -102,6 +110,7 @@ public class CacheSetting extends ToggleGroup {
 
     private Component describe() {
         if (file == null || file.equals(NONE)) return Component.translatable("photon.vfx.cache.none");
+        if (CacheLibrary.INSTANCE.isReading(file)) return Component.translatable("photon.points.loading");
         var loaded = CacheLibrary.INSTANCE.get(file);
         if (loaded == null) return Component.translatable("photon.vfx.cache.missing");
         var cache = loaded.cache();

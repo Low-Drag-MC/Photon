@@ -107,6 +107,7 @@ public class VfxPackScenario implements UIScenario {
                 .timeoutMs(20_000)
                 .waitUntil("it plays", ctx -> VfxTest.playing().instance() != null && VfxTest.playing().instance().alive() > 0)
                 .ticks(10)
+                .waitUntil("its simulation cache is read", ctx -> !CacheLibrary.INSTANCE.isReading(CACHE))
                 .step("as it was made", ctx -> {
                     var emitter = VfxTest.playing();
                     var entry = VFXPrograms.get(emitter.getConfig().getGraph());

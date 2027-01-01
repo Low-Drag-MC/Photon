@@ -54,6 +54,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import lombok.Getter;
 import net.minecraft.client.Camera;
@@ -249,13 +250,18 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
     @Override
     public void preload(PreloadContext context) {
         context.onRenderThread(() -> {
-            config.getCache().preload();
             context.whenReady(this::isRead, () -> {
                 preloadMaterials(context);
                 for (var event : toldEvents()) for (var reaction : event.reactions().source()) reaction.getAction().preload(context);
             });
-            context.whenReady(this::isBuilt, () -> preloadOutputs(context));
-            context.whenReady(this::hasData, this::awaitData);
+            context.whenReady(() -> config.getCache().isReady() & isBuilt(), () -> {
+                await(config.getCache()::isReady);
+                preloadOutputs(context);
+            });
+            context.whenReady(this::hasData, () -> {
+                await(this::hasData);
+                config.getCache().preload();
+            });
         });
         for (var reaction : config.getReactions()) reaction.getAction().preload(context);
         context.afterwards(() -> config.setWarm(program()));
@@ -365,7 +371,8 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
     }
 
     private boolean isPlayable(@Nullable VFXPrograms.Entry current) {
-        return current == null || current.program().isReady() & config.isWarm(current, this::shallowCopy) & current.program().compiled().hasData(runtime::value);
+        return current == null || current.program().isReady() & config.isWarm(current, this::shallowCopy) & current.program().compiled().hasData(runtime::value)
+                & config.getCache().isReady();
     }
 
     private boolean isRead() {
@@ -380,13 +387,13 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
 
     private boolean hasData() {
         var current = program();
-        return current == null || !current.isUnderWay() && current.program().compiled().hasData(runtime::value);
+        return current == null || !current.isUnderWay() && current.program().compiled().hasData(runtime::value) & config.getCache().isReady();
     }
 
     /** Does nothing unless nobody has waited so far. */
-    private void awaitData() {
+    private static void await(BooleanSupplier ready) {
         long since = Util.getMillis();
-        while (!hasData() && Util.getMillis() - since < LONGEST_AWAITED) LockSupport.parkNanos(200_000);
+        while (!ready.getAsBoolean() && Util.getMillis() - since < LONGEST_AWAITED) LockSupport.parkNanos(200_000);
     }
 
     /** Whether it has been removed before it began, and would never come to an end. */
@@ -405,7 +412,7 @@ public class VFXEmitter extends Emitter implements WorldHaze.Source {
         var current = rehearsed != null ? rehearsed : program();
         // it goes on with what it has until the new one is there
         if (instance != null && current != entry && !isPlayable(current)) current = entry;
-        var cache = rehearsed != null ? null : config.getCache().load();
+        var cache = rehearsed != null ? null : instance != null && !config.getCache().isReady() ? instance.cache() : config.getCache().load();
         if (current != entry || instance == null || cache != instance.cache()) {
             boolean replaced = entry != null && (current != entry || instance != null);
             var waited = replaced ? List.<Moment>of() : List.copyOf(moments);

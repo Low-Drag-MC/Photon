@@ -133,6 +133,13 @@ public class VfxCacheScenario implements UIScenario {
                     ctx.check("nothing can be sent", !instance.send("OnPlay", 1, null, Map.of()));
                 })
                 .screenshot("cached")
+                .step("read anew", ctx -> {
+                    VfxTest.stop();
+                    CacheLibrary.INSTANCE.onResourceManagerReload(ctx.mc().getResourceManager());
+                    VfxTest.play(ctx, ahead(ctx), cached());
+                })
+                .waitUntil("it begins", ctx -> VfxTest.playing() != null && VfxTest.playing().instance() != null)
+                .step("not without it", ctx -> ctx.check("the cache", VfxTest.playing().instance().cache() != null))
                 .step("without the file", ctx -> forget())
                 .ticks(10)
                 .step("it is simulated", ctx -> ctx.check("no cache", VfxTest.playing().instance().cache() == null && VfxTest.playing().instance().alive() > 0))
