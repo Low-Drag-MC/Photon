@@ -143,6 +143,11 @@ public interface IModelSource extends IConfigurable, IPersistedSerializable, ILD
         return this;
     }
 
+    /** This as it stands right now, if it moves by itself: for whoever makes something of its mesh. */
+    default IModelSource still() {
+        return asDynamic() == null ? this : new TakenMeshSource(getMesh().still(), hasAtlasUV());
+    }
+
     /** Of what was {@link #taken}: called in every frame that shows it. */
     default void shown(Moment moment) {
     }

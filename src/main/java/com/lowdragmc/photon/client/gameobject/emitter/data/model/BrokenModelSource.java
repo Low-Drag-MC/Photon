@@ -19,8 +19,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 
@@ -64,7 +67,25 @@ public final class BrokenModelSource implements IModelSource {
     @ConfigNumber(range = {0, 1}, wheel = 0.05)
     private float brightness = 0.75f;
 
+    /** The mesh of one that moves by itself, as it stood when it was first asked for. */
+    @Nullable
+    private PhotonMesh still;
+
     private record Cut(MeshFracture.Settings settings, Inside inside, BlockState block) {
+    }
+
+    /** Those of one mesh that were asked for last. In the editor every step of a slider makes another. */
+    private static final class Cuts extends LinkedHashMap<Cut, PhotonMesh> {
+        private static final int MOST = 24;
+
+        private Cuts() {
+            super(16, 0.75f, true);
+        }
+
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Cut, PhotonMesh> eldest) {
+            return size() > MOST;
+        }
     }
 
     public BrokenModelSource() {
@@ -122,7 +143,14 @@ public final class BrokenModelSource implements IModelSource {
 
     @Override
     public PhotonMesh getMesh() {
-        return cut(source.getMesh(), source.hasAtlasUV());
+        return cut(whole(), source.hasAtlasUV());
+    }
+
+    private PhotonMesh whole() {
+        var now = source.getMesh();
+        if (source.asDynamic() == null) return now;
+        if (still == null || still.topology() != now.topology()) still = now.still();
+        return still;
     }
 
     @Override
@@ -141,7 +169,12 @@ public final class BrokenModelSource implements IModelSource {
     private PhotonMesh cut(PhotonMesh whole, boolean atlas) {
         if (whole.isEmpty()) return whole;
         var cut = new Cut(new MeshFracture.Settings(pieces, seed, uneven, brightness, repeat, gathered, new Vector3f(focus), inside == Inside.Hollow), inside, block);
-        return whole.keep(cut, () -> MeshFracture.cut(whole, cut.settings, insides(whole, atlas)));
+        var cuts = whole.keep(Cuts.class, Cuts::new);
+        synchronized (cuts) {
+            var known = cuts.get(cut);
+            if (known == null) cuts.put(cut, known = MeshFracture.cut(whole, cut.settings, insides(whole, atlas)));
+            return known;
+        }
     }
 
     private MeshFracture.Insides insides(PhotonMesh whole, boolean atlas) {
@@ -186,7 +219,7 @@ public final class BrokenModelSource implements IModelSource {
 
     @Override
     public IModelSource taken(Moment moment) {
-        var taken = source.taken(moment);
+        var taken = source.taken(moment).still();
         return taken == source ? this : of(taken);
     }
 
@@ -237,6 +270,12 @@ public final class BrokenModelSource implements IModelSource {
         var tag = new CompoundTag();
         tag.put("source", source.serializeWrapper());
         return tag;
+    }
+
+    /** One whose mod is gone stays what it is to begin with, or the whole effect would not load. */
+    @Override
+    public void deserializeNBT(HolderLookup.@NotNull Provider provider, CompoundTag tag) {
+        IModelSource.super.deserializeNBT(provider, BlocksModelSource.known(tag));
     }
 
     @Override

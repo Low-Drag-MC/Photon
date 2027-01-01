@@ -92,6 +92,9 @@ public final class MeshFracture {
         }
     }
 
+    /** How often a sprite repeats on one new face at most; it gets larger then. */
+    private static final int MOST_TILES = 1024;
+
     private final Settings settings;
     private final Insides insides;
     private final Random random;
@@ -103,7 +106,8 @@ public final class MeshFracture {
     }
 
     public static PhotonMesh cut(PhotonMesh mesh, Settings settings, Insides insides) {
-        return mesh.isEmpty() ? mesh : new MeshFracture(settings, insides).cut(faces(mesh));
+        var faces = faces(mesh);
+        return faces.isEmpty() ? PhotonMesh.EMPTY : new MeshFracture(settings, insides).cut(faces);
     }
 
     // ---- what there is -----------------------------------------------------------------------
@@ -525,15 +529,21 @@ public final class MeshFracture {
         var center = new Vector3d();
         for (var c : face.corners) center.add(c.x, c.y, c.z);
         center.div(face.corners.length);
-        if (insides.sprite(center.x, center.y, center.z) == null) {
+        double[] low = {Double.MAX_VALUE, Double.MAX_VALUE}, high = {-Double.MAX_VALUE, -Double.MAX_VALUE};
+        for (var c : face.corners) for (int k = 0; k < 2; k++) {
+            double at = of(c, k == 0 ? across : down) + LATTICE;
+            low[k] = Math.min(low[k], at);
+            high[k] = Math.max(high[k], at);
+        }
+        double wide = high[0] - low[0], tall = high[1] - low[1];
+        if (insides.sprite(center.x, center.y, center.z) == null || !Double.isFinite(wide + tall)) {
             add(builder, mapped(face, face.corners, across, down, scale, 0, 0, null));
             return;
         }
-        double[] low = {Double.MAX_VALUE, Double.MAX_VALUE}, high = {-Double.MAX_VALUE, -Double.MAX_VALUE};
-        for (var c : face.corners) for (int k = 0; k < 2; k++) {
-            double at = (of(c, k == 0 ? across : down) + LATTICE) * scale;
-            low[k] = Math.min(low[k], at);
-            high[k] = Math.max(high[k], at);
+        while ((wide * scale + 2) * (tall * scale + 2) > MOST_TILES) scale /= 2;
+        for (int k = 0; k < 2; k++) {
+            low[k] *= scale;
+            high[k] *= scale;
         }
         for (double i = Math.floor(low[0]); i < high[0]; i++) for (double j = Math.floor(low[1]); j < high[1]; j++) {
             var part = within(within(List.of(face.corners), across, i / scale - LATTICE, (i + 1) / scale - LATTICE), down, j / scale - LATTICE, (j + 1) / scale - LATTICE);

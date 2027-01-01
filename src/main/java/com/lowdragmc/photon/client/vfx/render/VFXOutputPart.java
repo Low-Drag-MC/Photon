@@ -594,7 +594,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
                 whole = now == model ? null : now;
                 return;
             }
-            var taken = instance.taken(model);
+            var taken = instance.still(model);
             if (ownTexture) taken = taken.textured();
             var now = new PieceSource(MeshPieces.of(taken.getMesh()), taken.hasAtlasUV(), taken);
             if (!now.equals(pieces)) pieces = now;

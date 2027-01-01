@@ -87,7 +87,7 @@ public final class AnimatedEntityModelSource implements IModelSource {
         float rate = Float.isFinite(speed) ? speed / walk.steps : 0;
         if (flies && phaseSource == PhaseSource.Random && walk.ticks > 0) rate = speed * 20 / walk.ticks;
         switch (phaseSource) {
-            case Random -> animation.setPhase(Mth.positiveModulo(AnimatedGltfModelSource.seconds() * rate, 1), 1, 0, true, false);
+            case Random -> animation.setPhase((float) Mth.positiveModulo(AnimatedGltfModelSource.seconds() * rate, 1.0), 1, 0, true, false);
             case Lifetime -> animation.setPhase(0, 0, rate, true, false);
             case Custom -> animation.setPhase(0, 0, rate, true, false, true);
         }

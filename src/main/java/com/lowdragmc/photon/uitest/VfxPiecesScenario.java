@@ -49,6 +49,8 @@ import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
 import com.lowdragmc.photon.uitest.VfxSim.Particle;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -60,6 +62,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import net.minecraft.client.Screenshot;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.TagParser;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.block.Block;
@@ -111,6 +114,7 @@ public class VfxPiecesScenario implements UIScenario {
                 .serverTicks(20)
                 .timeoutMs(20_000).waitUntil("the client has it", ctx -> ctx.level() != null && ctx.level().getBlockState(ORIGIN.get().offset(6, 1, 5)).is(Blocks.STONE_SLAB))
                 .step("takes blocks of the world", VfxPiecesScenario::world)
+                .step("whatever it is asked", VfxPiecesScenario::odd)
                 .step("takes a creature", VfxPiecesScenario::creature)
                 .step("comes down and lies", VfxPiecesScenario::falls)
                 .step("watch the camera", ctx -> NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.class, CAMERA))
@@ -299,6 +303,46 @@ public class VfxPiecesScenario implements UIScenario {
             }
         }
         return most;
+    }
+
+    /** What is asked of it that nobody should ask. */
+    private static void odd(TestContext ctx) {
+        var builder = new PhotonMesh.Builder();
+        for (int i = 0; i < 3; i++) builder.vertex(1, 2, 3, 0, 0, 0, 1, 0, 1);
+        builder.triangle(0, 1, 2);
+        ctx.check("nothing but a point", cut(builder.build(), 5, 1).isEmpty());
+
+        // tiny, the blocks are huge next to it
+        var blocks = new BrokenModelSource(new BlocksModelSource(new Vector3i(3), new Vector3i(0, -3, 0)), 12);
+        long begin = System.nanoTime();
+        var mesh = blocks.taken(new IModelSource.Moment(ctx.level(), null, ground(), new Matrix4f().scale(0.001f), 0)).getMesh();
+        double ms = (System.nanoTime() - begin) / 1e6;
+        ctx.check("in an effect a thousandth the size", !mesh.isEmpty() && ms < 5000, "under 5 s", ms);
+
+        var wide = new BlocksModelSource(new Vector3i(100, 1, 100), new Vector3i(0, -1, 0)).taken(new IModelSource.Moment(ctx.level(), null, ground(), new Matrix4f(), 0)).getMesh();
+        float low = Float.MAX_VALUE, high = -Float.MAX_VALUE;
+        for (int i = 0; i < wide.indices().length; i++) {
+            low = Math.min(low, corner(wide, i).x);
+            high = Math.max(high, corner(wide, i).x);
+        }
+        ctx.check("too many blocks: those around it", !wide.isEmpty() && low < -4 && high > 4, "on both sides", low + " to " + high);
+
+        var source = new BrokenModelSource(new BlocksModelSource(Blocks.SAND.defaultBlockState()), 7).setInside(Blocks.MAGMA_BLOCK.defaultBlockState(), 0.5f);
+        try {
+            var saved = source.serializeWrapper().toString();
+            ctx.check("both blocks are saved", saved.contains("minecraft:sand") && saved.contains("minecraft:magma_block"), "both", saved);
+            var without = TagParser.parseTag(saved.replace("minecraft:sand", "gone:sand").replace("minecraft:magma_block", "gone:magma"));
+            ctx.check("of a mod that is gone", IModelSource.deserializeWrapper(without) instanceof BrokenModelSource read && read.pieces() == 7
+                    && read.source().equals(new BlocksModelSource()), "stone in 7", IModelSource.deserializeWrapper(without));
+        } catch (CommandSyntaxException e) {
+            throw new IllegalStateException(e);
+        }
+
+        var first = new WeakReference<>(source.setSeed(-1).getMesh());
+        for (int seed = 0; seed < 40; seed++) source.setSeed(seed).getMesh();
+        for (int i = 0; i < 20 && first.get() != null; i++) System.gc();
+        ctx.check("one of long ago is let go", first.get() == null);
+        ctx.check("the last is there", source.getMesh() == source.getMesh());
     }
 
     private static void placed(TestContext ctx) {

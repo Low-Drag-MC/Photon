@@ -61,7 +61,7 @@ public record PieceData(VFXInput mesh) implements VFXData {
     }
 
     MeshPieces pieces(VFXDataContext context) {
-        return MeshPieces.of(context.instance().taken(MeshValue.of(mesh, context.instance())).getMesh());
+        return MeshPieces.of(context.instance().still(MeshValue.of(mesh, context.instance())).getMesh());
     }
 
     @Override

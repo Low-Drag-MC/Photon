@@ -171,6 +171,11 @@ public final class PhotonMesh {
         return new PhotonMesh(geometry, attributes, spriteBounds, indices, quadPaired, null, null, null, submeshIndexEnds);
     }
 
+    /** This pose to keep: whoever deforms a mesh may write the next one into the same array. */
+    PhotonMesh still() {
+        return topology == this ? this : withGeometry(geometry.clone(), null, geometryRevision);
+    }
+
     /** Compare by identity for "still the same model", as opposed to "still the same pose". */
     public PhotonMesh topology() {
         return topology;

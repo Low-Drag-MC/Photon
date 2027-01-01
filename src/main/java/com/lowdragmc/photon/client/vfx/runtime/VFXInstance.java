@@ -271,7 +271,7 @@ public final class VFXInstance implements AutoCloseable {
     private final VFXPlayback playback;
     private final Map<String, Object> values = new HashMap<>();
     private Map<String, Object> taken = Map.of();
-    private final Map<IModelSource, IModelSource> models = new HashMap<>();
+    private final Map<IModelSource, IModelSource> models = new HashMap<>(), stills = new HashMap<>();
     /** Those that may hide whom they show, as of the last step that looked at them. */
     private final List<EntityModelSource> hiding = new ArrayList<>(0);
     final ArrayDeque<Step> steps = new ArrayDeque<>();
@@ -399,6 +399,7 @@ public final class VFXInstance implements AutoCloseable {
         broken = false;
         generation++;
         models.clear();
+        stills.clear();
         hiding.clear();
         systems.events.clear();
         systems.all.forEach(SystemState::forget);
@@ -461,6 +462,15 @@ public final class VFXInstance implements AutoCloseable {
         }
         now.shown(moment);
         return now;
+    }
+
+    /** The same of one that is taken to pieces: it no longer moves by itself either. */
+    public IModelSource still(IModelSource source) {
+        var taken = taken(source);
+        if (taken.asDynamic() == null) return taken;
+        var still = stills.get(source);
+        if (still == null) stills.put(source.copy(), still = taken.still());
+        return still;
     }
 
     public double clock() {

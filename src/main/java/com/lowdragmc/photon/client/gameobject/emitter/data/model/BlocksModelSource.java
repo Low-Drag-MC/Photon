@@ -2,10 +2,14 @@ package com.lowdragmc.photon.client.gameobject.emitter.data.model;
 
 import com.lowdragmc.lowdraglib2.configurator.annotation.Configurable;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
+import com.lowdragmc.photon.Photon;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
@@ -18,6 +22,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.client.model.data.ModelData;
 import org.apache.commons.lang3.tuple.Pair;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
@@ -42,6 +47,9 @@ public final class BlocksModelSource implements IModelSource {
         /** Those around the effect when it begins. */
         World
     }
+
+    /** Blocks along a side. */
+    private static final int MOST = 48;
 
     private record BlockKey(BlockState block) {
     }
@@ -87,10 +95,11 @@ public final class BlocksModelSource implements IModelSource {
     public IModelSource taken(Moment moment) {
         if (from != From.World || moment.level() == null) return this;
         var place = moment.place();
-        var foot = BlockPos.containing(place.x, place.y, place.z).offset(offset.x + away.x, offset.y + away.y, offset.z + away.z).offset(-(size.x - 1) / 2, 0, -(size.z - 1) / 2);
+        var box = new Vector3i(size).min(new Vector3i(MOST));
+        var foot = BlockPos.containing(place.x, place.y, place.z).offset(offset.x + away.x, offset.y + away.y, offset.z + away.z).offset(-(box.x - 1) / 2, 0, -(box.z - 1) / 2);
         var all = new ArrayList<BlockPos>();
-        if (size.x > 0 && size.y > 0 && size.z > 0) {
-            BlockPos.betweenClosed(foot, foot.offset(Math.min(size.x, 48) - 1, Math.min(size.y, 48) - 1, Math.min(size.z, 48) - 1)).forEach(at -> all.add(at.immutable()));
+        if (box.x > 0 && box.y > 0 && box.z > 0) {
+            BlockPos.betweenClosed(foot, foot.offset(box.x - 1, box.y - 1, box.z - 1)).forEach(at -> all.add(at.immutable()));
         }
         return new TakenMeshSource(mesh(moment.level(), all, moment.toLocal(new Vector3d(-away.x, -away.y, -away.z))), true);
     }
@@ -166,6 +175,21 @@ public final class BlocksModelSource implements IModelSource {
         }
         var sprite = quad.getSprite();
         builder.quad(corners[0], corners[1], corners[2], corners[3], 1).sprite(sprite.getU0(), sprite.getV0(), sprite.getU1(), sprite.getV1());
+    }
+
+    /** What was saved, without a block that there is not. */
+    static CompoundTag known(CompoundTag tag) {
+        if (!tag.contains("block") || BlockState.CODEC.parse(NbtOps.INSTANCE, tag.get("block")).result().isPresent()) return tag;
+        Photon.LOGGER.warn("There is no block {}", tag.get("block"));
+        var known = tag.copy();
+        known.remove("block");
+        return known;
+    }
+
+    /** One whose mod is gone stays what it is to begin with, or the whole effect would not load. */
+    @Override
+    public void deserializeNBT(HolderLookup.@NotNull Provider provider, CompoundTag tag) {
+        IModelSource.super.deserializeNBT(provider, known(tag));
     }
 
     @Override

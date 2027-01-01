@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.photon.client.gameobject.emitter.data.model.BrokenModelSource;
 import com.lowdragmc.photon.client.gameobject.emitter.data.model.skin.VertexAnimationBake;
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
@@ -84,6 +85,25 @@ public class AnimatedGltfScenario implements UIScenario {
                 ctx.check("it is dynamic, so the renderer re-uploads instead of rebuilding",
                         source.asDynamic() != null, "dynamic", "static");
                 ctx.check("two triangles arrived", mesh.triangleCount() == 2, 2, mesh.triangleCount());
+            } finally {
+                AnimatedGltfModelSource.pinClock(null);
+            }
+        })
+
+        .step("taken to pieces it stands still", ctx -> {
+            var source = new AnimatedGltfModelSource(write("pieces.glb", glb(skinnedGltf())));
+            source.invalidate();
+            var broken = new BrokenModelSource(source, 3);
+            AnimatedGltfModelSource.pinClock(0f);
+            try (var sim = new VfxSim(graph -> new VfxGraphs(graph).burst(1))) {
+                sim.run(0.05);
+                var cut = broken.getMesh();
+                var still = sim.instance.still(source).getMesh();
+                var before = still.geometry().clone();
+                AnimatedGltfModelSource.pinClock(0.25f);
+                ctx.check("it does move", !java.util.Arrays.equals(before, source.getMesh().geometry()), "another pose", "the same");
+                ctx.check("it is cut once", broken.getMesh() == cut, "the same pieces", "others");
+                ctx.check("an effect keeps it as it was", sim.instance.still(source).getMesh() == still && java.util.Arrays.equals(before, still.geometry()), "the same pose", "another");
             } finally {
                 AnimatedGltfModelSource.pinClock(null);
             }
