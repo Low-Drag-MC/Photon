@@ -4,6 +4,7 @@ import com.lowdragmc.lowdraglib2.client.shader.HDRTarget;
 import com.lowdragmc.lowdraglib2.editor.resource.IResourcePath;
 import com.lowdragmc.photon.Photon;
 import com.lowdragmc.photon.client.PhotonShaders;
+import com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline;
 import com.lowdragmc.photon.client.postfx.shadergraph.runtime.FullscreenGraphRuntime;
 import com.lowdragmc.photon.client.postprocessing.PhotonPostProcessing;
 import com.mojang.blaze3d.pipeline.RenderTarget;
@@ -211,7 +212,7 @@ public final class PostEffectStack {
 
                 // CustomMask/CustomDepth ride the pipeline's frame statics (-1 on maskless frames,
                 // and on the standalone fallback path which never runs the mask sub-pass)
-                int maskTexture = com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline.getMaskColorTexture();
+                int maskTexture = RenderPassPipeline.isMaskOf(this) ? RenderPassPipeline.getMaskColorTexture() : -1;
                 var maskGroups = invocation.maskGroups();
                 boolean masked = maskGroups != null;
                 // no mask this frame: a mask-culled request applies nowhere, and a mask-READING
@@ -237,7 +238,7 @@ public final class PostEffectStack {
 
                 var output = RenderGraphExecutor.execute(invocation.effect(), invocation.weight(),
                         params, chain, sceneDepthTexture, maskTexture,
-                        com.lowdragmc.photon.client.gameobject.emitter.renderpipeline.RenderPassPipeline.getMaskDepthTexture());
+                        RenderPassPipeline.getMaskDepthTexture());
                 if (output == null) continue; // broken effect: chain passes through
 
                 boolean mixCulling = masked && !effectOwnsMask;

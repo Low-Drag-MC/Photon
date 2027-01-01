@@ -165,7 +165,7 @@ public class PhotonClientListeners {
      * <ul>
      *   <li><b>AFTER_BLOCK_ENTITIES</b> — the last stage before {@code RenderType.translucent()} goes
      *       down. Snapshot the opaque-only depth {@code FXCompositeMode.LATE} depth-tests against, so
-     *       a water surface cannot slice an effect in half. With Iris a little later, see
+     *       a water surface cannot slice an effect in half. Under a shader pack a little later, see
      *       {@link #beforeBlockLayer}.</li>
      *   <li><b>AFTER_PARTICLES</b> — standalone post-effect consumption for frames without Photon
      *       particles (the particle pipeline seam never runs then).</li>
@@ -182,14 +182,19 @@ public class PhotonClientListeners {
                 event.getCamera().getPosition());
         DynamicLightRenderer.onStage(event);
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) {
-            if (IrisCompat.isModInstalled()) entitiesHeldBack = true;
-            else onOpaqueDrawn();
+            if (IrisCompat.isUsingShaderPack()) {
+                entitiesHeldBack = true;
+            } else {
+                // before the solid particles, which are not to count as part of the world
+                IrisCompat.drawHeldBackEntities();
+                onOpaqueDrawn();
+            }
         } else if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
             PhotonPostFX.onLevelStageAfterParticles();
         }
     }
 
-    /** With Iris, entities come after AFTER_BLOCK_ENTITIES: only the next block layer, the translucent one, finds them drawn. */
+    /** Under a shader pack, entities come after AFTER_BLOCK_ENTITIES: only the next block layer, the translucent one, finds them drawn. */
     public static void beforeBlockLayer() {
         if (!entitiesHeldBack) return;
         entitiesHeldBack = false;

@@ -29,6 +29,9 @@ public interface IrisBridge {
         return false;
     }
 
+    default void drawHeldBackEntities() {
+    }
+
     default boolean isShadowPass() {
         return false;
     }

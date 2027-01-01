@@ -4,6 +4,7 @@ import com.lowdragmc.photon.client.compat.iris.IrisBridge;
 import com.lowdragmc.photon.client.compat.iris.IrisCompositeMode;
 import com.lowdragmc.photon.client.compat.iris.IrisFrameTarget;
 import com.lowdragmc.photon.client.compat.iris.PackScene;
+import net.irisshaders.batchedentityrendering.impl.FullyBufferedMultiBufferSource;
 import net.irisshaders.iris.Iris;
 import net.irisshaders.iris.api.v0.IrisApi;
 import net.irisshaders.iris.gl.blending.BlendModeStorage;
@@ -34,6 +35,13 @@ public final class IrisBridgeImpl implements IrisBridge {
     @Override
     public boolean isUsingShaderPack() {
         return IrisApi.getInstance().isShaderPackInUse();
+    }
+
+    @Override
+    public void drawHeldBackEntities() {
+        if (!(Minecraft.getInstance().renderBuffers().bufferSource() instanceof FullyBufferedMultiBufferSource entities)) return;
+        entities.readyUp();
+        entities.endBatch();
     }
 
     @Override

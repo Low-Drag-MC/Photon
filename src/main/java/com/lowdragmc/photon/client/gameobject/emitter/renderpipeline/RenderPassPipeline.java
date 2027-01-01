@@ -13,6 +13,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.Emitter;
 import com.lowdragmc.photon.client.gameobject.emitter.data.PortalRole;
 import com.lowdragmc.photon.client.gameobject.particle.IParticle;
 import com.lowdragmc.photon.client.gameobject.particle.renderer.ParticleSorter;
+import com.lowdragmc.photon.client.postfx.PhotonPostFX;
 import com.lowdragmc.photon.client.postfx.graph.TargetFormat;
 import com.lowdragmc.photon.client.postfx.runtime.FormatTarget;
 import com.lowdragmc.photon.client.postfx.runtime.PostEffectStack;
@@ -620,9 +621,14 @@ public class RenderPassPipeline extends BufferBuilder {
         maskStack = stack;
     }
 
+    /** Whether the mask there is was drawn for the effects of {@code stack}. */
+    public static boolean isMaskOf(PostEffectStack stack) {
+        return maskColorTexture != -1 && maskStack == stack;
+    }
+
     /** The mask of this frame with whatever the passes have written, an empty one when that is nothing. It has a depth of its own. */
     public static HDRTarget maskTarget(PostEffectStack stack, int width, int height) {
-        if (maskColorTexture == -1 || maskStack != stack) clearMask(stack, width, height);
+        if (!isMaskOf(stack)) clearMask(stack, width, height);
         return MASK_TARGET;
     }
 
@@ -1002,7 +1008,8 @@ public class RenderPassPipeline extends BufferBuilder {
         }
         var mainTarget = UISurface.currentTarget();
         var stack = PostEffectStack.currentSink();
-        if (isLastBuildThisFrame() && !deferChainToComposite() && stack.hasPending() && !stack.isConsumedThisFrame()) {
+        boolean chainComesLater = deferChainToComposite() || !inScene() && PhotonPostFX.waitsForTheClouds();
+        if (isLastBuildThisFrame() && !chainComesLater && stack.hasPending() && !stack.isConsumedThisFrame()) {
             var viewport = PositionedRect.of(GlStateManager.Viewport.x(), GlStateManager.Viewport.y(),
                     GlStateManager.Viewport.width(), GlStateManager.Viewport.height());
             var output = stack.consumeAndExecute(DRAW_TARGET, wantsBloom());

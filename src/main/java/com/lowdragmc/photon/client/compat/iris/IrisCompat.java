@@ -79,6 +79,11 @@ public final class IrisCompat {
         return BRIDGE.shaderPackSelection();
     }
 
+    /** Iris holds entities back until just before the translucent blocks; this has it draw them now. */
+    public static void drawHeldBackEntities() {
+        BRIDGE.drawHeldBackEntities();
+    }
+
     public static boolean isShadowPass() {
         return BRIDGE.isShadowPass();
     }

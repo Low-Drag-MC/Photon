@@ -138,7 +138,8 @@ public final class PhotonPostFX {
         runChainOverMainTarget();
     }
 
-    private static boolean waitsForTheClouds() {
+    /** Whether the effects of the world only go over the finished picture, whatever particles there are. */
+    public static boolean waitsForTheClouds() {
         return FXCompositeMode.INHERIT.resolve() == FXCompositeMode.LATE;
     }
 
