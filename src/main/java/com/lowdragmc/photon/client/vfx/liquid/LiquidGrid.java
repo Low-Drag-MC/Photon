@@ -243,7 +243,10 @@ public final class LiquidGrid implements AutoCloseable {
 
     /** Each part needs those before it, but the same one of several liquids can go side by side. */
     void go(int part) {
-        if (part < parts.size()) parts.get(part).run();
+        if (part >= parts.size()) return;
+        parts.get(part).run();
+        // they hold on to the effect
+        if (part == parts.size() - 1) parts = List.of();
     }
 
     private CommandList.DispatchBuilder particles(VFXDataContext context, CommandList commands, ComputePipeline kernel, UniformRange grid,

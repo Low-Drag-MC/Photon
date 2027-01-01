@@ -27,6 +27,7 @@ import com.lowdragmc.photon.client.vfx.data.sound.SoundTap;
 import com.lowdragmc.photon.client.vfx.data.world.SectionCache;
 import com.lowdragmc.photon.client.vfx.render.WorldHaze;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
+import com.lowdragmc.photon.gui.editor.FXDocuments;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -144,6 +145,7 @@ public class PhotonClientListeners {
             SectionCache.levelUnloaded(level);
             EntityForm.levelUnloaded(level);
             WorldHaze.levelUnloaded(level);
+            FXDocuments.levelUnloaded();
             StackedDistortion.release();
             RenderPassPipeline.releasePackLayer();
         }

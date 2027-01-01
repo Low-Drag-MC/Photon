@@ -1,5 +1,9 @@
 package com.lowdragmc.photon.uitest;
 
+import com.lowdragmc.lowdraglib2.editor.ui.EditorWindow;
+import com.lowdragmc.lowdraglib2.gui.holder.ModularUIScreen;
+import com.lowdragmc.lowdraglib2.gui.ui.ModularUI;
+import com.lowdragmc.lowdraglib2.gui.ui.UI;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
@@ -7,9 +11,13 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.fx.BlockEffectExecutor;
+import com.lowdragmc.photon.client.gameobject.emitter.vfx.VFXEmitter;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPrograms;
+import com.lowdragmc.photon.gui.editor.FXDocuments;
+import com.lowdragmc.photon.gui.editor.FXEditor;
+import com.lowdragmc.photon.gui.editor.FXProject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -139,6 +147,23 @@ public class VfxReleaseScenario implements UIScenario {
             VfxEditing.open(s, preset);
             s.ticks(10).step("close it", ctx -> ctx.mc().setScreen(null)).frames(5).step("forget it", ctx -> ctx.put("view", "closed"));
         }
+        s.openModularUI("the effect editor", ctx -> new ModularUI(UI.of(EditorWindow.open(FXEditor.WINDOW_ID, FXEditor::new)))
+                        .shouldCloseOnEsc(false).shouldCloseOnKeyInventory(false))
+                .awaitScreen(ModularUIScreen.class).awaitModularUI()
+                .waitUntil("it is there", ctx -> !ctx.query().type(FXEditor.class).list().isEmpty())
+                .step("with haze and water", ctx -> {
+                    var project = new FXProject();
+                    for (var name : List.of("sandstorm", "water_jet")) project.getFx().getFxData().objects().add(VfxTest.emitter(VFXPresets.path(name)));
+                    KilaUiTestKit.editor(ctx).loadProject(project, null);
+                }).ticks(30)
+                .step("both play", ctx -> {
+                    var emitters = KilaUiTestKit.editor(ctx).runtime.objects.values().stream().filter(VFXEmitter.class::isInstance).map(VFXEmitter.class::cast).toList();
+                    ctx.check("two", emitters.size() == 2 && emitters.stream().allMatch(emitter -> emitter.instance() != null), 2, emitters);
+                })
+                .step("its screen is taken away, as when the connection is lost", ctx -> {
+                    ctx.mc().setScreen(null);
+                    FXDocuments.levelUnloaded();
+                }).frames(5);
     }
 
     private static void travel(ScenarioBuilder s, net.minecraft.resources.ResourceKey<Level> to) {

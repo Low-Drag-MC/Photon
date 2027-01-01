@@ -34,6 +34,8 @@ import java.util.function.Supplier;
 @OnlyIn(Dist.CLIENT)
 public final class FXDocuments {
     private static final Set<FXEditor> EDITORS = Collections.newSetFromMap(new WeakHashMap<>());
+    /** Another screen has taken the place of these, and may give it back. */
+    private static final Set<FXEditor> COVERED = Collections.newSetFromMap(new WeakHashMap<>());
 
     private FXDocuments() {
     }
@@ -42,9 +44,17 @@ public final class FXDocuments {
     static void track(FXEditor editor, boolean inWindow) {
         if (inWindow) {
             EDITORS.add(editor);
+            COVERED.remove(editor);
         } else {
             EDITORS.remove(editor);
+            if (editor.getCurrentProject() != null) COVERED.add(editor);
         }
+    }
+
+    /** No covered editor comes back once the world it was opened in is gone; what plays in them is freed. */
+    public static void levelUnloaded() {
+        COVERED.forEach(editor -> editor.sceneView.clearScene());
+        COVERED.clear();
     }
 
     /** The type that opens {@code file}, or null for a file the FX editor does not open. */
