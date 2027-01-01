@@ -60,10 +60,11 @@ public class PinBlock extends VFXBlock {
         if (atBeginning()) {
             // kept as the object sees it, so that it comes along; seen from where that was at the moment of birth
             var position = vfx.read(VFXAttributes.POSITION);
-            var born = "float share = " + vfx.deltaTime() + " / max(pv_stepTime, 1e-6);";
+            var born = "float share = " + vfx.deltaTime() + " / max(pv_stepTime, 1e-6);\n"
+                    + "mat4 born = pv_previousLocalToWorld * share + pv_localToWorld * (1.0 - share);";
             ctx.line("if (" + vfx.isNewborn() + ") {" + (vfx.space() == VFXSpace.WORLD ? born : ""));
             ctx.line(vfx.write(BEGAN) + " = " + (vfx.space() == VFXSpace.LOCAL ? position.code()
-                    : "(inverse(pv_previousLocalToWorld * share + pv_localToWorld * (1.0 - share)) * vec4(" + position + ", 1.0)).xyz") + ";");
+                    : "((abs(determinant(born)) > 1e-30 ? inverse(born) : pv_worldToLocal) * vec4(" + position + ", 1.0)).xyz") + ";");
             ctx.line("}");
             place = vfx.objectToSimulation(vfx.read(BEGAN), Meaning.POSITION);
         } else {

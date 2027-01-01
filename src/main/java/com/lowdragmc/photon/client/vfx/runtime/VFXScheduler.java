@@ -294,7 +294,7 @@ public final class VFXScheduler {
             for (var rest : rests) {
                 if (rest.parts.hasNext()) guarded(rest.instance, () -> steps(commands, rest.system, rest.parts.next()));
             }
-            rests.removeIf(rest -> !rest.parts.hasNext());
+            rests.removeIf(rest -> rest.instance.closed || rest.instance.isBroken() || !rest.parts.hasNext());
         }
     }
 
@@ -509,7 +509,7 @@ public final class VFXScheduler {
             var origin = step.pose().origin();
             put(buffer, base, "pv_localToWorld", localToWorld);
             put(buffer, base, "pv_previousLocalToWorld", step.previous().localToWorld());
-            put(buffer, base, "pv_worldToLocal", localToWorld.invert(new Matrix4f()));
+            put(buffer, base, "pv_worldToLocal", step.pose().worldToLocal());
             STEP.put(buffer, base, "pv_worldOrigin", (float) origin.x, (float) origin.y, (float) origin.z);
             STEP.put(buffer, base, "pv_stepTime", step.duration());
             STEP.put(buffer, base, "pv_shift", step.shift().x, step.shift().y, step.shift().z);

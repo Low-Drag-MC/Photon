@@ -85,7 +85,7 @@ public final class VFXBox {
     public void write(Std140Layout layout, ByteBuffer buffer, int base, VFXPose pose) {
         var toWorld = axes(pose);
         layout.put(buffer, base, "ps_toWorld", toWorld.get(new float[16]));
-        layout.put(buffer, base, "ps_fromWorld", toWorld.invert(new Matrix4f()).get(new float[16]));
+        layout.put(buffer, base, "ps_fromWorld", VFXPose.inverse(toWorld).get(new float[16]));
         var from = space == VFXSpace.LOCAL ? new Vector3d() : turn.transformTranspose(pose.origin(), new Vector3d());
         layout.put(buffer, base, "ps_corner", (float) (corner.x - from.x), (float) (corner.y - from.y), (float) (corner.z - from.z));
         layout.put(buffer, base, "ps_cell", cell);

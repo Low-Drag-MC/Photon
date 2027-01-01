@@ -477,7 +477,7 @@ public final class SmokeGrid implements AutoCloseable {
 
     private void write(ByteBuffer buffer, int base, VFXInstance instance, VFXPose pose, float step, float time, Vector3f shift, float kept, boolean later) {
         var grid = SmokeGlsl.GRID;
-        var fromWorld = box.axes(pose).invert(new Matrix4f());
+        var fromWorld = VFXPose.inverse(box.axes(pose));
         var corner = box.corner();
         var gas = settings().gas();
         var detail = settings().detail();
@@ -592,7 +592,7 @@ public final class SmokeGrid implements AutoCloseable {
      */
     public Vector3f fade(VFXPose pose, boolean high) {
         if (settings().box().walls()) return new Vector3f();
-        var up = VFXBox.direction(box.axes(pose).invert(new Matrix4f()), new Vector3f(0, 1, 0));
+        var up = VFXBox.direction(VFXPose.inverse(box.axes(pose)), new Vector3f(0, 1, 0));
         var fade = new Vector3f(width, height, depth).mul(FADE);
         int axis = up.maxComponent();
         return fade.setComponent(axis, up.get(axis) > 0 == high ? fade.get(axis) * FADE_UP / FADE : 0);

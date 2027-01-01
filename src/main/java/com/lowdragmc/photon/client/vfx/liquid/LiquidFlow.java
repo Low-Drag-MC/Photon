@@ -6,7 +6,7 @@ import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.GpuAccess;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
 import com.lowdragmc.photon.client.vfx.data.VFXDataContext;
-import org.joml.Matrix4f;
+import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
 
 /**
  * The liquid that the particles of a system are, as its latest step left it. {@code pd_<name>Has} is whether a place is
@@ -117,7 +117,7 @@ public record LiquidFlow(int system) implements VFXData {
         kernel.uniform(slots.uniform(), commands.uniforms(block.size(), (buffer, base) -> {
             if (!there) return;
             var toWorld = grid.place().toWorld(context.localToWorld(), context.origin());
-            block.put(buffer, base, "pd_" + name() + "Cells", toWorld.invert(new Matrix4f()).get(new float[16]));
+            block.put(buffer, base, "pd_" + name() + "Cells", VFXPose.inverse(toWorld).get(new float[16]));
             block.put(buffer, base, "pd_" + name() + "World", grid.place().velocityToWorld(context.localToWorld()).get(new float[16]));
             block.put(buffer, base, "pd_" + name() + "Size", grid.place().width, grid.place().height, grid.place().depth);
             block.put(buffer, base, "pd_" + name() + "Rate", grid.place().cell / grid.turnTime());

@@ -10,6 +10,7 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.Photon;
+import com.lowdragmc.photon.client.gameobject.IFXObject;
 import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.GpuAccess;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
@@ -18,6 +19,7 @@ import com.lowdragmc.photon.client.gpu.ShaderSource;
 import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSpace;
 import com.lowdragmc.photon.client.vfx.graph.block.CollideShapeBlock;
+import com.lowdragmc.photon.client.vfx.graph.block.GravityBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.KillBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
@@ -27,10 +29,12 @@ import com.lowdragmc.photon.client.vfx.graph.context.InitializeContext;
 import com.lowdragmc.photon.client.vfx.graph.context.OutputEventContext;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SimulationStageContext;
+import com.lowdragmc.photon.client.vfx.graph.context.SmokeOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.context.SpawnContext;
 import com.lowdragmc.photon.client.vfx.graph.context.VFXContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.NeighborsNode;
 import com.lowdragmc.photon.client.vfx.runtime.VFXEvent;
+import com.lowdragmc.photon.client.vfx.runtime.VFXHost;
 import com.lowdragmc.photon.client.vfx.runtime.VFXInstance;
 import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
 import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
@@ -41,6 +45,7 @@ import java.util.Map;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+import net.minecraft.world.level.Level;
 
 import static com.lowdragmc.photon.uitest.VfxSim.*;
 import static com.lowdragmc.photon.uitest.VfxSimulationScenario.near;
@@ -59,7 +64,9 @@ public class VfxCornersScenario implements UIScenario {
                 .step("away, in a turned object", VfxCornersScenario::away)
                 .step("two events for the same births", VfxCornersScenario::events)
                 .step("a long prewarm", VfxCornersScenario::prewarm)
+                .step("scaled down to nothing", VfxCornersScenario::nothing)
                 .step("one effect that fails", VfxCornersScenario::failing)
+                .step("one whose smoke fails", VfxCornersScenario::failingSmoke)
                 .step("a command that fails", VfxCornersScenario::command)
                 .step("a sort over a reload", VfxCornersScenario::reload)
                 .step("the direction of nothing", VfxCornersScenario::unit)
@@ -287,6 +294,50 @@ public class VfxCornersScenario implements UIScenario {
             bad.instance.advance(0.05, pose, true);
             VFXScheduler.flush();
             ctx.check("it may try again", bad.particles().size() == 5, 5, bad.particles().size());
+        }
+    }
+
+    /** Somewhere between the first and the last thing its gas needs in a step. */
+    private static void failingSmoke(TestContext ctx) {
+        var fails = new boolean[1];
+        var host = new VFXHost() {
+            @Override
+            public Level level() {
+                return ctx.level();
+            }
+
+            @Override
+            public Iterable<? extends IFXObject> objects() {
+                if (fails[0]) throw new IllegalStateException("this is a test");
+                return List.of();
+            }
+        };
+        try (var bad = new VfxSim(graph -> VfxSmokeScenario.set(VfxSmokeScenario.calm(graph), SmokeOutputContext.BODIES, true)).in(host, new Vector3d(0, 100, 0));
+             var good = new VfxSim(VfxSmokeScenario::calm)) {
+            bad.run(0.1);
+            ctx.check("it goes", !bad.instance.isOver());
+            fails[0] = true;
+            bad.instance.advance(0.2, new VFXPose(new Matrix4f(), new Vector3d(0, 100, 0)), true);
+            good.instance.advance(0.2, new VFXPose(new Matrix4f(), new Vector3d()), true);
+            VFXScheduler.flush();
+            ctx.check("the effect is over", bad.instance.isOver());
+            ctx.check("the other is not", !good.instance.isOver() && new VfxSmokeScenario.Cells(VfxSmokeScenario.grid(good).smoke()).sum(3) > 0);
+        }
+    }
+
+    private static void nothing(TestContext ctx) {
+        try (var sim = new VfxSim(graph -> {
+            var system = new VfxGraphs(graph).burst(8).start(SetAttributeBlock.Lifetime.class, 100f);
+            system.each(GravityBlock.class);
+        })) {
+            for (var scale : new Vector3f[]{new Vector3f(), new Vector3f(1, 0, 1), new Vector3f(1e-12f)}) {
+                sim.instance.reset(1);
+                sim.at(new Matrix4f().scale(scale), new Vector3d()).run(0.2);
+                sim.at(new Matrix4f(), new Vector3d()).run(0.3);
+                var all = sim.particles();
+                ctx.check("still there after a scale of " + scale, all.size() == 8 && all.stream().allMatch(p -> Float.isFinite(p.get("position", 1)) && Float.isFinite(p.get("velocity", 1))
+                        && Math.abs(p.get("position", 1)) < 20), 8, all.stream().map(p -> p.get("position", 1)).toList());
+            }
         }
     }
 

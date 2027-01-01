@@ -3,8 +3,8 @@ package com.lowdragmc.photon.client.vfx.data;
 import com.lowdragmc.kilagraph.rendertype.compiler.GlslType;
 import com.lowdragmc.kilagraph.rendertype.compiler.Std140Layout;
 import com.lowdragmc.photon.client.gpu.CommandList;
+import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
 import com.lowdragmc.photon.client.vfx.smoke.SmokeGrid;
-import org.joml.Matrix4f;
 
 /**
  * The gas that a system of the same effect feeds, as its latest step left it. {@code pd_<name>Has} is whether there is
@@ -68,7 +68,7 @@ public record SmokeData(int system) implements VFXData {
         kernel.uniform(slots.uniform(), commands.uniforms(block.size(), (buffer, base) -> {
             if (grid == null) return;
             var toWorld = grid.place().toWorld(context.localToWorld(), context.origin());
-            block.put(buffer, base, "pd_" + name() + "Cells", toWorld.invert(new Matrix4f()).get(new float[16]));
+            block.put(buffer, base, "pd_" + name() + "Cells", VFXPose.inverse(toWorld).get(new float[16]));
             block.put(buffer, base, "pd_" + name() + "World", grid.place().velocityToWorld(context.localToWorld()).get(new float[16]));
             block.put(buffer, base, "pd_" + name() + "Size", grid.width, grid.height, grid.depth);
             block.putInts(buffer, base, "pd_" + name() + "There", 1);

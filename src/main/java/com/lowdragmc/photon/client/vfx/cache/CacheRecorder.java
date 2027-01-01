@@ -93,7 +93,7 @@ public final class CacheRecorder implements AutoCloseable {
             var keys = new long[rows.size()];
             var slots = new int[rows.size()];
             var values = new int[rows.size() * sources.length];
-            var toEmitter = pose == null || compiled.space() == VFXSpace.LOCAL ? null : pose.localToWorld().invert(new Matrix4f());
+            var toEmitter = pose == null || compiled.space() == VFXSpace.LOCAL ? null : pose.worldToLocal();
             for (int row = 0; row < rows.size(); row++) {
                 var particle = rows.get(row);
                 var words = particle.words();
@@ -269,7 +269,7 @@ public final class CacheRecorder implements AutoCloseable {
     private void hear(VFXEvent event) {
         var pose = emitter == null || emitter.instance() == null ? null : emitter.instance().latestPose();
         if (pose == null || frame == 0) return;
-        var toEmitter = pose.localToWorld().invert(new Matrix4f());
+        var toEmitter = pose.worldToLocal();
         var position = new Vector3d(event.position()).sub(pose.origin());
         var values = new HashMap<String, float[]>();
         event.values().forEach((name, value) -> {

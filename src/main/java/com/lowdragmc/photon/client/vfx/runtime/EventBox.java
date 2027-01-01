@@ -23,7 +23,6 @@ import java.util.Map;
 import java.util.function.Consumer;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
@@ -123,7 +122,7 @@ final class EventBox implements AutoCloseable {
                 return space == VFXSpace.LOCAL ? new float[3] : components(pose.localToWorld().getTranslation(new Vector3f()));
             }
             var near = VFXPose.offset(event.position, pose.origin());
-            return components(space == VFXSpace.WORLD ? near : pose.localToWorld().invert(new Matrix4f()).transformPosition(near));
+            return components(space == VFXSpace.WORLD ? near : pose.worldToLocal().transformPosition(near));
         }
         var given = event.values.get(attribute.key());
         var value = given == null ? attribute.initialValue() : GlslFormat.components(given, attribute.type());
@@ -133,7 +132,7 @@ final class EventBox implements AutoCloseable {
             for (int i = 0; i < own.length; i++) value["xyzw".indexOf(part.alias().swizzle().charAt(i))] = own[i];
         }
         if (attribute.meaning() != Meaning.DIRECTION || space == VFXSpace.WORLD) return value;
-        return components(pose.localToWorld().invert(new Matrix4f()).transformDirection(new Vector3f(value)));
+        return components(pose.worldToLocal().transformDirection(new Vector3f(value)));
     }
 
     private static float[] components(Vector3f v) {

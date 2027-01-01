@@ -7,6 +7,7 @@ import com.lowdragmc.photon.client.gpu.CommandList;
 import com.lowdragmc.photon.client.gpu.GpuAccess;
 import com.lowdragmc.photon.client.gpu.GpuBuffer;
 import com.lowdragmc.photon.client.gpu.GpuDevice;
+import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -93,7 +94,7 @@ public enum ForceFieldData implements VFXData {
         var from = field.getFxOrigin(new Vector3d()).sub(origin);
         var toWorld = new Matrix4f().translation((float) from.x, (float) from.y, (float) from.z).mul(field.fxLocalToWorld());
         toWorld.get(out, 0);
-        toWorld.invert(new Matrix4f()).get(out, 16);
+        VFXPose.inverse(toWorld).get(out, 16);
         var runtime = field.runtime();
         out[32] = runtime.getShape().ordinal();
         out[33] = runtime.getStartRange();

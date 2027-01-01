@@ -4,6 +4,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
 
 /**
  * Where an effect is at some moment.
@@ -35,6 +36,24 @@ public record VFXPose(Matrix4f localToWorld, Vector3d origin) {
 
     public Vector3d place() {
         return new Vector3d(origin).add(localToWorld.m30(), localToWorld.m31(), localToWorld.m32());
+    }
+
+    public Matrix4f worldToLocal() {
+        return inverse(localToWorld);
+    }
+
+    /** One scaled down to nothing has no inverse: everything is in the middle of it then, along the axes that are gone. */
+    public static Matrix4f inverse(Matrix4f matrix) {
+        if (Math.abs(matrix.determinant()) > 1e-30f) return matrix.invert(new Matrix4f());
+        var inverse = new Matrix4f();
+        var place = matrix.getTranslation(new Vector3f());
+        for (int i = 0; i < 3; i++) {
+            var axis = matrix.getColumn(i, new Vector3f());
+            float squared = axis.lengthSquared();
+            axis.mul(squared > 1e-20f ? 1 / squared : 0);
+            inverse.setRow(i, new Vector4f(axis, -axis.dot(place)));
+        }
+        return inverse;
     }
 
     VFXPose from(Vector3d other) {
