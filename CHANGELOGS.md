@@ -9,7 +9,7 @@
 * Added collision with the rigid bodies of MineBox3D for particles, smoke and liquids, if that mod is installed
 * Added a library of materials and textures in groups to the editor
 * Added baking effects into flipbook textures, with motion vectors, and blending between frames to the texture material
-* Added chat messages for what is wrong with an effect, with the line it is about
+* Added an option to say in the chat what is wrong with an effect, with the line it is about (effect_errors_in_chat, off by default)
 * Improved colors brighter than white: they keep their hue instead of turning into white blobs, and the middle of very bright effects goes white. White Heat in the config says how fast
 * Improved bloom: wider and smoother, and as wide on large screens as on small ones
 * Improved the editors of curves and gradients: numbers, presets, tangents and splitting
