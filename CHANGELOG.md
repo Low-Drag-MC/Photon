@@ -1,12 +1,31 @@
 # Changelog
-## v2.2.15
-* Improved effects under Iris shader packs: they now go over the finished frame with Photon's own bloom in every pack. In BSL, Complementary, Solas, Photon (the pack) and similar ones their colors are no longer washed out, and distortion and scene color read the lit picture; the pack's fog and rain no longer cover them there
-* Added an option to put FX inside the shader pack's picture (fx_in_shader_pack, off by default): they go in before the pack's bloom, exposure and tone curve and keep their colors, at the cost of some CPU time every frame
-* Added PackScene, letting other mods lay what they draw into a shader pack's picture, or over its finished frame, in order with Photon's effects
-* Improved effect loading, so an effect stalls the game less the first time it plays: shared shaders load with the loading screen, effects preload one object at a time, models are parsed in the background and obj files parse faster
-* Improved custom shader materials: those with the same shader share its compiled programs instead of compiling one each
-* Fixed occlusion and soft particles being off in shader packs that render at a lower resolution, such as Kappa
-* Fixed particles at negative coordinates taking the light of the neighbouring block
-* Fixed effects showing twice when a mod renders the level a second time in a frame
-* Fixed variables not being draggable from the blackboard into shader graphs and post effect graphs; one dropped onto a port of its type is now connected to it
-* Bump up ldlib2 to 2.2.53 and kilagraph to 21.1.0.21.a
+## v3.0.0
+* Added the VFX Graph, a node graph for particles that run on the GPU, for hundreds of thousands of particles at a time. It needs OpenGL 4.3; everything else in Photon runs as before without it
+* Added an editor for VFX graphs: a stack of modules per emitter, a live preview with a scene around it, values shown as they are, particle counts and GPU times, a particle table, advice with buttons that fix what it is about, and a library of built-in effects and templates to start from
+* Added modules and nodes for motion, collision, trails and ribbons, events between emitters, lights, sounds, camera shakes and post effects, and for custom code where they do not go far enough
+* Added smoke and fire, liquids, sand, snow and jelly to VFX graphs; dynamic lights light the smoke
+* Added the world to VFX graphs: particles see blocks, fluids, entities, light and wind, start on creatures and models, follow limbs, and break models into pieces
+* Added variables and events of VFX graphs, set and sent by code or by the timeline while the effect plays. Events carry custom parameters
+* Added collision with the rigid bodies of MineBox3D for particles, smoke and liquids, if that mod is installed
+* Added a library of materials and textures in groups to the editor
+* Added baking effects into flipbook textures, with motion vectors, and blending between frames to the texture material
+* Added chat messages for what is wrong with an effect, with the line it is about
+* Improved colors brighter than white: they keep their hue instead of turning into white blobs, and the middle of very bright effects goes white. White Heat in the config says how fast
+* Improved bloom: wider and smoother, and as wide on large screens as on small ones
+* Improved the editors of curves and gradients: numbers, presets, tangents and splitting
+* Improved materials: their shaders are built in the background, so an effect stalls the game less the first time it plays
+* Improved the order things are drawn in with Iris installed: entities no longer come behind effects they are in front of
+* Improved additive particles in fog: they fade instead of taking its color
+* Fixed curves in shader graphs ignoring how far their handles reach and their steps; effects that use them can look slightly different
+* Fixed FX packs leaving out JSON models, the effects sub emitters play, and the files custom shaders import
+* Fixed post effects seeing effects brighter than white cut off, and those that read the depth under shader packs that render smaller than the screen
+* Fixed effects reading the depth of an earlier picture once its texture was freed
+* Fixed custom shaders missing custom data and mesh colors in some draws
+* Fixed gradients with two keys at the same time turning black
+* Fixed models without faces running NVIDIA drivers out of memory
+* Fixed the ambient light under dynamic lights being that of an earlier time of day after a pause
+* Fixed the last closed FX scene staying in memory
+* Fixed new objects of an FX taking two steps to undo
+* Removed a few protected members of editor widgets; mods that only play effects need no change
+* Photon is now licensed under the LGPL v3
+* Bump up ldlib2 to 2.2.54 and kilagraph to 21.1.0.22
