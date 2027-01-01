@@ -349,7 +349,7 @@ public class UVAnimationSetting extends ToggleGroup {
                 case Custom -> Math.floorMod(rowIndex, ty);
                 case MeshIndex -> particle instanceof TileParticle tile
                         ? Math.floorMod(MultiMeshModelSource.resolvedMeshIndex(
-                                tile.getRuntime().renderer.getModelSource(), tile), ty)
+                                tile.getRuntime().renderer.getModel().getSource(), tile), ty)
                         : 0;
             };
             int c0, c1;
