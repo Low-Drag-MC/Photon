@@ -610,6 +610,7 @@ public class VfxRigidBodiesScenario implements UIScenario {
             near(ctx, "and hit nothing", 16, mean(particles, p -> p.get("size")), 0);
         }
         near(ctx, "the editor says so at each of the three", 3, said(build).size(), 0);
+        near(ctx, "also once something else is deleted", 3, said(build.andThen(graph -> graph.graphModel.deleteNode(graph.addNode(RaycastBodiesNode.Rigid.class, 0, 0), true, true))).size(), 0);
         near(ctx, "but not to others", 0, said(graph -> system(graph, 100).each(CollideBodiesBlock.Colliders.class)).size(), 0);
     }
 }

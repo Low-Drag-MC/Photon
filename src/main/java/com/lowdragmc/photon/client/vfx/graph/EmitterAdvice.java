@@ -80,7 +80,7 @@ final class EmitterAdvice {
     /** Who asks for some where there never are any. */
     private void rigidBodies() {
         for (var node : graph.graphModel.getNodeModels()) {
-            if (!isOn(node)) continue;
+            if (node == null || !isOn(node)) continue;
             var asking = node instanceof ContextNodeModel section ? Stream.concat(Stream.of(section), blocks(section).stream()) : Stream.of(node);
             asking.filter(RigidBodyOptions::areIn).forEach(each -> logger.warning(Component.translatable("vfx.warn.no_rigid_bodies"), each));
         }
