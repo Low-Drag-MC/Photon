@@ -234,6 +234,7 @@ public class VfxRigidBodiesScenario implements UIScenario {
                     var there = new Vector3f(way).mul((float) Math.min(found, real == null ? 5 : real.away()) / 5).add(from);
                     kind = kindAt(there.x);
                     if (KINDS[kind] == Kind.GROUND && (way.y > 0 || from.y < 0.5 || !isOnGround(there, 0.2f))) continue;
+                    if (KINDS[kind] == Kind.GROUND && real == null && isGroundAbove(there)) continue;
                     hits[kind]++;
                     if (real != null) off[kind] += Math.min(0.1, Math.abs(real.away() - found));
                     boolean measured = kind >= Kind.MESH.ordinal();
@@ -254,6 +255,12 @@ public class VfxRigidBodiesScenario implements UIScenario {
     private static boolean isOnGround(Vector3f place, float margin) {
         float x = place.x - (float) place(KINDS.length - 1);
         return x > margin && x < 4 - margin && place.z > margin && place.z < 4 - margin;
+    }
+
+    /** What comes in below the edge of the ground meets the back of ours, which is a little thick. */
+    private boolean isGroundAbove(Vector3f place) {
+        var hit = site.ray(new Vector3f(place).add(0, 1, 0), new Vector3f(0, -1, 0));
+        return hit != null && hit.away() < 0.94;
     }
 
     /** Whether Box3D says the same about the ray or one right beside it: at an edge a hair decides between two sides, or a hit and none. */
