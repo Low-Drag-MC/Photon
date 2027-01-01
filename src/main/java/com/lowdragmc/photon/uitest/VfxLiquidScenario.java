@@ -24,6 +24,8 @@ import com.lowdragmc.photon.client.vfx.graph.operator.GetAttributeNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.LiquidAtNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.LiquidDropNode;
 import com.lowdragmc.photon.client.vfx.runtime.VFXHost;
+import com.lowdragmc.photon.client.vfx.runtime.VFXPose;
+import com.lowdragmc.photon.client.vfx.runtime.VFXScheduler;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -76,6 +78,7 @@ public class VfxLiquidScenario implements UIScenario {
                 .step("what leaves the box", VfxLiquidScenario::leaves)
                 .step("it foams", VfxLiquidScenario::foams)
                 .step("its colours mix", VfxLiquidScenario::mixes)
+                .step("with few steps a second", VfxLiquidScenario::slowSteps)
                 .step("others float on it", VfxLiquidScenario::floats)
                 .step("and know about it", VfxLiquidScenario::knows)
                 .server("a basin", sc -> {
@@ -410,6 +413,24 @@ public class VfxLiquidScenario implements UIScenario {
                 }
             }
         }
+    }
+
+    /** Liquids need short steps, however few a second are asked for. */
+    private static void slowSteps(TestContext ctx) {
+        var middles = new ArrayList<Double>();
+        for (double rate : new double[]{60, 8}) {
+            try (var sim = dam(8192, system -> VFXGraph.setOption(liquid(system), LiquidBlock.MIXING, 4f))) {
+                sim.instance.setStepRate(rate);
+                var pose = new VFXPose(new Matrix4f(), new Vector3d());
+                for (int i = 1; i <= 40; i++) {
+                    sim.instance.advance(i / 40.0, pose, true);
+                    VFXScheduler.flush();
+                }
+                middles.add(mean(sim.particles(), p -> p.get("position", 1)));
+            }
+        }
+        ctx.log("with 60 steps a second at %.3f, with 8 at %.3f".formatted(middles.getFirst(), middles.getLast()));
+        near(ctx, "as far", middles.getFirst(), middles.getLast(), 0.06);
     }
 
     private static void floats(TestContext ctx) {

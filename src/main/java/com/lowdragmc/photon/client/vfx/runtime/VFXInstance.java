@@ -14,6 +14,7 @@ import com.lowdragmc.photon.client.gpu.GpuSlice;
 import com.lowdragmc.photon.client.vfx.cache.CacheLibrary;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.KernelInterface;
+import com.lowdragmc.photon.client.vfx.liquid.LiquidData;
 import com.lowdragmc.photon.client.vfx.smoke.SmokeGrid;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
@@ -470,10 +471,11 @@ public final class VFXInstance implements AutoCloseable {
      * Has it take steps of one length whatever the frame rate, so that it always comes out the same; it is then up to a
      * step behind.
      *
-     * @param perSecond 0 for as many as there are frames
+     * @param perSecond 0 for as many as there are frames; liquids fall apart in steps longer than {@link #LONGEST_STEP}
      */
     public void setStepRate(double perSecond) {
-        fixedStep = perSecond > 0 ? 1 / perSecond : 0;
+        boolean flows = program.systems().stream().anyMatch(system -> LiquidData.of(system.system()) != null);
+        fixedStep = perSecond <= 0 ? 0 : flows ? Math.min(1 / perSecond, LONGEST_STEP) : 1 / perSecond;
     }
 
     /** Has listeners not hear of what happens from here on, while an effect only catches up with a moment. */
