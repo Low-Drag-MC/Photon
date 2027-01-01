@@ -22,6 +22,7 @@ import com.lowdragmc.photon.client.gpu.gl.GlDevice;
 import com.lowdragmc.photon.client.vfx.attribute.VFXAttributes;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.compiler.OutputGlsl;
+import com.lowdragmc.photon.client.vfx.compiler.PieceGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.RibbonGlsl;
 import com.lowdragmc.photon.client.vfx.compiler.SurfaceGlsl;
 import com.lowdragmc.photon.client.vfx.data.mesh.PieceTable;
@@ -46,8 +47,6 @@ import static com.lowdragmc.photon.client.vfx.compiler.KernelInterface.*;
 /** All an output draws, or what it draws with one of its meshes: the geometry, and the kernels and buffers for its instances. */
 final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     private static final int DRAW_ARGUMENT_BYTES = 20;
-    /** As many numbers as the light of an instance has room for. */
-    private static final int MOST_PIECES = 1 << 16;
     /** What the PHOTON_VAT variant of particle.glsl fetches for its phase. */
     private static final long ANIMATION_CHANNELS = PhotonGpuChannels.maskOf(PhotonGpuChannels.Kind.TILE_MODEL,
             List.of("addition_gpu_data.random", "addition_gpu_data.t"));
@@ -212,7 +211,7 @@ final class VFXOutputPart implements VFXScheduler.FrameWork, AutoCloseable {
     }
 
     private int draws() {
-        return output.pieces() ? Math.min(system.system().capacity(), MOST_PIECES) : 1;
+        return output.pieces() ? Math.min(system.system().capacity(), PieceGlsl.MOST) : 1;
     }
 
     private OutputGlsl.Pick pick() {
