@@ -166,6 +166,11 @@ test {
     useJUnitPlatform()
 }
 
+// The in-client tests are for working on the mod, not for playing with it
+tasks.withType(Jar).configureEach {
+    exclude 'com/lowdragmc/photon/uitest/**'
+}
+
 tasks.withType(ProcessResources).configureEach {
     // set up properties for filling into metadata
     var replaceProperties = [
