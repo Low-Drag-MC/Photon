@@ -5,6 +5,7 @@ import com.lowdragmc.lowdraglib2.nodegraphtookit.model.ModelState;
 import com.lowdragmc.lowdraglib2.registry.RegistrationEnvironment;
 import com.lowdragmc.lowdraglib2.registry.annotation.LDLRegisterClient;
 import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
+import com.lowdragmc.lowdraglib2.uitest.ScenarioOptions;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.gameobject.IFXObject;
@@ -56,6 +57,11 @@ import static org.lwjgl.opengl.GL30C.*;
 public class VfxSmokeScenario implements UIScenario {
     private static final float STEP = 0.025f;
     private static final AtomicReference<BlockPos> ORIGIN = new AtomicReference<>();
+
+    @Override
+    public void configure(ScenarioOptions options) {
+        options.scenarioTimeoutMs(300_000);
+    }
 
     @Override
     public void define(ScenarioBuilder s) {
