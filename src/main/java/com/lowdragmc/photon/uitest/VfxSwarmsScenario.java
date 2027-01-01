@@ -6,7 +6,9 @@ import com.lowdragmc.lowdraglib2.uitest.ScenarioBuilder;
 import com.lowdragmc.lowdraglib2.uitest.TestContext;
 import com.lowdragmc.lowdraglib2.uitest.UIScenario;
 import com.lowdragmc.photon.client.vfx.data.ListValue;
+import com.lowdragmc.photon.client.vfx.data.points.PointClouds;
 import com.lowdragmc.photon.client.vfx.data.points.PointFile;
+import com.lowdragmc.photon.client.vfx.data.points.PointsValue;
 import com.lowdragmc.photon.client.vfx.graph.VFXPresets;
 import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
@@ -22,6 +24,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.SpawnBurstBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SteerClearBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.client.vfx.graph.operator.LightAtNode;
+import com.lowdragmc.photon.client.vfx.graph.operator.ListItemNode;
 import com.lowdragmc.photon.client.vfx.graph.operator.RaycastWorldNode;
 import com.lowdragmc.photon.client.vfx.shape.ShapePorts;
 import com.lowdragmc.photon.client.vfx.shape.VFXShapes;
@@ -83,6 +86,16 @@ public class VfxSwarmsScenario implements UIScenario {
                 .serverTicks(20)
                 .timeoutMs(20_000).waitUntil("the client has it", ctx -> ctx.level() != null && ctx.level().getBlockState(ORIGIN.get().offset(12, 0, 12)).is(Blocks.STONE)
                         && !ctx.level().getEntitiesOfClass(ArmorStand.class, new AABB(ORIGIN.get()).inflate(16)).isEmpty())
+                .step("a cloud nobody has asked for yet", ctx -> {
+                    PointClouds.INSTANCE.forget(VfxPointClouds.FITTED.getFile());
+                    VfxTest.play(ctx, ORIGIN.get(), VfxTest.emitter(VfxTest.graph("first_cloud", graph -> VfxPointClouds.show(graph, new PointsValue(VfxPointClouds.FITTED), ListItemNode.REPEAT, 0, 1000, new Vector3f(1)))));
+                })
+                .waitUntil("it begins", ctx -> VfxTest.playing() != null && VfxTest.playing().instance() != null && VfxTest.playing().instance().alive() > 0)
+                .step("is waited for", ctx -> {
+                    var particles = VfxSim.particles(VfxTest.playing().instance(), 0);
+                    ctx.check("all are in it", particles.size() == 2000 && particles.stream().allMatch(p -> p.get("color", 3) > 0), 2000, particles.stream().filter(p -> p.get("color", 3) > 0).count());
+                    VfxTest.stop();
+                })
                 .step("turns before the wall", VfxSwarmsScenario::steersClear)
                 .step("goes round things", VfxSwarmsScenario::goesRound)
                 .step("walks on blocks", VfxSwarmsScenario::crawls)

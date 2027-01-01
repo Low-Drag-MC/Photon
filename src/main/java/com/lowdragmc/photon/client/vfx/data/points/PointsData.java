@@ -13,6 +13,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 
 /** The points of a {@link PointsValue}, in {@code pd_<name>[pd_<name>Count]}: where one is, as the bits of three floats, and its colour in four bytes. */
 public record PointsData(VFXInput points) implements VFXData {
@@ -38,6 +39,11 @@ public record PointsData(VFXInput points) implements VFXData {
 
     private PointCloud cloud(VFXDataContext context) {
         return points.of(context.instance(), PointsValue.class, PointsValue.defaultValue()).source().get().cloud();
+    }
+
+    @Override
+    public boolean isReady(Function<String, Object> values) {
+        return points.of(values, PointsValue.class, PointsValue.defaultValue()).source().get() != PointClouds.LOADING;
     }
 
     public String name() {

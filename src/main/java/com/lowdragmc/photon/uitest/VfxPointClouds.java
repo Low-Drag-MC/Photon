@@ -6,6 +6,7 @@ import com.lowdragmc.photon.client.vfx.data.points.PlyFile;
 import com.lowdragmc.photon.client.vfx.data.points.PointCloud;
 import com.lowdragmc.photon.client.vfx.data.points.PointFile;
 import com.lowdragmc.photon.client.vfx.data.points.PointsValue;
+import com.lowdragmc.photon.client.vfx.graph.VFXGraph;
 import com.lowdragmc.photon.client.vfx.graph.VFXSystemBuilder;
 import com.lowdragmc.photon.client.vfx.graph.block.AttributeOption;
 import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
@@ -100,20 +101,22 @@ final class VfxPointClouds {
     }
 
     private static VfxSim shown(PointsValue cloud, String beyond, int from, int to, Vector3f size) {
-        return VfxSim.keeping(graph -> {
-            var system = graph.system().capacity(4096);
-            system.spawn(SpawnBurstBlock.class).input("count", 2000f);
-            system.start(SetAttributeBlock.Lifetime.class).input("value", 1000f);
-            var which = graph.node(RandomNode.class).option("type", "Int").input("min", from).input("max", to);
-            var point = graph.node(PointOfCloudNode.class).option(ListItemNode.BEYOND, beyond).input("cloud", cloud).input("size", size).input("center", new Vector3f(0, 1, 0));
-            graph.connect(which.model(), "value", point.model(), "index");
-            graph.connect(which.model(), "value", own(system.start(SetAttributeBlock.Any.class), "which", "Int").model(), "value");
-            graph.connect(point.model(), "count", own(system.start(SetAttributeBlock.Any.class), "many", "Int").model(), "value");
-            graph.connect(point.model(), "found", own(system.start(SetAttributeBlock.Any.class), "there", "Bool").model(), "value");
-            graph.connect(point.model(), "position", system.start(SetAttributeBlock.Position.class).model(), "value");
-            graph.connect(point.model(), "color", system.start(SetAttributeBlock.Color.class).model(), "value");
-            system.output(QuadOutputContext.class);
-        });
+        return VfxSim.keeping(graph -> show(graph, cloud, beyond, from, to, size));
+    }
+
+    static void show(VFXGraph graph, PointsValue cloud, String beyond, int from, int to, Vector3f size) {
+        var system = graph.system().capacity(4096);
+        system.spawn(SpawnBurstBlock.class).input("count", 2000f);
+        system.start(SetAttributeBlock.Lifetime.class).input("value", 1000f);
+        var which = graph.node(RandomNode.class).option("type", "Int").input("min", from).input("max", to);
+        var point = graph.node(PointOfCloudNode.class).option(ListItemNode.BEYOND, beyond).input("cloud", cloud).input("size", size).input("center", new Vector3f(0, 1, 0));
+        graph.connect(which.model(), "value", point.model(), "index");
+        graph.connect(which.model(), "value", own(system.start(SetAttributeBlock.Any.class), "which", "Int").model(), "value");
+        graph.connect(point.model(), "count", own(system.start(SetAttributeBlock.Any.class), "many", "Int").model(), "value");
+        graph.connect(point.model(), "found", own(system.start(SetAttributeBlock.Any.class), "there", "Bool").model(), "value");
+        graph.connect(point.model(), "position", system.start(SetAttributeBlock.Position.class).model(), "value");
+        graph.connect(point.model(), "color", system.start(SetAttributeBlock.Color.class).model(), "value");
+        system.output(QuadOutputContext.class);
     }
 
     private static VFXSystemBuilder.Node own(VFXSystemBuilder.Node node, String name, String type) {
