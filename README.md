@@ -2,7 +2,7 @@
 
 <div align="center">
 
-**A real-time VFX toolkit for Minecraft — particles, trails, beams, dynamic lights, timelines, shader graphs, and post-processing, all authored in-game.**
+**A real-time VFX toolkit for Minecraft — GPU particles, trails, beams, dynamic lights, timelines, shader graphs, and post-processing, all authored in-game.**
 
 [![GitHub stars](https://img.shields.io/github/stars/low-drag-mc/photon?style=for-the-badge&logo=github)](https://github.com/Low-Drag-MC/Photon/stargazers)
 [![CurseForge](https://img.shields.io/badge/CurseForge-Photon-F16436?style=for-the-badge&logo=curseforge)](https://www.curseforge.com/minecraft/mc-mods/photon)
@@ -23,7 +23,7 @@
 
 ---
 
-Photon is a VFX editor mod for Minecraft, inspired by Unity. It brings a Unity-style particle system, trail and beam rendering, dynamic lights with soft shadows, a non-linear timeline, node-based shader and post-processing graphs, and a full in-game editor to Minecraft — so mod authors can build effects for their content, and players can create and play effects with commands.
+Photon is a VFX editor mod for Minecraft, inspired by Unity. It brings a Unity-style particle system, node-based GPU particles, trail and beam rendering, dynamic lights with soft shadows, a non-linear timeline, node-based shader and post-processing graphs, and a full in-game editor to Minecraft — so mod authors can build effects for their content, and players can create and play effects with commands.
 
 Its original intention is to let people who love VFX create without being blocked by technical skill and math problems. If you know Unity's particle system, you already know most of Photon.
 
@@ -40,6 +40,23 @@ Sequencing effects on a timeline, authoring materials as node graphs, and stacki
 <a href="https://www.youtube.com/watch?v=1fXFaWheYvc"><img src="https://img.youtube.com/vi/1fXFaWheYvc/maxresdefault.jpg" alt="What is Photon"></a><br>
 <strong><a href="https://www.youtube.com/watch?v=1fXFaWheYvc">Getting Started with Photon</a></strong><br>
 An overview of the editor, the particle system, and how to build and play your first effect.
+</td>
+</tr>
+</table>
+
+## New in Photon 3: VFX Graph
+
+<a href="https://low-drag-mc.github.io/LowDragMC-Doc/en/photon2/vfx-graph/"><img src="https://raw.githubusercontent.com/Low-Drag-MC/LowDragMC-Doc/v2/docs/assets/photon2/vfx/gallery.webp" alt="Built-in VFX graphs: a hammer strike, a sea shore, a floodgate, missiles, frost, a portal, a meteor, a scanner, a breaking statue, a haunted bookshelf, mycelium and holy swords"></a>
+
+<table>
+<tr>
+<td width="50%">
+<a href="https://low-drag-mc.github.io/LowDragMC-Doc/en/photon2/vfx-graph/"><img src="https://raw.githubusercontent.com/Low-Drag-MC/LowDragMC-Doc/v2/docs/assets/photon2/vfx/editor.webp" alt="The VFX graph editor: emitters as stacks of modules, with a live preview"></a>
+</td>
+<td width="50%">
+<strong><a href="https://low-drag-mc.github.io/LowDragMC-Doc/en/photon2/vfx-graph/">VFX Graph</a></strong> <sub>3.0.0</sub><br>
+Particle systems that are simulated on the GPU, hundreds of thousands of particles at a time. An effect is made of emitters, and an emitter is a stack of modules, much as in Niagara. Smoke, fire, liquids, sand and snow; particles that collide with the world, cling to creatures, break models into pieces, and react to each other. Start from a built-in graph or a template, and drive the effect with variables and events from code or the Timeline.<br><br>
+Needs OpenGL 4.3. Works under Iris shader packs.
 </td>
 </tr>
 </table>
@@ -116,7 +133,7 @@ Almost every value is a curve, a gradient, a random range, or a constant, edited
 
 ## Getting Started
 
-1. Install [LDLib2](https://modrinth.com/mod/ldlib) and Photon (Minecraft `1.21.1`, NeoForge `21.1+`). Photon `2.2.9` needs LDLib2 `2.2.43` or newer; KilaGraph is bundled inside Photon.
+1. Install [LDLib2](https://modrinth.com/mod/ldlib) and Photon (Minecraft `1.21.1`, NeoForge `21.1+`). Photon `3.0.0` needs LDLib2 `2.2.54` or newer; KilaGraph is bundled inside Photon.
 2. Enter a creative world and run `/photon_editor` to launch the editor.
 3. Create a new FX project and start experimenting.
 4. Play the result with `/photon` commands, or bind it from Java (below).
