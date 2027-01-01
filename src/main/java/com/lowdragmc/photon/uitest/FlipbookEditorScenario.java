@@ -19,6 +19,7 @@ import com.lowdragmc.photon.client.vfx.graph.block.SetAttributeBlock;
 import com.lowdragmc.photon.client.vfx.graph.block.SpawnRateBlock;
 import com.lowdragmc.photon.client.vfx.graph.context.QuadOutputContext;
 import com.lowdragmc.photon.gui.editor.FXEditor;
+import com.lowdragmc.photon.gui.editor.FXFileType;
 import com.lowdragmc.photon.gui.editor.FXProject;
 import com.lowdragmc.photon.gui.editor.bake.FlipbookDialog;
 import com.lowdragmc.photon.gui.editor.resource.MaterialResource;
@@ -41,6 +42,7 @@ import static com.lowdragmc.photon.uitest.VfxEditing.*;
         environment = RegistrationEnvironment.DEV_ONLY)
 public class FlipbookEditorScenario implements UIScenario {
     private static final String NAME = "uitest_fountain_4x2";
+    private static final File SHORT = new File(LDLib2.getAssetsDir(), "photon/fx/hit.fx");
     private static final ResourceLocation LOCATION = LDLib2.id("textures/flipbook/" + NAME + ".png"), VECTORS = LDLib2.id("textures/flipbook/" + NAME + "_mv.png");
 
     @Override
@@ -128,9 +130,26 @@ public class FlipbookEditorScenario implements UIScenario {
                 .step("it is still there", ctx -> ctx.check("as it was", ctx.<Long>get("written") == file(LOCATION).lastModified()))
                 .click("close it", ctx -> last(ctx, text("photon.flipbook.close")), 0)
                 .frames(5)
-                .step("gone", ctx -> ctx.check("no dialog", ctx.query().type(FlipbookDialog.class).list().isEmpty()));
+                .step("gone", ctx -> ctx.check("no dialog", ctx.query().type(FlipbookDialog.class).list().isEmpty()))
+                .step("of an effect file with a short name", ctx -> {
+                    var editor = KilaUiTestKit.editor(ctx);
+                    var project = (FXProject) FXFileType.INSTANCE.projectCreator.get();
+                    try {
+                        FXFileType.INSTANCE.saveProjectToFile(project, SHORT);
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                    editor.closeCurrentProject(false, null);
+                    editor.loadProject(project, SHORT);
+                    FlipbookDialog.show(editor, (FXProject) editor.getCurrentProject());
+                })
+                .frames(5)
+                .step("is named after it", ctx -> ctx.check("hit", field(ctx, "photon.flipbook.name").getText().equals("hit"), "hit", field(ctx, "photon.flipbook.name").getText()))
+                .click("close that, too", ctx -> last(ctx, text("photon.flipbook.close")), 0)
+                .frames(5);
         s.teardown("close the project", ctx -> {
             KilaUiTestKit.editor(ctx).closeCurrentProject(false, null);
+            SHORT.delete();
             VfxTest.unwatchGl();
             VfxTest.clean();
             clean();

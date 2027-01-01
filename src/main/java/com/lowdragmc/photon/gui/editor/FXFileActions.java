@@ -526,7 +526,7 @@ public final class FXFileActions {
         return file.getName().endsWith(suffix) ? file : new File(file.getParentFile(), file.getName() + suffix);
     }
 
-    static String baseName(File file, String suffix) {
+    public static String baseName(File file, String suffix) {
         var name = file.getName();
         return name.endsWith(suffix) ? name.substring(0, name.length() - suffix.length()) : name;
     }

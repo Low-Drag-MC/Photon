@@ -17,6 +17,7 @@ import com.lowdragmc.photon.client.vfx.cache.CacheLibrary;
 import com.lowdragmc.photon.client.vfx.cache.CacheRecorder;
 import com.lowdragmc.photon.client.vfx.cache.SimulationCache;
 import com.lowdragmc.photon.gui.editor.FXEditor;
+import com.lowdragmc.photon.gui.editor.FXFileActions;
 import com.lowdragmc.photon.gui.editor.FXProject;
 import java.io.File;
 import java.io.IOException;
@@ -53,7 +54,7 @@ public final class CacheDialog extends UIElement {
         options.loops = config.isLooping();
         options.length = config.getDuration();
         var file = editor.getCurrentProjectFile();
-        if (file != null) options.name = file.getName().substring(0, file.getName().length() - FXProject.TYPE.getSuffix().length());
+        if (file != null) options.name = FXFileActions.baseName(file, project.getSuffix());
         addClass("__cache-dialog__");
         Style.defaultPipeline(getLayout(), layout -> layout.widthPercent(100).gapAll(4));
         var rows = new ConfiguratorGroup("", false).hideTitle();

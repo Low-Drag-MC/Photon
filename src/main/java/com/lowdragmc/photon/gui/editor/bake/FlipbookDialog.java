@@ -25,6 +25,7 @@ import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMai
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaMaterial;
 import com.lowdragmc.photon.client.gameobject.emitter.data.material.kila.KilaTexture;
 import com.lowdragmc.photon.gui.editor.FXEditor;
+import com.lowdragmc.photon.gui.editor.FXFileActions;
 import com.lowdragmc.photon.gui.editor.FXProject;
 import com.lowdragmc.photon.gui.editor.resource.MaterialResource;
 import com.lowdragmc.photon.gui.editor.resource.TextureResource;
@@ -88,7 +89,7 @@ public final class FlipbookDialog extends UIElement {
         this.editor = editor;
         fx = project.getFx();
         var file = editor.getCurrentProjectFile();
-        if (file != null) settings.name = file.getName().substring(0, file.getName().length() - FXProject.TYPE.getSuffix().length());
+        if (file != null) settings.name = FXFileActions.baseName(file, project.getSuffix());
         addClass("__flipbook-dialog__");
         Style.defaultPipeline(getLayout(), layout -> layout.widthPercent(100).flexDirection(FlexDirection.ROW).gapAll(4));
 
