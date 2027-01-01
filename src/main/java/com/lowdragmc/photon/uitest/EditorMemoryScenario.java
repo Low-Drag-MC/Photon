@@ -2,6 +2,7 @@ package com.lowdragmc.photon.uitest;
 
 import com.lowdragmc.lowdraglib2.LDLib2;
 import com.lowdragmc.lowdraglib2.Platform;
+import com.lowdragmc.lowdraglib2.editor.resource.BuiltinResourceProvider;
 import com.lowdragmc.lowdraglib2.editor.ui.EditorWindow;
 import com.lowdragmc.lowdraglib2.editor.resource.FileResourceProvider;
 import com.lowdragmc.lowdraglib2.editor.ui.browser.FileOps;
@@ -85,7 +86,7 @@ public class EditorMemoryScenario implements UIScenario {
                         case 0 -> new TextureMaterial(ResourceLocation.parse("photon:textures/particle/smoke.png"));
                         case 1 -> new CustomShaderMaterial(ResourceLocation.parse("photon:circle"));
                         default -> graphs.length == 0
-                                ? new CustomShaderMaterial(ResourceLocation.parse("photon:circle"))
+                                ? new ShaderGraphMaterial(BuiltinResourceProvider.TYPE.createFullPath("default_particle"))
                                 : new ShaderGraphMaterial(new FilePath(graphs[i % graphs.length]));
                     };
                     var data = MaterialResource.INSTANCE.serializeResource(material, Platform.getFrozenRegistry());
@@ -190,9 +191,8 @@ public class EditorMemoryScenario implements UIScenario {
     /** Point the panel at the provider the fixtures were written into, i.e. the folder-backed one. */
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static void selectGlobalProvider(ResourceContainer<?> container) {
-        var provider = MaterialResource.INSTANCE.getResourceInstance().listAllResourceEntries().stream()
-                .map(entry -> entry.provider())
-                .filter(FileResourceProvider.class::isInstance)
+        var provider = MaterialResource.INSTANCE.getResourceInstance().listWritableProviders().stream()
+                .filter(each -> each instanceof FileResourceProvider<?> folder && folder.resourceLocation.equals(resourceDir()))
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("no file-backed material provider is loaded"));
         ((ResourceContainer) container).selectProvider(provider);
