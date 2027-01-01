@@ -28,7 +28,7 @@
 * Fixed new objects of an FX taking two steps to undo
 * Removed a few protected members of editor widgets; mods that only play effects need no change
 * Photon is now licensed under the LGPL v3
-* Bump up ldlib2 to 2.2.54 and kilagraph to 21.1.0.22
+* Bump up ldlib2 to 2.2.54.a and kilagraph to 21.1.0.22
 ## v2.2.15
 * Improved effects under Iris shader packs: they now go over the finished frame with Photon's own bloom in every pack. In BSL, Complementary, Solas, Photon (the pack) and similar ones their colors are no longer washed out, and distortion and scene color read the lit picture; the pack's fog and rain no longer cover them there
 * Added an option to put FX inside the shader pack's picture (fx_in_shader_pack, off by default): they go in before the pack's bloom, exposure and tone curve and keep their colors, at the cost of some CPU time every frame

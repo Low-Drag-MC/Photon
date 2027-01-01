@@ -28,4 +28,4 @@
 * Fixed new objects of an FX taking two steps to undo
 * Removed a few protected members of editor widgets; mods that only play effects need no change
 * Photon is now licensed under the LGPL v3
-* Bump up ldlib2 to 2.2.54 and kilagraph to 21.1.0.22
+* Bump up ldlib2 to 2.2.54.a and kilagraph to 21.1.0.22
