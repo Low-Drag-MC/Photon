@@ -1,5 +1,6 @@
 package com.lowdragmc.photon.client.vfx.box;
 
+import com.lowdragmc.photon.client.physics.RigidBodies;
 import com.lowdragmc.photon.client.vfx.compiler.CompiledVFX;
 import com.lowdragmc.photon.client.vfx.data.BodyData;
 import com.lowdragmc.photon.client.vfx.data.VFXData;
@@ -19,7 +20,7 @@ public record Obstacles(boolean blocks, List<BodyData> bodies) {
             bodies.add(BodyData.COLLIDERS);
             bodies.add(new BodyData(BodyData.Source.ENTITIES, range, true).of(box.limbs() ? BodyData.Parts.LIMBS : BodyData.Parts.WHOLE));
         }
-        if (box.rigid()) bodies.add(new BodyData(BodyData.Source.RIGID_BODIES, range, true));
+        if (box.rigid() && RigidBodies.isSupported()) bodies.add(new BodyData(BodyData.Source.RIGID_BODIES, range, true));
         return new Obstacles(box.blocks(), bodies);
     }
 
